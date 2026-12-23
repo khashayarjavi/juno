@@ -1,7 +1,7 @@
 import { platform } from "../../platform/src/index.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { AbsolutePath, Timestamp, instant } from "../../contracts/src/index.js";
+import { HostPath, Timestamp, instant } from "../../contracts/src/index.js";
 
 /**
  * The anchor pin (operator ruling D-206 item 2; DECISIONS.md D-208).
@@ -32,11 +32,11 @@ export const AnchorPinFile = z.strictObject({
   url: z.string().min(1).max(1024),
   branch: Branch,
   host_key_fingerprint: Fingerprint.nullable(),
-  known_hosts: AbsolutePath.nullable(),
-  push_key: AbsolutePath.nullable(),
-  git: AbsolutePath,
+  known_hosts: HostPath.nullable(),
+  push_key: HostPath.nullable(),
+  git: HostPath,
   journals: z
-    .array(z.strictObject({ path: AbsolutePath, recovery_epoch: Timestamp }))
+    .array(z.strictObject({ path: HostPath, recovery_epoch: Timestamp }))
     .min(1)
     .refine((journals) => new Set(journals.map((journal) => journal.path)).size === journals.length, "each journal folder is named once"),
 });
@@ -69,7 +69,7 @@ const SSH_URL = /^ssh:\/\/[a-z_][a-z0-9_-]{0,31}@([a-z0-9](?:[a-z0-9.-]{0,251}[a
 export function pinnedTransport(url: string): { readonly transport: "ssh"; readonly host: string } | { readonly transport: "local" } | { readonly refusal: string } {
   const ssh = SSH_URL.exec(url) ?? SCP_URL.exec(url);
   if (ssh !== null) return { transport: "ssh", host: ssh[1] ?? "" };
-  if (AbsolutePath.safeParse(url).success) return { transport: "local" };
+  if (HostPath.safeParse(url).success) return { transport: "local" };
   return { refusal: "the pinned url is neither an SSH address (git@host:owner/repository.git or ssh://git@host/owner/repository.git) nor an absolute local path" };
 }
 

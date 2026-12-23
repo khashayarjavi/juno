@@ -2,7 +2,6 @@ import { platform } from "../../platform/src/index.js";
 import { closeSync, fchmodSync, fstatSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, dirname } from "node:path";
-import { connect } from "node:net";
 import { z } from "zod";
 
 /**
@@ -98,14 +97,14 @@ export function readChallengeFile(socketPath: string, challenge: string, prefix:
  */
 export function nothingAnswers(socketPath: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const probe = connect(socketPath);
+    const probe = platform().channels.connect(socketPath);
     probe.once("connect", () => {
       probe.destroy();
       resolve(false);
     });
     probe.once("error", (error: Error) => {
       probe.destroy();
-      resolve("code" in error && error.code === "ECONNREFUSED");
+      resolve(platform().channels.left(error));
     });
   });
 }

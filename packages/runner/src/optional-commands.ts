@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { platform } from "../../platform/src/index.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
@@ -117,7 +118,7 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
   let enginesPath: string = INSTALL_LAYOUT.engines;
   for (let at = 0; at < args.length; at += 2) {
     const value = args[at + 1];
-    if (value === undefined || !value.startsWith("/")) return (err(SMOKE_USAGE), 2);
+    if (value === undefined || !isHostPath(value)) return (err(SMOKE_USAGE), 2);
     if (args[at] === "--api") api = value;
     else if (args[at] === "--engines") enginesPath = value;
     else return (err(SMOKE_USAGE), 2);

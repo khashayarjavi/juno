@@ -2,7 +2,7 @@ import { platform } from "../../platform/src/index.js";
 import { closeSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { AbsolutePath } from "../../contracts/src/index.js";
+import type { HostPath } from "../../contracts/src/index.js";
 import { LIVENESS_PIPE, LOCK_FILE, TAKEOVER_FILE, commandText, livenessPipeOf, lockFileOf, ownerName, removeIfNoJunoRuns, serviceCommand, takeoverFileOf } from "./operator-names.js";
 
 /**
@@ -214,7 +214,7 @@ export class RunnerLockRefused extends RunnerLockError {
 
 const isCode = (error: unknown, code: string): boolean => error instanceof Error && "code" in error && error.code === code;
 
-export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => new Date(), probe: HostProbe = systemProbe, options: LockOptions = {}): RunnerLock {
+export function acquireRunnerLock(root: HostPath, clock: () => Date = () => new Date(), probe: HostProbe = systemProbe, options: LockOptions = {}): RunnerLock {
   const path = join(root, LOCK_FILE);
   // Every name a message gives is built by the one shared helper from the journal folder the code opened: as given, and
   // never the handle this process holds it by (D-243, D-247).
@@ -312,7 +312,7 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
  * left by a crash refuses every runner until the operator removes it.
  */
 function clearStale(
-  root: AbsolutePath,
+  root: HostPath,
   path: string,
   holder: string,
   reason: StaleReason,

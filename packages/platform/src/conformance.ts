@@ -1,5 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { basename, join } from "node:path";
 import process from "node:process";
 import { PLATFORM_CONTRACT, PROTECTION_LEVELS, type Platform } from "./contract.js";
 
@@ -112,14 +112,14 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
     },
   },
   {
-    name: "a folder that tells letter case apart is accepted, or refused with a reason",
+    name: "a name of another letter case is refused, or the system says how it is stored",
     run: async ({ files }, folder) => {
       const base = made(folder, "case");
       writeFileSync(join(base, "Name"), "upper");
       writeFileSync(join(base, "name"), "lower");
       const folds = readFileSync(join(base, "Name"), "utf8") === "lower";
       const refusals = await files.letterCaseRefusals([{ what: "the folder", path: base }]);
-      must(!folds || refusals.length > 0, "a folder whose names fold letter case was accepted");
+      must(!folds || refusals.length > 0 || basename(realpathSync.native(join(base, "nAME"))) === "Name", "a folder whose names fold letter case was accepted, and the system does not say how a name is stored");
     },
   },
   {

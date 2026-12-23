@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
-import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
+import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
 import { AGENT_RESERVED_VARIABLES, type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
 import { CLAUDE_CODE_TOOLS, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
@@ -105,7 +105,7 @@ export type ClaudeSdkEngineOptions = {
 };
 
 /** A session's settings: the workspace Claude Code works in, and the operator's mode C request less its id (the session's). */
-const Settings = z.strictObject({ cwd: z.string().startsWith("/"), session: z.record(z.string(), z.unknown()) });
+const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string(), z.unknown()) });
 /** What `resume` takes: the grants the operator brings in (each signed, checked as admission checks them). */
 const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
 

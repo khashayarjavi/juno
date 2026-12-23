@@ -46,8 +46,7 @@ function named(path: string, source: string): Found[] {
 /** `left`: how many names stand in the file today. `goes`: the increment that takes them away, or why they stay. */
 const REMAINING: readonly { readonly file: string; readonly left: number; readonly why: string; readonly goes: string }[] = [
   { file: "packages/contracts/src/interpreter.ts", left: 2, why: "the kernel's own list of programs that run other programs (§2.3.1): what a command names, not what JUNO uses", goes: "stays: a rule of the kernel" },
-  { file: "packages/mediated/src/session.ts", left: 7, why: "the kernel's list of programs no grant may name (wsl, powershell and such), and the refusal of a path that is not this system's", goes: "the list stays, a rule of the kernel; the refusal goes in 3A.2" },
-  { file: "packages/mediated/src/paths.ts", left: 1, why: "the refusal of a path of another system's form", goes: "3A.2" },
+  { file: "packages/mediated/src/session.ts", left: 6, why: "the kernel's list of programs no grant may name (wsl, powershell and such), and the refusal of a path that is not this system's", goes: "the list stays, a rule of the kernel; the refusal goes in 3A.2" },
   { file: "packages/journal/src/lock.ts", left: 1, why: "the remedy for a lock whose holder ran in another WSL instance", goes: "3A.2" },
   { file: "packages/mediated/src/hook-serve.ts", left: 1, why: "the note after a lock was taken over, whose example is WSL shutting down", goes: "3A.2" },
   { file: "packages/enforcement/src/runtime.ts", left: 3, why: "what the container program must be able to do (D-131)", goes: "3A.3" },

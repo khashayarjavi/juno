@@ -1,3 +1,4 @@
+import { HostAddress } from "../../contracts/src/index.js";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
@@ -279,7 +280,7 @@ const Key = z.string().min(1).max(16).regex(/^[^\s/]+$/, "a key is typed alone: 
 
 export const TuiConfig = z.strictObject({
   schema: z.literal(1),
-  socket: z.string().startsWith("/").nullable(),
+  socket: HostAddress.nullable(),
   engine: z.string().min(1).nullable(),
   model: z.string().min(1).nullable(),
   color: z.enum(["auto", "always", "never"]),

@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { probeContainerRuntime, runtimeRefusal, type ServiceName, systemHostIo } from "../../enforcement/src/index.js";
 import { McpGateway } from "../../mediated/src/index.js";
 import { runGatewayCli } from "../../mediated/src/index.js";
@@ -93,7 +94,7 @@ async function runHookServe(args: readonly string[]): Promise<number> {
   const named = (flag: string): string | undefined => {
     const at = args.indexOf(flag);
     const value = at >= 0 ? args[at + 1] : undefined;
-    return value?.startsWith("/") === true ? value : undefined;
+    return value !== undefined && isHostPath(value) ? value : undefined;
   };
   const file = named("--engines");
   let hosting: Awaited<ReturnType<typeof engineHosting>> | null = null;

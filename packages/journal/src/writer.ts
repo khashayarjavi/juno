@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import {
-  type AbsolutePath,
+  type HostPath,
   type ContentHash,
   TrajectoryEntry,
   parseAtBoundary,
@@ -62,12 +62,12 @@ function fileSize(path: string): number {
 }
 
 export class JournalWriter {
-  readonly root: AbsolutePath;
+  readonly root: HostPath;
   private readonly clock: () => Date;
   private readonly tasks = new Map<string, TaskState>();
   private readonly observers = new Set<(entry: TrajectoryEntry, payload: Uint8Array) => void>();
 
-  private constructor(root: AbsolutePath, clock: () => Date) {
+  private constructor(root: HostPath, clock: () => Date) {
     this.root = root;
     this.clock = clock;
   }

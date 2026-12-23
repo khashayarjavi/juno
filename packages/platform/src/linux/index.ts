@@ -1,6 +1,7 @@
 import { closeSync, fsyncSync, writeSync } from "node:fs";
 import process from "node:process";
 import { PLATFORM_CONTRACT, type Platform, type PlatformConfinement, type PlatformPrograms, type PlatformSecrets, type PlatformService } from "../contract.js";
+import { socketChannels } from "../posix.js";
 import { accounts } from "./accounts.js";
 import { isolationRefusal, processUids } from "./agent-account.js";
 import { files } from "./files.js";
@@ -59,6 +60,7 @@ export const linux: Platform = Object.freeze({
   system: "Linux",
   files,
   liveness: { make: (folder: string, shown: string, name: string) => makePipe(folder, shown, name), hold: holdPipe, held: pipeHasReader },
+  channels: socketChannels(107),
   processes: { ...processes, pid: process.pid },
   accounts,
   programs,
