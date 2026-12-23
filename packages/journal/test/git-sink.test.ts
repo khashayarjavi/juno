@@ -163,10 +163,17 @@ describe("§3.4.1: the git anchor destination (D-122)", () => {
     await first.publish([anchorOf("task-whole", head(1), new Date("2026-11-04T10:00:00Z"), key.privateKey)]);
     // Another machine's service has added one since: the clone is behind.
     await new GitAnchorSink({ clone: join(dir, "clone-other"), pin: pinOf(own) }).publish([anchorOf("task-whole", head(2), new Date("2026-11-04T10:01:00Z"), key.privateKey)]);
+    const seqs = (): number[] => (readAnchorDirectory(whole, task) as { seq: number }[]).map((anchor) => anchor.seq);
+    const task = taskDigest("task-whole");
+    if (!STARTS_SCRIPTS) {
+      // Windows starts no script as a program, so there the clone is only read while the fetch is there and not yet kept.
+      expect((await new GitAnchorSink({ clone: whole, pin: pinOf(own) }).held([task])).get(task)).toHaveLength(2);
+      expect(await anchorHistoryVerdict(whole)).toEqual({ ok: true });
+      expect(seqs()).toEqual([1]);
+      return;
+    }
     const program = join(dir, "git-full");
     writeFileSync(program, '#!/bin/sh\ncase " $* " in *" reset "*) echo "error: unable to write file x" >&2; exit 128;; esac\nexec /usr/bin/git "$@"\n', { mode: 0o755 });
-    const task = taskDigest("task-whole");
-    const seqs = (): number[] => (readAnchorDirectory(whole, task) as { seq: number }[]).map((anchor) => anchor.seq);
     const full = new GitAnchorSink({ clone: whole, pin: { ...pinOf(own), git: program } });
     expect((await full.held([task])).get(task)).toHaveLength(2);
     expect(await anchorHistoryVerdict(whole)).toEqual({ ok: true });

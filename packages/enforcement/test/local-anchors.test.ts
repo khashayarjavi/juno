@@ -1,3 +1,4 @@
+import { GIT, STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,7 +14,6 @@ import { ordinaryHost } from "./layer.js";
  * background. With the real git, the real `SessionLayer.open` and `anchoringOf`, and no clock: `CopiesByHand`.
  */
 const LIMITS: SessionLimits = { rejection_limit: 3, ttl: 3_600_000, budget: { tokens: 1, currency: 1, wall_clock_ms: 3_600_000, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" };
-const GIT = "/usr/bin/git";
 async function git(args: readonly string[]): Promise<string> {
   const result = await executeOutbound({ file: GIT, args });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString("utf8"));
@@ -100,7 +100,8 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
 
   // proves P3A-R7: while the public repository takes a connection and never answers, sessions are admitted and anchored,
   // and a stop ends the copy after its registered time instead of waiting for it
-  it("works and stops while the public repository never answers", async () => {
+  // (with a git stood in by a script, which Windows does not start)
+  it.runIf(STARTS_SCRIPTS)("works and stops while the public repository never answers", async () => {
     const program = join(dir, "root-owned", "git");
     const held = join(dir, "held");
     await executeOutbound({ file: "/usr/bin/mkfifo", args: [held] });
@@ -251,7 +252,8 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
 
   // proves D-699: this machine's own full disk is an outage, whatever words git has for it, and never a contradiction:
   // what the repository holds is read without writing it out, and only the copy waits until there is room
-  it.each(["error: unable to write file x", "fatal: write error. Out of diskspace", "fatal: couldn't write 'x.lock'"])("works on when the disk has no room for the clone's files: %s", async (words) => {
+  // (with a git stood in by a script, which Windows does not start)
+  it.runIf(STARTS_SCRIPTS).each(["error: unable to write file x", "fatal: write error. Out of diskspace", "fatal: couldn't write 'x.lock'"])("works on when the disk has no room for the clone's files: %s", async (words) => {
     const program = join(dir, "root-owned", "git");
     const full = join(dir, "full");
     // Git fails as on a full disk where it writes files out; everything else is the real git.
