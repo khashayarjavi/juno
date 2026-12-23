@@ -226,7 +226,7 @@ describe("§2.3.2 Bash in hook mode", () => {
     writeFileSync(join(kept, "book.md"), "a whole document\n");
     symlinkSync(join(kept, "book.md"), join(work, "project", "book"));
     for (const operand of [join(kept, "book.md"), "../../store/kept/files/book.md", "book"]) {
-      expect(await call("Bash", { command: `cat ${operand}` }), operand).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
+      expect(await call("Bash", { command: `cat '${operand}'` }), operand).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
     }
   });
 
