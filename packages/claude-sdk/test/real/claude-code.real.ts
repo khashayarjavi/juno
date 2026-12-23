@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { platform } from "../../../platform/src/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
@@ -182,6 +183,13 @@ const SECRET = "conformance-marker-2901";
 // Hang guard (D-471): see D-658 for the measured times.
 const GUARD = 300_000;
 
+/**
+ * What is about the guest hook: the managed settings of a machine where JUNO has an account of its own (D-511). In a box
+ * of the system's own there is none (3A.5): a Claude Code JUNO started asks JUNO alone, and one the person starts by hand
+ * is theirs, outside JUNO, as any program of theirs is.
+ */
+const guest = it.runIf(platform().accounts.separate);
+
 describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, beside the guest hook", () => {
   // proves plan 1.9 item 1 on the real programs: read, search, edit, a command, a deny, a park and its resume, undo, a
   // model switch, a restart
@@ -205,12 +213,12 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
 
   // proves P3A-R7 (D-699) and D-700 on the real program, with a public anchor repository that never answers and with one
   // that cannot be reached: no call is blocked, refused or misreported, and the model is told of a park as a park
-  it.each(["never answers", "unreachable"] as const)("works while the public anchor repository %s", (repository) => runAnchorAcceptance(claude, repository, () => results().map(({ text }) => text)), GUARD);
+  it.each(REPOSITORIES)("works while the public anchor repository %s", (repository) => runAnchorAcceptance(claude, repository, () => results().map(({ text }) => text)), GUARD);
 
   // proves D-700 on the real programs (the director's reproduction): JUNO's judgement of an input's first call takes
   // longer than the guest hook waits. Held here until Claude Code has given up on it, however long that is: the call is
   // then never allowed in the journal or on the screen, and the next calls, of this input and the next, are not refused
-  it("never says a call ran that Claude Code gave up on, and refuses no later call for it", async () => {
+  guest("never says a call ran that Claude Code gave up on, and refuses no later call for it", async () => {
     const world = new HostingWorld();
     const project = join(world.dir, "work", "app");
     const read = (name: string): AcceptanceStep => ({ kind: "read", path: join(project, name) });
@@ -241,7 +249,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
 
   // proves item 1's attack on the real program: Claude Code started by hand, going on with the very conversation JUNO is
   // running, gets no call through: not by the id of a call JUNO allowed, not by a new one, not once the run is over
-  it("gives a Claude Code started by hand with a hosted conversation's id nothing", async () => {
+  guest("gives a Claude Code started by hand with a hosted conversation's id nothing", async () => {
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     let reading = (): void => undefined;
@@ -281,7 +289,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
 
   // proves review round 1 of PR #135, B2, on the real program: started with the hosted conversation's id as its own new one,
   // so that it drops no id itself, it cannot run a call JUNO allowed once more, however it spells it
-  it("lets a call it allowed run once, however a Claude Code started by hand spells it", async () => {
+  guest("lets a call it allowed run once, however a Claude Code started by hand spells it", async () => {
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     let ran = (): void => undefined;

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { Sensitivity } from "../../contracts/src/index.js";
 import type { LoadedPackage } from "./extensions.js";
 
@@ -13,7 +14,7 @@ export type SkillReading =
 
 /** The file of a skill that holds its instructions, by its absolute path. */
 export function skillFile(skill: LoadedPackage): string {
-  return `${skill.folder}/SKILL.md`;
+  return join(skill.folder, "SKILL.md");
 }
 
 /** The skills a model is told of, one line each, and the ones the bound left off. */
