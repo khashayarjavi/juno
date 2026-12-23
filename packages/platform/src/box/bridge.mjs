@@ -2,7 +2,7 @@
  * JUNO's one address, carried over a confined program's own input and output, so the program needs no network at all
  * (spec/architecture.md §5.6; D-675). The same file serves both ends:
  *
- *   inside   `node bridge.mjs <port> <program> [words...]` starts the program, and listens on this machine's own address,
+ *   inside   `node bridge.mjs <port> <ends> <program> [words...]` starts the program, and listens on this machine's own address,
  *            at a free port when `port` is 0 (a confinement with a loopback of its own), else at that one alone.
  *            Each connection to it is carried out to JUNO. `JUNO_ADDRESS` in the words and in the environment becomes
  *            the address to use. It ends, and everything confined with it, when JUNO goes away.
@@ -84,8 +84,24 @@ export function outside(child, open) {
 }
 
 /**
+ * Whether this program is held apart from `parent`, a living program of the same person that is not confined: a signal
+ * that does nothing is refused. Where the answer is not certain it is no.
+ */
+export function heldFrom(parent) {
+  if (!(parent > 1)) return false;
+  try {
+    process.kill(parent, 0);
+    return false;
+  } catch (error) {
+    // Still JUNO's own child after the question, so the refusal was about JUNO and not about whoever took it over.
+    return error.code === "EPERM" && process.ppid === parent;
+  }
+}
+
+/**
  * Ends every other program of this confinement, on macOS, where one that left its parent and its group goes on. The
  * profile lets a program signal those of its own confinement only, so a signal to "every process" reaches exactly them.
+ * NEVER to be called by a program that is not held: it would end every program of the person (`heldFrom`).
  * True once the system says three times running that it found none: a program that was just starting another counts as
  * one. One that has ended is still found until its parent, or the system, has taken note of it; so between two bursts
  * this waits a moment, in which the bridge takes note of its own.
@@ -107,10 +123,11 @@ async function sweep() {
   return false;
 }
 
-function inside(port, words) {
-  const alone = process.platform === "darwin";
+function inside(port, ends, words) {
+  // Asked while JUNO lives, before anything runs here.
+  const alone = ends === "sweep" && process.platform === "darwin" && heldFrom(process.ppid);
   // Node.js opens itself to a debugger on this signal unless a program takes it.
-  if (alone) process.on("SIGUSR1", () => undefined);
+  if (process.platform === "darwin") process.on("SIGUSR1", () => undefined);
   const sockets = new Map();
   const send = sender(process.stdout);
   let connections = 0;
@@ -155,4 +172,4 @@ function inside(port, words) {
   });
 }
 
-if (process.argv[2] !== undefined && process.argv[1]?.endsWith("bridge.mjs") === true) inside(Number(process.argv[2]), process.argv.slice(3));
+if (process.argv[2] !== undefined && process.argv[1]?.endsWith("bridge.mjs") === true) inside(Number(process.argv[2]), process.argv[3], process.argv.slice(4));
