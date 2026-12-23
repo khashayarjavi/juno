@@ -1,4 +1,4 @@
-import { dirname, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -1723,7 +1723,7 @@ export class MediatedSessions {
           const refused = windows("patch_text", named);
           if (refused !== null) return refused;
           if (named.split("/").includes("..")) return { kind: "reject", reason: "malformed_call: a path in a patch may not hold .." };
-          const absolute = isHostPath(named) ? named : resolvePath(cwd, named);
+          const absolute = isAbsolute(named) ? named : resolvePath(cwd, named);
           const work = this.#paths.toWork(absolute);
           if (work === null) return outside("patch_text");
           host.set(named, absolute);
@@ -1796,7 +1796,8 @@ export class MediatedSessions {
           // D-173: every operand, absolute or not (`C:x`, `C:/x`, a single-quoted `'a\\b'`).
           const refusedOperand = windows("argv", element);
           if (refusedOperand !== null) return refusedOperand;
-          if (!isHostPath(element)) {
+          // Absolute in any form, one JUNO takes or not: what maps nowhere is outside.
+          if (!isAbsolute(element)) {
             argv.push(element);
             continue;
           }

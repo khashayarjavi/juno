@@ -224,6 +224,8 @@ describe("§2.3.2 Bash in hook mode", () => {
     // The rebuilt command keeps the host path the harness will touch, quoted; the boundary judged its /work mapping.
     expect(await call("Bash", { command: `cat ${join(work, "project", "notes.txt")}` })).toEqual({ decision: "allow", updatedInput: { command: `/usr/bin/cat '${join(work, "project", "notes.txt")}'` } });
     expect(await call("Bash", { command: "rm /work/project/notes.txt" })).toMatchObject({ decision: "deny" });
+    // Review round 1 of PR #139: an absolute operand too long for JUNO to take is outside every scope, never a plain word.
+    for (const filler of ["/".repeat(5000), "./".repeat(2500)]) expect(await call("Bash", { command: `cat /work/${filler}project/notes.txt` })).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
   });
 
   // proves §4.3 acceptance test 2 at the protocol level: shell syntax or an interpreter parks integrity_floor, not overridable
