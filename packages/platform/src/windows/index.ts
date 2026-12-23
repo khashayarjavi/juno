@@ -133,7 +133,7 @@ export const files: PlatformFiles = {
   holder: (path, { mode }) => {
     const readOnly = (mode & 0o200) === 0;
     if (inside(path, root) || inside(path, env("ProgramFiles"))) return { uid: ADMINISTRATORS, mode: 0o755 };
-    return inside(path, homedir()) || inside(path, tmpdir()) ? { uid: PERSON, mode: readOnly ? 0o500 : 0o700 } : { uid: OTHERS, mode: 0o777 };
+    return inside(path, homedir()) || inside(path, tmpdir()) ? { uid: PERSON, mode: (readOnly ? 0o400 : 0o600) | ((mode & 0o170000) === 0o040000 ? 0o100 : 0) } : { uid: OTHERS, mode: 0o777 };
   },
   writable: (path) => {
     const facts = lstatSync(path, { throwIfNoEntry: false });
