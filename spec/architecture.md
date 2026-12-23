@@ -147,6 +147,35 @@ System prompts, agent definitions (role, model, tools, parameters, prompt) and t
 
 ---
 
+### 5.6 The platform contract (`spec/north-star.md` P9)
+
+Everything that differs between operating systems sits behind **one versioned contract**, with one driver per system. No other package names an operating system, a system path, a service manager, an account or a container program; a structural test proves it.
+
+| The contract gives | Examples of a driver's means |
+|---|---|
+| Safe file operations (no following of links, durable writes, locks) | Windows, macOS and Linux file calls |
+| **Confinement**: a program runs with only the files, network and environment JUNO names | the system's own sandbox; a low-privilege account; none |
+| A place for secrets | Windows data protection, the macOS keychain, a file only the user can read |
+| The user's approval | Windows Hello or the Windows key window; the system's own prompt elsewhere |
+| Starting JUNO, and keeping it running | the user's own session on each system |
+
+**Protection levels.** JUNO works on every supported system. How strongly an AI program is held differs, so JUNO finds the strongest level the system offers, uses it, and always shows which it is:
+
+| Level | What holds the AI's programs |
+|---|---|
+| **Strong** | The operating system's own sandbox |
+| **Medium** | A separate low-privilege account; setting it up may ask once for an administrator |
+| **Basic** | JUNO's kernel alone. Nothing outside JUNO holds a command once it runs, so a command runs only after the operator approves it, or when his grant names it exactly. Nothing unattended runs at this level. |
+
+- A lower level never loosens a kernel decision. It only makes JUNO ask more, or refuse.
+- JUNO never lowers the level silently. If the level a project was approved at is gone, JUNO says so and asks.
+- The kernel judges every call at every level (P4).
+- JUNO's service runs as the operator. What keeps an AI away from JUNO's keys and journal is the confinement, not a second account for JUNO. Other programs the operator runs himself are outside this promise, as they are for every program on his computer.
+
+**What JUNO may bring:** its own runtime, an engine's program, the sandbox library and similar small parts, inside JUNO's own folder and removed with it. A part whose licence forbids that is downloaded from its maker during setup, after the operator says yes. WSL and Docker remain possible drivers for who wants them; nothing may need them.
+
+---
+
 ## 6. Models and routing (L3)
 
 - **Provider contract:** list models; describe each model's capabilities (tools, context window, vision, reasoning controls) and its parameters (registered in §5.2); call; report usage and cost.
@@ -189,3 +218,4 @@ System prompts, agent definitions (role, model, tools, parameters, prompt) and t
 |---|---|---|
 | 1.0 | 2026-12-13 | Adopted with the North Star (NS-1 to NS-6). |
 | 1.0.1 | 2026-12-22 | §8: the desktop app is Phase 3 (NS-8). No contract changed. |
+| 1.1 | 2026-12-23 | §5.6 added: the platform contract and protection levels (NS-9). It replaces the assumption that JUNO's service and its AI programs are separate Linux accounts. |
