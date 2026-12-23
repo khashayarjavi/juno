@@ -1,10 +1,11 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
 import { platform } from "../../../platform/src/index.js";
-import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
@@ -243,6 +244,10 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
     expect(late).toMatchObject({ error: true, text: expect.stringContaining("the JUNO service did not answer within") as unknown });
     expect(others.map(({ text }) => text.includes("the notes")), JSON.stringify(others)).toEqual([true, true]);
   }, GUARD);
+
+  // proves architecture §5.6 (3A.5) on the real program, where the system holds it: a program its allowed command starts
+  // gets at nothing outside the project, at no secret file, at git's settings, at no other program, port or host
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("holds what an allowed command starts", () => runAttackAcceptance(claude), GUARD);
 
   // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(claude), GUARD);

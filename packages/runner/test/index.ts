@@ -10,5 +10,6 @@ export { handbook, runSystemAcceptance } from "./system-acceptance.js";
 export { runPhase2Acceptance } from "./phase-2-acceptance.js";
 export { runStopAcceptance } from "./stop-acceptance.js";
 export { type Repository, REPOSITORIES, runAnchorAcceptance } from "./anchor-acceptance.js";
+export { runAttackAcceptance } from "./attack-acceptance.js";
 export { type SkillEngine, runSkillAcceptance } from "./skill-acceptance.js";
 export { witnessed } from "./witness.js";
