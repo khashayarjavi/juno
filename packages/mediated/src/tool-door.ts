@@ -28,8 +28,6 @@ export type ToolDoorOptions = {
 
 /** The versions of the protocol an engine's MCP client may speak with the door, newest first. */
 const VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-/** A Unix socket's path is cut at the system's limit: refused here instead (as D-549). */
-const SOCKET_PATH_LIMIT = 107;
 
 type Message = { readonly id?: unknown; readonly method?: unknown; readonly params?: { readonly protocolVersion?: unknown; readonly name?: unknown; readonly arguments?: unknown } };
 
@@ -45,7 +43,9 @@ export class ToolDoorService implements ToolDoors {
   async open(run: string, tools: DoorTools): Promise<OpenDoor> {
     const folder = join(this.#options.exchange, `tools-${randomBytes(12).toString("hex")}`);
     const path = join(folder, "tools.sock");
-    if (Buffer.byteLength(path) > SOCKET_PATH_LIMIT) throw new Error(`the exchange folder ${this.#options.exchange} is too deep for the tools' socket`);
+    // A Unix socket's path is cut at the system's limit: refused here instead (as D-549).
+    const { longest } = platform().channels;
+    if (longest !== null && Buffer.byteLength(path) > longest) throw new Error(`the exchange folder ${this.#options.exchange} is too deep for the tools' socket`);
     mkdirSync(folder, { mode: 0o750 });
     chmodSync(folder, 0o750);
     const sockets = new Set<Duplex>();

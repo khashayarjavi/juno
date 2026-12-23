@@ -17,7 +17,7 @@ import { platform } from "../../platform/src/index.js";
  */
 
 /** JUNO's governor plugin, one file that needs no other. */
-const GOVERNOR_PLUGIN = fileURLToPath(new URL("../plugin/index.js", import.meta.url));
+export const GOVERNOR_PLUGIN = fileURLToPath(new URL("../plugin/index.js", import.meta.url));
 
 /** Everything a server is started with. */
 export type OpenCodeLaunch = {
