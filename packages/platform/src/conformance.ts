@@ -141,9 +141,12 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       must(unmade === null, `the sign could not be made: ${unmade ?? ""}`);
       const holding = liveness.hold(base, "sign");
       must(holding !== null, "the sign could not be held");
-      must(liveness.held(base, "sign", holding.pipe) === true, "a held sign is not seen");
-      must(liveness.held(base, "sign", { dev: holding.pipe.dev, ino: holding.pipe.ino + 1 }) === null, "another sign was taken for the one recorded");
-      closeSync(holding.fd);
+      try {
+        must(liveness.held(base, "sign", holding.pipe) === true, "a held sign is not seen");
+        must(liveness.held(base, "sign", { dev: holding.pipe.dev, ino: holding.pipe.ino + 1 }) === null, "another sign was taken for the one recorded");
+      } finally {
+        closeSync(holding.fd);
+      }
       must(liveness.held(base, "sign", holding.pipe) === false, "a sign nobody holds is still seen as held");
     },
   },
@@ -184,7 +187,7 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
   {
     name: "a program under JUNO's own account never serves an engine",
     run: ({ confinement, accounts }) => {
-      must(confinement.level === "basic" || confinement.refusal(process.pid, accounts.self.started) !== null, "JUNO's own process was accepted as an AI's program");
+      must(confinement.refusal(process.pid, accounts.self.started) !== null, "JUNO's own process was accepted as an AI's program");
     },
   },
   {

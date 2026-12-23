@@ -8398,3 +8398,9 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-178 stays for Linux)
 - Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name, and any other spelling is refused, with the right one in the message. So one file has one name in every rule, lock and record.
+
+## D-686 — Every test runs on Windows and macOS too, but the ones about a means Windows does not have
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; CLAUDE.md §2 rule 6)
+- Eight test files prove one driver's own means (the container, the separate Unix account, a program started by its first line). They are listed in `test/support/unix-only.ts`, each with why, and Windows leaves them out. A lint test holds the list to that number. On Linux all of them run, so no test was weakened.
+- A test about a file's mode bits runs where the system keeps them (`KEEPS_MODES`).
