@@ -556,7 +556,7 @@ describe("juno journal report (D-251 queue item 2, D-254)", () => {
   // proves D-263 (review round 6's note): a session stopped because its journal head could not be anchored may have been
   // found by a call, which JUNO denies with no entry of its own; the report never says only "every later call" of it
   it("says of a session whose head could not be anchored that the call that found it is not counted either", () => {
-    const empty = { allowed: 0, parked: 0, rejected: 0, denied_session_ended: 0, denied_result_missing: 0, denied_locked: 0, denied_unkept: 0, passed_to_gateway: 0, rejection_limit_reached: 0, gateway_errors: 0, parks_by_reason: [], parks_by_capability: [], parks_by_program: [], blocked_targets: [], results: { for_allowed_calls: 0, for_passed_calls: 0, without_decision: 0, awaiting: 0, awaiting_passed: 0 }, grant_uses: [], not_counted: [] };
+    const empty = { allowed: 0, parked: 0, rejected: 0, denied_session_ended: 0, denied_result_missing: 0, denied_locked: 0, denied_unkept: 0, denied_asker_gone: 0, passed_to_gateway: 0, rejection_limit_reached: 0, gateway_errors: 0, parks_by_reason: [], parks_by_capability: [], parks_by_program: [], blocked_targets: [], results: { for_allowed_calls: 0, for_passed_calls: 0, without_decision: 0, awaiting: 0, awaiting_passed: 0 }, grant_uses: [], not_counted: [] };
     const session: SessionReport = { ...empty, id: "session-x", admission: "admitted", refused_attempts: 0, refused_after_admission: 0, mode: "hook", principal: PRINCIPAL, ended: { reason: "anchor_unavailable", at: "2026-11-26T00:00:00.000Z" }, first_entry: null, last_entry: null, results_without_decision: [], recorded_missing: [], not_rebuilt: null };
     const text = reportText({ ok: true, verified: { records: 2, history: "checked", never_written: [], empty_folders: [], not_summarised: [] }, sessions: [session], total: empty });
     expect(text).toContain('ended at 2026-11-26T00:00:00.000Z: "anchor_unavailable". JUNO denied the call that found this, if a call found it, and every later call of this session.');
@@ -797,7 +797,7 @@ describe("Increment 1.11 item 3: a running service's journal, read with the anch
     const since = firstWaiting(copy, id, previous.seq);
     const windowMs = 120_000;
     const within = await liveJournalVerdict(copy, { now: new Date(since + windowMs), windowMs });
-    expect(within).toEqual({ kind: "verified", waiting: last.seq - previous.seq });
+    expect(within).toEqual({ kind: "verified", waiting: last.seq - previous.seq, copies: { uncopied: 0, since: null } });
     const past = await liveJournalVerdict(copy, { now: new Date(since + windowMs + 1), windowMs });
     expect(past).toMatchObject({ kind: "overdue", why: expect.stringContaining(`journal record "${id}" has ${String(last.seq - previous.seq)} entries waiting for their anchor since ${new Date(since).toISOString()}, longer than the anchor schedule's window of 120 s allows`) });
     expect((await report(copy)).code).toBe(1);
@@ -805,7 +805,7 @@ describe("Increment 1.11 item 3: a running service's journal, read with the anch
     for (const path of stored) sink.stored.delete(path);
     const unanchored = await adminCopy();
     const first = firstWaiting(unanchored, id, -1);
-    expect(await liveJournalVerdict(unanchored, { now: new Date(Math.max(first, since) + 1_000), windowMs })).toEqual({ kind: "verified", waiting: last.seq + 1 });
+    expect(await liveJournalVerdict(unanchored, { now: new Date(Math.max(first, since) + 1_000), windowMs })).toEqual({ kind: "verified", waiting: last.seq + 1, copies: { uncopied: 0, since: null } });
   }, 120_000);
 
   // proves item 3 (review round 1 of PR #120): with one record waiting past the window and another whose entries were

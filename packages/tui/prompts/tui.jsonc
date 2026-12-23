@@ -158,6 +158,7 @@
     "project_line": "  {number}. {project} ({trust}) at {folder}",
     "project_pick": "Type a project's number or name to open it, /add to add a project, /keys for your AI providers and their keys, /extensions for your installed packages, or /quit.",
     "project_unknown": "There is no project {project}.",
+    "project_first": "{command} works inside a project. Type a project's number first.",
     "windows_only": "{command} works from the JUNO app on Windows (the JUNO shortcut), where your folders and your approval key are.",
     "waiting_stop": "This window stays open. Ctrl+C stops waiting.",
     "waiting_stopped": "JUNO no longer waits for Windows. If one of JUNO's windows is still open there, choose Cancel in it.",

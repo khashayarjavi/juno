@@ -23,7 +23,7 @@ export function windowsBoxer(program: string): Boxer {
     how: "Windows' own process isolation holds every program an AI starts: it reaches the project's folder, its own, and nothing else",
     endsWhole: true,
     sharesLoopback: false,
-    box: (words, _port, cwd, given, { home, write, read, refuse }) => {
+    box: (words, _port, cwd, given, { home, write, read, refuse, keep }) => {
       const folders = { TEMP: win32.join(home, "tmp"), APPDATA: win32.join(home, "AppData", "Roaming"), LOCALAPPDATA: win32.join(home, "AppData", "Local") };
       for (const folder of Object.values(folders)) mkdirSync(folder, { recursive: true });
       const variables = {
@@ -42,14 +42,14 @@ export function windowsBoxer(program: string): Boxer {
           version: "1.0.0",
           containment: "processcontainer",
           process: { cwd, env: Object.entries(variables).map(([name, value]) => `${name}=${value}`) },
-          filesystem: { readwritePaths: [home, ...write], readonlyPaths: [win32.dirname(process.execPath), ...(existsSync(modules) ? [modules] : []), ...read], deniedPaths: refuse },
+          filesystem: { readwritePaths: [home, ...write], readonlyPaths: [win32.dirname(process.execPath), ...(existsSync(modules) ? [modules] : []), ...read, ...keep], deniedPaths: refuse },
           ui: { disable: false, clipboard: "none", injection: false },
         }),
         { mode: 0o600 },
       );
       // Windows refuses a file by its path, and would let a folder above it be renamed: it renames none while a file below
       // is open, so JUNO holds every refused file open for as long as the box lives (D-676).
-      const held = refuse.filter((path) => existsSync(path)).map((path) => openSync(path, "r"));
+      const held = [...refuse, ...keep].filter((path) => existsSync(path)).map((path) => openSync(path, "r"));
       return {
         program,
         args: [request, "--", ...words],

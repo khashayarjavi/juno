@@ -12,6 +12,7 @@ import {
   AnchorReadBackError,
   AnchorUnreachableError,
   type AnchorSink,
+  type LocalAnchorStore,
   type ChainVerdict,
   type EntryDraft,
   type JournalKey,
@@ -43,6 +44,7 @@ import type { CapabilityRegistry } from "../../registry/src/index.js";
 import { EnforcementBoundary } from "./boundary.js";
 import type { GrantStore } from "./grants.js";
 import { type VerifiedPin, recoveryEpochOf } from "./anchor-pin.js";
+import { AnchorCopier, type AnchorCopies } from "./anchor-copy.js";
 import { type TrustAnchor, anchorKeys, sameAnchor } from "./signature.js";
 import { type HostIo, type ServiceName, type StartupSpec, StartupRefused, laterFileRefusals, socketRefusals, startupCheck, systemHostIo } from "./startup.js";
 import { type RecoveredEntry, type RejectionMark, type SessionReplay, grantUseOf, ownStopStep, replaySession } from "./replay.js";
@@ -251,7 +253,10 @@ export type SessionMode = "own_loop" | "hook" | "gateway";
  * anchors "the journal", so every mode's journal is anchored the same way, here.
  */
 export type Anchoring = {
+  /** Where every anchor goes first: a service's own is on this machine (P3A-R7; D-699), so no call waits for a network. */
   readonly sink: AnchorSink;
+  /** The operator's public repository, when he has one: copies of the anchors, in the background. */
+  readonly copies?: AnchorCopies & { readonly from: Pick<LocalAnchorStore, "missingFrom"> };
   /** The runner's own key for anchors; never the operator's grant-signing key (§3.4.1 V6-4). */
   readonly journalKey: JournalKey;
   /** At most this long passes between anchors of a running session; it is recorded in the session's journal. */
@@ -282,7 +287,7 @@ export function journalKeyFingerprint(key: JournalKey): string {
 
 /** Why a layer's anchoring is refused before anything is opened (D-198); empty when it may be used. */
 export function anchoringRefusals(anchoring: Anchoring | undefined): string[] {
-  if (anchoring === undefined || anchoring === null) return ["no anchor destination and journal key were given; every mode's journal is anchored off the host (§3.4.1, D-198)"];
+  if (anchoring === undefined || anchoring === null) return ["no anchor destination and journal key were given; every mode's journal is anchored (§3.4.1, D-198)"];
   const refusals: string[] = [];
   if (!Number.isSafeInteger(anchoring.intervalMs) || anchoring.intervalMs < 1) refusals.push("the anchoring interval must be a positive whole number of milliseconds (§3.4.1)");
   if (anchoring.journalKey?.privateKey?.asymmetricKeyType !== "ed25519" || anchoring.journalKey.privateKey.type !== "private") refusals.push("the journal key must be an Ed25519 private key (§3.4.1)");
@@ -395,6 +400,10 @@ export class SessionLayer {
   readonly #written = new Map<string, DataClass>();
   /** Anchoring runs one at a time, so two anchors of one record never race. */
   #anchorQueue: Promise<unknown> = Promise.resolve();
+  /** The copies in the operator's public repository, when he has one (P3A-R7; D-699). */
+  readonly #copier: AnchorCopier | null;
+  /** Why that repository contradicts this journal, once it does: from then on nothing is anchored and no session goes on. */
+  #contradicted = false;
   /** Cancels the anchoring interval while it runs (`startAnchoring`). */
   #timer: (() => void) | null = null;
   /** This journal's own record (D-202). */
@@ -446,6 +455,17 @@ export class SessionLayer {
     this.#clock = clock;
     this.#workspaces = spec.workspaces.map((path) => ({ path, real: realOrGiven(path) }));
     this.#anchoring = anchoring;
+    const { copies } = anchoring;
+    this.#copier = copies === undefined ? null : new AnchorCopier(copies, {
+      tasks: () => this.#anchoredIds().map((id) => taskDigest(id)),
+      contradiction: (held) => this.#contradictions(this.#anchoredIds(), held, (id) => this.#verify(id))[0] ?? null,
+      missingFrom: (held) => copies.from.missingFrom(held),
+      contradicted: () => {
+        this.#contradicted = true;
+        if (this.writable) this.#stopEverySession("anchor_disagrees");
+      },
+      say: (line) => this.#notice(line),
+    });
     // D-211 item 1, D-213: the journal's path is looked up once, here, component by component from a directory handle,
     // following no symbolic link; everything after uses the folder that was opened, and the journal's own record is
     // named after the path as given (the one the pin names), not after a second look-up of it.
@@ -457,7 +477,7 @@ export class SessionLayer {
 
   /**
    * Runs the shared start-up check for `spec` and, only if it passes, opens the journal; then verifies the journal's
-   * chains and its off-host anchors, and only if both hold rebuilds what the journal records and returns the layer
+   * chains and its anchors, and only if both hold rebuilds what the journal records and returns the layer
    * (operator ruling D-201). Throws `StartupRefused` with every refusal otherwise; a start refused by the start-up
    * check has opened nothing, and one refused for its journal or anchors hands out no layer, so nothing is served.
    */
@@ -522,6 +542,7 @@ export class SessionLayer {
       return refuse(unverified);
     }
     for (const listener of OBSERVERS) listener({ spec, refusals: [], layer });
+    layer.#copier?.start();
     return layer;
   }
 
@@ -562,6 +583,37 @@ export class SessionLayer {
         await sleep(delay);
       }
     }
+  }
+
+  /** Every record that is anchored: this journal's own, and each it names. */
+  #anchoredIds(): string[] {
+    return [this.#indexId, ...this.#known];
+  }
+
+  /**
+   * THE comparison of this journal's records with the anchors a destination holds (§3.4.1; D-413): what is kept on this
+   * machine, at a start, and what the public repository holds, when it answers. `agrees` is told each record's latest.
+   */
+  #contradictions(ids: readonly string[], anchors: ReadonlyMap<string, readonly unknown[]>, chainOf: (id: string) => ChainVerdict, agrees: (id: string, seq: number, at: number) => void = () => undefined): string[] {
+    const refusals: string[] = [];
+    for (const id of ids) {
+      const held = anchors.get(taskDigest(id)) ?? [];
+      if (held.length === 0) continue;
+      const check = checkAnchors(id, chainOf(id), held, this.#anchoring.journalKey.publicKey);
+      if (check.ok) {
+        const latest = held.find((anchor) => field(anchor, "seq") === check.anchored_seq);
+        agrees(id, check.anchored_seq, Date.parse(String(field(latest, "at"))));
+        continue;
+      }
+      const failure = check.failure;
+      const what =
+        failure.code === "truncated" ? `an anchor names its entry ${String(failure.anchor_seq)}, but the journal holds ${String(failure.chain_length)} entries: entries were removed`
+        : failure.code === "rewritten" ? `its entry ${String(failure.anchor_seq)} is not the one that was anchored: history at or before it was rewritten`
+        : failure.code === "anchor_invalid" ? `a stored anchor is not valid: ${failure.reason}`
+        : failure.code;
+      refusals.push(`journal record ${id} disagrees with its anchors: ${what} (§3.4.1, D-201)`);
+    }
+    return refusals;
   }
 
   async #recover(): Promise<string[]> {
@@ -622,24 +674,7 @@ export class SessionLayer {
     } catch (error: unknown) {
       return [...refusals, `the anchor destination could not be read, so the journal cannot be checked against its anchors: ${error instanceof Error ? error.message : String(error)} (§3.4.1, D-201)`];
     }
-    for (const id of ids) {
-      const held = anchors.get(taskDigest(id)) ?? [];
-      if (held.length === 0) continue;
-      const chain: ChainVerdict = stored.get(id)?.verdict ?? { ok: true, entries: [], head: null };
-      const check = checkAnchors(id, chain, held, this.#anchoring.journalKey.publicKey);
-      if (check.ok) {
-        const latest = held.find((anchor) => field(anchor, "seq") === check.anchored_seq);
-        this.#anchored.set(id, { seq: check.anchored_seq, at: Date.parse(String(field(latest, "at"))) });
-        continue;
-      }
-      const failure = check.failure;
-      const what =
-        failure.code === "truncated" ? `an anchor names its entry ${String(failure.anchor_seq)}, but the journal holds ${String(failure.chain_length)} entries: entries were removed`
-        : failure.code === "rewritten" ? `its entry ${String(failure.anchor_seq)} is not the one anchored off the host: history at or before it was rewritten`
-        : failure.code === "anchor_invalid" ? `a stored anchor is not valid: ${failure.reason}`
-        : failure.code;
-      refusals.push(`journal record ${id} disagrees with its off-host anchors: ${what} (§3.4.1, D-201)`);
-    }
+    refusals.push(...this.#contradictions(ids, anchors, (id) => stored.get(id)?.verdict ?? { ok: true, entries: [], head: null }, (id, seq, at) => this.#anchored.set(id, { seq, at })));
     if (refusals.length > 0) return refusals;
     // Every entry's payload must be there and readable, whatever its kind (D-204): the chain and the anchors cover the
     // entries, and a payload removed or damaged in the blob store would otherwise be state silently dropped.
@@ -713,7 +748,7 @@ export class SessionLayer {
     }
     // §3.4.1: what was written and not yet copied off the host is copied before the service serves anything.
     const unanchored = await this.anchorPending();
-    return unanchored.map((id) => `journal record ${id} could not be anchored off the host (journalled as anchor_failed), so the service does not start (§3.4.1, D-201)`);
+    return unanchored.map((id) => `journal record ${id} could not be anchored (journalled as anchor_failed), so the service does not start (§3.4.1, D-201)`);
   }
 
   /**
@@ -1227,7 +1262,7 @@ export class SessionLayer {
   }
 
   /**
-   * Copies one journal record's head off the host (§3.4.1, D-122, D-198): signed with the journal key, appended to the
+   * Anchors one journal record's head (§3.4.1, D-122, D-198; on this machine first, P3A-R7): signed with the journal key, appended to the
    * destination. Nothing new since the last anchor: nothing to do. When the destination already holds an anchor at this
    * seq (a restart), it counts only if it names the same head. A failure is journalled (`anchor_failed`, at `dataClass`
    * or the class of the record's last entry) and answers false. Anchors run one at a time.
@@ -1243,6 +1278,10 @@ export class SessionLayer {
     if (!verdict.ok) return false;
     const head = verdict.head;
     if (head === null) return true;
+    if (this.#contradicted) {
+      this.#stopEverySession("anchor_disagrees");
+      return false;
+    }
     if (this.#anchored.get(recordId)?.seq === head.seq) return true;
     const now = this.#clock();
     const anchor = anchorOf(recordId, head, now, this.#anchoring.journalKey.privateKey);
@@ -1265,6 +1304,7 @@ export class SessionLayer {
       return false;
     }
     this.#anchored.set(recordId, { seq: head.seq, at: now.getTime() });
+    this.#copier?.kept(anchor);
     return true;
   }
 
@@ -1407,7 +1447,10 @@ export class SessionLayer {
     this.#timer?.();
     this.#timer = null;
     try {
-      return await this.anchorPending();
+      const failed = await this.anchorPending();
+      // P3A-R7: the last copy, for a registered time at most; the next start copies what the repository still lacks.
+      await this.#copier?.finish();
+      return failed;
     } finally {
       this.releaseLock();
     }

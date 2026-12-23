@@ -41,5 +41,4 @@ Type a number, or press Enter to go back.
 Installed packages:
   1. Style (style) 1.0.0 (plugin): off
 Type a number, or press Enter to go back.
-Type a number from 1 to 1, or press Enter to go back.
 The session goes on in the service; `juno` comes back to it.

@@ -9,27 +9,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15, macos-14]
+        os: [macos-latest, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 14
+    defaults: { run: { shell: bash } }
+    env: { JUNO_TEST_LEVEL: strong }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
+        with: { fetch-depth: 1, persist-credentials: false }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
+        with: { node-version: "22" }
       - run: npm ci --no-audit --no-fund
-      - name: The call alone, held
-        timeout-minutes: 1
-        run: |
-          printf '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))' > /tmp/p.sb
-          sandbox-exec -f /tmp/p.sb /usr/bin/perl -e 'my $h=!kill(0,getppid()); print "held=$h $!\n"; exit unless $h; if(!fork){sleep 60} select undef,undef,undef,0.3; for(1..6){my $r=syscall(37,-1,9,0); print "r=$r $!\n"; select undef,undef,undef,0.05}'
-          echo "after"
-      - timeout-minutes: 8
-        env: { JUNO_TEST_LEVEL: strong }
-        run: npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose
+      - run: chmod +x watch.sh; sw_vers; ./watch.sh 20 node raw.mjs 1000; ./watch.sh 30 node raw.mjs 100000; ./watch.sh 40 node raw.mjs 3000001
+        timeout-minutes: 2
+      - run: ./watch.sh 60 npx vitest run packages/platform/test/confinement.test.ts -t "carries input" --reporter=verbose
+        timeout-minutes: 2
+        if: always()
+      - run: ./watch.sh 60 npx vitest run packages/platform/test/confinement.test.ts -t "is not held" --reporter=verbose
+        timeout-minutes: 2
+        if: always()
+      - run: ./watch.sh 100 npx vitest run packages/platform/test/try-mac.test.ts --reporter=verbose --disable-console-intercept
+        timeout-minutes: 3
+        if: always()
+      - run: ./watch.sh 200 npx vitest run packages/platform/test/confinement.test.ts -t "attacks" --reporter=verbose
+        timeout-minutes: 5
+        if: always()

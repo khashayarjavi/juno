@@ -24,7 +24,7 @@ function field(payload: unknown, name: string): unknown {
 }
 
 /** What one journal entry is as a tool call. */
-export type CallJudgement = { readonly kind: "call"; readonly outcome: unknown } | { readonly kind: "park"; readonly judged: boolean; readonly reason: unknown; readonly command: boolean } | { readonly kind: "rejection_limit" } | { readonly kind: "rejection" } | { readonly kind: "result_missing" } | { readonly kind: "session_ended"; readonly reason: string; readonly call: boolean } | { readonly kind: "gateway_call" } | { readonly kind: "skill_read" } | { readonly kind: "lock_denied"; readonly call_seq: number | null } | { readonly kind: "change_refused"; readonly call_seq: number | null };
+export type CallJudgement = { readonly kind: "call"; readonly outcome: unknown } | { readonly kind: "park"; readonly judged: boolean; readonly reason: unknown; readonly command: boolean } | { readonly kind: "rejection_limit" } | { readonly kind: "rejection" } | { readonly kind: "result_missing" } | { readonly kind: "session_ended"; readonly reason: string; readonly call: boolean } | { readonly kind: "gateway_call" } | { readonly kind: "skill_read" } | { readonly kind: "lock_denied"; readonly call_seq: number | null } | { readonly kind: "change_refused"; readonly call_seq: number | null } | { readonly kind: "asker_gone"; readonly call_seq: number | null };
 
 /**
  * What one journal entry is as a tool call (D-256 to D-258), or null when it is none. Each tool call for which JUNO
@@ -58,6 +58,8 @@ export function journalledCall(entry: TrajectoryEntry, payload: unknown): CallJu
   if (type === "lock_denied") return { kind: "lock_denied", call_seq: seqOrNull(field(payload, "call_seq")) ?? null };
   // D-546: the outcome of a judged call: allowed, then denied because the files it would change could not be kept.
   if (type === "change_refused") return { kind: "change_refused", call_seq: seqOrNull(field(payload, "call_seq")) ?? null };
+  // D-700: nobody waited for the answer any more, so the call never ran: one not judged at all, or one judged and withdrawn.
+  if (type === "asker_gone") return { kind: "asker_gone", call_seq: seqOrNull(field(payload, "call_seq")) ?? null };
   const reason = field(payload, "reason");
   // The hook's and the gateway's end of a session: only `ttl_expired` is always written while a call is handled.
   if (type === "state" && field(payload, "to") === "failed" && typeof reason === "string") return { kind: "session_ended", reason, call: reason === "ttl_expired" };
@@ -77,7 +79,7 @@ export function sessionEnd(entry: TrajectoryEntry, payload: unknown): { readonly
   const reason = field(payload, "reason");
   if (typeof reason !== "string") return null;
   if (type === "stopped") return { reason, stop: true };
-  if (type === "state" && field(payload, "to") === "failed") return { reason, stop: reason === "anchor_unavailable" };
+  if (type === "state" && field(payload, "to") === "failed") return { reason, stop: reason === "anchor_unavailable" || reason === "anchor_disagrees" };
   return null;
 }
 
@@ -138,7 +140,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:rejection": { counted: "a call rejected (once: with the judged call it names, or on its own when it names none)" },
   "note:result_missing": { counted: "a call denied because an earlier call's result had not arrived; the calls whose result JUNO recorded missing" },
   "note:state": { counted: "the session's end (state failed, with its reason; the call that found its time to live expired)" },
-  "note:stopped": { counted: "the session's stop for good (its journal head not copied off the machine)" },
+  "note:stopped": { counted: "the session's stop for good (its journal head not anchored, or a copy that contradicts the journal)" },
   "note:gateway_call": { counted: "a call passed to JUNO's gateway, which judges it in its own journal" },
   "note:gateway_error": { counted: "a message JUNO's gateway could not complete, answered with an error (fail-closed)" },
   "note:skill_read": { counted: "a skill's file JUNO judged and allowed to be read, with the skill's content hash (Phase 2 Increment 2.2)" },
@@ -146,7 +148,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:updated_input": { counted: "a shell call JUNO allowed, with the command it rebuilt, now waits for its result (matched to the result when it arrives)" },
   // Not counted: no tool call, result, admission or end.
   "note:anchoring": { not_counted: "the session's anchoring interval and journal key (§3.4.1)" },
-  "note:anchor_failed": { not_counted: "a journal head that could not be copied off the machine (the stop it causes is counted)" },
+  "note:anchor_failed": { not_counted: "a journal head that could not be anchored (the stop it causes is counted)" },
   "note:grants_added": { not_counted: "grants the operator brought into a running session on resume (D-494)" },
   "note:checkpoint": { not_counted: "a checkpoint of a reversible workspace, taken at admission" },
   "note:checkpoint_restore": { not_counted: "an undo the operator ran (juno checkpoint restore)" },
@@ -183,6 +185,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:lock_denied": { counted: "a call JUNO judged allowed, then denied at once because another task holds a lock on what it would change (D-289, D-445): counted as denied, not allowed" },
   // Phase 1 Increment 1.7 (D-546, D-547): a change's files kept before it ran, and the operator's undos.
   "note:change": { not_counted: "the files a write or an edit may change, kept as they were before it was handed out (D-546)" },
+  "note:asker_gone": { counted: "a call whose asker (Claude Code, OpenCode) had stopped waiting for JUNO's answer, so it never ran (D-700): counted as denied, not allowed" },
   "note:change_refused": { counted: "a write or an edit JUNO judged allowed, then denied because the files it would change could not be kept (D-546): counted as denied, not allowed" },
   "note:change_after": { not_counted: "what a change left in its files, so an undo can tell a later change by somebody else (D-685)" },
   "note:change_undo": { not_counted: "an undo the operator asked for, with its outcome and every file it put back (D-547)" },
@@ -324,6 +327,8 @@ export type CallCounts = {
   readonly denied_locked: number;
   /** D-546: writes and edits allowed, then denied because the files they would change could not be kept. */
   readonly denied_unkept: number;
+  /** Calls whose asker had stopped waiting for the answer (`asker_gone`, D-700): never judged, or judged and withdrawn. */
+  readonly denied_asker_gone: number;
   /** Calls the hook passed to JUNO's gateway, which judged them there and journals them in its own journal (D-190). */
   readonly passed_to_gateway: number;
   /** Times the session parked at its rejection limit: each after a rejected call counted above, not a call of its own (D-257). */
@@ -385,7 +390,7 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
   const admission = admissionOf(entries);
   const mode = admission.kind === "not_recorded" ? null : typeof admission.payload["mode"] === "string" ? admission.payload["mode"] : null;
   const judged: EntryJudgement[] = [];
-  const counts = { allowed: 0, parked: 0, rejected: 0, denied_session_ended: 0, denied_result_missing: 0, denied_locked: 0, denied_unkept: 0, passed_to_gateway: 0, rejection_limit_reached: 0, gateway_errors: 0 };
+  const counts = { allowed: 0, parked: 0, rejected: 0, denied_session_ended: 0, denied_result_missing: 0, denied_locked: 0, denied_unkept: 0, denied_asker_gone: 0, passed_to_gateway: 0, rejection_limit_reached: 0, gateway_errors: 0 };
   const admittedAt = admission.kind === "admitted" ? Date.parse(String(admission.payload["admitted_at"])) : Number.NaN;
   const proceeded = new Map<number, boolean>();
   const calls = new Map<number, RecoveredEntry>();
@@ -450,6 +455,19 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
         proceeded.set(call.call_seq, false);
       }
       counts.denied_unkept += 1;
+    } else if (call?.kind === "asker_gone") {
+      // D-700: what was allowed and then withdrawn never ran: it is taken out of what it was counted as, and no result
+      // of it is waited for. One never judged was still a call of the session's budget.
+      const waiting = idOrNull(field(payload, "tool_use_id")) ?? null;
+      const held = waiting === null ? undefined : pending.get(waiting);
+      if (waiting !== null) pending.delete(waiting);
+      if (call.call_seq !== null) {
+        if (proceeded.get(call.call_seq) === true) counts.allowed -= 1;
+        proceeded.set(call.call_seq, false);
+      } else if (held === undefined) turns += 1;
+      else if (held.gateway) counts.passed_to_gateway -= 1;
+      else counts.allowed -= 1;
+      counts.denied_asker_gone += 1;
     }
     else if (call?.kind === "rejection_limit") counts.rejection_limit_reached += 1;
     else if (call?.kind === "session_ended") {

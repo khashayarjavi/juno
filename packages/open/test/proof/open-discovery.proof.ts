@@ -36,6 +36,7 @@ function plants(configuration: string, ran: string): Record<string, string> {
 const kernel: OpenKernel = {
   admit: () => Promise.resolve({ admitted: true, task_id: "proof" }),
   preToolUse: () => Promise.resolve({ decision: "none" }),
+  withdraw: () => undefined,
   postToolUse: () => Promise.resolve({ recorded: true }),
   stopping: () => undefined,
   callsGone: () => undefined,

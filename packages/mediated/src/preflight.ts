@@ -3,7 +3,7 @@ import { platform } from "../../platform/src/index.js";
 import { type Stats, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { displayLine, junoCommand, junoProgramText, operatorText } from "../../journal/src/index.js";
-import { PINNED_SSH, knownHostsRefusals, parseAnchorPin } from "../../enforcement/src/index.js";
+import { PINNED_SSH, knownHostsRefusals, type ParsedPin, parseAnchorPin } from "../../enforcement/src/index.js";
 import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "./filesystem.js";
 import { type SuperblockIo, superblockRefusals, systemSuperblockIo } from "./superblock.js";
 import { type GatewayInstall, MANAGED_MCP_NAME, MANAGED_SETTINGS, gatewayInputRefusals, gatewaySettingsRefusals, hookRefusals, managedMcpRefusals } from "./install.js";
@@ -254,14 +254,25 @@ export function anchorPinRefusals(pin: string, state: readonly string[], agent: 
   const refusals = rootOnly("the anchor pin", pin, io);
   const text = io.readFile(pin);
   if (text === null) return [...refusals, `the anchor pin ${pin} cannot be read`];
-  let parsed: ReturnType<typeof parseAnchorPin>;
+  let parsed: ParsedPin;
   try {
     parsed = parseAnchorPin(text);
   } catch (error: unknown) {
     return [...refusals, `the anchor pin ${pin} cannot be used: ${error instanceof Error ? error.message : String(error)} (D-208)`];
   }
+  // P3A-R7: the public repository is an option; a pin that names none has nothing of it to judge.
+  if (parsed.url !== null) refusals.push(...pinnedRepositoryRefusals(pin, parsed, agent, runner, io));
+  for (const journal of parsed.journals) {
+    if (!state.some((path) => journal.path === path || journal.path.startsWith(`${path}/`))) refusals.push(`the anchor pin names the journal folder ${journal.path}, which is not under any --state path this check was given, so its separation was not judged (D-208)`);
+  }
+  return refusals;
+}
+
+/** Why the public repository the pin names, its server's key, its programs or its push key are not what D-206 requires. */
+function pinnedRepositoryRefusals(pin: string, parsed: Exclude<ParsedPin, { readonly url: null }>, agent: Account, runner: Account, io: PreflightIo): string[] {
+  const refusals: string[] = [];
   if (parsed.transport !== "ssh" || parsed.known_hosts === null || parsed.push_key === null || parsed.host_key_fingerprint === null || parsed.host === null) {
-    return [...refusals, `the anchor pin ${pin} names a local path (${parsed.url}); the operator's pin names the anchor repository's SSH address, with its host key (D-208)`];
+    return [`the anchor pin ${pin} names a local path (${parsed.url}); the operator's pin names the anchor repository's SSH address, with its host key (D-208)`];
   }
   refusals.push(...rootOnly("the pinned known-hosts file", parsed.known_hosts, io));
   const known = io.readFile(parsed.known_hosts);
@@ -275,9 +286,6 @@ export function anchorPinRefusals(pin: string, state: readonly string[], agent: 
   else {
     if (key.kind !== "file" || key.uid !== runner.uid || (key.mode & 0o077) !== 0) refusals.push(`the anchor push key ${parsed.push_key} must be the runner's own file, readable by no one else (${describeMode(key)})`);
     if (canReplace(agent, parsed.push_key, io)) refusals.push(`the Claude Code user can replace the anchor push key ${parsed.push_key} through its folder (D-173)`);
-  }
-  for (const journal of parsed.journals) {
-    if (!state.some((path) => journal.path === path || journal.path.startsWith(`${path}/`))) refusals.push(`the anchor pin names the journal folder ${journal.path}, which is not under any --state path this check was given, so its separation was not judged (D-208)`);
   }
   return refusals;
 }

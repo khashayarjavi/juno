@@ -26,9 +26,12 @@ export type HostedConversation = {
 };
 
 /** The engine's one judgement of a call of its conversation, as the program is told it: a call JUNO rebuilt runs as rebuilt. */
-export type HostedJudge = (input: Readonly<Record<string, unknown>>) => Promise<HookDecision>;
+export type HostedJudge = (input: Readonly<Record<string, unknown>>, asker?: AbortSignal) => Promise<HookDecision>;
 
-type Asked = { readonly input: Readonly<Record<string, unknown>>; readonly id: string; readonly answer: (decision: HookDecision | Promise<HookDecision>) => void };
+/** Why a call did not run whose asker stopped waiting for JUNO's answer (D-700), in the words of every engine and guest. */
+export const ASKER_GONE = "nobody was waiting for JUNO's answer to this call any more, so the call did not run";
+
+type Asked = { readonly input: Readonly<Record<string, unknown>>; readonly id: string; readonly asker: AbortSignal | undefined; readonly answer: (decision: HookDecision | Promise<HookDecision>) => void };
 type Live = { readonly judge: HostedJudge; readonly seen: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; /** Each call answered already, and the one input it may still be asked about with, or null. */ readonly answered: Map<string, string | null>; readonly ran: Set<string>; waiting: Asked[] };
 
 const deny = (reason: string): HookDecision => ({ decision: "deny", reason });
@@ -86,7 +89,7 @@ export class HostedCalls {
         live.seen.set(id, { tool, input: record(input) });
         const asked = live.waiting.filter((waiting) => waiting.id === id);
         live.waiting = live.waiting.filter((waiting) => waiting.id !== id);
-        for (const { input: question, answer } of asked) answer(this.#answered(live, id, question));
+        for (const { input: question, asker, answer } of asked) answer(this.#answered(live, id, question, asker));
       },
       over: (id) => void live.answered.set(id, null),
       end: () => {
@@ -98,7 +101,7 @@ export class HostedCalls {
   }
 
   /** What the guest hook is told, or null when `input` is not of a conversation JUNO is running: then it is judged as any guest's. */
-  answer(event: unknown, given: unknown): Promise<HookDecision | { readonly recorded: boolean }> | null {
+  answer(event: unknown, given: unknown, asker?: AbortSignal): Promise<HookDecision | { readonly recorded: boolean }> | null {
     const input = record(given);
     const { session_id: conversation, tool_use_id: id } = input;
     if (typeof conversation !== "string") return null;
@@ -112,13 +115,13 @@ export class HostedCalls {
       return Promise.resolve({ recorded: typeof id === "string" && live.ran.has(id) });
     }
     if (typeof id !== "string") return Promise.resolve(deny("the call has no tool use id, so JUNO blocks it"));
-    if (live.seen.has(id)) return this.#answered(live, id, input);
-    return new Promise((answer) => live.waiting.push({ id, input, answer }));
+    if (live.seen.has(id)) return this.#answered(live, id, input, asker);
+    return new Promise((answer) => live.waiting.push({ id, input, asker, answer }));
   }
 
   /** The decision; whatever goes wrong while it is made blocks the call, and never stops the service. */
-  #answered(live: Live, id: string, input: Readonly<Record<string, unknown>>): Promise<HookDecision> {
-    return this.#decide(live, id, input).catch((error: unknown) => deny(`JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}`));
+  #answered(live: Live, id: string, input: Readonly<Record<string, unknown>>, asker: AbortSignal | undefined): Promise<HookDecision> {
+    return this.#decide(live, id, input, asker).catch((error: unknown) => deny(`JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}`));
   }
 
   /**
@@ -127,7 +130,7 @@ export class HostedCalls {
    * call can run; a search is never asked about again. So exactly those questions are answered, each once: any other
    * spelling of the same call, or the same one again, is somebody else's (review round 1 of PR #135).
    */
-  async #decide(live: Live, id: string, input: Readonly<Record<string, unknown>>): Promise<HookDecision> {
+  async #decide(live: Live, id: string, input: Readonly<Record<string, unknown>>, asker: AbortSignal | undefined): Promise<HookDecision> {
     const seen = live.seen.get(id);
     if (seen === undefined || seen.tool !== input["tool_name"] || !sameCall(seen.input, input["tool_input"], input["cwd"])) return deny("JUNO's own session asked for another call under this id, not this one, so it is blocked (§4.3)");
     const asked = canonicalJson(record(input["tool_input"]));
@@ -136,7 +139,7 @@ export class HostedCalls {
     if (next === undefined ? ![canonicalJson(seen.input), canonicalJson(countsSettled(seen.input)), whole].includes(asked) : next !== asked) return deny("this call was already answered once, or is written in another way, so it is blocked (§4.3)");
     const file = record(input["tool_input"])["file_path"];
     live.answered.set(id, next === undefined && typeof file === "string" && file !== settledInput({ file_path: file }, input["cwd"])["file_path"] ? whole : null);
-    const decision = await live.judge(input);
+    const decision = await live.judge(input, asker);
     if (decision.decision !== "deny") live.ran.add(id);
     return decision;
   }

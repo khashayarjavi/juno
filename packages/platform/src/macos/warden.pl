@@ -27,10 +27,12 @@ my $code = $? & 127 ? 1 : $? >> 8;
 # True once the system says three times running that it found none: one that was just starting another counts as one.
 # One that has ended is still found until the system has taken note of it, so between two bursts this waits a moment.
 sub swept {
+    my @said;
     for my $burst (1 .. 5_000) {
         my $none = 0;
         for my $try (1 .. 20) {
-            if (syscall(37, -1, 9, 0) == 0) { $none = 0; next; }
+            if (syscall(37, -1, 9, 0) == 0) { $none = 0; warn "found at burst $burst try $try\n" if $ENV{JUNO_SAY} && ($burst < 4 || $burst % 1000 == 0) && $try < 3; next; }
+            warn "none: $!\n" if $ENV{JUNO_SAY};
             return 0 unless $!{ESRCH} || $!{EPERM};
             return 1 if ++$none == 3;
         }

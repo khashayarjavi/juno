@@ -303,7 +303,7 @@ export class McpGateway {
       // D-418: why, by THE rule: this anchor failed, or the session was already stopped for good.
       const stop = this.#session.stopped ?? "anchor_unavailable";
       this.#stopForGood(stop);
-      return { admitted: false, failures: [stop === "anchor_unavailable" ? "the session's journal head could not be anchored off the host, so the session does not start (§3.4.1, D-198)" : `${stoppedCallText(stop)}; the session does not start`] };
+      return { admitted: false, failures: [stop === "anchor_unavailable" ? "the session's journal head could not be anchored, so the session does not start (§3.4.1, D-198)" : `${stoppedCallText(stop)}; the session does not start`] };
     }
     return { admitted: true, task_id: id };
   }

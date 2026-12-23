@@ -1,0 +1,21 @@
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { expect, it } from "vitest";
+import { startBoxed } from "../src/box/boxed.js";
+import { macosBoxer } from "../src/macos/box.js";
+const programs = { plain: "process.stdout.write('hello')", child: "const c = require('child_process').execFile(process.execPath, ['-e', 'setInterval(()=>0,1000)'], {stdio:'ignore'}); c.unref(); setTimeout(() => { process.stdout.write('left ' + c.pid); process.exit(0); }, 500)", much: "process.stdin.pipe(process.stdout)" };
+for (const [name, code] of Object.entries(programs)) it(`warden ${name}`, async () => {
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "try-")));
+  const t0 = Date.now();
+  const one = startBoxed(macosBoxer, 0, { program: process.execPath, args: ["-e", code], cwd: home, env: { JUNO_SAY: "1" }, home: "private" }, { home, write: [], read: [], refuse: [], keep: [], address: null });
+  let said = 0;
+  one.stdout.on("data", (c: Buffer) => { said += c.length; });
+  one.stdin.end(name === "much" ? Buffer.alloc(3_000_001, "x") : "");
+  one.once("exit", (c, s) => console.log(name, "exit", c, s, Date.now() - t0, "said", said));
+  await one.started;
+  await one.gone;
+  console.log(name, "gone", Date.now() - t0);
+  expect(said).toBeGreaterThan(0);
+}, 40_000);
