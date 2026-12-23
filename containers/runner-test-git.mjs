@@ -4,16 +4,17 @@
 // always naming the pinned address itself (D-208). Here the pinned address is a folder standing for the destination:
 //   - `ls-remote -- <address> <ref>` says whether the destination holds anything (and that a local clone holds no
 //     commit, so this stand-in never compares a clone: the real git does, in packages/journal/test/git-sink.test.ts);
-//   - `fetch`, then `reset`, and `pull`, copy every anchor file the destination holds into the repository;
-//   - `add` and `commit` succeed (a commit is remembered, so there is something to push);
-//   - `push -- <address> ...` copies every anchor file in the repository to the destination, append-only: an anchor
+//   - what a repository's commit holds stands in `.git/juno-objects`, as git's objects do: `fetch` copies every anchor
+//     file the destination holds there, `update-ref` puts HEAD on it, `reset` writes them out as files, `pull` does all;
+//   - `add` succeeds, and `commit` takes the anchor files of the folder into what the commit holds;
+//   - `push -- <address> ...` copies every anchor file the commit holds to the destination, append-only: an anchor
 //     already there with other content fails the push, as the protected `juno-anchors` repository refuses a rewrite;
 //   - `log` (the history check, D-204) prints nothing: this stand-in keeps no history and never removes an anchor.
 //   - `init --template= <dir>` writes the configuration the real git writes, which JUNO compares before every command
 //     in that repository (D-213);
 //   - a commit's id here is a digest of the anchor files held, so the repository and the destination name the same id
 //     exactly when they hold the same anchors: JUNO's read-back (`ls-remote` with no repository, then `rev-parse`,
-//     `cat-file` and `ls-tree` in the clone; D-213) is answered from the files really held.
+//     `ls-tree -l` and `show` in the clone; D-213, D-699) is answered from the files really held.
 // It is root's own file in the runner image (/opt/juno-test/git), where the image's test pin names it (D-211, D-213).
 // It protects nothing; the real destination is the operator's repository.
 import { createHash } from "node:crypto";
@@ -81,47 +82,62 @@ if (repo === null) {
   lsRemote();
   process.exit(0);
 }
-const remembered = join(repo, ".git", "juno-remote");
+const objects = join(repo, ".git", "juno-objects");
 const committed = join(repo, ".git", "juno-committed");
 switch (command) {
   case "ls-remote":
     lsRemote();
     break;
   case "fetch":
-    writeFileSync(remembered, address());
+    copyAnchors(address(), objects);
     break;
-  case "reset":
-    copyAnchors(readFileSync(remembered, "utf8"), repo);
+  case "update-ref":
     writeFileSync(committed, "");
     break;
+  case "reset":
+    copyAnchors(objects, repo);
+    break;
   case "pull":
-    copyAnchors(address(), repo);
+    copyAnchors(address(), objects);
+    copyAnchors(objects, repo);
     writeFileSync(committed, "");
     break;
   case "rev-parse":
-    if (rest.some((part) => part.startsWith("refs/juno/remote"))) process.stdout.write(`${commitOf(readFileSync(remembered, "utf8"))}\n`);
-    else if (!existsSync(committed)) process.exit(1);
-    else process.stdout.write(`${commitOf(repo)}\n`);
+    if (!rest.some((part) => part.startsWith("refs/juno/remote")) && !existsSync(committed)) process.exit(1);
+    process.stdout.write(`${commitOf(objects)}\n`);
     break;
   case "cat-file": {
     // `cat-file blob <commit>:<path>`: the file as the repository holds it.
     const path = rest.at(-1).slice(rest.at(-1).indexOf(":") + 1);
-    if (!existsSync(join(repo, path))) fail(`no such file ${path}`, 128);
-    process.stdout.write(readFileSync(join(repo, path)));
+    if (!existsSync(join(objects, path))) fail(`no such file ${path}`, 128);
+    process.stdout.write(readFileSync(join(objects, path)));
     break;
   }
-  case "ls-tree":
-    for (const path of anchors(repo)) process.stdout.write(`100644 blob ${blobOf(readFileSync(join(repo, path)))}\t${path}\n`);
+  case "ls-tree": {
+    // `ls-tree -l --full-tree <commit> -- <paths>`: an anchor, or what is in a task's folder (`<task>/`).
+    const asked = rest.slice(rest.indexOf("--") + 1);
+    for (const path of anchors(objects)) {
+      const bytes = readFileSync(join(objects, path));
+      if (asked.some((one) => (one.endsWith("/") ? path.startsWith(one) : path === one))) process.stdout.write(`100644 blob ${blobOf(bytes)} ${String(bytes.length).padStart(7)}\t${path}\n`);
+    }
     break;
+  }
+  case "show": {
+    // `show <blob ids>`: their bytes, one after the other.
+    const held = new Map(anchors(objects).map((path) => readFileSync(join(objects, path))).map((bytes) => [blobOf(bytes), bytes]));
+    for (const id of rest.slice(1)) process.stdout.write(held.get(id) ?? fail(`no such object ${id}`, 128));
+    break;
+  }
   case "add":
   case "log":
     break;
   case "commit":
+    copyAnchors(repo, objects);
     writeFileSync(committed, "");
     break;
   case "push":
     mkdirSync(address(), { recursive: true, mode: 0o755 });
-    copyAnchors(repo, address());
+    copyAnchors(objects, address());
     break;
   default:
     fail(`unsupported ${JSON.stringify(args)}`);
