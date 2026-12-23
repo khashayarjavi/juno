@@ -87,6 +87,8 @@ try {
   # npm checks each package against the hash in package-lock.json. Its settings and its cache are the test's own.
   foreach ($pair in @{ cache = 'cache'; userconfig = 'user'; globalconfig = 'global'; prefix = 'prefix' }.GetEnumerator()) { Set-Item "env:npm_config_$($pair.Key)" "$home1\npm\$($pair.Value)" }
   $env:npm_config_update_notifier = 'false'
+  # Without this, npm leaves a folder of compiled code among the temporary files.
+  $env:NODE_DISABLE_COMPILE_CACHE = '1'
   $ErrorActionPreference = 'Continue'
   $npm = & $node "$home1\$nodeName\node_modules\npm\bin\npm-cli.js" ci --prefix "$home1\programs" --omit=optional --ignore-scripts --no-audit --no-fund 2>&1 | Out-String
   $ended = $LASTEXITCODE
