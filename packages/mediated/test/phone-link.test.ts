@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { connect, createServer } from "node:net";
+import { createServer } from "node:net";
+import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -96,7 +97,7 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
   it("links only a peer that answers the challenge, and only one at a time", async () => {
     const lines = await new Promise<string[]>((resolve) => {
       const seen: string[] = [];
-      const peer = connect(socket);
+      const peer = platform().channels.connect(socket);
       peer.setEncoding("utf8");
       peer.on("data", (chunk: string) => {
         seen.push(...chunk.split("\n").filter((line) => line !== ""));
@@ -216,7 +217,7 @@ describe("D-286, D-437: the relay hands no file but a challenge to the service",
       peer.on("close", () => peerClosed.mark());
       peer.write(`${JSON.stringify({ challenge: tokenFile })}\n`);
     });
-    await new Promise<void>((resolve) => standin.listen(fakeSocket, resolve));
+    await platform().channels.listen(standin, fakeSocket, 0o600);
     try {
       await expect(linkRelay(fakeSocket, () => undefined)).rejects.toThrow(/answered nothing/);
       // D-465: the stand-in sees the relay's end of the connection close: everything the relay wrote came before it.
