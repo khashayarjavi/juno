@@ -73,7 +73,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
     const install = async (client: ServiceClient, name: Name, edit: (path: string, text: string) => string = (_path, text) => text): Promise<Exclude<InstallResult, { outcome: "choose" }>> => {
       const extensions = (await import(EXTENSIONS_MODULE)) as Extensions;
       const folder = fileURLToPath(new URL(FOLDERS[name], import.meta.url));
-      const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(folder.length));
+      const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(folder.length).replaceAll("\\", "/"));
       const zip = extensions.packZip([...files.map((path) => ({ path, content: edit(path, readFileSync(join(folder, path), "utf8")) })), ...(name === "night-watch" ? [{ path: "handbook.md", content: handbook("first edition") }] : [])]);
       const parameters = EffectiveParameters.defaults(new ParameterRegistry(extensions.EXTENSIONS_PARAMETERS));
       let said = "";
