@@ -22,7 +22,7 @@ jobs:
       matrix:
         os: [windows-11-arm]
         engine: [OpenCode]
-        variant: [base, url, nowatch, programdata]
+        variant: [base, file]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     defaults:

@@ -58,6 +58,7 @@ const work = {
   opencode: () => {
     const server = execFile(given[0], ["serve", "--log-level", "debug", "--hostname", "127.0.0.1", "--port", "0"], { maxBuffer: Infinity });
     server.stderr.pipe(process.stderr);
+    console.log(`SEEN: ${Object.keys(process.env).join(" ")} CONFIG ${process.env.OPENCODE_CONFIG_CONTENT}`);
     server.on("exit", (code) => (console.log(JSON.stringify({ exited: code })), process.exit(1)));
     server.on("error", (error) => (console.log(JSON.stringify({ exited: error.message })), process.exit(1)));
     let said = "";
