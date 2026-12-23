@@ -100,6 +100,7 @@ export const macos: Platform = Object.freeze({
   },
   programs: Object.freeze({
     git: "/usr/bin/git",
+    gitNothing: "/dev/null",
     ssh: "/usr/bin/ssh",
     hash: "/usr/bin/sha256sum",
     list: "/usr/bin/ls",
