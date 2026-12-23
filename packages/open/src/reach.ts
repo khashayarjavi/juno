@@ -67,7 +67,7 @@ export async function providerReach(providersPath: string, call: ReachFetch): Pr
     const address = baseURL.replace(/\/+$/, "");
     const preset = Object.hasOwn(presets, name) && presets[name]?.baseURL === address ? presets[name] : undefined;
     const models = `${address}/models`;
-    const { ok, detail } = await checkKey(preset ?? { check: models, refused: [401, 403], list: { url: models, strip: "", free_only: false, skip: [] } }, key, call);
+    const { ok, detail } = await checkKey(preset ?? { check: models, refused: [401, 403], list: { url: models, strip: "", free_only: false, skip: [], paid: [] } }, key, call);
     reached.push({ name, ok, detail });
   }
   return reached;

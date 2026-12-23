@@ -88,8 +88,10 @@ export class FakeClaudeSdk implements ClaudeSdk {
       this.#turns.shift();
       if (turn.held !== undefined) await turn.held();
       this.#messages += 1;
-      const content = [...(turn.text === undefined ? [] : [{ type: "text", text: turn.text }]), ...turn.calls.map((call) => ({ type: "tool_use", id: call.id, name: call.name, input: call.input }))];
-      yield { type: "assistant", session_id: sessionId, parent_tool_use_id: null, message: { id: `msg_${String(this.#messages)}`, content, usage: turn.usage } };
+      const content = [...(turn.text === undefined && turn.calls.length > 0 ? [] : [{ type: "text", text: turn.text ?? "done" }]), ...turn.calls.map((call) => ({ type: "tool_use", id: call.id, name: call.name, input: call.input }))];
+      yield { type: "assistant", session_id: sessionId, parent_tool_use_id: null, message: { id: `msg_${String(this.#messages)}`, content, usage: { ...turn.usage, output_tokens: Math.min(1, turn.usage.output_tokens) } } };
+      // As the real program (2.1.356): the assistant message counts what its stream began with, its last event the turn.
+      yield { type: "stream_event", session_id: sessionId, parent_tool_use_id: null, event: { type: "message_delta", usage: { output_tokens: turn.usage.output_tokens } } };
       if (turn.calls.length === 0) {
         yield { type: "result", subtype: "success", session_id: sessionId, is_error: false, total_cost_usd: 0 };
         return;

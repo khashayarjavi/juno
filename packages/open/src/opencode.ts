@@ -30,10 +30,13 @@ export const OpenPart = z.union([
   z.object({ type: z.string() }),
 ]);
 export const OpenTokens = z.object({ input: z.number(), output: z.number(), reasoning: z.number().optional(), cache: z.object({ read: z.number(), write: z.number() }).optional() });
+/** Why a turn failed, as OpenCode 2.5.1 keeps it (observed 2026-12-23): its own kind, and the provider's status and words. */
+const OpenTurnError = z.object({ type: z.string().optional(), message: z.string().default(""), status: z.number().optional() });
+
 /** A session's message (`GET /api/session/:id/message`): an assistant turn, or the session's end (`idle`). */
 export const OpenMessage = z.union([
-  z.object({ id: z.string(), type: z.literal("assistant"), content: z.array(OpenPart), tokens: OpenTokens.optional(), cost: z.number().optional() }),
-  z.object({ id: z.string(), type: z.literal("idle"), outcome: z.string().optional() }),
+  z.object({ id: z.string(), type: z.literal("assistant"), content: z.array(OpenPart), tokens: OpenTokens.optional(), cost: z.number().optional(), error: OpenTurnError.optional() }),
+  z.object({ id: z.string(), type: z.literal("idle"), outcome: z.string().optional(), error: OpenTurnError.optional() }),
   z.object({ id: z.string(), type: z.string() }),
 ]);
 export type OpenMessage = z.infer<typeof OpenMessage>;

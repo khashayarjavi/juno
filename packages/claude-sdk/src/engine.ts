@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
-import { AGENT_RESERVED_VARIABLES, type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
+import { AGENT_RESERVED_VARIABLES, type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
 import { CLAUDE_CODE_TOOLS, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
 import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
@@ -168,6 +168,9 @@ class ClaudeSdkSession implements EngineSession {
   #turn: { readonly id: string; usage: SdkUsage } | null = null;
   #seenTurns = new Set<string>();
   #currency = 0;
+  /** Why this input's turn failed, as Claude Code said it; and whether the last turn held words or a call. */
+  #turnError: TurnError | null = null;
+  #answered = false;
   #unobserve: (() => void) | null = null;
 
   /** Contract 1.3: JUNO's standing instructions, read as each conversation starts or goes on. */
@@ -266,13 +269,15 @@ class ClaudeSdkSession implements EngineSession {
       return answer?.permissionDecision === "deny" ? (answer.permissionDecisionReason ?? "JUNO blocks this call") : null;
     });
     this.#hosted = hosted;
-    let result: { readonly subtype: string } | null = null;
+    this.#turnError = null;
+    this.#answered = false;
+    let result: { readonly subtype: string; readonly failed: TurnError | null } | null = null;
     let failure: string | null = null;
     try {
       const conversation = this.#options.sdk.query({ prompt, options: this.#sdkOptions(abort, resumed) });
       for await (const message of conversation) {
         this.#read(message);
-        if (message.type === "result" && "subtype" in message) result = { subtype: message.subtype };
+        if (message.type === "result" && "subtype" in message) result = { subtype: message.subtype, failed: message.subtype === "success" && message.is_error ? { code: message.api_error_status ?? null, said: message.result ?? "" } : null };
       }
     } catch (error: unknown) {
       if (!abort.signal.aborted) failure = error instanceof Error ? error.message : String(error);
@@ -287,12 +292,23 @@ class ClaudeSdkSession implements EngineSession {
       this.#state = "parked";
       return this.#outcome("parked", this.#parked);
     }
+    // The model's turn failed, and Claude Code said why (D-663): the conversation is whole, and takes the next input.
+    const failed = this.#turnError ?? result?.failed ?? null;
+    if (failed !== null) return this.#turnFailed(failed);
     if (failure !== null) return this.#finish("failed", failure);
     if (result === null) return this.#finish("failed", "the conversation ended without a result");
-    if (result.subtype === "success") return this.#finish("ended", null);
+    if (result.subtype === "success") return this.#answered ? this.#finish("ended", null) : this.#turnFailed(null);
     // The model reached `engine.claude_sdk.max_turns`: the input's work ends there, by the operator's limit.
     if (result.subtype === "error_max_turns") return this.#finish("ended", "max_turns");
     return this.#finish("failed", result.subtype);
+  }
+
+  /** This turn failed (`error` null: the model answered with nothing); the session takes the next input (contract 1.5). */
+  #turnFailed(error: TurnError | null): EngineOutcome {
+    const reason = turnFailure(`Claude (${this.#options.parameters.read(CLAUDE_SDK_MODEL)})`, error);
+    this.#state = "ended";
+    this.#report({ type: "done", state: "failed", reason });
+    return { session: this.id, state: "failed", reason, goes_on: true };
   }
 
   #sdkOptions(abort: AbortController, resumed: string | null): SdkOptions {
@@ -313,6 +329,7 @@ class ClaudeSdkSession implements EngineSession {
       strictMcpConfig: true,
       // Contract 1.4: JUNO's own tool server alone. Claude Code gets it on its command line, so it names no key.
       mcpServers: this.#tools === undefined ? {} : { [this.#tools.name]: { type: "stdio", command: this.#tools.command, args: [...this.#tools.args] } },
+      includePartialMessages: true,
       permissionMode: "default",
       canUseTool: (_tool, _input, options) => Promise.resolve(this.#permission(options.toolUseID)),
       hooks: {
@@ -407,21 +424,39 @@ class ClaudeSdkSession implements EngineSession {
   /** One message of the conversation, as the contract's events. */
   #read(message: SdkMessage): void {
     if (message.type === "result") {
+      // A conversation that goes on carries the total it saved (sdk.d.ts, `total_cost_usd`; D-662), so the last total counts;
+      // a smaller one is of a conversation whose total was not saved, and is added.
       const cost = "total_cost_usd" in message ? message.total_cost_usd : undefined;
-      if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) this.#currency += cost;
+      if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) this.#currency = cost >= this.#currency ? cost : this.#currency + cost;
+      return;
+    }
+    if (message.type === "stream_event" && "event" in message) {
+      const { event, parent_tool_use_id: parent } = message;
+      // The final counts of the turn (D-662): an assistant message holds only what was counted when its stream began.
+      if (parent === null && event.type === "message_delta" && event.usage !== undefined && this.#turn !== null) this.#turn.usage = { ...this.#turn.usage, ...Object.fromEntries(Object.entries(event.usage).filter(([, count]) => typeof count === "number")) };
       return;
     }
     if (message.type !== "assistant" || !("message" in message) || message.parent_tool_use_id !== null) return;
+    if (message.error !== undefined) {
+      // Claude Code's own message in the model's place: why the turn failed, never the model's words, and no turn of its.
+      this.#turnError = { code: message.error, said: message.message.content.map((block) => ("text" in block ? block.text : "")).join(" ") };
+      return;
+    }
     const { id, content, usage } = message.message;
     if (this.#turn?.id !== id) {
       if (this.#seenTurns.has(id)) return;
       this.#flushTurn();
       this.#seenTurns.add(id);
       this.#turn = { id, usage };
+      this.#answered = false;
     } else this.#turn.usage = usage;
     for (const block of content) {
-      if (block.type === "text" && "text" in block) this.#report({ type: "text", text: block.text });
-      else if (block.type === "tool_use" && "name" in block) {
+      if (block.type === "text" && "text" in block) {
+        if (block.text === "") continue;
+        this.#answered = true;
+        this.#report({ type: "text", text: block.text });
+      } else if (block.type === "tool_use" && "name" in block) {
+        this.#answered = true;
         // Claude Code's tool names and fields are the kernel's tool table's own (D-533): the input is reported as proposed.
         const fields = typeof block.input === "object" && block.input !== null && !Array.isArray(block.input) ? (block.input as Record<string, unknown>) : null;
         this.#hosted?.seen({ id: block.id, tool: block.name, input: block.input });

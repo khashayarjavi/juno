@@ -705,7 +705,7 @@ export class SessionManager {
 
   #view(id: string): SessionView {
     const view = sessionView(this.#sessions.get(id) ?? []);
-    if (view === null) return { id, project: "", engine: "", model: "", profile: null, packaged: null, agent: null, attended: true, handoff: { from: null, to: null }, state: "damaged", reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
+    if (view === null) return { id, project: "", engine: "", model: "", profile: null, packaged: null, agent: null, attended: true, handoff: { from: null, to: null }, state: "damaged", goes_on: false, reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
     return view;
   }
 
@@ -1309,7 +1309,7 @@ export class SessionManager {
       written = Math.max(written, events.length);
     };
     const unobserve = live.observe?.(flush) ?? null;
-    let outcome: Pick<EngineOutcome, "state" | "reason">;
+    let outcome: Pick<EngineOutcome, "state" | "reason" | "goes_on">;
     try {
       outcome = await call();
     } catch (error: unknown) {
@@ -1318,7 +1318,7 @@ export class SessionManager {
       unobserve?.();
     }
     flush();
-    this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason });
+    this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason, ...(outcome.goes_on === true ? { goes_on: true as const } : {}) });
     if (this.#stopAsked.delete(id)) this.#settleStopped(id);
     if (!holdsRun(this.#view(id))) this.#endRun(id);
   }

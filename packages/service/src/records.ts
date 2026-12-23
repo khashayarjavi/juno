@@ -117,7 +117,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
   /** One event the engine reported (the contract's `EngineEvent`), in order. */
   z.strictObject({ type: z.literal("service_event"), event: EngineEventNote }),
   /** Where the engine's send, resume or stop ended. */
-  z.strictObject({ type: z.literal("service_outcome"), state: z.enum(ENGINE_STATES), reason: z.string().nullable() }),
+  z.strictObject({ type: z.literal("service_outcome"), state: z.enum(ENGINE_STATES), reason: z.string().nullable(), goes_on: z.literal(true).optional() }),
   /** The operator's decision on the session: resume a park (with grants), or stop. */
   z.strictObject({ type: z.literal("service_decision"), decision: z.enum(["resume", "stop"]), grants: z.array(z.string().min(1)) }),
   /**
@@ -241,6 +241,8 @@ export type SessionView = {
   readonly state: SessionState;
   /** Why it is in that state (a park's, an end's, a stop's or a failure's reason), when there is one. */
   readonly reason: string | null;
+  /** Its last turn failed and its run did not (D-663): it is `failed`, and takes input all the same. */
+  readonly goes_on: boolean;
   /** The engine runs started for it; the last is the live one while the session is live. */
   readonly runs: readonly string[];
   /** The session layer's own parameter values, set through the API. */
@@ -262,6 +264,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
   if (first?.type !== "service_session") return null;
   let state: SessionState = "ready";
   let reason: string | null = null;
+  let goesOn = false;
   const runs: string[] = [];
   let values: Record<string, unknown> = {};
   let effective: Readonly<Record<string, unknown>> = first.effective;
@@ -270,6 +273,8 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
   let model = first.model;
   const handoff = { from: null as string | null, to: null as string | null };
   for (const { note } of entries.slice(1)) {
+    // Only the last outcome says whether the run goes on: any later change of state is a new one.
+    if (["service_input", "service_continued", "service_decision", "service_run", "service_interrupted"].includes(note.type)) goesOn = false;
     if (note.type === "service_input" || note.type === "service_decision" || note.type === "service_run") [parkedTool, parkedTarget] = [null, null];
     switch (note.type) {
       case "service_run":
@@ -286,6 +291,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         break;
       case "service_outcome":
         [state, reason] = [note.state, note.reason];
+        goesOn = note.goes_on === true;
         break;
       case "service_interrupted":
         [state, reason] = ["interrupted", note.reason];
@@ -324,7 +330,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
     if (state === "damaged") break;
   }
   const park = state === "parked" ? { tool: parkedTool, target: parkedTarget } : null;
-  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, packaged: first.packaged ?? null, agent: first.agent ?? null, attended: first.attended ?? true, handoff, state, reason, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
+  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, packaged: first.packaged ?? null, agent: first.agent ?? null, attended: first.attended ?? true, handoff, state, reason, goes_on: goesOn, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
 }
 
 /**
@@ -389,7 +395,7 @@ export const LIVE_STATES: readonly SessionState[] = ["ready", "running", "parked
 
 /** THE rule whether a session holds a live engine run (D-413, D-516). */
 export function holdsRun(view: SessionView): boolean {
-  return LIVE_STATES.includes(view.state);
+  return LIVE_STATES.includes(view.state) || (view.state === "failed" && view.goes_on);
 }
 
 /**
@@ -418,6 +424,7 @@ export function continuation(view: SessionView): Continuation {
     case "stopped":
     case "failed":
     case "refused":
+      if (holdsRun(view)) return { send: true, stop: "now", resume: false, switch: true, undo: true, why: "its last turn failed: it takes input" };
       return { send: false, stop: false, resume: "new_run", switch: true, undo: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
     case "damaged":
       return { send: false, stop: false, resume: false, switch: false, undo: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };

@@ -119,15 +119,31 @@ describe("R2 (Phase 1 Increment 1.1; D-511): Claude Code runs as the agent accou
     const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage }] }, { launcher, program: "/opt/claude-code/bin/claude" });
     try {
       expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
-      expect(world.fake.received[0]?.env).toEqual({});
+      // JUNO's own two alone (D-661): Claude Code's memory is off, and a file is never put into a message by its name.
+      const own = { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1" };
+      expect(world.fake.received[0]?.env).toEqual(own);
+      expect(world.fake.received[0]?.settings).toEqual({ autoMemoryEnabled: false });
       expect(world.fake.received[0]?.pathToClaudeCodeExecutable).toBe("/opt/claude-code/bin/claude");
       expect(launcher.launches).toHaveLength(1);
       const launched = launcher.launches[0];
       expect(launched).toMatchObject({ program: "/opt/claude-code/bin/claude", home: "account", env: { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" } });
       expect(launched?.cwd).toMatch(/\/work\/project$/);
-      expect(Object.keys(launched?.env ?? {})).toEqual(["CLAUDE_CODE_ENTRYPOINT"]);
+      expect(Object.keys(launched?.env ?? {}).sort()).toEqual([...Object.keys(own), "CLAUDE_CODE_ENTRYPOINT"].sort());
       expect([...(launched?.remove ?? [])].sort()).toEqual([...API_KEY_VARIABLES].sort());
       expect(launcher.processes[0]?.stdin.writableEnded).toBe(true);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves Increment 2.9 item 6 (D-662): the usage reported, and what the session has spent, are the turn's final counts,
+  // not the ones its stream began with, which the scripted SDK's assistant message holds as the real one's does
+  it("counts a turn's final tokens", async () => {
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage: { tokens_in: 3, tokens_out: 812, tokens_cached: 5 } }] });
+    try {
+      await world.session.send("hello");
+      expect(world.session.events()).toContainEqual({ type: "usage", tokens_in: 3, tokens_out: 812, tokens_cached: 5 });
+      expect(world.session.usage()).toMatchObject({ tokens: 820, turns: 1 });
     } finally {
       world.close();
     }

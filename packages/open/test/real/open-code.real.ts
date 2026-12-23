@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../../runner/test/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, ok, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, hostEngine } from "../../src/index.js";
 import { ChatServer, type ChatTurn, chatText } from "./chat-server.js";
 
@@ -135,4 +135,40 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
   it("works with a system, its large document given whole when it is used", () => runSystemAcceptance(open), GUARD);
   // proves Phase 2 Increment 2.7 item 1 on the real program
   it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(open), GUARD);
+
+  // proves item 5 on the real program: each way a turn failed (the providers' own answers, as they word them) says why in
+  // plain words and what to do, and the same conversation takes the next message
+  it("says why a turn failed, and goes on after it", async () => {
+    const world = new HostingWorld();
+    server = await ChatServer.open(PORT, [
+      { error: { status: 429, body: [{ error: { code: 429, message: "You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: gemini-4-carbon", status: "RESOURCE_EXHAUSTED" } }] } },
+      { error: { status: 402, body: { error: { message: "Insufficient credits. Add more using https://openrouter.ai/settings/credits", code: 402 } } } },
+      { error: { status: 401, body: { error: { message: "Incorrect API key provided: scripted-stand-in" } } } },
+      { text: "" },
+      { text: "Here again." },
+    ]);
+    try {
+      const project = join(world.dir, "work", "app");
+      mkdirSync(project, { recursive: true });
+      const models = join(world.dir, "etc", "models.jsonc");
+      writeFileSync(models, JSON.stringify({ schema: 1, models: open.catalogue }));
+      expect(await world.serving(world.enginesFile({ open: open.settings }), async (client) => {
+        await signProject(client, { name: "app", path: project, trust: "build" });
+        const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: "open", model: SCRIPTED_MODEL });
+        const reasons: (string | null)[] = [];
+        for (const state of ["failed", "failed", "failed", "failed", "ended"]) {
+          const sent = await ok<{ state: string; reason: string | null }>(client, "sessions.send", { session, text: "Hello" });
+          expect(sent.state, sent.reason ?? "").toBe(state);
+          reasons.push(sent.reason);
+        }
+        expect(reasons).toEqual([/needs payment.*limit: 0/, /needs payment.*Insufficient credits/, /did not accept.*\(the key\)/, /answered with nothing/].map((words) => expect.stringMatching(words) as unknown).concat(null));
+        const history = JSON.stringify(await ok(client, "sessions.history", { session }));
+        expect(history).not.toContain("scripted-stand-in");
+        // The refused turns counted nothing, so no "(0 in, 0 out)" is said of one.
+        expect(history).not.toMatch(/"tokens_in":0,"tokens_out":0/);
+      }, () => Promise.resolve({ ENGINE_PARAMETERS, hostEngine }), ["--models", models]), world.said.join("")).toBe(0);
+    } finally {
+      world.close();
+    }
+  }, GUARD);
 });

@@ -222,6 +222,31 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
     expect(told.join("") + JSON.stringify(requests)).not.toContain(SECRET);
   }, GUARD);
 
+  // proves items 5 and 6 on the real program: a turn that failed, or held nothing, says why in plain words, and the same
+  // conversation takes the next message; the tokens are the turn's final counts, and a conversation that goes on is not
+  // paid for twice
+  it("says why a turn failed, goes on after it, and counts what was used", async () => {
+    const turns: ModelTurn[] = [
+      { error: { status: 400, type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } },
+    ];
+    await besideByHand(turns, () => ({}), async ({ client, session }) => {
+      const send = (): Promise<{ state: string; reason: string | null }> => ok(client, "sessions.send", { session, text: "Hello" });
+      const bill = await send();
+      expect(bill).toMatchObject({ state: "failed", reason: expect.stringMatching(/needs payment.*redit balance is too low/) as unknown });
+      // Claude Code asks an empty answer again itself, so the model has nothing to say however often it is asked.
+      if (server !== null) server.otherwise = { text: "" };
+      expect(await send()).toMatchObject({ state: "failed", reason: expect.stringMatching(/answered with nothing/) as unknown });
+      server?.play([{ text: "Here again.", output_tokens: 50 }, { text: "And again.", output_tokens: 60 }]);
+      expect(await send()).toMatchObject({ state: "ended", reason: null });
+      expect(await send()).toMatchObject({ state: "ended", reason: null });
+      const { entries } = await ok<{ entries: { note: { event?: { type: string; tokens_out?: number; text?: string } } }[] }>(client, "sessions.history", { session });
+      const events = entries.flatMap(({ note }) => (note.event === undefined ? [] : [note.event]));
+      expect(events.filter(({ type }) => type === "usage").map(({ tokens_out: out }) => out).slice(-2)).toEqual([50, 60]);
+      expect(events.filter(({ type }) => type === "text").map(({ text }) => text)).toEqual(["Here again.", "And again."]);
+      expect(JSON.stringify(requests.at(-1)?.messages)).toContain("Here again.");
+    });
+  }, GUARD);
+
   // proves item 8 on the real program: a memory Claude Code keeps for this folder reaches one started by hand (so the
   // plant is real), and never a session of JUNO's, which is not told to keep one either
   it("reads and keeps no memory of Claude Code's own", async () => {

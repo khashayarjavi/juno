@@ -15,6 +15,7 @@ Checking with Acme AI...
 Acme AI accepted the key. It offers 60 model(s) JUNO can use:
   1. model-1
   2. model-2
+       needs payment: a free key cannot use it
   3. model-3
   4. model-4
   5. model-5
@@ -99,6 +100,7 @@ Checking with Acme AI...
 Acme AI offers 60 model(s) JUNO can use:
   1. model-1
   2. model-2 (in use)
+       needs payment: a free key cannot use it
   3. model-3
   4. model-4
   5. model-5

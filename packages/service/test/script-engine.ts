@@ -8,7 +8,8 @@ import { ENGINE_CONTRACT_VERSION, type ConformanceSubject, type ConformanceWorld
  * granted session, parks it otherwise, and denies a call the session does not have.
  *
  * In a service test the operator's input chooses the turn: `park` proposes a call on an ungranted session (it parks
- * until a resume brings a grant in); `hold` waits for the test's `release()` before it answers; `fail` throws; anything
+ * until a resume brings a grant in); `hold` waits for the test's `release()` before it answers; `fail` throws; `no answer`
+ * fails the turn alone; anything
  * else answers with text and ends.
  */
 
@@ -39,6 +40,11 @@ class ScriptSession implements EngineSession {
 
   send(input: string): Promise<EngineOutcome> {
     if (input === "fail") return Promise.reject(new Error("the scripted model failed"));
+    // `no answer`: the model's turn failed, and the conversation did not (contract 1.5, D-663).
+    if (input === "no answer") {
+      this.#emit({ type: "done", state: "failed", reason: "the model needs payment" });
+      return Promise.resolve({ session: this.id, state: "failed", reason: "the model needs payment", goes_on: true });
+    }
     // `need <capability> [<field>=<value>]`: the kernel parks a call for a permission the session lacks, naming what it
     // would need (as mode C's events do, D-522).
     const need = /^need (\S+)(?: ([a-z_]+)=(.+))?$/.exec(input);

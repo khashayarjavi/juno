@@ -70,7 +70,7 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.12.0";
+export const SERVICE_API_VERSION = "1.13.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */

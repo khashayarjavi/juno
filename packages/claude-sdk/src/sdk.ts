@@ -54,6 +54,8 @@ export type SdkOptions = {
   readonly strictMcpConfig: true;
   /** `McpStdioServerConfig` (0.3.346): JUNO's own tool server, when the session has one; never another. */
   readonly mcpServers: Readonly<Record<string, { readonly type: "stdio"; readonly command: string; readonly args: string[] }>>;
+  /** The stream's own events too: the only place a turn's final token count is (D-662). */
+  readonly includePartialMessages: true;
   readonly permissionMode: "default";
   readonly canUseTool: SdkCanUseTool;
   readonly hooks: { readonly PreToolUse: readonly SdkHookMatcher[]; readonly PostToolUse: readonly SdkHookMatcher[]; readonly PostToolUseFailure: readonly SdkHookMatcher[] };
@@ -78,8 +80,10 @@ export type SdkSpawnedProcess = AgentProcess;
 export type SdkContentBlock = { readonly type: "text"; readonly text: string } | { readonly type: "tool_use"; readonly id: string; readonly name: string; readonly input: unknown } | { readonly type: string };
 export type SdkUsage = { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number | null; readonly cache_creation_input_tokens?: number | null };
 export type SdkMessage =
-  | { readonly type: "assistant"; readonly session_id: string; readonly parent_tool_use_id: string | null; readonly message: { readonly id: string; readonly content: readonly SdkContentBlock[]; readonly usage: SdkUsage } }
-  | { readonly type: "result"; readonly subtype: string; readonly session_id: string; readonly is_error: boolean; readonly total_cost_usd?: number }
+  | { readonly type: "assistant"; readonly session_id: string; readonly parent_tool_use_id: string | null; /** `SDKAssistantMessageError`: the message is not the model's, but says why its turn failed. */ readonly error?: string; readonly message: { readonly id: string; readonly content: readonly SdkContentBlock[]; readonly usage: SdkUsage } }
+  /** `SDKPartialAssistantMessage`: one event of the model's stream; `message_delta` holds the turn's final counts. */
+  | { readonly type: "stream_event"; readonly session_id: string; readonly parent_tool_use_id: string | null; readonly event: { readonly type: string; readonly usage?: { readonly [field in keyof SdkUsage]?: number | null } } }
+  | { readonly type: "result"; readonly subtype: string; readonly session_id: string; readonly is_error: boolean; readonly total_cost_usd?: number; readonly result?: string; readonly api_error_status?: number | null }
   | { readonly type: string };
 
 /** `Query`: the conversation's messages, and its `interrupt()`. */

@@ -117,7 +117,7 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
 
   // proves item 1: the greeting names the version and every operation; another major is refused; so is an unknown op
   it("greets with its version and operations, and refuses another major version and an unknown operation", async () => {
-    expect(client?.api).toEqual({ version: "1.12.0", operations: SERVICE_OPERATIONS });
+    expect(client?.api).toEqual({ version: "1.13.0", operations: SERVICE_OPERATIONS });
     expect(SERVICE_OPERATIONS).toEqual(["agents.list", "engines.list", "extensions.back", "extensions.decide", "extensions.disable", "extensions.enable", "extensions.install", "extensions.list", "extensions.remove", "extensions.show", "grants.draft", "grants.held", "grants.levels", "grants.sign", "models.list", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.find", "projects.list", "projects.show", "providers.add", "providers.list", "providers.offer", "providers.remove", "providers.test", "queue.decide", "queue.list", "sessions.changes", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.switch", "sessions.undo", "sessions.unwatch", "sessions.watch", "skills.found", "skills.list", "tools.draft", "tools.draft_call", "tools.key", "tools.list", "tools.look"]);
     const other = await client?.request("projects.list", {}, 2);
     expect(other).toMatchObject({ ok: false, error: { code: "bad_request", message: expect.stringMatching(/speaks Service API 1/) } });
@@ -139,7 +139,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
 
   // proves item 1 (engines and models: list, with their parameters)
   it("lists the registered engines with their models and parameters", async () => {
-    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.4.0", models: ["script-model"], parameters: [] }]);
+    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.5.0", models: ["script-model"], parameters: [] }]);
   });
 
   // proves item 1 (parameters: the schema, the effective values) and architecture §5.2's descriptor fields
@@ -224,6 +224,20 @@ describe("Increment 1.2 item 1: sessions over the API", () => {
     expect(await ok("sessions.resume", { session: id })).toMatchObject({ state: "ready", runs: [`${id}-r1`, `${id}-r2`] });
     expect(await ok("sessions.send", { session: id, text: "hi" })).toMatchObject({ state: "ended" });
     expect((await refusal("sessions.resume", { session: id })).message).toMatch(/takes input/);
+  });
+
+  // proves Increment 2.9 item 5 (D-663): a turn the model gave no answer to is failed, says why, and the same run takes the
+  // next message; stopped by the service's end, it is interrupted as any live session is
+  it("goes on in the same run after a turn that failed", async () => {
+    const id = await session();
+    const failed = (await ok("sessions.send", { session: id, text: "no answer" })) as { runs: string[] };
+    expect(failed).toMatchObject({ state: "failed", reason: "the model needs payment", goes_on: true });
+    expect(await ok("sessions.send", { session: id, text: "hello" })).toMatchObject({ state: "ended", goes_on: false, runs: failed.runs });
+    await ok("sessions.send", { session: id, text: "no answer" });
+    await stopService();
+    engine = new ScriptEngine();
+    await start();
+    expect(await ok("sessions.show", { session: id })).toMatchObject({ state: "interrupted", goes_on: false });
   });
 
   // proves item 1: an engine that throws leaves the session failed, journalled, and resumable

@@ -155,6 +155,7 @@
     "keys_models": "{provider} offers {count} model(s) JUNO can use:",
     "keys_model": "  {number}. {model}",
     "keys_model_chosen": "  {number}. {model} (in use)",
+    "keys_model_paid": "       needs payment: a free key cannot use it",
     "keys_more": "  ... and {left} more: type {more} to see them.",
     "keys_pick_models": "Type the numbers of the models JUNO may use, with spaces between them (for example 1 4), or press Enter to go back.",
     "keys_nothing_saved": "Nothing was saved.",

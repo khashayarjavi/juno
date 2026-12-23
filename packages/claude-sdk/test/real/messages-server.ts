@@ -46,6 +46,8 @@ export class MessagesServer {
   onRequest: (request: ModelRequest) => void = () => undefined;
   /** Another conversation's turn (one a test started by hand), or null for the scripted conversation's own request. */
   aside: (request: ModelRequest) => ModelTurn | null = () => null;
+  /** The answer once the turns are used up. */
+  otherwise: ModelTurn = { text: "done" };
   /** The requests without tools, whole. */
   readonly others: ModelRequest[] = [];
   readonly #turns: ModelTurn[];
@@ -81,7 +83,7 @@ export class MessagesServer {
     // A call JUNO parked ends the conversation: a request Claude Code still sends as it is stopped takes no turn.
     const last = body.messages.at(-1);
     const parked = Array.isArray(last?.content) && (last.content as ModelBlock[]).some((block) => block.type === "tool_result" && /JUNO parked this|JUNO holds this|is parked, waiting/.test(textOf(block.content)));
-    const turn: ModelTurn = conversation && !parked ? (this.#turns.shift() ?? { text: "done" }) : { text: "done" };
+    const turn: ModelTurn = conversation && !parked ? (this.#turns.shift() ?? this.otherwise) : { text: "done" };
     const { held } = turn;
     if (held === undefined) this.#say(turn, body, response);
     else void held.then(() => this.#say(turn, body, response));

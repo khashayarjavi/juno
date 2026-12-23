@@ -119,6 +119,7 @@ const Words = z.strictObject({
   keys_models: z.string(),
   keys_model: z.string(),
   keys_model_chosen: z.string(),
+  keys_model_paid: z.string(),
   keys_more: z.string(),
   keys_pick_models: z.string(),
   keys_nothing_saved: z.string(),

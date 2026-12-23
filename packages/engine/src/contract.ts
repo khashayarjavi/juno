@@ -8,7 +8,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.4.0";
+export const ENGINE_CONTRACT_VERSION = "1.5.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -101,6 +101,11 @@ export type EngineOutcome = {
   readonly state: EngineState;
   /** Why it parked, ended, stopped, failed or was refused. */
   readonly reason: string | null;
+  /**
+   * Optional (contract 1.5, D-663): with `failed`, only this turn failed (the model gave no answer): the conversation is
+   * whole, and the session takes the operator's next input.
+   */
+  readonly goes_on?: true;
 };
 
 /** `events()`: what a session reports, in the order it happened. */

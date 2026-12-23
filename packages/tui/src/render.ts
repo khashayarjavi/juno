@@ -88,7 +88,7 @@ export class Painter {
       case "park":
         return [this.say("park", "parked", { reason: view.reason }), ...(view.target === null ? [] : [this.say("park", "parked_target", { field: view.target.field, value: view.target.value })])];
       case "outcome":
-        return [view.reason === null ? this.say("dim", "outcome", { state: this.stateWord(view.state) }) : this.say("dim", "outcome_reason", { state: this.stateWord(view.state), reason: view.reason })];
+        return [view.reason === null ? this.say("dim", "outcome", { state: this.stateWord(view.state) }) : this.say(Object.hasOwn(OUTCOME_ROLES, view.state) ? (OUTCOME_ROLES[view.state] ?? "dim") : "dim", "outcome_reason", { state: this.stateWord(view.state), reason: view.reason })];
       case "operator":
         return [this.say("dim", "operator_decision", { decision: this.decisionWord(view.decision) })];
       case "values":
@@ -117,6 +117,8 @@ export class Painter {
 
 /** Each undo outcome's colour and words (D-547); an outcome the app does not know is shown as a failure. */
 const UNDO_FAILED: readonly [Role, keyof TuiConfig["words"]] = ["error", "undo_failed"];
+/** The states whose reason he must not miss (D-663); every other end is quiet. */
+const OUTCOME_ROLES: Readonly<Record<string, Role>> = { failed: "error" };
 const UNDO_WORDS: Readonly<Record<string, readonly [Role, keyof TuiConfig["words"]]>> = { undone: ["heading", "undo_done"], refused: ["park", "undo_refused"], failed: UNDO_FAILED };
 /** Each reference document's outcome (Phase 2 Increment 2.6), in its colour and words. */
 const DOCUMENT_REFUSED: readonly [Role, keyof TuiConfig["words"]] = ["park", "document_no_room"];
