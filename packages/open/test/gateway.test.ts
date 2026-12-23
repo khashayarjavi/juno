@@ -84,6 +84,31 @@ describe("D-511: engine open's provider gateway", () => {
     expect(provider.seen).toEqual([]);
   });
 
+  // proves B-91 (D-695): a command that holds the token cannot have the key come back to it: in any place but the
+  // provider's own, the token is not the key, and a request that carries it only there never leaves
+  it("puts the key only where the provider takes it", async () => {
+    const provider = await upstream();
+    const settings = { baseURL: provider.url, apiKey: "{env:LIVE_KEY}", headers: { "X-Extra": "Bearer {env:EXTRA_KEY}" }, queryParams: { extra: "{env:QUERY_KEY}" } };
+    const routes = gatewayRoutes({ live: { settings } }, (name) => `${KEY}-${name}`);
+    const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
+    gateways.push(gateway);
+    const token = (name: string): string => routes.get("live")?.tokens.get(name) ?? "";
+    const ask = async (query: string, headers: Record<string, string>): Promise<number> => (await fetch(`${gateway.address}/live/models${query}`, { headers })).status;
+
+    // A provider may repeat its request's origin, its number or its address in the answer.
+    for (const header of ["origin", "x-request-id", "user-agent", "x-extra"]) expect(await ask("", { [header]: token("LIVE_KEY") }), header).toBe(403);
+    expect(await ask(`?q=${token("LIVE_KEY")}`, {})).toBe(403);
+    expect(await ask("", { authorization: `Bearer ${token("EXTRA_KEY")}` })).toBe(403);
+    expect(await ask(`?q=${token("QUERY_KEY")}`, {})).toBe(403);
+    expect(provider.seen).toEqual([]);
+
+    expect(await ask(`?a=%20b&q=${token("LIVE_KEY")}`, { authorization: `Bearer ${token("LIVE_KEY")}`, "x-extra": `Bearer ${token("EXTRA_KEY")}`, origin: token("LIVE_KEY") })).toBe(200);
+    expect(provider.seen[0]).toMatchObject({ url: `/v1/models?a=%20b&q=${token("LIVE_KEY")}`, headers: { authorization: `Bearer ${KEY}-LIVE_KEY`, "x-extra": `Bearer ${KEY}-EXTRA_KEY`, origin: token("LIVE_KEY") } });
+    expect(await ask(`?extra=${token("QUERY_KEY")}`, {})).toBe(200);
+    expect(provider.seen[1]?.url).toBe(`/v1/models?extra=${KEY}-QUERY_KEY`);
+    expect(await ask("", { "x-api-key": token("LIVE_KEY") })).toBe(200);
+  });
+
   // proves D-511 (fail closed): a provider that names a key and cannot be routed, or whose key is not set, is refused
   it("refuses a provider it cannot route, and a key that is not set", () => {
     expect(() => gatewayRoutes({ p: { settings: { apiKey: "{env:K}" } } }, () => KEY)).toThrow(GatewayError);

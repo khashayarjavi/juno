@@ -12,10 +12,15 @@ import { request as httpsRequest } from "node:https";
  */
 
 /**
- * One provider's way through the gateway: where its requests go, and each token with what gives the key it stands for now
- * (undefined: the operator removed it). A key he replaces in /keys serves the sessions that already run (D-595).
+ * What a token stands for: what gives its key now (undefined: the operator removed it), and the only headers (lower case)
+ * and query parameters it is put back in. A key he replaces in /keys serves the sessions that already run (D-595).
  */
-export type GatewayRoute = { readonly upstream: URL; readonly secrets: ReadonlyMap<string, () => string | undefined> };
+export type GatewaySecret = { readonly now: () => string | undefined; readonly headers: ReadonlySet<string>; readonly query: ReadonlySet<string> };
+/** One provider's way through the gateway: where its requests go, and each token with what it stands for. */
+export type GatewayRoute = { readonly upstream: URL; readonly secrets: ReadonlyMap<string, GatewaySecret> };
+
+/** The headers in which providers take a key given as a setting of its own, such as `apiKey`. */
+const CREDENTIAL_HEADERS = ["authorization", "x-api-key", "api-key", "x-goog-api-key"] as const;
 
 /** Request and answer headers that belong to one connection and are never passed on. */
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "host"]);
@@ -26,6 +31,30 @@ export class GatewayError extends Error {
 
 /** A `{env:NAME}` reference in a provider's settings: a key the operator keeps in JUNO's environment. */
 const REFERENCE = /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g;
+
+/** Whether a setting names the key `name`. */
+function namesKey(setting: unknown, name: string): boolean {
+  return (JSON.stringify(setting) ?? "").includes(`{env:${name}}`);
+}
+
+/** The members of a setting that is an object, by name; none for anything else. */
+function members(setting: unknown): readonly (readonly [string, unknown])[] {
+  return typeof setting === "object" && setting !== null && !Array.isArray(setting) ? Object.entries(setting) : [];
+}
+
+/**
+ * THE judgement of where a key goes (D-413; D-695): the header or the query parameter the provider's settings write it in
+ * (`headers`, `queryParams`), and for any other setting the headers providers take a key in. Nowhere else: a command that
+ * holds the token could put it in a header the provider repeats in its answer, and read the key there (B-91).
+ */
+function placesOf(settings: Readonly<Record<string, unknown>>, name: string): Pick<GatewaySecret, "headers" | "query"> {
+  const { headers, queryParams, ...others } = settings;
+  const written = members(headers).filter(([, value]) => namesKey(value, name)).map(([header]) => header.toLowerCase());
+  return {
+    headers: new Set([...written, ...(namesKey(others, name) ? CREDENTIAL_HEADERS : [])]),
+    query: new Set(members(queryParams).filter(([, value]) => namesKey(value, name)).map(([parameter]) => parameter)),
+  };
+}
 
 /** Every string in `value`, with `replace` applied (objects and arrays walked; nothing else changes). */
 function mapStrings(value: unknown, replace: (text: string) => string): unknown {
@@ -57,13 +86,13 @@ export function gatewayRoutes(providers: Readonly<Record<string, { readonly sett
     }
     if ((upstream.protocol !== "https:" && upstream.protocol !== "http:") || upstream.username !== "" || upstream.password !== "" || upstream.search !== "" || upstream.hash !== "") throw new GatewayError(`provider ${id}'s settings.baseURL must be a plain http or https address`);
     const tokens = new Map<string, string>();
-    const secrets = new Map<string, () => string | undefined>();
+    const secrets = new Map<string, GatewaySecret>();
     for (const name of names) {
       const value = keys(name);
       if (value === undefined || value === "") throw new GatewayError(`provider ${id}'s key ${name} is not set in JUNO's environment`);
       const token = `juno-gateway-${randomBytes(24).toString("hex")}`;
       tokens.set(name, token);
-      secrets.set(token, () => keys(name));
+      secrets.set(token, { now: () => keys(name), ...placesOf(settings, name) });
     }
     routes.set(id, { route: { upstream, secrets }, tokens });
   }
@@ -86,19 +115,6 @@ export function gatewayProviders<P extends { readonly settings?: Readonly<Record
     out[id] = { ...provider, settings: { ...settings, baseURL: `${address}/${id}` } };
   }
   return out;
-}
-
-/** Puts each token's key where the token is. */
-function reveal(text: string, secrets: ReadonlyMap<string, string>): string {
-  let out = text;
-  for (const [token, value] of secrets) out = out.split(token).join(value);
-  return out;
-}
-
-/** Whether `text` carries one of the route's tokens. */
-function carries(text: string, secrets: GatewayRoute["secrets"]): boolean {
-  for (const token of secrets.keys()) if (text.includes(token)) return true;
-  return false;
 }
 
 export class ProviderGateway {
@@ -137,31 +153,45 @@ function refuse(outgoing: ServerResponse, status: number, reason: string): void 
   outgoing.end(`${reason}\n`);
 }
 
-/** One request: `/<provider>/<rest>` goes to the provider's address plus `<rest>`, with its keys in place of its tokens. */
+/** One request: `/<provider>/<rest>` goes to the provider's address plus `<rest>`, with each key in its token's place, and only there. */
 function forward(routes: ReadonlyMap<string, GatewayRoute>, incoming: IncomingMessage, outgoing: ServerResponse): void {
   const target = new URL(incoming.url ?? "/", "http://gateway.invalid");
   const [, id = "", ...rest] = target.pathname.split("/");
   const route = routes.get(id);
   if (route === undefined) return refuse(outgoing, 404, "JUNO's gateway has no such provider");
-  const keys = new Map<string, string>();
-  for (const [token, now] of route.secrets) {
-    const value = now();
-    if (value === undefined || value === "") return refuse(outgoing, 403, "the operator removed this provider's key from JUNO");
-    keys.set(token, value);
+  const keys: (Pick<GatewaySecret, "headers" | "query"> & { readonly token: string; readonly key: string })[] = [];
+  for (const [token, { now, headers, query }] of route.secrets) {
+    const key = now();
+    if (key === undefined || key === "") return refuse(outgoing, 403, "the operator removed this provider's key from JUNO");
+    keys.push({ token, key, headers, query });
   }
+  let presented = false;
+  /** `text`, found in the header or query parameter `name`, with the key of each token that belongs there. */
+  const reveal = (text: string, kind: "headers" | "query", name: string): string => {
+    let out = text;
+    for (const secret of keys) {
+      if (!secret[kind].has(name) || !out.includes(secret.token)) continue;
+      presented = true;
+      out = out.split(secret.token).join(secret.key);
+    }
+    return out;
+  };
   const headers: OutgoingHttpHeaders = {};
-  let presented = carries(target.search, route.secrets);
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (value === undefined || HOP_BY_HOP.has(name.toLowerCase())) continue;
-    const values = Array.isArray(value) ? value : [value];
-    if (values.some((item) => carries(item, route.secrets))) presented = true;
-    headers[name] = Array.isArray(value) ? values.map((item) => reveal(item, keys)) : reveal(value, keys);
+    headers[name] = Array.isArray(value) ? value.map((item) => reveal(item, "headers", name)) : reveal(value, "headers", name);
   }
-  // Only OpenCode, holding this server's token, may use the operator's key.
-  if (!presented) return refuse(outgoing, 403, "JUNO's gateway takes only a request that carries its token");
+  // A query without a key's own parameter goes on exactly as it came.
+  const query = new URLSearchParams(target.search);
+  if (keys.some((secret) => [...secret.query].some((name) => query.has(name)))) {
+    const revealed = new URLSearchParams([...query].map(([name, value]): [string, string] => [name, reveal(value, "query", name)]));
+    target.search = revealed.toString();
+  }
+  // Only OpenCode, holding this server's token, may use the operator's key, and only where that provider takes it.
+  if (!presented) return refuse(outgoing, 403, "JUNO's gateway takes only a request that carries its token where the provider takes its key");
   const upstream = new URL(route.upstream.href);
   upstream.pathname = `${upstream.pathname.replace(/\/$/, "")}/${rest.join("/")}`;
-  upstream.search = reveal(target.search, keys);
+  upstream.search = target.search;
   const send = upstream.protocol === "https:" ? httpsRequest : httpRequest;
   const call = send(upstream, { method: incoming.method ?? "GET", headers }, (answer) => {
     const back: OutgoingHttpHeaders = {};
