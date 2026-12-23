@@ -55,7 +55,7 @@ const open = (): Promise<SessionLayer> =>
 const admit = (layer: SessionLayer, id: string): void => {
   layer.admit(id, LIMITS, { dataClass: { sensitivity: "internal", integrity: "operator" }, actor: "test", payload: { admitted_at: new Date().toISOString(), task: { grants: ["g"] } } });
 };
-const published = async (): Promise<string[]> => (await git(["--git-dir", remote, "ls-tree", "-r", "--name-only", "main"])).split("\n").filter((line) => /^[0-9a-f]{64}\//.test(line)).sort();
+const published = async (): Promise<string[]> => (await git(["--git-dir", remote, "ls-tree", "-r", "--name-only", "refs/heads/main"])).split("\n").filter((line) => /^[0-9a-f]{64}\//.test(line)).sort();
 const kept = (): string[] => anchorFiles(localAnchorsOf(config.anchorClone));
 
 describe("P3A-R7: anchors are kept on this machine, and copied in the background (D-699)", () => {
@@ -193,26 +193,66 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     await stopped(layer);
   }, 60_000);
 
-  // proves P3A-R7 with §3.4.1: nothing else a commit adds can keep JUNO from reading the anchors, and so hide that the
-  // journal was cut back: a name no file system takes, and a path too deep to write out
-  it("finds a journal that was removed, whatever else the repository holds", async () => {
+  /** One commit in the public repository that adds `text` (a link when `mode` is 120000) at each path, whatever a file system takes. */
+  const added = (mode: string, text: string, paths: readonly string[]): Promise<void> =>
+    pushed(async (other) => {
+      const file = join(dir, "text");
+      writeFileSync(file, text);
+      const blob = (await git(["-C", other, "hash-object", "-w", file])).trim();
+      for (let at = 0; at < paths.length; at += 2_000) await git(["-C", other, "update-index", "--add", ...paths.slice(at, at + 2_000).flatMap((path) => ["--cacheinfo", `${mode},${blob},${path}`])]);
+    }, false);
+  const record = "a".repeat(64);
+  const pushes: readonly { readonly what: string; readonly push: () => Promise<unknown>; readonly copied?: false }[] = [
+    { what: "names no file system takes", push: () => added("100644", "", ["n".repeat(300), `${"deep/".repeat(1000)}file`]) },
+    { what: "a branch that ends as the pinned branch does, and a tag of its name", push: async () => git(["-C", remote, "update-ref", "refs/heads/a/refs/heads/main", "main"]).then(() => git(["-C", remote, "tag", "main", "main"])) },
+    // Git itself refuses every push then: nothing more is copied, and what is there is still read.
+    { what: "a tag that git takes for the pinned branch", push: async () => git(["-C", remote, "update-ref", "refs/tags/refs/heads/main", "main"]), copied: false },
+    { what: "a link too long to make, at an anchor's path", push: () => added("120000", "x".repeat(5000), [`${record}/000000000001.json`]) },
+    { what: "a link to nothing, at an anchor's path", push: () => added("120000", "", [`${record}/000000000001.json`]) },
+    // Each line git lists is 250 characters and more: 80,000 of them are above the 16 MiB read of any one answer.
+    { what: "more files than JUNO reads the names of", push: () => added("100644", "", Array.from({ length: 80_000 }, (_, at) => `${"n".repeat(200)}${String(at)}`)) },
+    { what: "a file that has git ignore every anchor", push: () => added("100644", "*\n", [".gitignore"]) },
+  ];
+
+  // proves P3A-R7 with §3.4.1: whatever else is pushed to the repository, JUNO still reads its anchors there: a journal
+  // that was removed is found, and never passes as an outage; and beside a whole journal its anchors are still copied
+  it.each(pushes)("finds a journal that was removed, and copies beside a whole one, whatever was pushed: $what", async ({ push, copied }) => {
     const before = await open();
     admit(before, "session-1");
     expect(await before.anchorPending()).toEqual([]);
     await copies.next();
     expect(await before.close()).toEqual([]);
-    const blob = (await git(["--git-dir", remote, "hash-object", "-w", "/dev/null"])).trim();
-    const names = ["n".repeat(300), `${"deep/".repeat(1000)}file`];
-    await pushed(async (other) => {
-      for (const path of names) await git(["-C", other, "update-index", "--add", "--cacheinfo", `100644,${blob},${path}`]);
-    }, false);
-    expect((await git(["--git-dir", remote, "ls-tree", "-r", "--name-only", "main"])).split("\n")).toEqual(expect.arrayContaining(names));
+    await push();
+    const whole = await open();
+    admit(whole, "session-2");
+    expect(await whole.anchorPending()).toEqual([]);
+    await copies.next();
+    if (copied === undefined) {
+      expect(said).toEqual([]);
+      expect(await published()).toEqual(expect.arrayContaining(kept()));
+    }
+    expect(await whole.close()).toEqual([]);
+    said = [];
     rmSync(journal, { recursive: true, force: true });
     rmSync(config.anchorClone, { recursive: true, force: true });
     rmSync(localAnchorsOf(config.anchorClone), { recursive: true, force: true });
-    said = [];
     const layer = await open();
     admit(layer, "session-1");
+    await copies.next();
+    await stopped(layer);
+    // The slowest of these, 80,000 names, took 12 s on a 4-core Linux machine; the slowest supported machine is taken as
+    // 10 times slower, and the guard as twice that (D-471).
+  }, 240_000);
+
+  // proves P3A-R7 with §3.4.1: what git itself will not read out of the repository is no outage either
+  it("stops every session when git cannot read what the repository holds", async () => {
+    const layer = await open();
+    admit(layer, "session-1");
+    expect(await layer.anchorPending()).toEqual([]);
+    const blob = (await git(["--git-dir", remote, "hash-object", "-w", "/dev/null"])).trim();
+    writeFileSync(join(dir, "tree"), Buffer.concat([Buffer.from("100644 ..\0"), Buffer.from(blob, "hex")]));
+    const tree = (await git(["--git-dir", remote, "hash-object", "-w", "-t", "tree", "--literally", join(dir, "tree")])).trim();
+    await git(["--git-dir", remote, "update-ref", "refs/heads/main", (await git(["--git-dir", remote, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit-tree", "-m", "odd", tree])).trim()]);
     await copies.next();
     await stopped(layer);
   }, 60_000);

@@ -164,6 +164,8 @@ async function outbound(args: readonly string[], file = "docker", env?: Readonly
   try {
     return await executeOutbound({ file, args }, { ...(env === undefined ? {} : { env }), ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(cwd === undefined ? {} : { cwd }), ...(signal === undefined ? {} : { signal }) });
   } catch (error: unknown) {
+    // It did answer, with more than is ever read: nothing of it can be relied on.
+    if (error instanceof Error && "code" in error && error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new AnchorDisagreesError(`the anchor destination's answer to ${args.find((arg) => /^[a-z]+(-[a-z]+)*$/.test(arg)) ?? file} is longer than JUNO reads`);
     throw new AnchorSinkError(`the anchor destination could not be reached: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
@@ -211,6 +213,12 @@ function anchorValue(text: string): unknown {
  * repository holds, whatever its name or depth, can then never keep JUNO from reading the anchors.
  */
 const WRITTEN_OUT = `/${"[0-9a-f]".repeat(64)}/${"[0-9]".repeat(12)}.json\n!/*/*/*\n`;
+
+/** The anchors' paths, as git's own pattern for `git log`. */
+const ANCHOR_PATHS = `:(glob)${"[0-9a-f]".repeat(64)}/${"[0-9]".repeat(12)}.json`;
+
+/** What this machine's own disk or memory says when it fails, in the words of the C locale git runs in. */
+const THIS_MACHINE = /No space left on device|Disk quota exceeded|Read-only file system|Permission denied|Input\/output error|Cannot allocate memory|out of memory|Too many open files/i;
 
 const ANCHOR_FILE = /^[0-9a-f]{64}\/[0-9]{12}\.json$/;
 
@@ -367,7 +375,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
 
   async #try(repo: string, args: readonly string[]): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
     this.#unchanged(repo);
-    const result = await outbound(["-C", repo, "-c", "user.name=juno-runner", "-c", "user.email=juno-runner@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false", ...args], this.#git, this.#env, this.#timeoutMs, undefined, this.#ending.signal);
+    const result = await outbound(["-C", repo, "-c", "user.name=juno-runner", "-c", "user.email=juno-runner@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false", "-c", "core.symlinks=false", ...args], this.#git, this.#env, this.#timeoutMs, undefined, this.#ending.signal);
     // A git command ended by the time limit has no exit code: it is a failure, and says why.
     const stderr = result.exitCode === null ? `git did not finish within ${String(this.#timeoutMs / 1000)} s (the pinned anchor repository did not answer)` : result.stderr.toString("utf8");
     return { exitCode: result.exitCode, stdout: result.stdout.toString("utf8"), stderr };
@@ -379,6 +387,20 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     if (result.exitCode === null) throw new AnchorUnreachableError(`git ${args[0] ?? ""} failed: ${result.stderr.trim()}`);
     if (result.exitCode !== 0) throw new AnchorSinkError(`git ${args[0] ?? ""} failed: ${result.stderr.trim()}`);
     return result.stdout;
+  }
+
+  /**
+   * Reads what the repository answered, once it is on this machine (D-699). It cannot be an outage any more: when git
+   * cannot read it, and neither its time limit nor this machine's disk or memory is why, what the repository holds is at
+   * fault, and it vouches for no journal. A path git prints is left out before its words are looked at.
+   */
+  async #answered(repo: string, args: readonly string[]): Promise<string> {
+    const result = await this.#try(repo, args);
+    if (result.exitCode === 0) return result.stdout;
+    const why = `git ${args[0] ?? ""} failed: ${result.stderr.trim()}`;
+    if (result.exitCode === null) throw new AnchorUnreachableError(why);
+    if (!result.stderr.includes("invalid path") && THIS_MACHINE.test(result.stderr.replace(/'[^']*'/g, ""))) throw new AnchorSinkError(why);
+    throw new AnchorDisagreesError(`what the anchor repository holds cannot be read: ${why}`);
   }
 
   #run(args: readonly string[]): Promise<string> {
@@ -401,11 +423,12 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
       const why = result.exitCode === null ? `git did not finish within ${String(this.#timeoutMs / 1000)} s` : result.stderr.toString("utf8").trim();
       throw new AnchorUnreachableError(`the pinned anchor repository could not be reached: ${why}`);
     }
-    const lines = result.stdout.toString("utf8").split("\n").filter((line) => line !== "");
-    if (lines.length === 0) return null;
-    const match = /^([0-9a-f]{40}|[0-9a-f]{64})\t(.+)$/.exec(lines[0] ?? "");
-    if (lines.length !== 1 || match === null || match[2] !== ref) throw new AnchorSinkError("the pinned anchor repository's answer was not one line naming the pinned branch");
-    return match[1] ?? null;
+    // `ls-remote` also names every other ref that ends the same way (`refs/heads/a/refs/heads/main`): those are not it.
+    for (const line of result.stdout.toString("utf8").split("\n")) {
+      const match = /^([0-9a-f]{40}|[0-9a-f]{64})\t(.+)$/.exec(line);
+      if (match !== null && match[2] === ref) return match[1] ?? null;
+    }
+    return null;
   }
 
   /** Makes a new, empty repository and keeps what its configuration is, which must be git's own housekeeping only. */
@@ -450,14 +473,11 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
           if (error instanceof AnchorSinkError && !(error instanceof AnchorReadBackError) && !(error instanceof AnchorUnreachableError)) throw new AnchorUnreachableError(error.message, { cause: error });
           throw error;
         }
-        const fetched = (await this.#in(fresh, ["rev-parse", "--verify", "refs/juno/remote^{commit}"])).trim();
+        const fetched = (await this.#answered(fresh, ["rev-parse", "--verify", "refs/juno/remote^{commit}"])).trim();
         // The branch may have moved between the two (another service anchoring): then what was fetched is what counts,
         // and it is confirmed against the pinned repository once more below.
         remote = fetched;
-        const written = await this.#try(fresh, ["reset", "--hard", "--quiet", remote]);
-        // The repository answered with what git itself refuses as a path: no repository JUNO's anchors are in.
-        if (written.exitCode !== 0 && written.stderr.includes("invalid path")) throw new AnchorDisagreesError(`what the anchor repository holds cannot be read: ${written.stderr.trim()}`);
-        if (written.exitCode !== 0) throw new AnchorSinkError(`git reset failed: ${written.stderr.trim()}`);
+        await this.#answered(fresh, ["reset", "--hard", "--quiet", remote]);
       }
       // 2. The clone the host holds, compared with it.
       const replayed = await this.#compareCache(fresh, remote);
@@ -559,7 +579,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
       if ((await this.#pinnedHead()) === null) return;
       this.#born = true;
     }
-    await this.#run(["pull", "--rebase", "--quiet", "--no-tags", "--", this.#pin.url, this.#pin.branch]);
+    await this.#run(["pull", "--rebase", "--quiet", "--no-tags", "--", this.#pin.url, `refs/heads/${this.#pin.branch}`]);
   }
 
   async append(anchor: Anchor): Promise<void> {
@@ -604,13 +624,13 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
       if (there === undefined) writeExclusive(path, text, 0o644);
       else if (!there.isFile() || readFileSync(path, "utf8") !== text) throw new AnchorDisagreesError(`the pinned repository holds another anchor at ${relative} than this machine (§3.4.1)`);
     }
-    for (let at = 0; at < files.length; at += PATHS_AT_ONCE) await this.#run(["add", "--", ...files.slice(at, at + PATHS_AT_ONCE).map(({ relative }) => relative)]);
+    for (let at = 0; at < files.length; at += PATHS_AT_ONCE) await this.#run(["add", "--force", "--", ...files.slice(at, at + PATHS_AT_ONCE).map(({ relative }) => relative)]);
     if ((await this.#try(this.#clone, ["diff", "--cached", "--quiet"])).exitCode !== 0) await this.#run(["commit", "--quiet", "-m", files.length === 1 ? `anchor ${files[0]?.relative ?? ""}` : `${String(files.length)} anchors`]);
     await this.#push();
     // D-211 item 1: each anchor is read back from the pinned repository; until it is, it is not off the host.
     const head = await this.#confirmed();
     const held = new Map<string, string>();
-    if (head !== null) for (const line of (await this.#in(this.#clone, ["ls-tree", "-r", "--full-tree", head])).split("\n")) {
+    if (head !== null) for (const line of await this.#listed(head, files.map(({ relative }) => relative))) {
       const match = /^100644 blob ([0-9a-f]+)\t(.+)$/.exec(line);
       if (match !== null) held.set(match[2] ?? "", match[1] ?? "");
     }
@@ -665,13 +685,19 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
   async #current(): Promise<string | null> {
     const first = this.#started === null;
     await this.#start();
-    // D-198: an anchor committed in the clone but never pushed is not off the host. Push first, so what is listed is
-    // what the destination holds; a push that fails fails the listing.
-    await this.#sync();
-    await this.#push();
+    // D-198: an anchor committed in the clone but never pushed is not off the host. The read-back pushes it first, so
+    // what is listed is what the destination holds; a push that fails fails the listing. With nothing to push there is
+    // no push, so one that the repository refuses cannot keep its anchors from being read.
     const head = await this.#confirmed();
     if (!first) await this.#appendOnly(false);
     return head;
+  }
+
+  /** What the commit `head` records under `paths` (anchors, or the folders of tasks), and nothing else it holds. */
+  async #listed(head: string, paths: readonly string[]): Promise<string[]> {
+    const lines: string[] = [];
+    for (let at = 0; at < paths.length; at += PATHS_AT_ONCE) lines.push(...(await this.#answered(this.#clone, ["ls-tree", "-r", "--full-tree", head, "--", ...paths.slice(at, at + PATHS_AT_ONCE)])).split("\n"));
+    return lines;
   }
 
   /**
@@ -682,9 +708,8 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
   async #read(head: string | null, tasks: readonly string[]): Promise<Map<string, unknown[]>> {
     const listed = new Map<string, unknown[]>(tasks.map((task) => [TaskDigest.parse(task), []]));
     if (head === null) return listed;
-    const tree = await this.#in(this.#clone, ["ls-tree", "-r", "--full-tree", head]);
     const files: { readonly task: string; readonly path: string; readonly id: string }[] = [];
-    for (const line of tree.split("\n")) {
+    for (const line of await this.#listed(head, [...listed.keys()])) {
       const match = /^100644 blob ([0-9a-f]{40}|[0-9a-f]{64})\t([0-9a-f]{64})\/([0-9]{12}\.json)$/.exec(line);
       if (match === null || !listed.has(match[2] ?? "")) continue;
       files.push({ task: match[2] ?? "", path: `${match[2] ?? ""}/${match[3] ?? ""}`, id: match[1] ?? "" });
@@ -730,10 +755,9 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
    */
   async #appendOnly(fresh: boolean): Promise<void> {
     if ((await this.#try(this.#clone, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).exitCode !== 0) return;
-    const result = await this.#try(this.#clone, ["log", "-m", "--no-renames", "--diff-filter=DMT", "--format=", "--name-only"]);
-    if (result.exitCode === null) throw new AnchorUnreachableError(`the anchor repository's history could not be read: ${result.stderr.trim()}`);
-    if (result.exitCode !== 0) throw new (fresh ? AnchorDisagreesError : AnchorSinkError)(`the anchor repository's history could not be read: ${result.stderr.trim()}`);
-    const touched = [...new Set(result.stdout.split("\n").map((line) => line.trim()).filter((line) => ANCHOR_FILE.test(line)))];
+    const log = ["log", "-m", "--no-renames", "--diff-filter=DMT", "--format=", "--name-only", "--", ANCHOR_PATHS];
+    const history = await (fresh ? this.#answered(this.#clone, log) : this.#run(log));
+    const touched = [...new Set(history.split("\n").map((line) => line.trim()).filter((line) => ANCHOR_FILE.test(line)))];
     if (touched.length > 0) {
       throw new AnchorDisagreesError(`the anchor repository's history removes or changes ${String(touched.length)} anchor file(s) (${touched[0] ?? ""}); anchors are only ever added, so this repository can no longer vouch for the journal (§3.4.1, D-204)`);
     }
