@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
-      - run: echo "TEMP=$(cygpath -wl "$TEMP")" >> "$GITHUB_ENV"; echo "TMP=$(cygpath -wl "$TMP")" >> "$GITHUB_ENV"
+      - run: mkdir -p /d/t; echo 'TEMP=D:\t' >> "$GITHUB_ENV"; echo 'TMP=D:\t' >> "$GITHUB_ENV"
         if: runner.os == 'Windows'
       - name: suites
         timeout-minutes: 45
