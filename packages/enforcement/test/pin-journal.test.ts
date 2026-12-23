@@ -1,4 +1,4 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, HELD_FOLDERS_MOVE } from "../../../test/support/programs.js";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ describe("D-206 item 2 (D-209): a journal reached through a symbolic link is not
   for (const depth of ["directly inside", "two levels below"] as const) {
     // proves D-206 item 2 with §3.4.1: the swap below makes the journal resolve elsewhere; the service refuses to start
     // and opens nothing, where before this fix it started as new (no admission remembered, the grant counted from zero)
-    it(`refuses to start when a folder the journal lies ${depth} is replaced by a symbolic link`, async () => {
+    it.runIf(HELD_FOLDERS_MOVE)(`refuses to start when a folder the journal lies ${depth} is replaced by a symbolic link`, async () => {
       const dir = mkdtempSync(join(tmpdir(), "juno-pin-journal-"));
       try {
         const remote = join(dir, "pinned.git");
@@ -88,7 +88,7 @@ describe("D-206 item 2 (D-209): a journal reached through a symbolic link is not
       // The pin names the journal through the link, and the resolved path too: neither makes a linked path acceptable.
       writeFileSync(pin, JSON.stringify({ url: join(dir, "pinned.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: GIT, journals: [{ path: journal, recovery_epoch: "2020-01-01T00:00:00Z" }, { path: join(dir, "real", "a", "b", "journal"), recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
       const checked = startupCheck({ service: "hook", journal, workspaces: [join(dir, "work")], state: [{ what: "the anchor pin", path: pin, kind: "pin" }], anchor: null }, ordinaryHost());
-      expect(checked.ok ? "" : checked.refusals.join("\n")).toMatch(/resolves to .*real\/a\/b\/journal: a folder on its path is a symbolic link/);
+      expect(checked.ok ? "" : checked.refusals.join("\n")).toMatch(/resolves to .*real[\\/]a[\\/]b[\\/]journal: a folder on its path is a symbolic link/);
       // Positive control: the real path is accepted.
       expect(startupCheck({ service: "hook", journal: join(dir, "real", "a", "b", "journal"), workspaces: [join(dir, "work")], state: [{ what: "the anchor pin", path: pin, kind: "pin" }], anchor: null }, ordinaryHost())).toMatchObject({ ok: true });
     } finally {

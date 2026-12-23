@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -175,7 +176,7 @@ describe("the journal key (§3.4.1 V6-4, D-122)", () => {
 /** The anchors as a clone of `juno-anchors` holds them: a git repository with one commit adding every anchor file (D-217). */
 async function commitAnchors(dir: string): Promise<void> {
   const git = async (args: readonly string[]): Promise<void> => {
-    const result = await executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-C", dir, ...args] });
+    const result = await executeOutbound({ file: GIT, args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-C", dir, ...args] });
     if (result.exitCode !== 0) throw new Error(result.stderr.toString("utf8"));
   };
   await git(["init", "--quiet"]);
@@ -331,7 +332,7 @@ describe("juno journal check (§3.4.1, D-122)", () => {
       return { root, anchor, last, keyFile };
     };
     const git = async (dir: string, args: readonly string[]): Promise<void> => {
-      const result = await executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-C", dir, ...args] });
+      const result = await executeOutbound({ file: GIT, args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-C", dir, ...args] });
       if (result.exitCode !== 0) throw new Error(result.stderr.toString("utf8"));
     };
     const check = async (journal: string, anchors: string, keyFile: string, extra: readonly string[] = []): Promise<{ code: number; result: Record<string, unknown> }> => {
@@ -354,7 +355,7 @@ describe("juno journal check (§3.4.1, D-122)", () => {
     await git(remote, ["add", "-A"]);
     await git(remote, ["commit", "--quiet", "-m", "an ordinary commit"]);
     const clone = join(h.dir, "admin-clone");
-    const cloned = await executeOutbound({ file: "/usr/bin/git", args: ["clone", "--quiet", remote, clone] });
+    const cloned = await executeOutbound({ file: GIT, args: ["clone", "--quiet", remote, clone] });
     expect(cloned.exitCode).toBe(0);
     // The files alone agree with the forgery: this is what the history check closes.
     expect(await check(forged.root, clone, forged.keyFile, ["--no-history"])).toMatchObject({ code: 0, result: { ok: true, history: "not_checked" } });
@@ -366,7 +367,7 @@ describe("juno journal check (§3.4.1, D-122)", () => {
     // And the swapped key alone, against the honest history, fails: residual 37 holds once the history is checked.
     const honestClone = join(h.dir, "honest-clone");
     await git(remote, ["reset", "--quiet", "--hard", "HEAD~1"]);
-    expect((await executeOutbound({ file: "/usr/bin/git", args: ["clone", "--quiet", remote, honestClone] })).exitCode).toBe(0);
+    expect((await executeOutbound({ file: GIT, args: ["clone", "--quiet", remote, honestClone] })).exitCode).toBe(0);
     expect((await check(honest.root, honestClone, forged.keyFile)).code).toBe(1);
   });
 
@@ -380,7 +381,7 @@ describe("juno journal check (§3.4.1, D-122)", () => {
     const keyFile = join(h.dir, "key.pub.pem");
     writeFileSync(keyFile, pem);
     const git = async (dir: string, args: readonly string[]): Promise<string> => {
-      const result = await executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", "-C", dir, ...args] });
+      const result = await executeOutbound({ file: GIT, args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", "-C", dir, ...args] });
       if (result.exitCode !== 0) throw new Error(result.stderr.toString("utf8"));
       return result.stdout.toString("utf8");
     };
