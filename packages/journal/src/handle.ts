@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { platform } from "../../platform/src/index.js";
 import { fstatSync, mkdirSync, readdirSync, lstatSync } from "node:fs";
-import { HostPath, WORK_NAMESPACE, parseAtBoundary, hostPathsOverlap } from "../../contracts/src/index.js";
+import { HostPath, parseAtBoundary, inWorkNamespace } from "../../contracts/src/index.js";
 import { JournalLocationError } from "./layout.js";
 
 /**
@@ -56,7 +56,7 @@ function openFolder(target: string, shown: string): number {
  */
 export function openJournalFolder(path: unknown, owner: number): JournalHandle {
   const checked = parseAtBoundary("journal root", HostPath, path);
-  if (hostPathsOverlap(checked, WORK_NAMESPACE)) throw new JournalLocationError(checked);
+  if (inWorkNamespace(checked)) throw new JournalLocationError(checked);
   const { files } = platform();
   const names = files.names(checked);
   if (names.some((name) => name === "." || name === "..")) throw new JournalHandleError(`the journal path ${checked} is not a plain path`);

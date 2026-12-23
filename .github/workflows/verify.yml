@@ -387,4 +387,4 @@ jobs:
       - name: The core's suites
         env:
           PART: ${{ matrix.part }}
-        run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui --shard="$PART" --reporter=verbose
+        run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated/test/names.test.ts --shard="$PART" --reporter=verbose

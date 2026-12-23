@@ -1808,4 +1808,4 @@ export class GovernedSession {
   }
 }
 
-const realOrGiven = (path: string): string => hostPathResolved(path, realpathSync);
+const realOrGiven = (path: string): string => hostPathResolved(path, realpathSync.native);
