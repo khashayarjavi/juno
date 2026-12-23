@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm]
-        part: [platform contracts config journal enforcement, mediated, service router registry extensions tui]
+        os: [windows-11-arm, macos-latest]
+        part: [platform contracts config journal enforcement, mediated, service router registry extensions tui, runner engine claude-sdk open]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -45,6 +45,7 @@ jobs:
             const name = f.name.replace(/\\/g, "/").replace(/.*\/juno\/juno\//, "");
             const first = (f.message || bad[0]?.failureMessages?.[0] || "").split("\n")[0].slice(0, 240);
             if (f.status !== "passed") console.log("FILE", name, "ok", ok, "bad", bad.length, "|", first);
+            for (const t of f.assertionResults.filter((t) => t.duration > 2500)) console.log("SLOW", Math.round(t.duration), name, t.title.slice(0, 90));
             for (const t of bad.slice(0, 4)) console.log("TEST", t.title.slice(0, 100), "|", (t.failureMessages[0] || "").replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => !l.includes("node_modules")).slice(0, 14).join(" / ").slice(0, 900));
             for (const t of bad) { const m = (t.failureMessages[0] || "").split("\n")[0].slice(0, 90); why.set(m, (why.get(m) || 0) + 1); }
           }
