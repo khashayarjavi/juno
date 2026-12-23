@@ -104,7 +104,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), settings: (_engine, run) => runRequest(run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
     },
   };
 }

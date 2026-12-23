@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { platform } from "../../platform/src/index.js";
+import { type ProtectionLevel, platform } from "../../platform/src/index.js";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -259,6 +259,8 @@ export function sessionAccess(project: ProjectView): { readonly grants: readonly
 
 /** The values of the service's parameters a run's request is built from (D-550). */
 export type RunValues = { readonly minutes: number; readonly toolCalls: number; readonly internet: Sensitivity };
+/** The kernel's own names of commands it lets run with any words: none where nothing outside JUNO holds a command (architecture §5.6, Basic). */
+const namesAt = (level: ProtectionLevel, names: ProjectAccess["names"]): ProjectAccess["names"] => (level === "basic" ? [] : names);
 
 /**
  * THE request one engine run of a session brings to the kernel (D-413; Phase 1 Increment 1.8, D-550; closes B-122 and
@@ -267,9 +269,10 @@ export type RunValues = { readonly minutes: number; readonly toolCalls: number; 
  * counted at the highest class the grant lets it read (`sessionSensitivity`), as the router judged the model against
  * (D-540), and what it reads from the public internet at the class the operator set
  * (`service.run.internet_sensitivity`). It lasts `service.run.minutes` and makes at most `service.run.tool_calls` calls.
- * A project with no grant brings none, so every call parks.
+ * A project with no grant brings none, so every call parks. At protection level Basic only the commands the grant names
+ * exactly run (D-689); every other parks.
  */
-export function runRequest(project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, workspace: string, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
+export function runRequest(level: ProtectionLevel, project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, workspace: string, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
   const access = sessionAccess(project);
   const sensitivity = sessionSensitivity(project);
   const work = workPathOf(workspace, project.path);
@@ -288,7 +291,7 @@ export function runRequest(project: ProjectView, session: Pick<SessionView, "att
         ...(work === null ? [] : [{ id: "project", selector: { kind: "path", prefix: work }, data_class: { sensitivity, integrity: "untrusted" } }]),
         { id: "internet", selector: { kind: "internet" }, data_class: { sensitivity: values.internet, integrity: "untrusted" } },
       ],
-      name_map: [...access.name_map],
+      name_map: [...namesAt(level, access.name_map)],
       fixed_programs: [...access.fixed_programs],
       reversible_workspaces: [...access.reversible_workspaces],
       // Increment 1.10 (D-558): the project's files are kept as each is first changed, its ignored paths never.

@@ -74,6 +74,8 @@ export type ManagerOptions = {
   /** The service's registry, and the configuration below the project layer (the operator's files and options). */
   readonly registry: ParameterRegistry;
   readonly base: () => readonly LayerInput[];
+  /** How strongly this machine holds an AI's program, as found at this start (Phase 3A Increment 3A.4); without it, what the platform gives before it is asked to try. */
+  readonly protection?: Protection;
   /** A new session's id; random unless a test gives its own. */
   readonly newId?: () => string;
   /**
@@ -343,6 +345,16 @@ export class SessionManager {
     return this.#options.clock?.() ?? new Date();
   }
 
+  /** How strongly this machine holds an AI's program now. */
+  get protection(): Protection {
+    return this.#options.protection ?? { ...platform().confinement, why: null };
+  }
+
+  /** The level in force for a project, in plain words, and why none of its sessions may run at it, if so (architecture §5.6). */
+  protectionOf(id: string): Pick<Protection, "level"> & { readonly says: readonly string[]; readonly refusal: string | null } {
+    return { level: this.protection.level, says: protectionWords(this.protection), refusal: protectionRefusal(this.project(id), true, this.protection) };
+  }
+
   /** How the operator approves now, and how this project's grant was approved, in plain words (D-586); null when unknown. */
   approval(id: string): { readonly now: string | null; readonly grant: string | null } {
     const words = (method: ApprovalMethod | null): string | null => (method === null ? null : approvalWords(method));
@@ -389,7 +401,7 @@ export class SessionManager {
     // D-568: a draft waits `project.draft.minutes` for its signature, then a signature for it is refused.
     const expiresAt = new Date(this.#now().getTime() + this.#parameters().read(PROJECT_DRAFT_MINUTES) * 60_000);
     this.#drafts.set(target.id, { id, project: target, isNew, grant, access, expiresAt });
-    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
+    return { draft: id, project: target, trust: level.name, grant, says: [...grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), ...protectionWords(this.protection)], signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
   }
 
   /**
@@ -410,7 +422,7 @@ export class SessionManager {
     const grant = this.#signed(draft.grant, signature);
     if (draft.isNew) this.#writeIndex({ type: "service_project", id: this.#newProjectId(draft.project.name), name: draft.project.name, path: draft.project.path });
     const previous = this.project(draft.project.id).grant;
-    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? "") });
+    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? ""), protection: this.protection.level });
     this.#drafts.delete(draft.project.id);
     trust.grants.add(grant);
     if (previous !== null && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());
@@ -774,6 +786,8 @@ export class SessionManager {
     const agent = works === null ? null : asSessionAgent(works);
     if (asked.engine === "" || asked.model === "") throw new ServiceError("refused", `no engine and model were named, and project ${project.id} has no default (set ${ROUTER_DEFAULT_ENGINE.id} and ${ROUTER_DEFAULT_MODEL.id})`);
     const attended = request.attended ?? true;
+    const unheld = protectionRefusal(project, attended, this.protection);
+    if (unheld !== null) throw new ServiceError("refused", unheld);
     const packaged = this.#packaged(project, profile);
     const parameters = this.#resolution(this.#inputs({ project, session: { values: {}, profile, packaged, agent } }));
     const decided = route(asked, this.#routing(project, attended, parameters));
@@ -808,9 +822,10 @@ export class SessionManager {
     const project = this.project(request.project);
     const { asked, profile } = this.#startsOn(project, request);
     if (asked.engine === "" || asked.model === "") return { engine: null, model: null, profile, refusal: "no model is set" };
+    const unheld = protectionRefusal(project, true, this.protection);
     const decided = route(asked, this.#routing(project, true, this.#resolution(this.#inputs({ project }))));
     const { engine, model } = decided.chosen ?? asked;
-    return { engine, model, profile, refusal: decided.chosen === null ? routeRefusalText(decided) : null };
+    return { engine, model, profile, refusal: unheld ?? (decided.chosen === null ? routeRefusalText(decided) : null) };
   }
 
   /** Journals a new session: named in the index, created on its route's model, and its route. */
@@ -952,6 +967,8 @@ export class SessionManager {
     try {
       if (engine === undefined) throw new Error(`the engine ${view.engine} is no longer registered`);
       const project = this.project(view.project);
+      const unheld = protectionRefusal(project, view.attended, this.protection);
+      if (unheld !== null) throw new Error(unheld);
       // Contract 1.2 (D-541): the run reads the session's own effective parameters (its project's and its own layers).
       const parameters = this.#resolution(this.#inputs({ project, session: view }));
       // D-539: a new run is judged again (a project's grant, the catalogue or the operator's parameters may have changed
@@ -960,7 +977,7 @@ export class SessionManager {
       if (refusal !== null) throw new Error(`the router refuses ${keyOf({ engine: view.engine, model: view.model })} now: ${refusal}`);
       const offered = engine.describe().tools === true ? this.#toolsFor(project, view.agent) : [];
       const sensitivity = this.#toolSensitivity();
-      const settings = this.#options.settings(view.engine, { id: run, project, session: view, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
+      const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
       this.#plugins?.open(run, { project: project.id, given: this.#workOf(id), write: (note) => this.#write(id, note) });
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
       const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
