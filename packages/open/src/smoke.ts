@@ -1,8 +1,8 @@
-import { chmodSync, closeSync, constants, openSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentLauncher, ScriptedTurn } from "../../engine/src/index.js";
 import type { SealedLauncher } from "../../enforcement/src/index.js";
-import { ConformanceKernel, type ScratchLayers } from "../../mediated/src/index.js";
+import { ConformanceKernel, type ScratchLayers, ownText } from "../../mediated/src/index.js";
 import { SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openParameters } from "./conformance.js";
 import { OpenEngine } from "./engine.js";
 import { OpenHostSettings } from "./host.js";
@@ -18,25 +18,6 @@ import { ScriptedModel } from "./scripted-model.js";
  * checkpointed in the sealed container; in CI, the scripted OpenCode. It replaces the full suite as the install's gate;
  * the full suite stays in CI.
  */
-
-/**
- * The smoke project's file as the check reads it back (review round 1 of PR #116): never through a link, since the
- * project is open to the agent account, which could put a link to a file of the service's in its place; and never
- * printed, only compared. A file that is not there, or is a link, reads as null.
- */
-function ownText(path: string): string | null {
-  let fd: number;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  } catch {
-    return null;
-  }
-  try {
-    return readFileSync(fd, "utf8");
-  } finally {
-    closeSync(fd);
-  }
-}
 
 /** What the smoke check found: each step, whether it held, and in plain words what was seen. */
 export type SmokeStep = { readonly step: "read" | "edit" | "deny" | "park" | "undo"; readonly ok: boolean; readonly detail: string };

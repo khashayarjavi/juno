@@ -247,6 +247,26 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
     });
   }, GUARD);
 
+  // proves item 3 on the real programs, beside the guest hook, where every call was denied on 2026-12-23 (D-667): the one
+  // real task JUNO Setup and `juno doctor` ask for passes, and a model that only answers does not pass it
+  it("does the real task JUNO Setup ends with", async () => {
+    const place = (request: ModelRequest): string => /^\s*-?\s*Primary working directory: (.+)$/m.exec(textOf(request.system))?.[1] ?? "";
+    await besideByHand([], () => ({}), async ({ client }) => {
+      let asked = 0;
+      if (server !== null)
+        server.aside = (request) => {
+          asked += 1;
+          const file_path = join(place(request), "notes.txt");
+          if (asked === 1) return { call: { name: "Read", input: { file_path } } };
+          return asked === 2 ? { call: { name: "Edit", input: { file_path, old_string: "red", new_string: "blue" } } } : { text: "done" };
+        };
+      const task = { engine: claude.name, seconds: 120 };
+      expect(await ok(client, "engines.check", task)).toEqual({ set_up: true, ok: true, model: claude.model, steps: { read: true, edit: true, undo: true }, says: "claude did a real task: it read a file, edited it and undid the edit" });
+      if (server !== null) server.aside = () => ({ text: "Done, I read and edited it." });
+      expect(await ok(client, "engines.check", task)).toMatchObject({ set_up: true, ok: false, says: expect.stringContaining("did not read the file") as unknown });
+    });
+  }, GUARD);
+
   // proves item 8 on the real program: a memory Claude Code keeps for this folder reaches one started by hand (so the
   // plant is real), and never a session of JUNO's, which is not told to keep one either
   it("reads and keeps no memory of Claude Code's own", async () => {

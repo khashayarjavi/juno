@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { defineParameter } from "../../config/src/index.js";
 import { type AgentLauncher, type LauncherConfig, accountHome } from "../../engine/src/index.js";
 import { JOURNAL_KEY_PUBLIC_FILE, commandText, launcherServiceCommand, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
-import { approvalWords } from "../../service/src/index.js";
+import { type TaskReport, approvalWords } from "../../service/src/index.js";
 import type { ApprovalState } from "./approval-cli.js";
 import type { EnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
@@ -13,7 +13,9 @@ import type { KeepUpRecord } from "./up.js";
  * run by the operator in the JUNO command prompt (juno-prompt.cmd, as the service's account). Each check prints OK, or the exact problem and
  * the one command that fixes it, in plain words. It changes nothing: it reads, asks the running service, and starts
  * two programs as the agent account through the launcher (OpenCode's `--version`, Claude Code's `auth status`), as the
- * engines do.
+ * engines do. A sign-in or a key alone proves nothing (Phase 2 Increment 2.9 item 3; D-667), so checks 6 and 7 are OK
+ * only when the engine then did one real task in the running service, with his own model: a file read, edited, and the
+ * edit undone, in a scratch folder. `--problems`, which the JUNO shortcut runs at each start, leaves the real tasks out.
  *
  * The checks, in order: (1) the accounts and their isolation; (2) the service; (3) OpenCode's pinned version, through
  * the agent launcher; (4) the sealed container; (5) the Claude Agent SDK's path; (6) Claude Code's sign-in as the agent
@@ -50,7 +52,20 @@ export const DOCTOR_ANCHOR_WAIT_INTERVALS = defineParameter({
   owner: "runner",
   doc: "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring.",
 });
-export const DOCTOR_PARAMETERS = Object.freeze([DOCTOR_CHECK_SECONDS, DOCTOR_ANCHOR_WAIT_INTERVALS]);
+/** Phase 2 Increment 2.9 item 3 (D-667): how long an engine's one real task may take. */
+export const DOCTOR_TASK_SECONDS = defineParameter({
+  id: "doctor.task_seconds",
+  type: "integer",
+  range: { min: 30, max: 3_600 },
+  default: 300,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "runner",
+  doc: "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish.",
+});
+export const DOCTOR_PARAMETERS = Object.freeze([DOCTOR_CHECK_SECONDS, DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_TASK_SECONDS]);
 
 /**
  * What the doctor's journal check found (D-570): every record verifies and agrees with its anchors, with `waiting`
@@ -61,8 +76,14 @@ export type JournalVerdict = { readonly kind: "verified"; readonly waiting: numb
 
 const L = INSTALL_LAYOUT;
 
-/** One check's answer: OK with what it found, or the problem and the one command (or step) that fixes it. */
-export type Verdict = { readonly ok: true; readonly says: string } | { readonly ok: false; readonly problem: string; readonly fix: string };
+/**
+ * One check's answer: OK with what it found, or the problem and the one command (or step) that fixes it. `absent` marks
+ * an engine the operator has not set up, which therefore had no real task to do.
+ */
+export type Verdict = ({ readonly ok: true; readonly says: string } | { readonly ok: false; readonly problem: string; readonly fix: string }) & { readonly absent?: true };
+
+/** An engine's real task as the running service answers it; `set_up` false: the engine has no model yet. */
+export type EngineTask = { readonly set_up: false } | ({ readonly set_up: true } & TaskReport);
 
 /** What a program the launcher started did: its exit, what it printed (kept to the doctor), and the account it ran as. */
 export type AgentRun = { readonly code: number | null; readonly output: string; readonly uid: number };
@@ -101,6 +122,9 @@ export type DoctorIo = {
   /** Waits for `work`, at most `seconds`; null when it did not finish in time. */
   within<T>(work: Promise<T>, seconds: number): Promise<T | null>;
   readonly seconds: number;
+  /** One real task on an engine, by the running service, for at most `seconds` (D-667). */
+  task(engine: string, seconds: number): Promise<EngineTask>;
+  readonly taskSeconds: number;
   readonly out: (text: string) => void;
 };
 
@@ -132,19 +156,43 @@ function claudeSettings(file: EnginesFile): { readonly sdk: string; readonly pro
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** What a run of the doctor covers: every check, every check without the real tasks, or only what the real tasks need. */
+export type DoctorScope = "all" | "quick" | "tasks";
+
+/** The two checks that end in a real task, by the names JUNO Setup knows them by. */
+const CLAUDE_CHECK = "Claude Code's sign-in as the agent account";
+const KEYS_CHECK = "Your provider keys";
+const SERVICE_CHECK = "JUNO's service";
+const TASK_CHECKS: ReadonlySet<string> = new Set([CLAUDE_CHECK, KEYS_CHECK]);
+/** What the two depend on. */
+const TASK_NEEDS: ReadonlySet<string> = new Set([...TASK_CHECKS, "The accounts and their isolation", SERVICE_CHECK, "The Claude Agent SDK"]);
+
 /** THE checks of `juno doctor`, in their order (D-564). Answers each check's name and verdict. */
-export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly name: string; readonly verdict: Verdict }[]> {
+export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Promise<readonly { readonly name: string; readonly verdict: Verdict }[]> {
   const results: { name: string; verdict: Verdict }[] = [];
   const check = async (name: string, run: () => Promise<Verdict> | Verdict): Promise<Verdict> => {
     let verdict: Verdict;
+    if (scope === "tasks" && !TASK_NEEDS.has(name)) return { ok: true, says: "not part of this run" };
+    // A check that ends in a real task has the task's own time besides (the service stops a task that takes longer).
+    const seconds = io.seconds + (scope !== "quick" && TASK_CHECKS.has(name) ? io.taskSeconds : 0);
     try {
-      const answered = await io.within(Promise.resolve().then(run), io.seconds);
-      verdict = answered ?? { ok: false, problem: `the check did not answer within ${String(io.seconds)} s (the parameter doctor.check_seconds)`, fix: `run \`juno doctor\` again; if it repeats, ${commandText(serviceLogCommand())} shows what JUNO's service last did` };
+      const answered = await io.within(Promise.resolve().then(run), seconds);
+      verdict = answered ?? { ok: false, problem: `the check did not answer within ${String(seconds)} s (the parameter doctor.check_seconds)`, fix: `run \`juno doctor\` again; if it repeats, ${commandText(serviceLogCommand())} shows what JUNO's service last did` };
     } catch (error: unknown) {
       verdict = { ok: false, problem: message(error), fix: REINSTALL };
     }
     results.push({ name, verdict });
     return verdict;
+  };
+
+  /** The end of an engine's check (D-667): what was found counts as OK only once the engine did a real task. */
+  const proven = async (engine: string, found: string): Promise<Verdict> => {
+    if (scope === "quick") return { ok: true, says: `${found}; \`juno doctor\` proves it with a real task` };
+    if (!service.ok) return { ok: false, problem: `${found}, but nothing real was tried: JUNO's service does not answer (check 2)`, fix: "fix check 2 first" };
+    const task = await io.task(engine, io.taskSeconds);
+    if (!task.set_up) return { ok: true, says: `${found}; no model is set up yet`, absent: true };
+    if (task.ok) return { ok: true, says: `${found}; ${task.says}` };
+    return { ok: false, problem: `${found}, but ${task.says}`, fix: `do what the reason says, then run \`juno doctor\` again; if it repeats, ${commandText(serviceLogCommand())} shows what JUNO's service did` };
   };
 
   // 1. The accounts and their isolation: who runs this, the agent account and its home, the launcher and its socket.
@@ -169,7 +217,7 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
   });
 
   // 2. The service: it answers on its Service API socket, with the engines it registered.
-  await check("JUNO's service", async () => {
+  const service = await check(SERVICE_CHECK, async () => {
     let engines: readonly string[];
     try {
       engines = await io.service();
@@ -214,21 +262,22 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
   });
 
   // 6. Claude Code's sign-in, as the agent account, with exactly the home the engine starts it with.
-  await check("Claude Code's sign-in as the agent account", async () => {
+  await check(CLAUDE_CHECK, async () => {
+    if (file !== null && claudeSettings(file) === null) return { ok: false, problem: "not checked: Claude through the SDK is not set up (check 5)", fix: "fix check 5 first", absent: true };
     if (!sdk.ok || claude === null || launcher === null) return { ok: false, problem: "not checked: Claude through the SDK is not set up (check 5)", fix: "fix check 5 first" };
     const ran = await runAsAgent(launcher, (claude as { readonly program: string }).program, ["auth", "status"], "account");
     // What `auth status` prints (the account's details) stays here: only whether it is signed in is shown.
-    return ran.code === 0 ? { ok: true, says: `Claude Code is signed in as ${L.agent}` } : { ok: false, problem: `Claude Code is not signed in as ${L.agent}`, fix: "`sudo juno claude-login` (from your admin account), and follow what it asks" };
+    return ran.code === 0 ? proven("claude-sdk", `Claude Code is signed in as ${L.agent}`) : { ok: false, problem: `Claude Code is not signed in as ${L.agent}`, fix: "`sudo juno claude-login` (from your admin account), and follow what it asks" };
   });
 
   // 7. Each configured provider key: its provider's address answers it.
-  await check("Your provider keys", async () => {
+  await check(KEYS_CHECK, async () => {
     const reached = await io.providers();
-    if (reached === null) return { ok: true, says: "engine open is not part of this copy of JUNO, so it has no providers" };
-    if (reached.length === 0) return { ok: true, says: "no provider keys are configured yet (`/keys` in JUNO adds one)" };
+    if (reached === null) return { ok: true, says: "engine open is not part of this copy of JUNO, so it has no providers", absent: true };
+    if (reached.length === 0) return { ok: true, says: "no provider keys are configured yet (`/keys` in JUNO adds one)", absent: true };
     const failed = reached.filter((provider) => !provider.ok);
     if (failed.length > 0) return { ok: false, problem: failed.map((provider) => `${provider.name}: ${provider.detail}`).join("; "), fix: `for a refused key, type \`/keys\` in JUNO and replace it; for an address that does not answer, check this machine's internet connection` };
-    return { ok: true, says: reached.map((provider) => `${provider.name}: ${provider.detail}`).join("; ") };
+    return proven("open", reached.map((provider) => `${provider.name}: ${provider.detail}`).join("; "));
   });
 
   // 8. The journal, verified against its anchors.
@@ -276,15 +325,23 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
 /**
  * `juno doctor`: runs the checks and prints each, in plain words; exit 0 only when every check is OK. With `--problems`
  * (Increment 1.12 item 1, D-577) it prints only the problems, as one JSON line (each check's name, its problem and its
- * fix), for the JUNO shortcut to show in a window; nothing when all is well.
+ * fix), for the JUNO shortcut to show in a window; nothing when all is well. With `--tasks` (D-667) it does only the real
+ * task of each engine, and prints one JSON line for JUNO Setup: each engine's check, whether it passed (null: the engine
+ * is not set up, so there was nothing to try), and what to say.
  */
 export async function runDoctor(args: readonly string[], io: DoctorIo): Promise<number> {
   const problemsOnly = args.length === 1 && args[0] === "--problems";
-  if (args.length > 0 && !problemsOnly) {
-    io.out("usage: juno doctor [--problems]\n");
+  const tasksOnly = args.length === 1 && args[0] === "--tasks";
+  if (args.length > 0 && !problemsOnly && !tasksOnly) {
+    io.out("usage: juno doctor [--problems | --tasks]\n");
     return 2;
   }
-  const results = await doctorChecks(io);
+  const results = await doctorChecks(io, problemsOnly ? "quick" : tasksOnly ? "tasks" : "all");
+  if (tasksOnly) {
+    const tasks = results.filter(({ name }) => TASK_CHECKS.has(name)).map(({ name, verdict }) => ({ check: name, passed: verdict.absent === true ? null : verdict.ok, says: verdict.ok ? verdict.says : verdict.problem, fix: verdict.ok ? null : verdict.fix }));
+    io.out(`${JSON.stringify(tasks)}\n`);
+    return tasks.some((task) => task.passed === false) ? 1 : 0;
+  }
   if (problemsOnly) {
     const problems = results.flatMap(({ name, verdict }) => (verdict.ok ? [] : [{ check: name, problem: verdict.problem, fix: verdict.fix }]));
     io.out(`${JSON.stringify(problems)}\n`);

@@ -18,6 +18,6 @@ export async function hostEngine(context: EngineHostContext): Promise<HostedEngi
   const settings = ClaudeSdkHostSettings.safeParse(context.settings);
   if (!settings.success) throw new Error(`engine claude-sdk's settings take { sdk, program }: ${settings.error.message}`);
   const sdk = await loadClaudeSdk(settings.data.sdk);
-  const engine = new ClaudeSdkEngine({ sdk, kernel: context.kernel, journal: context.journal, parameters: context.parameters, launcher: context.launcher, program: settings.data.program });
-  return { engine, subject: claudeSdkSubject({ layers: context.layers }) };
+  const on: HostedEngine["on"] = (kernel, journal) => new ClaudeSdkEngine({ sdk, kernel, journal, parameters: context.parameters, launcher: context.launcher, program: settings.data.program });
+  return { engine: on(context.kernel, context.journal), on, subject: claudeSdkSubject({ layers: context.layers }) };
 }

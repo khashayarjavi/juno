@@ -68,8 +68,10 @@ function machine(): Machine {
     journal: () => Promise.resolve({ kind: "verified" as const, waiting: 0 }),
     keepUp: () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "-1" } }),
     approval: () => Promise.resolve({ setting: "auto", now: "device" as const }),
+    task: () => Promise.resolve({ set_up: true, ok: true, model: "m", steps: { read: true, edit: true, undo: true }, says: "m did a real task" }),
     within: (work) => work,
     seconds: 120,
+    taskSeconds: 300,
     out: () => undefined,
   };
 }
@@ -148,6 +150,49 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
       expect(text.split("\n")[line + 1], what).toMatch(/^ {3}To fix it: /);
       expect(text.split("\n")[line + 1], what).toMatch(fix);
     }
+  });
+
+  // proves Phase 2 Increment 2.9 item 3 (D-667): a sign-in or a reachable key is not OK by itself; the engine's real task
+  // is, and its failure is the check's problem, in its own words
+  it("says OK for an engine only when it did a real task", async () => {
+    const io = machine();
+    const asked: [string, number][] = [];
+    io.task = (engine, seconds) => (asked.push([engine, seconds]), Promise.resolve({ set_up: true, ok: engine === "open", model: "m", steps: { read: false, edit: false, undo: false }, says: engine === "open" ? "m did a real task" : "claude could not do a real task: JUNO denied its call of Read" }));
+    const { code, text } = await report(io);
+    expect(code).toBe(1);
+    expect(asked).toEqual([["claude-sdk", 300], ["open", 300]]);
+    expect(text).toMatch(/6\. Claude Code's sign-in as the agent account: PROBLEM\. Claude Code is signed in as juno-agent, but claude could not do a real task: JUNO denied its call of Read\./);
+    expect(text).toMatch(/7\. Your provider keys: OK\. groq: its address answered your key; m did a real task\./);
+    // No model yet: nothing to try, and it says so. No service: no task, and no OK.
+    io.task = () => Promise.resolve({ set_up: false });
+    expect((await report(io)).text).toMatch(/Your provider keys: OK\. .*no model is set up yet/);
+    io.service = () => Promise.reject(new Error("connect ENOENT"));
+    expect((await report(io)).text).toMatch(/6\. .*PROBLEM\. .*nothing real was tried[\s\S]*fix check 2 first/);
+  });
+
+  // proves item 3 (D-667): the JUNO shortcut's check at each start asks no model anything; Setup's asks only the tasks,
+  // and is told which engine is not set up
+  it("leaves the real tasks out of --problems, and does only them for --tasks", async () => {
+    const io = machine();
+    let tasks = 0;
+    const answer = io.task;
+    io.task = (engine, seconds) => ((tasks += 1), answer(engine, seconds));
+    let said = "";
+    expect(await runDoctor(["--problems"], { ...io, out: (text) => (said += text) })).toBe(0);
+    expect([said, tasks]).toEqual(["[]\n", 0]);
+    said = "";
+    io.journal = () => Promise.reject(new Error("not asked for"));
+    io.providers = () => Promise.resolve([]);
+    expect(await runDoctor(["--tasks"], { ...io, out: (text) => (said += text) })).toBe(0);
+    expect(tasks).toBe(1);
+    expect(JSON.parse(said)).toEqual([
+      { check: NAMES[5], passed: true, says: expect.stringContaining("m did a real task"), fix: null },
+      { check: NAMES[6], passed: null, says: expect.stringContaining("no provider keys"), fix: null },
+    ]);
+    said = "";
+    io.task = () => Promise.reject(new Error("engine claude-sdk is not running in JUNO's service"));
+    expect(await runDoctor(["--tasks"], { ...io, out: (text) => (said += text) })).toBe(1);
+    expect(said).toContain("is not running in JUNO's service");
   });
 
   // proves item 2 (in order): a check that needs an earlier one says so instead of running it

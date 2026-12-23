@@ -136,6 +136,31 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
   // proves Phase 2 Increment 2.7 item 1 on the real program
   it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(open), GUARD);
 
+  // proves item 3 on the real program (D-667): the one real task JUNO Setup and `juno doctor` ask for passes, and a model
+  // that only answers, or needs payment, does not pass it
+  it("does the real task JUNO Setup ends with", async () => {
+    const world = new HostingWorld();
+    server = await ChatServer.open(PORT, [
+      { call: { name: "read", input: { path: "notes.txt" } } },
+      { call: { name: "edit", input: { path: "notes.txt", oldString: "red", newString: "blue" } } },
+      { text: "done" },
+      { text: "Done, I read and edited it." },
+      { error: { status: 402, body: { error: { message: "Insufficient credits.", code: 402 } } } },
+    ]);
+    try {
+      const models = join(world.dir, "etc", "models.jsonc");
+      writeFileSync(models, JSON.stringify({ schema: 1, models: open.catalogue }));
+      expect(await world.serving(world.enginesFile({ open: open.settings }), async (client) => {
+        const task = { engine: "open", seconds: 120 };
+        expect(await ok(client, "engines.check", task)).toEqual({ set_up: true, ok: true, model: SCRIPTED_MODEL, steps: { read: true, edit: true, undo: true }, says: `${SCRIPTED_MODEL} did a real task: it read a file, edited it and undid the edit` });
+        expect(await ok(client, "engines.check", task)).toMatchObject({ set_up: true, ok: false, says: expect.stringContaining("did not read the file") as unknown });
+        expect(await ok(client, "engines.check", task)).toMatchObject({ set_up: true, ok: false, says: expect.stringMatching(/needs payment.*Insufficient credits/) as unknown });
+      }, () => Promise.resolve({ ENGINE_PARAMETERS, hostEngine }), ["--models", models]), world.said.join("")).toBe(0);
+    } finally {
+      world.close();
+    }
+  }, GUARD);
+
   // proves item 5 on the real program: each way a turn failed (the providers' own answers, as they word them) says why in
   // plain words and what to do, and the same conversation takes the next message
   it("says why a turn failed, and goes on after it", async () => {

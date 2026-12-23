@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { RecordingLauncher } from "../../engine/src/index.js";
-import type { EngineHostModule } from "../../mediated/src/index.js";
+import type { EngineHostModule, HostedEngine } from "../../mediated/src/index.js";
 import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
 
@@ -78,10 +78,10 @@ const claude: ToolEngine = {
     return {
       ENGINE_PARAMETERS: CLAUDE_SDK_PARAMETERS,
       // As the package's own `hostEngine`, on the scripted SDK; Claude Code's process is a stand-in (no program, no login).
-      hostEngine: (context) => Promise.resolve({
-        engine: new ClaudeSdkEngine({ sdk, kernel: context.kernel, journal: context.journal, parameters: context.parameters, launcher: new RecordingLauncher(), program: "/opt/claude-code/bin/claude" }),
-        subject: claudeSdkSubject({ layers: context.layers }),
-      }),
+      hostEngine: (context) => {
+        const on: HostedEngine["on"] = (kernel, journal) => new ClaudeSdkEngine({ sdk, kernel, journal, parameters: context.parameters, launcher: new RecordingLauncher(), program: "/opt/claude-code/bin/claude" });
+        return Promise.resolve({ engine: on(context.kernel, context.journal), on, subject: claudeSdkSubject({ layers: context.layers }) });
+      },
     };
   },
   // D-540, D-543: engine claude-sdk offers one model, `claude`; the Claude model is the session's parameter

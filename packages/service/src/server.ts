@@ -12,6 +12,7 @@ import type { ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
 import { PACKAGE_HASH } from "./records.js";
+import type { EngineTasks } from "./tasks.js";
 import { TOOL_CLASSES, type ToolClass } from "./tools.js";
 
 /**
@@ -70,7 +71,8 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.13 (Phase 2 Increment 2.9), additive: a failed turn's outcome says whether the session goes on (`goes_on`); a
  * provider's and `models.list`'s models say which are known to need payment (`paid`); `sessions.next` says what a new
  * session would start on; a tool call's view has its `target` (its file or command), and a call blocked by any guard
- * shows as a denied `decision`; a package's view has `asks_grouped`.
+ * shows as a denied `decision`; a package's view has `asks_grouped`; `engines.check` has an engine do one real task
+ * (read a file, edit it, undo it) in a scratch folder, and says what happened (`set_up` false: it has no model yet).
  *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
@@ -118,6 +120,7 @@ const OPERATIONS = {
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
   "providers.test": z.strictObject({ provider: Id }),
   "providers.remove": z.strictObject({ provider: Id }),
+  "engines.check": z.strictObject({ engine: Id, model: Text.optional(), seconds: z.int().min(1).max(3600) }),
   "extensions.list": z.strictObject({ project: Id.optional() }),
   "extensions.show": z.strictObject({ package: Id, project: Id.optional() }),
   "extensions.install": z.union([z.strictObject({ address: z.string().min(1).max(2048) }), z.strictObject({ upload: Id }), z.strictObject({ offer: Id, path: z.string().max(4096) }), z.strictObject({ project: Id, path: z.string().min(1).max(4096), hash: z.string().regex(PACKAGE_HASH) })]),
@@ -154,6 +157,8 @@ export type ServiceApiOptions = {
   readonly providers?: ProviderControl;
   /** The installed packages (Phase 2 Increment 2.1), when the extensions package is part of this service. */
   readonly extensions?: ExtensionControl;
+  /** Runs one real task on an engine (Phase 2 Increment 2.9 item 3), when the service hosts engines. */
+  readonly tasks?: EngineTasks;
   readonly uid?: number;
   readonly challengeTimeoutMs?: number;
   readonly challengeTimer?: ChallengeTimer;
@@ -409,6 +414,11 @@ export class ServiceApiServer {
         const entries = manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit);
         const views = manager.views(text("session"), entries);
         return { entries: entries.map((entry, index) => ({ ...entry, view: views[index] ?? null })), limit };
+      }
+      case "engines.check": {
+        const model = args["model"] === undefined ? manager.taskModel(text("engine")) : text("model");
+        const { tasks } = this.#options;
+        return model === null || tasks === undefined ? { set_up: false } : tasks(text("engine"), model, args["seconds"] as number).then((report) => ({ set_up: true, ...report }));
       }
       case "engines.list":
         return manager.engines();

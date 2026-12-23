@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
-import type { EngineHostModule } from "../../mediated/src/index.js";
+import type { EngineHostModule, HostedEngine } from "../../mediated/src/index.js";
 import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { OPEN_PARAMETERS, OpenEngine, FakeOpenCode, type FakeCall, type FakeTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openSubject } from "../src/index.js";
 
@@ -77,10 +77,10 @@ const open: ToolEngine = {
     return {
       ENGINE_PARAMETERS: OPEN_PARAMETERS,
       // As the package's own `hostEngine`, on the scripted OpenCode and the scripted provider (no program, no key).
-      hostEngine: (context) => Promise.resolve({
-        engine: new OpenEngine({ host, program: "/opt/opencode/bin/opencode", kernel: context.kernel, journal: context.journal, parameters: context.parameters, providers: SCRIPTED_PROVIDERS, exchangeFolder: context.exchange, environment: { SCRIPTED_KEY: "scripted-stand-in" } }),
-        subject: openSubject({ layers: context.layers }),
-      }),
+      hostEngine: (context) => {
+        const on: HostedEngine["on"] = (kernel, journal) => new OpenEngine({ host, program: "/opt/opencode/bin/opencode", kernel, journal, parameters: context.parameters, providers: SCRIPTED_PROVIDERS, exchangeFolder: context.exchange, environment: { SCRIPTED_KEY: "scripted-stand-in" } });
+        return Promise.resolve({ engine: on(context.kernel, context.journal), on, subject: openSubject({ layers: context.layers }) });
+      },
     };
   },
   // D-542: within engine open the model changes in place; the session, its transcript and its run stay.

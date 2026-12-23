@@ -1,0 +1,20 @@
+// The one real, small task JUNO Setup and `juno doctor` ask each engine to do (Phase 2 Increment 2.9 item 3; D-667): what
+// the model is asked, and what the operator is told. The words are data; {name} is filled in.
+{
+  "schema": 1,
+  // The file as it is, the word the model changes, and what it changes it to.
+  "file": "The door is red.\n",
+  "from": "red",
+  "to": "blue",
+  "ask": "In this folder there is a file named {file}. Read it. Then use your edit tool to change the word \"{from}\" in it to \"{to}\". Change nothing else, and run no commands. Then answer with the one word: done.",
+  "steps": { "read": "read a file", "edit": "edited it", "undo": "undid the edit" },
+  "passed": "{model} did a real task: it {steps}",
+  "problems": {
+    "denied": "{model} could not do a real task: JUNO denied its call of {tool}, because {why}",
+    "slow": "{model} did not finish a real task within {seconds} s, so JUNO stopped it",
+    "stopped": "{model} could not do a real task: {why}",
+    "read": "{model} answered, but it did not read the file it was asked to read, so nothing is proven",
+    "edit": "{model} answered, but it did not change the file as it was asked to, so nothing is proven",
+    "undo": "{model} read and edited a file, but JUNO could not undo the edit: {why}"
+  }
+}

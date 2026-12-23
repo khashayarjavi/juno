@@ -745,6 +745,14 @@ export class SessionManager {
     );
   }
 
+  /** The model an engine's real task is asked of (D-667): the operator's default there, else its first not known to need payment. */
+  taskModel(engine: string): string | null {
+    const defaults = this.#resolution(this.#inputs({}));
+    const { models = [], paid = [] } = this.#options.engines.engine(engine)?.describe() ?? {};
+    const chosen = defaults.read(ROUTER_DEFAULT_ENGINE) === engine ? defaults.read(ROUTER_DEFAULT_MODEL) : "";
+    return models.includes(chosen) ? chosen : (models.find((model) => !paid.includes(model)) ?? models[0] ?? null);
+  }
+
   /**
    * Creates a session and starts its first run (plan items 1 and 3). The engine, model and profile are the operator's
    * choice, or else the project's defaults (`router.default.*`, at the project layer over the operator's); the router

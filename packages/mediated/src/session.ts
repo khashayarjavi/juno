@@ -318,6 +318,8 @@ export type UndoAnswer = {
 export type KeptChange = { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
 
 export type MediatedOptions = {
+  /** The hosted conversations of the service this kernel runs in, when it is not the service's own (a scratch world's, D-667). */
+  readonly hosted?: HostedCalls;
   /**
    * The shared session layer (D-193, D-194), opened by the shared start-up check for the hook service: it holds the
    * journal, judged JUNO's state (the journal, the checkpoint store, the trust anchor, the hook's socket and Claude
@@ -501,7 +503,7 @@ export class MediatedSessions {
   readonly #view: Workspace;
   readonly #filesystem: FilesystemIo;
   /** The conversations JUNO's own engine is running, for the guest hook (D-659). */
-  readonly hosted = new HostedCalls();
+  readonly hosted: HostedCalls;
   readonly #sessions = new Map<string, Session>();
   readonly #locks: LockTable;
   readonly #lockSweepMs: number;
@@ -535,6 +537,7 @@ export class MediatedSessions {
   constructor(options: MediatedOptions) {
     if (options.gateway !== undefined && !GATEWAY_NAME.test(options.gateway.server)) throw new MediatedError(`the gateway's server name ${JSON.stringify(options.gateway.server)} must be letters, digits and hyphens only (D-190)`);
     this.#gateway = options.gateway?.server;
+    this.hosted = options.hosted ?? new HostedCalls();
     // D-194: only through the shared session layer; what this service touches must be what its start-up check judged.
     this.#layer = SessionLayer.require(options.layer, "hook");
     for (const root of options.paths.roots) this.#layer.requireWorkspace("the workspace root", root);

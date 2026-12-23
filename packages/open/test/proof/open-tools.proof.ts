@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
 import type { AgentLaunch, AgentLauncher } from "../../../engine/src/index.js";
-import type { EngineHostModule } from "../../../mediated/src/index.js";
+import type { EngineHostModule, HostedEngine } from "../../../mediated/src/index.js";
 import { type AcceptanceStep, PlainLauncher, type ToolEngine, runToolAcceptance } from "../../../runner/test/index.js";
 import { OPEN_PARAMETERS, OpenEngine, openCodeHost, openSubject } from "../../src/index.js";
 import { scriptedModel } from "./scripted-provider.js";
@@ -51,10 +51,8 @@ it("uses a local and a remote tool server on the real OpenCode, each call throug
           servers.push(server);
           const providers = { live: { name: "Live", package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: url, apiKey: "{env:JUNO_PROOF_KEY}" }, models: { model: { name: "model" } } } };
           const watched: AgentLauncher = { account: launcher.account, launch: (spec) => (launched.push(spec), launcher.launch(spec)) };
-          return {
-            engine: new OpenEngine({ host: openCodeHost(watched), program: PROGRAM, kernel: context.kernel, journal: context.journal, parameters: context.parameters, providers, exchangeFolder: context.exchange, environment: { JUNO_PROOF_KEY: "not-a-real-key" } }),
-            subject: openSubject({ layers: context.layers }),
-          };
+          const on: HostedEngine["on"] = (kernel, journal) => new OpenEngine({ host: openCodeHost(watched), program: PROGRAM, kernel, journal, parameters: context.parameters, providers, exchangeFolder: context.exchange, environment: { JUNO_PROOF_KEY: "not-a-real-key" } });
+          return { engine: on(context.kernel, context.journal), on, subject: openSubject({ layers: context.layers }) };
         },
       };
     },

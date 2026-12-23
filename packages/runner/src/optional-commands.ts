@@ -9,7 +9,7 @@ import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, docke
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
-import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
+import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, DOCTOR_TASK_SECONDS, type DoctorIo, type EngineTask, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
 import { approvalState } from "./approval-cli.js";
 import { readEnginesFile } from "./engines.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
@@ -250,6 +250,17 @@ export function systemDoctorIo(): DoctorIo {
         );
       }),
     seconds: EffectiveParameters.defaults(new ParameterRegistry(DOCTOR_PARAMETERS)).read(DOCTOR_CHECK_SECONDS),
+    task: async (engine, seconds) => {
+      const client = await connectService(INSTALL_LAYOUT.apiSocket);
+      try {
+        const answer = await client.request("engines.check", { engine, seconds });
+        if (answer["ok"] !== true) throw new Error((answer["error"] as { message?: string } | undefined)?.message ?? "JUNO's service refused to try a real task");
+        return answer["result"] as EngineTask;
+      } finally {
+        client.close();
+      }
+    },
+    taskSeconds: EffectiveParameters.defaults(new ParameterRegistry(DOCTOR_PARAMETERS)).read(DOCTOR_TASK_SECONDS),
     out,
   };
 }

@@ -207,6 +207,22 @@ try {
       else { Start-Process -FilePath $script:Wsl -ArgumentList (ConvertTo-WindowsCommandLine $login) -Wait }
     }
   }
+
+  # 6b. One real, small task on each engine that is set up: a file read, edited, and the edit undone, in a scratch folder
+  # of JUNO's (D-667). A sign-in or a key alone proves nothing. It says what did not work, and stops nothing.
+  $ran = Invoke-WithProgress 'Trying one small real task with each AI you have set up (a few minutes)...' $script:Wsl ($script:JunoCall + @('doctor', '--tasks'))
+  $tasks = @(Get-Json $ran | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and $null -ne $_.passed })
+  if (-not $ran.Out.Trim().StartsWith('[')) {
+    $worked = 'JUNO could not try a real task with your AIs.'
+    Show-Problem $Title "$worked It said:`n$(Get-LastLines $ran 8)"
+  } else {
+    $failures = @($tasks | Where-Object { -not $_.passed })
+    foreach ($failure in $failures) { Show-Problem $Title "JUNO is installed, but one of your AIs did not do a real task yet.`n`n$($failure.check): $($failure.says).`n`nWhat to do: $($failure.fix)." }
+    $lines = @($tasks | Where-Object { $_.passed } | ForEach-Object { "Tried and working: $($_.says)." })
+    if ($failures.Count -gt 0) { $lines += "Not working yet: $($failures.Count) of the $($tasks.Count) AIs JUNO tried, as shown before." }
+    if ($tasks.Count -eq 0) { $lines += 'No AI is set up yet, so there was none to try.' }
+    $worked = $lines -join "`n"
+  }
 } finally {
   Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -238,7 +254,7 @@ foreach ($place in $places) {
 }
 
 # 8. Done: JUNO opens.
-Show-Info $Title "JUNO is set up.`n`n$($approval.Says)`n`nFrom now on, click JUNO (Start menu or desktop) and work. To add an AI model key, type /keys in JUNO; to bring a project in, type /add."
+Show-Info $Title "JUNO is set up.`n`n$($approval.Says)`n`n$worked`n`nFrom now on, click JUNO (Start menu or desktop) and work. To add an AI model key, type /keys in JUNO; to bring a project in, type /add."
 if ($null -ne $script:Answers) { Write-UiLog 'open' "$($shortcut.target) $($shortcut.arguments)" }
 else { Start-Process -FilePath $shortcut.target -ArgumentList (ConvertTo-WindowsCommandLine $appArguments) -WorkingDirectory $shortcut.folder }
 exit 0

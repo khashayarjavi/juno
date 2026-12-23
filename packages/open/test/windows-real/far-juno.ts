@@ -122,7 +122,9 @@ async function main(): Promise<number> {
     });
   }
   if (args[0] === "doctor") {
-    process.stdout.write("[]\n");
+    // Setup's real task: no AI is set up when it asks. The real task itself is proven on the real programs (test/real).
+    const none = ["Claude Code's sign-in as the agent account", "Your provider keys"].map((check) => ({ check, passed: null, says: "not set up", fix: null }));
+    process.stdout.write(args[1] === "--tasks" ? `${JSON.stringify(none)}\n` : "[]\n");
     return 0;
   }
   if (args[0] === "up") {
