@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -115,6 +115,16 @@ describe("macOS's profile", () => {
     expect(() => profile(50_000, { write: ["/p/a\n(allow default)"], read: [], refuse: [], keep: [] })).toThrow(/line break/);
   });
 
+  // proves D-710: a program may use the terminals it made, never one of the person's; and where they keep the data of the
+  // programs they installed (Homebrew's databases and settings) is closed, though the programs are open
+  it("opens no terminal of the person's, and no data of what they installed", () => {
+    const text = profile(50_000, { write: ["/p"], read: [], refuse: [], keep: [] });
+    expect(text).not.toContain("/dev/tty\"");
+    for (const rule of text.split("\n").filter((each) => each.includes("/dev/ttys"))) expect(rule).toContain('(extension "com.apple.sandbox.pty")');
+    expect(text).toContain('(subpath "/opt/homebrew/bin")');
+    for (const place of ["/usr", "/usr/local", "/usr/local/etc", "/usr/local/var", "/opt/homebrew", "/opt/homebrew/etc", "/opt/homebrew/var", "/System", "/System/Volumes", "/System/Volumes/Data"]) expect(text).not.toContain(`(subpath "${place}")`);
+  });
+
   // proves 3A.0's finding (D-676): the folders above a refused file cannot be moved, and its last word is the refusal
   it("pins every folder above a refused file, up to the project's own", () => {
     const text = profile(50_000, { write: ["/p"], read: [], refuse: ["/p/a/b/.env"], keep: [] });
@@ -161,15 +171,31 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     expect([...held].filter(([, { through }]) => through)).toEqual([]);
   });
 
-  // proves §5.6: when JUNO goes away without a word, what it started ends with it
-  it("leaves nothing alive when JUNO is gone", async () => {
-    const program = 'require("node:fs").writeFileSync("began", ""); process.stdout.write("began\\n"); setInterval(() => undefined, 1000);';
+  // proves D-710 closes no more than it must: a program that makes a terminal of its own works in it
+  it.runIf(platform().system === "macOS")("lets a program work in a terminal it made", async () => {
+    const one = found.start?.({ program: "/usr/bin/expect", args: ["-c", "spawn -noecho /bin/echo its-own; expect eof"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toContain("its-own");
+  });
+
+  // proves §5.6: when JUNO goes away without a word (its bridge hears its end close), and when JUNO ends a program, what it
+  // started ends with it. The program holds its sign for as long as it lives, and never ends by itself.
+  it.each(["SIGTERM", "SIGKILL"] as const)("leaves nothing alive when JUNO is gone or ends it (%s)", async (signal) => {
+    expect(await platform().liveness.make(folder, folder, "alive.sign")).toBeNull();
+    const mine = platform().liveness.hold(folder, "alive.sign");
+    if (mine === null) throw new Error("the sign could not be held");
+    closeSync(mine.fd);
+    const open = platform().system === "Windows" ? "0x10000002" : "0x0004";
+    const program = `require("node:fs").openSync("alive.sign", ${open}); process.stdout.write("began\\n"); setInterval(() => undefined, 1000);`;
     const one = found.start?.({ program: process.execPath, args: ["-e", program], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
     if (one === undefined) throw new Error("unreachable");
     await new Promise<void>((resolve) => one.stdout.once("data", () => resolve()));
-    // Its bridge hears JUNO's end close, as it does when JUNO dies.
-    one.kill("SIGTERM");
+    expect(platform().liveness.held(folder, "alive.sign", mine.pipe)).toBe(true);
+    one.kill(signal);
     await one.gone;
-    expect(readFileSync(join(folder, "began"), "utf8")).toBe("");
+    expect(platform().liveness.held(folder, "alive.sign", mine.pipe)).toBe(false);
   });
 });
