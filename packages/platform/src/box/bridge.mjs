@@ -16,6 +16,7 @@ import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import { createServer } from "node:net";
 import process from "node:process";
+import { setTimeout } from "node:timers";
 import { PassThrough } from "node:stream";
 
 export const KIND = Object.freeze({ open: 1, data: 2, end: 3, output: 4, input: 5, inputEnd: 6, exit: 7, started: 8, swept: 9 });
@@ -85,18 +86,23 @@ export function outside(child, open) {
 /**
  * Ends every other program of this confinement, on macOS, where one that left its parent and its group goes on. The
  * profile lets a program signal those of its own confinement only, so a signal to "every process" reaches exactly them.
- * True once the system says three times that it found none: a program that was just starting another counts as one.
+ * True once the system says three times running that it found none: a program that was just starting another counts as
+ * one. One that has ended is still found until its parent, or the system, has taken note of it; so between two bursts
+ * this waits a moment, in which the bridge takes note of its own.
  */
-function sweep() {
-  for (let none = 0, tries = 0; tries < 10_000; tries += 1) {
-    try {
-      process.kill(-1, "SIGKILL");
-      none = 0;
-    } catch (error) {
-      if (error.code !== "ESRCH" && error.code !== "EPERM") return false;
-      none += 1;
-      if (none === 3) return true;
+async function sweep() {
+  for (let burst = 0; burst < 5_000; burst += 1) {
+    for (let none = 0, tries = 0; tries < 20; tries += 1) {
+      try {
+        process.kill(-1, "SIGKILL");
+        none = 0;
+      } catch (error) {
+        if (error.code !== "ESRCH" && error.code !== "EPERM") return false;
+        none += 1;
+        if (none === 3) return true;
+      }
     }
+    await new Promise((resolve) => setTimeout(resolve, 1));
   }
   return false;
 }
@@ -109,10 +115,10 @@ function inside(port, words) {
   const send = sender(process.stdout);
   let connections = 0;
   let leaving = false;
-  const leave = (code) => {
+  const leave = async (code) => {
     if (leaving) return;
     leaving = true;
-    if (alone && sweep()) send(KIND.swept);
+    if (alone && (await sweep())) send(KIND.swept);
     process.stdout.end(() => process.exit(code));
   };
   const take = (socket) => {
@@ -137,7 +143,7 @@ function inside(port, words) {
       const said = Buffer.alloc(4);
       said.writeInt32LE(code ?? 1);
       send(KIND.exit, 0, said);
-      leave(code ?? 1);
+      void leave(code ?? 1);
     });
     frames(process.stdin, (kind, id, bytes) => {
       if (kind === KIND.input) child.stdin.write(bytes);
@@ -145,7 +151,7 @@ function inside(port, words) {
       else carried(sockets, kind, id, bytes);
     });
     // JUNO is gone: nothing it started goes on.
-    process.stdin.on("end", () => leave(1));
+    process.stdin.on("end", () => void leave(1));
   });
 }
 
