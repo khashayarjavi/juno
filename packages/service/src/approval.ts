@@ -19,13 +19,9 @@ export const APPROVAL_METHODS = ["hello", "device", "other"] as const;
 export type ApprovalMethod = (typeof APPROVAL_METHODS)[number];
 
 /** The name JUNO Setup writes after each key it makes (scripts/windows/juno-lib.ps1 writes the same words), and the words for each. */
-const wayOf = (method: ApprovalMethod): ApprovalWay => {
-  const way = platform().approval.ways.find(({ id }) => id === method);
-  if (way === undefined) throw new Error(`this system's driver knows no way to approve called ${method}`);
-  return way;
-};
+const wayOf = (method: ApprovalMethod): ApprovalWay | undefined => platform().approval.ways.find(({ id }) => id === method);
 const KEY_NAMES: ReadonlyMap<string, ApprovalMethod> = new Map(APPROVAL_METHODS.flatMap((method) => {
-  const { key } = wayOf(method);
+  const key = wayOf(method)?.key ?? null;
   return key === null ? [] : [[key, method] as const];
 }));
 
@@ -55,7 +51,7 @@ export function approvedWith(signature: string, anchorText: string): ApprovalMet
   return anchorKeyLines(anchorText).find((line) => line.blob === key)?.method ?? "other";
 }
 
-/** THE plain words for a method (D-413). */
+/** THE plain words for a method (D-413); a journal may come from a system that has a way this one has not. */
 export function approvalWords(method: ApprovalMethod): string {
-  return wayOf(method).words;
+  return wayOf(method)?.words ?? `a way of approving that this system does not have (${method})`;
 }
