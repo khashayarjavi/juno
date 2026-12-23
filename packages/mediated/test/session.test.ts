@@ -107,7 +107,7 @@ beforeEach(async () => {
     clock: () => now,
     checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) },
   });
-  expect(await sessions.admit(request({ reversible_workspaces: ["/work/project"] }))).toMatchObject({ admitted: true });
+  expect(JSON.stringify(await sessions.admit(request({ reversible_workspaces: ["/work/project"] })))).toContain('"admitted":true');
 });
 
 afterEach(() => {

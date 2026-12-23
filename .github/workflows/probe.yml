@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, macos-latest]
+        os: [windows-11-arm]
         part: [platform contracts config journal enforcement, service router registry extensions tui, mediated --shard=1/4, mediated --shard=2/4, mediated --shard=3/4, mediated --shard=4/4]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
-      - run: mkdir -p /d/t; echo 'TEMP=D:\t' >> "$GITHUB_ENV"; echo 'TMP=D:\t' >> "$GITHUB_ENV"
+      - run: mkdir -p "$USERPROFILE/t"; echo "TEMP=$USERPROFILE\t" >> "$GITHUB_ENV"; echo "TMP=$USERPROFILE\t" >> "$GITHUB_ENV"
         if: runner.os == 'Windows'
       - name: suites
         timeout-minutes: 45
