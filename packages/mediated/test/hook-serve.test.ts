@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { execFile } from "node:child_process";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +48,7 @@ const sessionFile = (overrides: Record<string, unknown> = {}, grants: readonly s
 function writePin(dir: string, journal: string): string {
   const path = join(dir, "root-owned", "anchors.json");
   mkdirSync(join(dir, "root-owned"), { recursive: true, mode: 0o755 });
-  writeFileSync(path, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals: [{ path: journal, recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
+  writeFileSync(path, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: GIT, journals: [{ path: journal, recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
   return path;
 }
 
@@ -295,7 +296,7 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
   it("is bad usage without its options, and refuses when the service is not running", async () => {
     expect(await runHookServeCli(["--socket", join(sockets, "hook.sock")], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(2);
     // proves D-211 item 1 (D-213): the git program is named only in the root-owned pin; `--git` is not an option any more
-    expect(await runHookServeCli([...args(), "--git", "/usr/bin/git"], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(2);
+    expect(await runHookServeCli([...args(), "--git", GIT], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(2);
     // proves §12 (D-317): the interruption budget is configurable, as a whole number from 1 to 99 messages a day
     for (const budget of ["0", "-1", "five", "100", "2.5"]) expect(await runHookServeCli([...args(), "--interruption-budget", budget], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() }), budget).toBe(2);
     // Slice 2 Increment 5 (D-436): the phone's four options come together or not at all; ids are integers, the socket an

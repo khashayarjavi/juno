@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { chmodSync, closeSync, constants, existsSync, fchmodSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -166,7 +167,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     await must(L.node, [p(join(options.from, "dist", "runner", "src", "juno-build-check.js"))]);
     for (const [flag, path] of [["--claude-sdk", options.claudeSdk], ["--claude", options.claude]] as const) {
       if (path === undefined) continue;
-      const facts = path.startsWith("/") ? io.owned(path) : null;
+      const facts = isHostPath(path) ? io.owned(path) : null;
       if (facts === null) throw new InstallRefusal(`${flag} names ${path}, which is not there`);
       if (facts.uid !== 0 || (facts.mode & 0o022) !== 0) throw new InstallRefusal(`${flag} names ${path}, which must be root's and writable by nobody else (install it with sudo, docs/operator-install.md)`);
     }
@@ -362,7 +363,7 @@ function keptClaude(io: InstallIo, enginesPath: string): { readonly sdk: string;
   }
   if (typeof entry !== "object" || entry === null) return null;
   const { sdk, program } = entry as { readonly sdk?: unknown; readonly program?: unknown };
-  if (typeof sdk !== "string" || typeof program !== "string" || !sdk.startsWith("/") || !program.startsWith("/")) return null;
+  if (typeof sdk !== "string" || typeof program !== "string" || !isHostPath(sdk) || !isHostPath(program)) return null;
   for (const path of [sdk, program]) {
     const facts = io.owned(path);
     if (facts === null || facts.uid !== 0 || (facts.mode & 0o022) !== 0) return null;

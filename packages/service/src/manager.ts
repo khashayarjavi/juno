@@ -1,9 +1,10 @@
+import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { dirname, resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary } from "../../contracts/src/index.js";
+import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
 import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
@@ -31,7 +32,7 @@ import { isAbsolute, join as joinPath, relative as relativePath } from "node:pat
 /** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544), and the skills'. */
 export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
 const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1), plugin: z.string().min(1), documents: z.string().min(1), document: z.string().min(1), document_text: z.string().min(1), document_given: z.string().min(1), document_opened: z.string().min(1), document_here: z.string().min(1), document_no_room: z.string().min(1), document_taken_back: z.string().min(1), document_fits: z.string().min(1), document_fits_none: z.string().min(1), document_dropped: z.string().min(1) });
-const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
+const PROMPTS = parseAtBoundary(`the service's prompts ${fileURLToPath(SERVICE_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
 
 /** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
 function fill(template: string, values: Readonly<Record<string, string>>): string {
@@ -268,7 +269,7 @@ export class SessionManager {
   #folder(path: string): string | null {
     let folder: boolean;
     try {
-      folder = path.startsWith("/") && resolvePath(path) === path && path !== "/" && statSync(path).isDirectory();
+      folder = isHostPath(path) && resolvePath(path) === path && dirname(path) !== path && statSync(path).isDirectory();
     } catch {
       folder = false;
     }

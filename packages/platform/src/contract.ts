@@ -7,6 +7,8 @@
  * A driver answers from the system it runs on, or says it cannot: it never guesses, and a caller treats "cannot tell" as
  * a refusal. Nothing here decides what an AI may do: that is the kernel's (P4), at every protection level.
  */
+import type { Stats } from "node:fs";
+import type { Server, Socket } from "node:net";
 
 export const PLATFORM_CONTRACT = 1;
 
@@ -25,28 +27,53 @@ export type ProtectionLevel = (typeof PROTECTION_LEVELS)[number];
  */
 export type FileUse = "read" | "read-at-once" | "change" | "add" | "replace" | "make";
 
-/** A file or folder as the system itself knows it, whatever it is called now. */
+/** A file or folder as the system itself knows it, whatever it is called now. `ino` is a whole number a script can hold exactly. */
 export type FileIdentity = { readonly dev: number; readonly ino: number };
+
+/** Who a file belongs to and what others may do with it, in Linux's terms: 0 is the administrator's own; the last nine bits of `mode` are its owner's, group's and everyone's. */
+export type FileHolder = { readonly uid: number; readonly mode: number };
 
 export type NamedPath = { readonly what: string; readonly path: string };
 
 /** Safe file operations: no link followed, held folders, letter case, and a sign that ends with its holder. */
 export interface PlatformFiles {
-  /** Where every absolute path starts. */
-  readonly root: string;
+  /** Where the absolute path `path` starts: `/`, or a drive. */
+  top(path: string): string;
   /** The system's file that is always empty: what a program is given in place of a settings file it must not find. */
   readonly nothing: string;
+  /** Whether a file keeps the mark that it is a program (its execute bit): where it does not, nobody can read or change the mark. */
+  readonly programMark: boolean;
   /** Opens `path` for `use`; the descriptor. A link at its end is refused with ELOOP. `mode` counts when a file is made. */
   open(path: string, use: FileUse, mode?: number): number;
-  /** Opens a folder, never through a link at its end; the descriptor. */
+  /** Why `path` is not an absolute path in this system's own plain form, the only one JUNO judges (D-173); null when it is. */
+  refusal(path: string): string | null;
+  /**
+   * Why `text`, a word of a command or of a tool's input that may name a path, could mean another file than it says
+   * (D-173); null when it cannot. `formRule` is the rule, as JUNO tells it with the reason.
+   */
+  formRefusal(text: string): string | null;
+  readonly formRule: string;
+  /** The names that lead from the top to `path`, which `refusal` accepts. */
+  names(path: string): readonly string[];
+  /** The way from `folder` to `path`, its names joined by `/`: empty for the folder itself; null when it is not in it. Both as `refusal` accepts them. */
+  within(path: string, folder: string): string | null;
+  /** Who holds the file at `path`, whose facts the system gave as `facts`. */
+  holder(path: string, facts: FileHolder): FileHolder;
+  /** Whether this program could write to it. */
+  writable(path: string): boolean;
+  /** Opens a folder, never through a link at its end; the descriptor. `closeFolder` lets go of it. */
   openFolder(path: string): number;
+  closeFolder(folder: number): void;
   /** The path of an entry of a folder held open, or of the folder itself: it stays that folder, whatever is renamed. */
   held(folder: number, name?: string): string;
   /** `text` with every path of a held folder in it replaced by the folder's own name (D-243, D-247). */
   withNames(text: string): string;
   /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
   syncFolder(path: string): void;
-  /** Why names in these folders could open a file of another letter case; empty when none can (D-178). `tree: false` judges each folder alone (D-237). */
+  /**
+   * Why a name JUNO judged in these folders could open another file, for its letter case; empty when none can (D-178,
+   * D-683). `tree: false` judges each folder alone (D-237).
+   */
   letterCaseRefusals(paths: readonly NamedPath[], options?: { readonly tree?: boolean }): Promise<string[]>;
   /** Why letter case could be folded later on the file systems holding these paths; empty when it never can (D-242). */
   fixedLetterCaseRefusals(paths: readonly NamedPath[], rerun?: readonly string[]): string[];
@@ -65,6 +92,24 @@ export interface PlatformLiveness {
   held(folder: string, name: string, recorded: FileIdentity): boolean | null;
 }
 
+/**
+ * How one of JUNO's programs reaches another on the same machine: a file in a folder of JUNO's, which only those who may
+ * read it can use. On Linux and macOS it is a Unix socket itself.
+ */
+export interface PlatformChannels {
+  /** Listens there, then gives `mode` (and `group`) to the file. */
+  listen(server: Server, path: string, mode: number, group?: number): Promise<void>;
+  connect(path: string): Socket;
+  /** What another's program, which knows no JUNO, connects to: the name Node takes as `socketPath`. */
+  address(path: string): string;
+  /** Whether what stands there is such a file. */
+  is(facts: Stats): boolean;
+  /** Whether `error`, from `connect`, says that the file is there and nobody listens any more. */
+  left(error: Error): boolean;
+  /** How long its path may be, in bytes; null: as long as any. */
+  readonly longest: number | null;
+}
+
 /** Who is running, said by the system: what a lock's record is judged by (D-069, D-243). Null: it cannot tell. */
 export interface PlatformProcesses {
   readonly pid: number;
@@ -72,10 +117,10 @@ export interface PlatformProcesses {
   hostId(): string | null;
   /** The machine's current start: another value after every restart. */
   bootId(): string | null;
-  /** Within which a process number names one process. */
+  /** Within which a process number names one process. Null where `startTime` cannot tell two of them apart: only the sign of life counts there. */
   pidNamespace(): string | null;
   isRunning(pid: number): boolean | null;
-  /** When a process started, in the system's own count since the machine's start. */
+  /** When a process started, in the system's own count since the machine's start; null where only another program could say. */
   startTime(pid: number): number | null;
   /** Every account a process holds; null when it is gone. */
   accountsOf(pid: number): readonly number[] | null;
@@ -96,15 +141,17 @@ export interface PlatformAccounts {
 /** Programs of the system JUNO starts itself, by their full paths: never found through a search path (CLAUDE.md §2 rule 8). */
 export interface PlatformPrograms {
   readonly git: string;
+  /** What git is given in place of a settings file, or of a folder of hooks, it must not find. */
+  readonly gitNothing: string;
   readonly ssh: string;
-  /** Prints the SHA-256 of the files named. */
+  /** Prints the SHA-256 of the files named: a program of the sealed container's Linux, on every system. */
   readonly hash: string;
-  /** Lists a folder. */
+  /** Lists a folder: the container's too. */
   readonly list: string;
   /** Prints a file. */
   readonly print: string;
-  /** Runs another program with a limit on the size of the files it makes. */
-  readonly limit: string;
+  /** Runs another program with a limit on the size of the files it makes; null where the system has none. */
+  readonly limit: string | null;
   /** Answers "no" to whatever it is asked: in place of a program that would ask for a login. */
   readonly refuse: string;
   /** The container program, for who wants one (P3A-R4): found through the search path. */
@@ -150,7 +197,10 @@ export interface PlatformSecrets {
   keep(path: string, text: string): void;
 }
 
-/** A way the operator approves (D-584): `key` is what JUNO Setup writes after a key it makes for it, null for none. */
+/**
+ * A way the operator approves (D-584): `key` is what JUNO Setup writes after a key it makes for it, null for none. Every
+ * system names every way: a trust anchor or a journal may come from another computer, and must read the same here.
+ */
 export type ApprovalWay<Id extends string = string> = { readonly id: Id; readonly key: string | null; readonly words: string };
 export interface PlatformApproval {
   readonly ways: readonly ApprovalWay[];
@@ -165,6 +215,7 @@ export interface Platform {
   readonly system: string;
   readonly files: PlatformFiles;
   readonly liveness: PlatformLiveness;
+  readonly channels: PlatformChannels;
   readonly processes: PlatformProcesses;
   readonly accounts: PlatformAccounts;
   readonly programs: PlatformPrograms;

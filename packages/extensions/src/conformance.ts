@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
 import { crc32 } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
@@ -63,7 +63,7 @@ export function packZip(files: readonly FixtureFile[]): Buffer {
 function contents(folder: string): Record<string, string> {
   return Object.fromEntries(
     readdirSync(folder, { recursive: true, withFileTypes: true })
-      .map((entry): [string, string] => [join(entry.parentPath, entry.name).slice(folder.length + 1), entry.isFile() ? readFileSync(join(entry.parentPath, entry.name)).toString("base64") : "folder"])
+      .map((entry): [string, string] => [relative(folder, join(entry.parentPath, entry.name)).split(sep).join("/"), entry.isFile() ? readFileSync(join(entry.parentPath, entry.name)).toString("base64") : "folder"])
       .sort(([a], [b]) => (a < b ? -1 : 1)),
   );
 }

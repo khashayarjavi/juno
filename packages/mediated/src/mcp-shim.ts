@@ -1,4 +1,4 @@
-import { connect } from "node:net";
+import { platform } from "../../platform/src/index.js";
 import type { Readable, Writable } from "node:stream";
 
 /**
@@ -18,7 +18,7 @@ export function relay(socketPath: string, input: Readable, output: Writable): Pr
     let down: string | null = null;
     let connected = false;
     const waiting: string[] = [];
-    const socket = connect(socketPath);
+    const socket = platform().channels.connect(socketPath);
     const fail = (why: string): void => {
       if (down !== null) return;
       down = why;
@@ -64,6 +64,6 @@ export function relay(socketPath: string, input: Readable, output: Writable): Pr
 
 /** The entry point: `--socket <absolute path>`; anything else answers every request with an error. */
 export function main(args: readonly string[], input: Readable, output: Writable): Promise<void> {
-  const socketPath = args[0] === "--socket" && args.length === 2 && args[1]?.startsWith("/") === true ? args[1] : null;
+  const socketPath = args[0] === "--socket" && args.length === 2 && platform().files.refusal(args[1] ?? "") === null ? args[1] : null;
   return relay(socketPath ?? "/nonexistent/juno-mcp-was-installed-without-a-socket", input, output);
 }

@@ -1,3 +1,4 @@
+import { resolve as resolvePath } from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
@@ -73,7 +74,7 @@ describe("acceptance test 4b: a forced interpreter's code-bearing argv is promot
   // proves §18 test 4b precondition: the forced entry is the one registration review refuses (4a), so the check below is the mechanism alone
   it("is the entry registration review refuses", () => {
     expect(reviewProgramEnum(forcedSh())).toMatchObject([{ kind: "interpreter_in_enum", program: SH, reason: "known_interpreter" }]);
-    const adapter = new WorkloadExecFileAdapter({ composeFile: "/repo/containers/docker-compose.yml", project: "juno-test", service: "workload" });
+    const adapter = new WorkloadExecFileAdapter({ composeFile: resolvePath("/repo/containers/docker-compose.yml"), project: "juno-test", service: "workload" });
     expect(new CapabilityRegistry().register(forcedSh(), [adapter])).toMatchObject({ registered: false });
   });
 

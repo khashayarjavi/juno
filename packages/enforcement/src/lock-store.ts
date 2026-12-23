@@ -3,7 +3,7 @@ import { chmodSync, closeSync, fsyncSync, mkdirSync, readFileSync, renameSync, s
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { AbsolutePath } from "../../contracts/src/index.js";
+import type { HostPath } from "../../contracts/src/index.js";
 import { type HostProbe, type RunnerLock, RunnerLockRefused, acquireRunnerLock, judgeLock, systemProbe } from "../../journal/src/index.js";
 import { type Acquired, type LockState, type LockTable, NO_LOCKS, type Resource, release, tryAcquire } from "./locks.js";
 
@@ -73,7 +73,8 @@ export class LockStore implements LockTable {
   constructor(folder: string, service: string, options: { readonly probe?: HostProbe; readonly waitMs?: number } = {}) {
     const facts = statSync(folder);
     const uid = platform().accounts.self.started;
-    if (!facts.isDirectory() || facts.uid !== uid || (facts.mode & 0o077) !== 0) throw new LockStoreError(`the lock folder ${folder} must be this service's own, mode 0700 (D-442)`);
+    const holder = platform().files.holder(folder, facts);
+    if (!facts.isDirectory() || holder.uid !== uid || (holder.mode & 0o077) !== 0) throw new LockStoreError(`the lock folder ${folder} must be this service's own, mode 0700 (D-442)`);
     this.#folder = folder;
     this.#probe = options.probe ?? systemProbe;
     const probe = this.#probe;
@@ -174,7 +175,7 @@ export class LockStore implements LockTable {
     const deadline = Date.now() + this.#waitMs;
     for (;;) {
       try {
-        return acquireRunnerLock(this.#folder as AbsolutePath, () => new Date(), this.#probe, { shown: this.#folder });
+        return acquireRunnerLock(this.#folder as HostPath, () => new Date(), this.#probe, { shown: this.#folder });
       } catch (error: unknown) {
         if (!(error instanceof RunnerLockRefused)) throw error;
         if (Date.now() >= deadline) throw new LockStoreError(`the lock table in ${this.#folder} is busy or its own lock cannot be taken, so no lock is granted now (D-442, D-445, fail-closed). Its lock file is taken as a journal's lock is, so the reason below speaks of a journal; here it is the lock table's: ${error.message}`);

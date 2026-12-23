@@ -1,4 +1,4 @@
-import { dirname, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -14,7 +14,9 @@ import {
   WorkPath,
   maxSensitivity,
   pathWithin,
+  isHostPath,
 } from "../../contracts/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import {
   type CanonicalPaths,
   type CheckpointStore,
@@ -254,8 +256,8 @@ export class PathMap {
 
   constructor(roots: readonly string[]) {
     for (const root of roots) {
-      const windows = windowsFormReason(root);
-      if (windows !== null || !root.startsWith("/")) throw new MediatedError(`workspace root ${JSON.stringify(root)} is not a Linux absolute path; JUNO accepts only Linux paths (D-173)`);
+      const why = platform().files.refusal(root);
+      if (why !== null) throw new MediatedError(`workspace root ${why}; JUNO accepts only an absolute path in ${platform().system}'s own form (D-173)`);
     }
     this.#roots = roots.map((root) => (root === "/" ? root : root.replace(/\/+$/, "")));
   }
@@ -267,13 +269,10 @@ export class PathMap {
 
   /** The path under `/work`, or null when it lies under no configured root or is not a Linux absolute path (then it is outside every scope). */
   toWork(path: string): string | null {
-    if (windowsFormReason(path) !== null || !path.startsWith("/")) return null;
+    if (!isHostPath(path)) return null;
     for (const root of this.#roots) {
-      if (!path.startsWith(root)) continue;
-      const rest = path.slice(root.length);
-      if (rest !== "" && !rest.startsWith("/")) continue;
-      const mapped = "/work" + rest;
-      return mapped === "/work/" ? "/work" : mapped;
+      const rest = platform().files.within(path, root);
+      if (rest !== null) return rest === "" ? "/work" : `/work/${rest}`;
     }
     return null;
   }
@@ -1663,8 +1662,8 @@ export class MediatedSessions {
     // D-173: Claude Code is governed only inside WSL2; a Windows-form path anywhere a path is named is refused, fail-closed,
     // before it is mapped, with a reason that says so. Never overridable: no remedy makes a Windows path a Linux one.
     const windows = (key: string, given: unknown): Mapped | null => {
-      const why = typeof given === "string" ? windowsFormReason(given) : null;
-      return why === null ? null : { kind: "park", reason: "scope_violation", detail: { tool: input.tool_name, field: key, windows_path: true, why: windowsFormRefusal(key, why) }, overridable: false };
+      const why = typeof given === "string" ? platform().files.formRefusal(given) : null;
+      return why === null ? null : { kind: "park", reason: "scope_violation", detail: { tool: input.tool_name, field: key, windows_path: true, why: `${key}: ${why}, so ${platform().files.formRule}` }, overridable: false };
     };
     for (const key of ["file_path", "path", "pattern", "glob"]) {
       const refused = windows(key, value(key));
@@ -1738,7 +1737,7 @@ export class MediatedSessions {
           const refused = windows("patch_text", named);
           if (refused !== null) return refused;
           if (named.split("/").includes("..")) return { kind: "reject", reason: "malformed_call: a path in a patch may not hold .." };
-          const absolute = named.startsWith("/") ? named : resolvePath(cwd, named);
+          const absolute = isAbsolute(named) ? named : resolvePath(cwd, named);
           const work = this.#paths.toWork(absolute);
           if (work === null) return outside("patch_text");
           host.set(named, absolute);
@@ -1811,7 +1810,8 @@ export class MediatedSessions {
           // D-173: every operand, absolute or not (`C:x`, `C:/x`, a single-quoted `'a\\b'`).
           const refusedOperand = windows("argv", element);
           if (refusedOperand !== null) return refusedOperand;
-          if (!element.startsWith("/")) {
+          // Absolute in any form, one JUNO takes or not: what maps nowhere is outside.
+          if (!isAbsolute(element)) {
             argv.push(element);
             continue;
           }

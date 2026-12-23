@@ -3,16 +3,18 @@
 **Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`; nothing of it goes to main. Time box 3 weeks from 2026-12-23. Layers: L0 mainly.
 **Phase 2 stays open** (D-668): it closes only on tool calls that succeed in the operator's own project, on each engine, in his journal. **Main is frozen** at 87be211 until the director reports on the operator's try (D-671).
 **The overnight run (D-672) is in force until the operator writes "awake":** its order of work is A (done: PR #136), B (3A.0), C (3A.1 to 3A.3), D (3A.4, a pull request that is not merged), then its list of small pull requests. A STOP becomes an entry under "For the director" here.
-**Branches, each on the one before:** `claude/phase-3a-0-proof` (3A.0), `claude/phase-3a-1-platform` (3A.1, PR #137), `claude/phase-3a-2-core` (3A.2).
+**Branches, each on the one before:** `claude/phase-3a-0-proof` (3A.0, PR #138), `claude/phase-3a-1-platform` (3A.1, PR #137), `claude/phase-3a-2-core` (3A.2), `claude/phase-3a-3-undo` (3A.3), `claude/phase-3a-4-confinement` (3A.4).
 
 ## For the director (Phase 3A)
 
 1. **MXC's usage events** (D-677): its Windows program sends Microsoft four events nobody can switch off. Recommendation: JUNO builds it from its source.
 2. **OpenCode inside the Windows sandbox** (D-678): it silently leaves JUNO's plugin out. It fails closed: JUNO will not use OpenCode there until this is solved. Claude Code works.
-3. **The proof file** for the operator's PC is `docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`. Read it before he runs it.
-4. **B-475 is parked** (D-694): knowing the asking process from the socket needs a compiled part and would still not hold. Recommendation: a connection of its own for each confined program, in 3A.5.
-5. **B-426 was tried** (D-693): a program cannot be pointed at the packages' store, but a command he allowed whole, such as `npm test`, can read it. No key is there. Recommendation: 3A.5 leaves the store out of what a command may read.
-6. **A fault that main has too** (found in PR #146's review, reproduced): any program running as the AI's account can stop JUNO's service with one malformed request to the port through which OpenCode reaches its providers. JUNO then stays down until it is opened again or the operator logs on, and running sessions are lost. No key and no file is reached, and an AI that behaves never does it. Fixed on phase-3a (PR #146); main is frozen. Recommendation: leave main as it is until the operator's try is over.
+3. **JUNO's trust anchor where JUNO has no account of its own** (D-682, 3A.2): on Windows and macOS JUNO runs as the operator, so the file that says whose signature counts is protected from an AI's program only by the sandbox (3A.4) and the kernel, not by another account. Recommendation: accept that at Strong; at Basic, 3A.7 asks an administrator once to put the file where the operator's account cannot change it.
+4. **The proof file** for the operator's PC is `docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`. Read it before he runs it.
+5. **3A.2 (PR #139) is finished and not merged: its five review rounds are used** (CLAUDE.md §6). Round 5 said MERGE on 50455ea, with nothing blocking. Then CI on that head was red in two jobs, each a fault of a test, not of JUNO: on GitHub's Mac a test of the queue took 12.7 s against vitest's own 5 s, and a list of test files did not allow for an optional package taken out. Both are fixed in the commit after 50455ea, which no reviewer may read any more by the five-round rule. Since then the branch took in `phase-3a` (PRs #144 to #146), with conflicts in the three record files only. Recommendation: allow one more review round for what came after 50455ea, then merge #139, and after it #140 (3A.3), which stands on it.
+6. **B-475 is parked** (D-694): knowing the asking process from the socket needs a compiled part and would still not hold. Recommendation: a connection of its own for each confined program, in 3A.5.
+7. **B-426 was tried** (D-693): a program cannot be pointed at the packages' store, but a command he allowed whole, such as `npm test`, can read it. No key is there. Recommendation: 3A.5 leaves the store out of what a command may read.
+8. **A fault that main has too** (found in PR #146's review, reproduced): any program running as the AI's account can stop JUNO's service with one malformed request to the port through which OpenCode reaches its providers. JUNO then stays down until it is opened again or the operator logs on, and running sessions are lost. No key and no file is reached, and an AI that behaves never does it. Fixed on phase-3a (PR #146); main is frozen. Recommendation: leave main as it is until the operator's try is over.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -25,6 +27,12 @@
 **NOT PROVEN:** Windows and macOS have no driver yet (3A.2), so JUNO does not start there. 24 files still name Linux, WSL or Docker; each is listed with the increment that ends it.
 
 **Done:** `packages/platform`: the contract, its conformance suite, and the Linux driver, which holds today's code. Every other package asks it. `test/lint/platform-names.test.ts` fails on a new name elsewhere. Nothing the operator sees changes; no parameter was added.
+
+## Phase 3A, Increment 3A.2: the core on every system (D-682, D-683, D-686, D-687)
+
+**NOT PROVEN:** Windows 11 on x64 (GitHub's Windows 11 is ARM64). JUNO as a whole does not start on Windows or macOS yet: engines, tool servers and setup are 3A.5 to 3A.7. The sessions' own suite (`packages/mediated`) needs undo without a container, so it runs there from 3A.3 on. Eight test files are about means Windows does not have; `test/support/unix-only.ts` names each with why. Anchors do not go over SSH from Windows (B-525).
+
+**Done:** drivers for Windows and macOS. The kernel, journal, settings, stores, locks, service, model router, packages and terminal app pass their suites on Windows 11, macOS and Linux (`verify-native`). A journal written on one system verifies on another. Names that differ only in letter case, long paths, reserved names, links and junctions, and Persian names each have a test. No parameter was added.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 

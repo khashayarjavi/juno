@@ -70,12 +70,23 @@ export interface PathResolver {
  */
 export const RESOLVER_SCRIPT = String.raw`
 const fs = require("node:fs");
-const [from, to, ...paths] = process.argv.slice(1);
+const [from, given, ...paths] = process.argv.slice(1);
+// D-683: a system may write paths with \ and takes / as well: every host path is read in the one form. A part that such a
+// system would open under another name (a stream, a device, a dropped dot or space, a \ of its own) is refused.
+const other = require("node:path").sep !== "/";
+const plain = (p) => other ? p.split("\\").join("/") : p;
+const to = plain(given);
+const reread = (part) => other && part !== "." && part !== ".." && (/[\\:*?"<>|]|[ .]$/.test(part) || /^(con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])([ .].*)?$/i.test(part));
 const inside = (p) => p === from || p.startsWith(from + "/") ? to + p.slice(from.length) : null;
 const outside = (p) => p === to || p.startsWith(to + "/") ? from + p.slice(to.length) : null;
+// D-683: a folder that folds case is no danger where the system itself says how a name is stored: the canonical path
+// then holds the stored name, whatever was written.
+const told = (parent, name) => { try { return fs.realpathSync.native(parent + "/" + swap(name)).endsWith(other ? "\\" + name : "/" + name); } catch { return false; } };
+const swap = (text) => { let out = ""; for (const ch of text) { const up = ch.toUpperCase(); out += up === ch ? ch.toLowerCase() : up; } return out === text ? null : out; };
 const results = paths.map((path) => {
   if (!path.startsWith("/")) return { path, error: "not absolute" };
   const parts = path.split("/").slice(1);
+  if (parts.some(reread)) return { path, error: "holds a name this system would read as another one" };
   for (let keep = parts.length; keep >= 0; keep -= 1) {
     const ancestor = "/" + parts.slice(0, keep).join("/");
     const mapped = inside(ancestor);
@@ -85,7 +96,7 @@ const results = paths.map((path) => {
     }
     let real;
     // .native is libc realpath(3): physical resolution, as the kernel does it (the JS one collapses .. before symlinks).
-    try { real = fs.realpathSync.native(mapped); } catch (error) {
+    try { real = plain(fs.realpathSync.native(mapped)); } catch (error) {
       if (error && (error.code === "ENOENT" || error.code === "ENOTDIR")) continue;
       return { path, error: "cannot be resolved: " + (error && error.code ? error.code : "error") };
     }
@@ -99,7 +110,6 @@ const results = paths.map((path) => {
     const folding = [];
     const unjudged = [];
     {
-      const swap = (text) => { let out = ""; for (const ch of text) { const up = ch.toUpperCase(); out += up === ch ? ch.toLowerCase() : up; } return out === text ? null : out; };
       let parent = to;
       for (const name of real.slice(to.length).split("/").filter((part) => part !== "")) {
         let listed;
@@ -110,7 +120,7 @@ const results = paths.map((path) => {
         if (probe === undefined) unjudged.push(outside(parent));
         else {
           let same = false;
-          try { const a = fs.lstatSync(parent + "/" + probe); const b = fs.lstatSync(parent + "/" + swap(probe)); same = a.dev === b.dev && a.ino === b.ino; } catch { same = false; }
+          try { const a = fs.lstatSync(parent + "/" + probe); const b = fs.lstatSync(parent + "/" + swap(probe)); same = a.dev === b.dev && a.ino === b.ino && !told(parent, probe); } catch { same = false; }
           if (same) folding.push(outside(parent));
         }
         parent = parent + "/" + name;
@@ -127,7 +137,7 @@ const results = paths.map((path) => {
         if (probe === undefined) unjudged.push(outside(parent));
         else {
           let same = false;
-          try { const a = fs.lstatSync(parent + "/" + probe); const b = fs.lstatSync(parent + "/" + swap(probe)); same = a.dev === b.dev && a.ino === b.ino; } catch { same = false; }
+          try { const a = fs.lstatSync(parent + "/" + probe); const b = fs.lstatSync(parent + "/" + swap(probe)); same = a.dev === b.dev && a.ino === b.ino && !told(parent, probe); } catch { same = false; }
           if (same) folding.push(outside(parent));
         }
       }

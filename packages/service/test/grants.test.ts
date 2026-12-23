@@ -10,6 +10,7 @@ import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement
 import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js";
 import {
   type DraftAnswer,
+  INDEX_RECORD,
   PROJECT_GRANT_DAYS,
   PROJECT_GRANT_WARN_DAYS,
   SERVICE_PARAMETERS,
@@ -123,6 +124,19 @@ beforeEach(async () => {
 afterEach(async () => {
   await stopService();
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe("a project noted before (D-683)", () => {
+  it("does not stop the service when JUNO no longer takes its folder: the other projects still open", async () => {
+    // What an earlier JUNO wrote for a folder whose name holds a backslash, and for one written with two slashes.
+    const old = [["b".repeat(8), "/work/a\\b"], ["c".repeat(8), "//work/c"]] as const;
+    for (const [id, path] of old) layerJournal(layer).record(INDEX_RECORD, { type: "service_project", id, name: id, path });
+    const added = await ok<{ id: string }>("projects.add", { name: "app", path: join(work, "app") });
+    await stopService();
+    await start();
+    const projects = await ok<{ id: string }[]>("projects.list");
+    expect(projects.map(({ id }) => id).sort()).toEqual([...old.map(([id]) => id), added.id].sort());
+  });
 });
 
 describe("Increment 1.3 item 1: trust levels are named profiles in configuration (D-519)", () => {

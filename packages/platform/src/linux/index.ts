@@ -1,6 +1,8 @@
+import { APPROVAL_WAYS } from "../approval-ways.js";
 import { closeSync, fsyncSync, writeSync } from "node:fs";
 import process from "node:process";
 import { PLATFORM_CONTRACT, type Platform, type PlatformConfinement, type PlatformPrograms, type PlatformSecrets, type PlatformService } from "../contract.js";
+import { socketChannels } from "../posix.js";
 import { accounts } from "./accounts.js";
 import { isolationRefusal, processUids } from "./agent-account.js";
 import { files } from "./files.js";
@@ -15,6 +17,7 @@ import { processes } from "./processes.js";
 
 const programs: PlatformPrograms = Object.freeze({
   git: "/usr/bin/git",
+  gitNothing: "/dev/null",
   ssh: "/usr/bin/ssh",
   hash: "/usr/bin/sha256sum",
   list: "/usr/bin/ls",
@@ -59,6 +62,7 @@ export const linux: Platform = Object.freeze({
   system: "Linux",
   files,
   liveness: { make: (folder: string, shown: string, name: string) => makePipe(folder, shown, name), hold: holdPipe, held: pipeHasReader },
+  channels: socketChannels(107),
   processes: { ...processes, pid: process.pid },
   accounts,
   programs,
@@ -66,12 +70,6 @@ export const linux: Platform = Object.freeze({
   confinement,
   secrets,
   // Under WSL the operator approves on Windows' side of the same machine (D-573, D-585): Linux itself has no such prompt.
-  approval: {
-    ways: Object.freeze([
-      { id: "hello", key: "JUNO Windows Hello", words: "Windows Hello (your PIN, fingerprint or face)" },
-      { id: "device", key: "JUNO device key", words: "JUNO's approval window and Windows' own confirmation (a key Windows keeps for you)" },
-      { id: "other", key: null, words: "a signing key set up by hand, not by JUNO Setup" },
-    ]),
-  },
+  approval: { ways: APPROVAL_WAYS },
   places: INSTALL_LAYOUT,
 });

@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { createInterface } from "node:readline";
 import type { Surface } from "../../contracts/src/index.js";
 import { type OverrideSection, STATUS_UNKNOWN, isShownStatus, overrideLines, statusWords } from "../../enforcement/src/index.js";
@@ -170,7 +171,7 @@ export function parseCommand(line: string): { readonly request: Record<string, u
 
 export async function runConsoleCli(args: readonly string[], io: ConsoleIo): Promise<number> {
   const [flag, control, ...extra] = args;
-  if (flag !== "--control" || control === undefined || !control.startsWith("/") || extra.length > 0) {
+  if (flag !== "--control" || control === undefined || !isHostPath(control) || extra.length > 0) {
     io.err(USAGE);
     return 2;
   }

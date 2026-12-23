@@ -2,6 +2,7 @@ import { closeSync, constants, fsyncSync, openSync, readlinkSync } from "node:fs
 import { isAbsolute } from "node:path";
 import process from "node:process";
 import type { FileUse, PlatformFiles } from "../contract.js";
+import { paths } from "../posix.js";
 import { caseFoldingRefusals, systemFilesystemIo } from "./filesystem.js";
 import { superblockRefusals, systemSuperblockIo } from "./superblock.js";
 
@@ -30,7 +31,8 @@ function heldFolder(prefix: string, fd: string): string | null {
 }
 
 export const files: PlatformFiles = {
-  root: "/",
+  ...paths,
+  programMark: true,
   nothing: "/dev/null",
   open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),
   openFolder: (path) => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW),

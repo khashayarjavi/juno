@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -17,7 +17,7 @@ import {
 } from "../src/index.js";
 
 const DEFINITION = fileURLToPath(new URL("../definitions/fs.file.write.json", import.meta.url));
-const target = { composeFile: "/repo/containers/docker-compose.yml", project: "juno-test", service: "workload" };
+const target = { composeFile: resolvePath("/repo/containers/docker-compose.yml"), project: "juno-test", service: "workload" };
 
 describe("fs.file.write registration (§2.2.2, §2.4; D-137)", () => {
   // proves §2.2.2 build plan item 1: the path is a target and the content a payload; it is a write

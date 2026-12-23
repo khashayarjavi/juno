@@ -116,6 +116,9 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // D-598: JUNO from its shortcut on a real Windows, with real windows and a real WSL.
       ["verify-windows-app", "runs-on: windows-latest\n"],
       ["verify-windows-app", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\open\\test\\windows-real\\run.ps1\n"],
+      // D-682, D-686: the core's suites on a real Windows 11 and a real macOS.
+      ["verify-native", "          - { os: windows-11-arm, part: 1/3 }\n          - { os: windows-11-arm, part: 2/3 }\n          - { os: windows-11-arm, part: 3/3 }\n          - { os: macos-latest, part: 1/1 }\n"],
+      ["verify-native", 'run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated/test/names.test.ts --shard="$PART" --reporter=verbose\n'],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);

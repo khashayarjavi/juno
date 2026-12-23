@@ -1,3 +1,4 @@
+import { GIT, STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,6 @@ import { ordinaryHost } from "./layer.js";
  * test switches it on, answers "done" (exit 0, nothing printed) and sends nothing.
  */
 
-const GIT = "/usr/bin/git";
 const LIMITS: SessionLimits = { rejection_limit: 3, ttl: 3_600_000, budget: { tokens: 1, currency: 1, wall_clock_ms: 3_600_000, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" };
 const CLASS = { sensitivity: "internal" as const, integrity: "operator" as const };
 
@@ -77,7 +77,7 @@ describe("D-214 item 5 (round 8 note 2): the read-back catches a push that never
   // proves D-211 item 1 with §3.4.1: when git says a push succeeded but the pinned repository did not receive it, the
   // read-back finds the pinned branch is not the clone's commit, the anchor is not counted, and every session stops,
   // each stop journalled (D-203), not only the session whose anchor was being pushed
-  it("a push that reports success but never reaches the pinned repository stops every session", async () => {
+  it.runIf(STARTS_SCRIPTS)("a push that reports success but never reaches the pinned repository stops every session", async () => {
     mkdirSync(join(dir, "state"), { mode: 0o700 });
     const journal = join(dir, "state", "journal");
     const switchFile = join(dir, "drop-pushes");

@@ -1,6 +1,6 @@
 import { platform } from "../../platform/src/index.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, chownSync, closeSync, fchmodSync, fchownSync, fstatSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fchmodSync, fchownSync, fstatSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { type Server, type Socket, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { type Notifier, PhoneDesk, type Presentation, SessionLayer } from "../../enforcement/src/index.js";
@@ -103,23 +103,12 @@ export class PhoneService implements Notifier {
     } catch (error: unknown) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
-    return this.#layer.clearStaleSocket(path, nothingAnswers).then(() => new Promise<void>((resolve, reject) => {
-      const failed = (error: Error): void => reject(listenError(error, path));
-      this.#server.once("error", failed);
-      this.#server.listen(path, () => {
-        this.#server.off("error", failed);
-        try {
-          chownSync(path, uid, this.#options.group);
-          chmodSync(path, 0o660);
-        } catch (error: unknown) {
-          this.#server.close();
-          reject(error instanceof Error ? error : new Error(String(error)));
-          return;
-        }
-        this.#path = path;
-        resolve();
+    return this.#layer.clearStaleSocket(path, nothingAnswers).then(async () => {
+      await platform().channels.listen(this.#server, path, 0o660, this.#options.group).catch((error: unknown) => {
+        throw listenError(error instanceof Error ? error : new Error(String(error)), path);
       });
-    }));
+      this.#path = path;
+    });
   }
 
   close(): Promise<void> {

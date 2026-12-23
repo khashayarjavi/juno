@@ -135,7 +135,7 @@ describe("the one host (D-072, D-073)", () => {
       const source = sharedSources().get(`packages/${name.replace("/", "/src/")}`);
       if (source === undefined) throw new Error(`${name} is not among the run's sources`);
       expect(source, name).not.toMatch(/\b(port|host|hostname)\s*:|https?:\/\/|createConnection|\.listen\(\s*\d|connect\(\s*[\d{]/);
-      for (const call of source.match(/\b(connect|listen)\([^)]*\)/g) ?? []) expect(call, name).toMatch(/^(connect\(socketPath\)|listen\(path, |listen\(path: string\))/);
+      for (const call of source.match(/\b(connect|listen)\([^)]*\)/g) ?? []) expect(call, name).toMatch(/^(connect\((?:socketPath|path|path: string|pipeAt\(path)\)|listen\((?:this\.#)?server, path, |listen\((?:path|pipe), |listen\(path: string\)|listen\(server: Server, path: string, )/);
     }
   });
 });
@@ -156,8 +156,8 @@ const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "ope
 /** Phase 2 Increment 2.4: the remote tool servers' client, which reaches only the https address its package names, on the request function its host gives it; held to that by packages/extensions/test/mcp-http.test.ts. */
 const TOOL_SERVER_FILES: ReadonlySet<string> = new Set(["extensions/mcp/http.ts", "extensions/host.ts"]);
 
-/** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
-const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/tool-door.ts", "mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts", "platform/linux/agent-account.ts", "service/server.ts", "service/challenge.ts"]);
+/** The files that reach another of JUNO's programs on the same machine, and nothing else. The platform's channels (D-682): a Unix socket, or on Windows a named pipe whose random name a file holds. Then their users: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
+const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["platform/contract.ts", "platform/posix.ts", "platform/windows/index.ts", "mediated/tool-door.ts", "mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts", "platform/linux/agent-account.ts", "service/server.ts", "service/challenge.ts"]);
 
 describe("the profile (§13.1, D-073)", () => {
   // proves §13.1 / D-072: the Groq profile is a valid Provider Capability Profile for openai/gpt-oss-120b, with its settings captured

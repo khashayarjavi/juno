@@ -29,6 +29,8 @@ const FORBIDDEN: readonly { readonly what: string; readonly pattern: RegExp }[] 
 
 /** Literals that name such a thing for another reason than a message: file, the text the line holds, and why. */
 const ALLOWED: readonly { readonly file: string; readonly holds: string; readonly why: string }[] = [
+  { file: "packages/platform/src/macos/index.ts", holds: "findPrograms: (pattern: string) =>", why: "THE service commands of the macOS driver (D-682); the helper gives them to messages" },
+  { file: "packages/platform/src/macos/index.ts", holds: "removeFiles: (paths: readonly string[]) =>", why: "THE service commands of the macOS driver" },
   { file: "packages/platform/src/linux/files.ts", holds: "const at = owner === undefined", why: "the Linux driver finds which folder a handle holds (D-243); what it answers is the folder" },
   { file: "packages/platform/src/linux/files.ts", holds: "held: (folder, name) =>", why: "the Linux driver names an entry of a held folder (D-213, D-228); messages go through withNames" },
   { file: "packages/platform/src/linux/index.ts", holds: "command: (verb) =>", why: "THE service commands of the Linux driver (architecture §5.6); the helper gives them to messages" },

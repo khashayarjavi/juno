@@ -8385,6 +8385,33 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - The plan asks for a test that fails on an operating system's name, path or program anywhere else. 24 files still have one. Each is in `test/lint/platform-names.test.ts` with how many, why, and the increment that takes it away; the test fails on one more, and on an entry that is no longer needed.
 - The installer of the Linux installation (`packages/runner/src/install.ts`, 69 names) is not moved: 3A.7 replaces it whole (P3A-R8), and moving it first would be work thrown away. The two lists of program names in the kernel stay for good: they say what a command may not name, on any system.
 
+## D-682 — The Windows and macOS drivers, and one way to write a path of the machine
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2)
+- The kernel, the journal, the settings, the stores, the locks and the Service API are the same code on every system; what differs is asked of `platform()`. A path of the machine is checked by one function (`isHostPath`): `/folder` on Linux and macOS, `C:\folder` on Windows, never a form the system would read as something else. Paths under `/work`, which the AI and the rules see, are the same everywhere.
+- A held folder is named by its descriptor on Linux and by its volume and number on macOS. Windows has neither, so the driver holds the folder and one thing in it open, which stops a rename, and looks again before each use.
+- JUNO's own connections go through one function, `channels`: a socket file on Linux and macOS, a named pipe on Windows.
+- On Windows JUNO reads no access list. The person's own profile counts as private to that person, Windows' own folders and Program Files as the administrator's, and everything else as open to all: the strictest reading.
+- Consequence for 3A.7: where JUNO has no account of its own, a file of trust that "this account cannot change" exists only if an administrator put it there once. It is under "For the director" in STATE.md.
+
+## D-683 — Letter case is judged by the name the system stored
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; D-178 stays for Linux)
+- Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name. A workspace or a project named in another spelling is refused, with the right one in the message; an AI's call is judged, locked and recorded by the stored name, whatever spelling it used. So one file has one name in every rule, lock and record.
+
+## D-686 — Every test runs on Windows and macOS too, but the ones about a means Windows does not have
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; CLAUDE.md §2 rule 6)
+- Eight test files prove one driver's own means (the container, the separate Unix account, a program started by its first line). They are listed in `test/support/unix-only.ts`, each with why, and Windows leaves them out; macOS leaves out the five whose means is Linux's own `/proc`. A lint test holds both numbers. On Linux all of them run, so no test was weakened.
+- A test about a file's mode bits runs where the system keeps them (`KEEPS_MODES`).
+- The macOS machine's temporary folder is a real path: JUNO refuses a symbolic link in a journal's path, and macOS' own `/var` is one. The operator's JUNO is in his Library folder, which is not reached through a link.
+
+## D-687 — The hang guard of a test on Windows is sized from Windows
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
+- Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests of the queue that name one get 46 s, on every system, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. (Those 15.2 s are on the machine's fast disk; CI moves the user's profile there, because its C: flushes a file over ten times slower.) No assertion changed, and no test judges by time.
+- On GitHub's macOS machine a third test of the queue, which named no guard, took 12.7 s in run 51316130306 (it writes and flushes a journal of 3,000 entries). It gets the same 46 s: more than three times 12.7 s.
+
 ## D-692 — A guest's change that Claude Code finds invalid lets its files go at the next question
 - Date: 2026-12-23
 - Status: autopilot ruling (the overnight run's list, item 3; B-480; adds to D-445 and D-659)

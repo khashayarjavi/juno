@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { AbsolutePath, type ContentHash, WORK_NAMESPACE, parseAtBoundary, pathsOverlap } from "../../contracts/src/index.js";
+import { HostPath, type ContentHash, WORK_NAMESPACE, parseAtBoundary, inWorkNamespace } from "../../contracts/src/index.js";
 
 /**
  * Where the journal keeps things on disk (DECISIONS.md D-027):
@@ -20,9 +20,9 @@ import { AbsolutePath, type ContentHash, WORK_NAMESPACE, parseAtBoundary, pathsO
  * any selector (§3.2, §3.4.1). A root inside the namespace is refused here,
  * so the journal cannot be opened in addressable storage by any caller.
  */
-export function journalRoot(root: unknown): AbsolutePath {
-  const path = parseAtBoundary("journal root", AbsolutePath, root);
-  if (pathsOverlap(path, WORK_NAMESPACE)) {
+export function journalRoot(root: unknown): HostPath {
+  const path = parseAtBoundary("journal root", HostPath, root);
+  if (inWorkNamespace(path)) {
     throw new JournalLocationError(path);
   }
   return path;
@@ -41,27 +41,27 @@ export class JournalLocationError extends Error {
   }
 }
 
-export function tasksDir(root: AbsolutePath): string {
+export function tasksDir(root: HostPath): string {
   return join(root, "tasks");
 }
 
-export function taskDir(root: AbsolutePath, taskId: string): string {
+export function taskDir(root: HostPath, taskId: string): string {
   return join(tasksDir(root), createHash("sha256").update(taskId, "utf8").digest("hex"));
 }
 
-export function entriesFile(root: AbsolutePath, taskId: string): string {
+export function entriesFile(root: HostPath, taskId: string): string {
   return join(taskDir(root, taskId), "entries.jsonl");
 }
 
-export function headFile(root: AbsolutePath, taskId: string): string {
+export function headFile(root: HostPath, taskId: string): string {
   return join(taskDir(root, taskId), "head.json");
 }
 
-export function blobsDir(root: AbsolutePath): string {
+export function blobsDir(root: HostPath): string {
   return join(root, "blobs", "sha256");
 }
 
-export function blobFile(root: AbsolutePath, ref: ContentHash): string {
+export function blobFile(root: HostPath, ref: ContentHash): string {
   const hex = ref.slice("sha256:".length);
   return join(blobsDir(root), hex.slice(0, 2), hex.slice(2));
 }

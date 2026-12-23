@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:net";
+import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -33,7 +34,7 @@ function fake(answer: string | null): Promise<void> {
     });
   });
   servers.push(server);
-  return new Promise((resolve) => server.listen(socketPath, () => resolve()));
+  return platform().channels.listen(server, socketPath, 0o600);
 }
 
 beforeEach(() => {

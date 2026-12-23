@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { SIDE_EFFECTS, type SideEffect } from "../../contracts/src/index.js";
+import { SIDE_EFFECTS, type SideEffect, isHostPath } from "../../contracts/src/index.js";
 import {
   type AnchorReadRetry,
   type Anchoring,
@@ -239,18 +239,18 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       return 2;
     }
   }
-  if (consoleSocket !== undefined && (!consoleSocket.startsWith("/") || consoleSocket === socket || consoleSocket === control)) {
+  if (consoleSocket !== undefined && (!isHostPath(consoleSocket) || consoleSocket === socket || consoleSocket === control)) {
     io.err(SERVE_USAGE);
     return 2;
   }
-  if (apiSocket !== undefined && (!apiSocket.startsWith("/") || [socket, control, consoleSocket, options.get("--phone"), options.get("--gateway-socket")].includes(apiSocket))) {
+  if (apiSocket !== undefined && (!isHostPath(apiSocket) || [socket, control, consoleSocket, options.get("--phone"), options.get("--gateway-socket")].includes(apiSocket))) {
     io.err(SERVE_USAGE);
     return 2;
   }
   // Slice 2 Increment 5 (D-435, D-436): the phone, all four together or none; ids are integers, the socket absolute.
   const phoneSocket = options.get("--phone");
   const phoneIds = ["--phone-chat", "--phone-user", "--phone-group"].map((name) => options.get(name));
-  const phone = phoneSocket === undefined && phoneIds.every((value) => value === undefined) ? null : phoneSocket !== undefined && consoleSocket !== undefined && phoneSocket.startsWith("/") && ![socket, control, consoleSocket].includes(phoneSocket) && phoneIds.every((value) => value !== undefined && /^-?[0-9]{1,16}$/.test(value) && Number.isSafeInteger(Number(value))) ? { socket: phoneSocket, chat: Number(phoneIds[0]), user: Number(phoneIds[1]), group: Number(phoneIds[2]) } : undefined;
+  const phone = phoneSocket === undefined && phoneIds.every((value) => value === undefined) ? null : phoneSocket !== undefined && consoleSocket !== undefined && isHostPath(phoneSocket) && ![socket, control, consoleSocket].includes(phoneSocket) && phoneIds.every((value) => value !== undefined && /^-?[0-9]{1,16}$/.test(value) && Number.isSafeInteger(Number(value))) ? { socket: phoneSocket, chat: Number(phoneIds[0]), user: Number(phoneIds[1]), group: Number(phoneIds[2]) } : undefined;
   if (phone === undefined) {
     io.err(SERVE_USAGE);
     return 2;
@@ -262,7 +262,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const gatewayMode: GatewayMode | null | undefined =
     gatewaySession === undefined && gatewaySocket === undefined && gatewayGrants.length === 0
       ? null
-      : gatewaySession !== undefined && gatewaySocket !== undefined && gatewayGrants.length > 0 && gatewaySocket.startsWith("/") && ![socket, control, consoleSocket, phone?.socket].includes(gatewaySocket)
+      : gatewaySession !== undefined && gatewaySocket !== undefined && gatewayGrants.length > 0 && isHostPath(gatewaySocket) && ![socket, control, consoleSocket, phone?.socket].includes(gatewaySocket)
         ? { session: gatewaySession, socket: gatewaySocket, grants: gatewayGrants }
         : undefined;
   if (gatewayMode === undefined) {
@@ -306,7 +306,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // Phase 1 Increment 1.8 (D-549): the engines file, read by the program that hosts the engines (`io.engines`); only with
   // the Service API, and only where that program can host them.
   const extensionsDir = options.get("--extensions");
-  if (extensionsDir !== undefined && (apiSocket === undefined || io.extensions === undefined || !extensionsDir.startsWith("/"))) {
+  if (extensionsDir !== undefined && (apiSocket === undefined || io.extensions === undefined || !isHostPath(extensionsDir))) {
     io.err(SERVE_USAGE);
     return 2;
   }
@@ -645,7 +645,7 @@ export function systemHookServeIo(): HookServeIo {
 /** `juno hook admit`: asks the running service to admit the session file; prints `admitted` or every refusal. */
 export async function runHookAdmitCli(args: readonly string[], io: { readonly out: (text: string) => void; readonly err: (text: string) => void }): Promise<number> {
   const [flag, control, file, ...extra] = args;
-  if (flag !== "--control" || control === undefined || file === undefined || extra.length > 0 || !control.startsWith("/") || !file.startsWith("/")) {
+  if (flag !== "--control" || control === undefined || file === undefined || extra.length > 0 || !isHostPath(control) || !isHostPath(file)) {
     io.err(ADMIT_USAGE);
     return 2;
   }

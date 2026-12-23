@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
@@ -566,7 +567,7 @@ function flags(args: readonly string[]): Map<string, string> | null {
 function operatorConfig(given: string | undefined, io: TuiIo): string {
   if (given !== undefined) return given;
   const base = io.env["XDG_CONFIG_HOME"];
-  return join(base !== undefined && base.startsWith("/") ? base : join(io.home, ".config"), "juno", "tui.jsonc");
+  return join(base !== undefined && isHostPath(base) ? base : join(io.home, ".config"), "juno", "tui.jsonc");
 }
 
 /** `juno`: opens the terminal app on the project holding the current folder, or offers to add it. */

@@ -2,7 +2,7 @@ import { platform } from "../../platform/src/index.js";
 import { dirname } from "node:path";
 import { statSync } from "node:fs";
 import { z } from "zod";
-import { type AbsolutePath, type DataClass, DataClass as DataClassSchema } from "../../contracts/src/index.js";
+import { type HostPath, type DataClass, DataClass as DataClassSchema, isHostPath } from "../../contracts/src/index.js";
 import {
   CheckpointStore as Store,
   type CheckpointStore,
@@ -278,7 +278,7 @@ const SYSTEM_HOST: HostRestoreIo = {
 export async function runCheckpointCli(
   args: readonly string[],
   io: CliIo = FILE_IO,
-  open: (target: { composeFile: AbsolutePath; project: string; service: string }) => Workspace = workloadWorkspace,
+  open: (target: { composeFile: HostPath; project: string; service: string }) => Workspace = workloadWorkspace,
   storeAt: (dir: string) => CheckpointStore = (dir) => new Store(dir),
   host: HostRestoreIo = SYSTEM_HOST,
 ): Promise<number> {
@@ -329,10 +329,10 @@ export async function runCheckpointCli(
     const uid = host.uid();
     const refusals: string[] = [];
     // D-247: the user named is the journal's owner, by name, never a literal.
-    const journalOwner = journalDir.startsWith("/") ? host.ownerOf(journalDir) : null;
+    const journalOwner = isHostPath(journalDir) ? host.ownerOf(journalDir) : null;
     if (uid === 0) refusals.push(`it runs as root; run it as ${journalOwner === null || journalOwner === 0 ? "the user that owns the journal and the checkpoint store" : `${userName(journalOwner)}, the user that owns the journal ${journalDir}`}, never as root`);
     for (const [what, dir] of [["the journal", journalDir], ["the checkpoint store", storeDir]] as const) {
-      if (!dir.startsWith("/")) {
+      if (!isHostPath(dir)) {
         refusals.push(`${what} ${dir} is not an absolute path`);
         continue;
       }
@@ -359,7 +359,7 @@ export async function runCheckpointCli(
     }
     const outcome = hostForm
       ? await restoreHostCheckpoint(operatorJournal(journal), storeAt(storeDir), value("--workspace") ?? "", taskId, checkpoint, value("--principal") ?? "", { filesystem: host.filesystem, launcher: await host.launcher() })
-      : await restoreCheckpoint(operatorJournal(journal), { workspace: open({ composeFile: (value("--compose") ?? "") as AbsolutePath, project: value("--project") ?? "", service: "workload" }), store: storeAt(storeDir) }, taskId, checkpoint, value("--principal") ?? "");
+      : await restoreCheckpoint(operatorJournal(journal), { workspace: open({ composeFile: (value("--compose") ?? "") as HostPath, project: value("--project") ?? "", service: "workload" }), store: storeAt(storeDir) }, taskId, checkpoint, value("--principal") ?? "");
     // D-249: every text in the outcome as a line is printed (JSON escapes control characters, not every one a terminal acts on).
     io.out(`${JSON.stringify(outcome, (_key, value: unknown) => (typeof value === "string" ? displayLine(value) : value), 2)}\n`);
     return outcome.ok ? 0 : 1;

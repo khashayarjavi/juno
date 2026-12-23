@@ -1,4 +1,5 @@
 # Auto detect text files and perform LF normalization
-* text=auto
+# Every checkout has the bytes the tests and the journal were written with (Phase 3A Increment 3A.2).
+* text=auto eol=lf
 # Windows batch files run with CRLF line endings (scripts/windows/juno.cmd, D-552).
 *.cmd text eol=crlf

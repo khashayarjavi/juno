@@ -227,10 +227,10 @@ export function workspaceRefusals(workspace: string, uid: number = platform().ac
   if (real !== workspace) return [`the workspace ${workspace} is reached through a symbolic link (it resolves to ${real}); give its real path`];
   const refusals: string[] = [];
   for (let folder = dirname(workspace); ; folder = dirname(folder)) {
-    const stats = lstatSync(folder);
+    const stats = platform().files.holder(folder, lstatSync(folder));
     if (stats.uid !== 0 && stats.uid !== uid) refusals.push(`${folder}, above the workspace, belongs to uid ${String(stats.uid)}, who could put another folder in the workspace's place (D-228)`);
     else if ((stats.mode & 0o022) !== 0 && (stats.mode & 0o1000) === 0) refusals.push(`${folder}, above the workspace, is writable by group or others without the sticky bit, so they could put another folder in the workspace's place (D-228)`);
-    if (folder === "/") break;
+    if (dirname(folder) === folder) break;
   }
   return refusals;
 }

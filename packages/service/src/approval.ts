@@ -18,12 +18,14 @@ import { type ApprovalWay, platform } from "../../platform/src/index.js";
 export const APPROVAL_METHODS = ["hello", "device", "other"] as const;
 export type ApprovalMethod = (typeof APPROVAL_METHODS)[number];
 
-/** The name JUNO Setup writes after each key it makes (scripts/windows/juno-lib.ps1 writes the same words), and the words for each. */
-const wayOf = (method: ApprovalMethod): ApprovalWay => {
+/** THE way a method is (D-413), one for every method on every system. */
+function wayOf(method: ApprovalMethod): ApprovalWay {
   const way = platform().approval.ways.find(({ id }) => id === method);
-  if (way === undefined) throw new Error(`this system's driver knows no way to approve called ${method}`);
+  if (way === undefined) throw new Error(`this system's driver names no way of approving called ${method}`);
   return way;
-};
+}
+
+/** The name JUNO Setup writes after each key it makes, and the method it means. */
 const KEY_NAMES: ReadonlyMap<string, ApprovalMethod> = new Map(APPROVAL_METHODS.flatMap((method) => {
   const { key } = wayOf(method);
   return key === null ? [] : [[key, method] as const];

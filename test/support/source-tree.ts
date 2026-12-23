@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import ts from "typescript";
  * of that tree reads its result, so its own cost per file is bounded whatever the size of the tree.
  */
 
-export const ROOT = new URL("../../", import.meta.url).pathname;
+export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 let tree: Map<string, string> | undefined;
 let repository: Map<string, string> | undefined;

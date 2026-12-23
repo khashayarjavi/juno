@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import process from "node:process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -155,7 +156,7 @@ export class HostingWorld {
     const dir = this.dir;
     const pin = join(dir, "root-owned", "anchors.json");
     mkdirSync(join(dir, "root-owned"), { recursive: true, mode: 0o755 });
-    writeFileSync(pin, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals: [{ path: join(dir, "state", "journal"), recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
+    writeFileSync(pin, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: GIT, journals: [{ path: join(dir, "state", "journal"), recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
     return [
       ...["--socket", HostingWorld.accounts?.hookSocket ?? join(dir, "sock", "hook.sock"), "--control", join(dir, "sock", "admit.sock"), "--journal", join(dir, "state", "journal"), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", join(dir, "work")],
       ...["--checkpoints", join(dir, "state", "checkpoints"), "--journal-key", join(dir, "state", "journal-key"), "--anchors", join(dir, "state", "juno-anchors"), "--anchor-pin", pin, "--api", api, "--engines", engines],

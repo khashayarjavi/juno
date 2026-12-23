@@ -1,8 +1,7 @@
 import { platform } from "../../platform/src/index.js";
-import { chmodSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
-import { type Server, type Socket, connect, createServer } from "node:net";
+import { type Server, type Socket, createServer } from "node:net";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { GRANT_SIGNATURE_MAX } from "../../contracts/src/index.js";
@@ -188,20 +187,7 @@ export class ServiceApiServer {
     this.#layer.requireSocket(path, 0o600);
     await this.#layer.clearStaleSocket(path, nothingAnswers);
     this.#path = path;
-    await new Promise<void>((resolve, reject) => {
-      this.#server.once("error", reject);
-      this.#server.listen(path, () => {
-        this.#server.off("error", reject);
-        try {
-          chmodSync(path, 0o600);
-        } catch (error: unknown) {
-          this.#server.close();
-          reject(error instanceof Error ? error : new Error(String(error)));
-          return;
-        }
-        resolve();
-      });
-    });
+    await platform().channels.listen(this.#server, path, 0o600);
   }
 
   close(): Promise<void> {
@@ -516,7 +502,7 @@ export type ServiceClient = {
  */
 export function connectService(socketPath: string): Promise<ServiceClient> {
   return new Promise((resolve, reject) => {
-    const socket = connect(socketPath);
+    const socket = platform().channels.connect(socketPath);
     let buffered = "";
     let opened = false;
     let next = 0;
