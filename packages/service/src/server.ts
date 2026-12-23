@@ -74,10 +74,13 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * shows as a denied `decision`; a package's view has `asks_grouped`; `engines.check` has an engine do one real task
  * (read a file, edit it, undo it) in a scratch folder, and says what happened (`set_up` false: it has no model yet).
  *
+ * Version 1.14 (Phase 3A Increment 3A.3), additive: `sessions.undo` answers what somebody else changed since (`since`)
+ * instead of taking it away, and goes on when asked with `anyway`.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.13.0";
+export const SERVICE_API_VERSION = "1.14.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
