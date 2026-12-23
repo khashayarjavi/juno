@@ -34,7 +34,9 @@ jobs:
         timeout-minutes: 45
         run: |
           timeout 780 npx vitest run $(for p in ${{ matrix.part }}; do case $p in --*) echo $p;; *) echo packages/$p/;; esac; done) --reporter=json --reporter=verbose --outputFile.json=out.json > run.log 2>&1 || true
-          grep -aE '[0-9]{4,}ms' run.log | cut -c1-200 | sed 's/^/LINE /' | tail -150
+          sed 's/\x1b\[[0-9;]*m//g' run.log > plain.log
+          { grep -aE '[0-9]{4,} ?ms' plain.log | cut -c1-200 | sed 's/^/LINE /' | tail -150; } || true
+          echo "LAST"; tail -5 plain.log | cut -c1-200
           node -e '
           const r = JSON.parse(require("fs").readFileSync("out.json", "utf8"));
           console.log("TOTAL", r.numTotalTests, "passed", r.numPassedTests, "failed", r.numFailedTests);
