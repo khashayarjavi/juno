@@ -10,6 +10,7 @@
 The eight points before were answered on 2026-12-23 (D-698).
 
 1. **Kernel spec §3.4.1 needs your patch** after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
+2. **D-705: our own build of MXC.** Smart App Control would block it where Microsoft's signed one runs. JUNO keeps Microsoft's until you choose.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -37,11 +38,11 @@ The eight points before were answered on 2026-12-23 (D-698).
 
 ## Phase 3A, Increment 3A.4: confinement and protection levels (D-688, D-689)
 
-**Not merged:** the director reads the proof first (D-672).
+The director has read the proof and accepts D-673 to D-676 (D-698).
 
-**NOT PROVEN:** Windows 11 on x64, as on the operator's PC. The engines do not start through the sandbox yet: that is 3A.5, so nothing an AI does today is held by it. The sandbox on macOS stops no program from using the machine's time or memory. Linux stays at Medium. The macOS half as a whole: item 6 under "For the director".
+**NOT PROVEN:** Windows 11 on x64, as on the operator's PC. The engines do not start through the sandbox yet: that is 3A.5, so nothing an AI does today is held by it. The sandbox on macOS stops no program from using the machine's time or memory. Linux stays at Medium.
 
-**Done:** JUNO finds at every start how strongly it can hold an AI's program, by trying: it starts a small program of its own in the system's sandbox and lets it attack decoys. Windows and macOS give Strong; a machine whose sandbox does not hold gives Basic, with the reason. The level is shown in the app, when a project is added and in what the operator approves; an approval given at one level does not cover a lower one. At Basic only commands approved word for word run by themselves. 3A.0's attacks are permanent tests (`verify-confinement`), red below Strong.
+**Done:** what a program leaves running in the macOS sandbox is now ended, and JUNO is told once none is left (D-704, B-567). JUNO finds at every start how strongly it can hold an AI's program, by trying: it starts a small program of its own in the system's sandbox and lets it attack decoys. Windows and macOS give Strong; a machine whose sandbox does not hold gives Basic, with the reason. The level is shown in the app, when a project is added and in what the operator approves; an approval given at one level does not cover a lower one. At Basic only commands approved word for word run by themselves. 3A.0's attacks are permanent tests (`verify-confinement`), red below Strong.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
