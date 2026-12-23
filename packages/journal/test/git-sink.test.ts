@@ -128,6 +128,29 @@ describe("§3.4.1: the git anchor destination (D-122)", () => {
     await expect(sink.list(taskDigest("task-gone"))).rejects.toThrow(/history removes or changes/);
   });
 
+  // proves D-699: what the anchors' folders hold is read, and no other folder is opened: a few small objects that stand
+  // for ten thousand million files in ten levels, which no git could write out or list, do not keep an anchor from being read
+  it("reads the anchors beside a folder no machine can write out", async () => {
+    const deepRemote = join(dir, "deep.git");
+    await git(["init", "--bare", "--quiet", deepRemote]);
+    const sink = new GitAnchorSink({ clone: join(dir, "clone-deep"), pin: pinOf(deepRemote) });
+    const task = taskDigest("task-deep");
+    await sink.append(anchorOf("task-deep", head(1), new Date("2026-11-04T10:00:00Z"), key.privateKey));
+    const file = join(dir, "object");
+    const inRemote = async (...args: readonly string[]): Promise<string> => (await git(["--git-dir", deepRemote, ...args])).stdout.trim();
+    const treeOf = (entries: readonly { readonly mode: string; readonly name: string; readonly id: string }[]): Promise<string> => {
+      writeFileSync(file, Buffer.concat(entries.flatMap(({ mode, name, id }) => [Buffer.from(`${mode} ${name}\0`), Buffer.from(id, "hex")])));
+      return inRemote("hash-object", "-w", "-t", "tree", file);
+    };
+    let object = { mode: "100644", id: await inRemote("hash-object", "-w", "/dev/null") };
+    for (let level = 0; level < 10; level += 1) object = { mode: "40000", id: await treeOf(Array.from({ length: 10 }, (_, at) => ({ ...object, name: String(at) }))) };
+    const top = (await inRemote("ls-tree", "main")).split("\n").map((line) => /^0?([0-9]+) \S+ (\S+)\t(.+)$/.exec(line)).map((match) => ({ mode: match?.[1] ?? "", id: match?.[2] ?? "", name: match?.[3] ?? "" }));
+    const tree = await treeOf([...top, { ...object, name: "zzz" }]);
+    await inRemote("update-ref", "refs/heads/main", await inRemote("commit-tree", "-p", "main", "-m", "deep", tree));
+    const again = new GitAnchorSink({ clone: join(dir, "clone-deep-2"), pin: pinOf(deepRemote) });
+    expect((await again.held([task])).get(task)).toHaveLength(1);
+  });
+
   // proves §3.4.1 (D-205): an anchor file moved to another name, or its folder moved, is an anchor removed; git's rename
   // detection would list only the new name, so the history is read with it off
   it.each([

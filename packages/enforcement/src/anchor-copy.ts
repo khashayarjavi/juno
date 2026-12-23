@@ -109,7 +109,7 @@ export class AnchorCopier {
   async #copy(): Promise<void> {
     try {
       if (this.#lacking === null) {
-        const held = await this.#copies.to.listMany(this.#journal.tasks());
+        const held = await this.#copies.to.held(this.#journal.tasks());
         if (this.#ended) return;
         const contradiction = this.#journal.contradiction(held);
         if (contradiction !== null) throw new AnchorDisagreesError(contradiction);
@@ -126,10 +126,12 @@ export class AnchorCopier {
       if (this.#ended) return;
       const why = error instanceof Error ? error.message : String(error);
       if (error instanceof AnchorDisagreesError) {
-        this.end();
         this.#waited = null;
         this.#journal.say(`every session is stopped: your public anchor repository and this journal do not agree: ${why}`);
         this.#journal.contradicted(why);
+        // The clone on this machine then shows what the repository holds, for the operator's own check; nothing is copied.
+        await this.#copies.to.publish([]).catch(() => undefined);
+        this.end();
         return;
       }
       if (this.#waited === null) this.#journal.say(`the anchors could not be copied to your public repository: ${why}. JUNO works on: every anchor is kept on this machine, and is copied once the repository answers`);

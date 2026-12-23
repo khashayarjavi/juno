@@ -166,6 +166,11 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     await git(["-C", other, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--quiet", "-m", "a change"]);
     await git(["-C", other, "push", "--quiet", remote, "HEAD:main"]);
   };
+  /** The operator's own first commit: the repository is not empty. */
+  const pushedFirst = async (): Promise<void> => {
+    const tree = (await git(["--git-dir", remote, "hash-object", "-w", "-t", "tree", "/dev/null"])).trim();
+    await git(["--git-dir", remote, "update-ref", "refs/heads/main", (await git(["--git-dir", remote, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit-tree", "-m", "first", tree])).trim()]);
+  };
   /** The sessions are stopped by a contradiction that is said as one, never as an outage. */
   const stopped = async (layer: SessionLayer): Promise<void> => {
     expect(said.filter((line) => line.includes("could not be copied"))).toEqual([]);
@@ -183,7 +188,7 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     const [first = ""] = kept();
     if (where === "this machine") writeFileSync(join(localAnchorsOf(config.anchorClone), first), "not json");
     else {
-      await git(["--git-dir", remote, "-c", "user.name=t", "-c", "user.email=t@localhost", "update-ref", "refs/heads/main", (await git(["--git-dir", remote, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit-tree", "-m", "empty", (await git(["--git-dir", remote, "hash-object", "-w", "-t", "tree", "/dev/null"])).trim()])).trim()]);
+      await pushedFirst();
       await pushed((other) => {
         mkdirSync(join(other, first.slice(0, 64)));
         writeFileSync(join(other, first.slice(0, 64), "000000009999.json"), "not json");
@@ -244,17 +249,27 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     // 10 times slower, and the guard as twice that (D-471).
   }, 240_000);
 
-  // proves P3A-R7 with §3.4.1: what git itself will not read out of the repository is no outage either
-  it("stops every session when git cannot read what the repository holds", async () => {
+  // proves D-699: this machine's own full disk is an outage, whatever words git has for it, and never a contradiction:
+  // what the repository holds is read without writing it out, and only the copy waits until there is room
+  it.each(["error: unable to write file x", "fatal: write error. Out of diskspace", "fatal: couldn't write 'x.lock'"])("works on when the disk has no room for the clone's files: %s", async (words) => {
+    const program = join(dir, "root-owned", "git");
+    const full = join(dir, "full");
+    // Git fails as on a full disk where it writes files out; everything else is the real git.
+    writeFileSync(full, "");
+    writeFileSync(program, `#!/bin/sh\ncase " $* " in *" reset "*) [ -e '${full}' ] && { echo "${words}" >&2; exit 128; };; esac\nexec ${GIT} "$@"\n`, { mode: 0o755 });
+    chmodSync(program, 0o755);
+    await pushedFirst();
+    writePin({ url: remote, branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: program, journals: journals() });
     const layer = await open();
     admit(layer, "session-1");
     expect(await layer.anchorPending()).toEqual([]);
-    const blob = (await git(["--git-dir", remote, "hash-object", "-w", "/dev/null"])).trim();
-    writeFileSync(join(dir, "tree"), Buffer.concat([Buffer.from("100644 ..\0"), Buffer.from(blob, "hex")]));
-    const tree = (await git(["--git-dir", remote, "hash-object", "-w", "-t", "tree", "--literally", join(dir, "tree")])).trim();
-    await git(["--git-dir", remote, "update-ref", "refs/heads/main", (await git(["--git-dir", remote, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit-tree", "-m", "odd", tree])).trim()]);
     await copies.next();
-    await stopped(layer);
+    expect(said.filter((line) => line.includes("could not be copied"))).toHaveLength(1);
+    expect(layer.session("session-1")?.stopped ?? null).toBeNull();
+    rmSync(full);
+    await copies.next();
+    expect(await published()).toEqual(kept());
+    expect(await layer.close()).toEqual([]);
   }, 60_000);
 
   // proves P3A-R7 with §3.4.1: something else at the path of the next anchor, or an anchor changed there while JUNO
