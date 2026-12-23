@@ -282,7 +282,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     // The missing result is said and journalled as before; the lock goes with it, once, and is journalled too.
     expect(await ask("Read", read)).toBe("deny");
     expect(held()).toEqual([]);
-    expect(payloads(layer.root, `session-${SESSION}`).slice(-2)).toMatchObject([{ type: "result_missing" }, { type: "locks_released" }]);
+    expect(payloads(layer.root, `session-${SESSION}`).slice(-2)).toMatchObject([{ type: "locks_released" }, { type: "result_missing" }]);
 
     for (const [over, guest] of [[{ agent_id: "agent-1" }, true], [{ tool_use_id: "toolu_same" }, true], [{ tool_use_id: undefined }, true], [{}, false]] as const) {
       expect(await ask("Write", write, { tool_use_id: "toolu_same" })).toBe("none");
@@ -295,10 +295,9 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     expect(await ask("Write", write, { agent_id: "agent-1" })).toBe("none");
     expect(await ask("Read", read)).toBe("deny");
     expect(held()).toEqual(FILES);
-    await sessions.postToolUse({ session_id: SESSION, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: write, tool_use_id: `toolu_${String(uses - 1)}`, tool_response: {} });
-    expect(await ask("Write", write, { agent_id: "agent-1" })).toBe("none");
-    expect(await ask("Read", read, { agent_id: "agent-1" })).toBe("deny");
+    expect(await ask("Read", read, { agent_id: "agent-1" })).toBe("none");
     expect(held()).toEqual([]);
+    expect(await ask("Read", read)).toBe("deny");
     // A command may still run: its lock stays.
     expect(await ask("Bash", { command: "rm other.txt" })).toBe("allow");
     expect(await ask("Read", read)).toBe("deny");

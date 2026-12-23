@@ -282,7 +282,7 @@ type Session = {
   readonly governed: GovernedSession;
   floor: Sensitivity;
   /** Calls authorized and not yet reported by PostToolUse: tool_use_id → call_seq and the sensitivity of what it reads. */
-  readonly pending: Map<string, { readonly call_seq: number | null; readonly reads: Sensitivity; readonly gateway?: true; /** A change of files: the agent of the program that makes it (`agent_id`), null for the conversation itself. */ readonly changer?: string | null }>;
+  readonly pending: Map<string, { readonly call_seq: number | null; readonly reads: Sensitivity; readonly gateway?: true }>;
   /** Phase 2 Increment 2.4: the tool servers' calls allowed and not yet passed on, by call, each as what was judged. */
   readonly passes: Map<string, string>;
   /** The session's checkpointed workspaces: the only reversible ones (§2.2.2, D-135). */
@@ -535,7 +535,7 @@ export class MediatedSessions {
    * arrives keeps them until its session ends (§6.4: TTL expiry, or a stop for good, releases all locks), never past it.
    * A write run in the background, whose end JUNO can never see, is denied.
    */
-  readonly #held = new Map<string, Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>>();
+  readonly #held = new Map<string, Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true; readonly changer?: string | null }>>();
   readonly #registries = new Map<string, { registry: CapabilityRegistry; boundary: EnforcementBoundary }>();
   /** Sessions whose admission was refused and journalled: task id → the refused request's name map (D-152). */
   readonly #refused = new Map<string, ReadonlyMap<string, string>>();
@@ -1017,19 +1017,15 @@ export class MediatedSessions {
       this.#releaseAll(id, session, "ttl_expired");
       return deny("the session's time to live has expired (§6.4)");
     }
+    if (oneChangeAtATime) this.#letChangesGo(session, input);
     // A call whose result never arrived is recorded, and this call is denied, so a missing result is never silent (plan item 8).
     if (session.pending.size > 0) {
-      const waiting = [...session.pending.entries()];
-      const missing = waiting.map(([toolUseId, call]) => ({ tool_use_id: toolUseId, call_seq: call.call_seq }));
+      const missing = [...session.pending.entries()].map(([toolUseId, call]) => ({ tool_use_id: toolUseId, call_seq: call.call_seq }));
       session.pending.clear();
       session.passes.clear();
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "result_missing", calls: missing });
       // §3.3 (D-445): a call whose result is missing may still be running (a parallel subagent's call, one awaiting the
-      // user): its locks stay until its result arrives. A change by the agent that asks now is over (D-692): Claude Code
-      // makes one agent's changes one at a time, and says nothing of one it found invalid or its user refused.
-      if (oneChangeAtATime && input.tool_use_id !== undefined) {
-        for (const [toolUseId, { call_seq: seq, changer }] of waiting) if (changer === (input.agent_id ?? null) && toolUseId !== input.tool_use_id) this.#unlock(session, seq, toolUseId);
-      }
+      // user): its locks stay until its result arrives.
       return deny("JUNO did not receive the result of an earlier call; that gap is now recorded. Retry this call");
     }
     // §4.3 in the shared layer: the budget is checked and the call counted there; a `budget_exceeded` park is journalled there.
@@ -1091,8 +1087,8 @@ export class MediatedSessions {
         return deny(lockDeniedText(locked.blockers, { prefix: this.#locks.holder(""), ends: this.#ownLockEnds(locked.blockers) }));
       }
       if (resources.length > 0) {
-        const calls = this.#held.get(id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>();
-        calls.set(verdict.call_seq, { resources, tool_use_id: input.tool_use_id ?? null });
+        const calls = this.#held.get(id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true; readonly changer?: string | null }>();
+        calls.set(verdict.call_seq, { resources, tool_use_id: input.tool_use_id ?? null, ...(KEPT_TOOLS.has(input.tool_name) ? { changer: input.agent_id ?? null } : {}) });
         this.#held.set(id, calls);
         this.#sweepWhileHeld();
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
@@ -1115,7 +1111,7 @@ export class MediatedSessions {
       // Increment 1.10 (D-558): a shell command in a files-mode session has the folder captured before it runs; what it
       // could not capture is said now, before it runs.
       if (input.tool_name === "Bash" && session.files.size > 0) await this.#captureBefore(session, verdict.call_seq, input.tool_use_id ?? null);
-      session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads, ...(KEPT_TOOLS.has(input.tool_name) ? { changer: input.agent_id ?? null } : {}) });
+      session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
       if (served !== undefined) session.passes.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, passOf(served.tool, input.tool_input));
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.
@@ -1451,7 +1447,7 @@ export class MediatedSessions {
         this.#noteUnlessBroken(session, { type: "locks_not_retaken", call_seq: seq, resources: call.resources, held_by: locked.blockers });
         continue;
       }
-      const calls = this.#held.get(record.id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>();
+      const calls = this.#held.get(record.id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true; readonly changer?: string | null }>();
       const toolUseId = toolUse.get(seq) ?? null;
       const resulted = resultSeqs.has(seq) || (toolUseId !== null && resultIds.has(toolUseId));
       calls.set(seq, { resources: call.resources, tool_use_id: toolUseId, ...(resulted ? { after_result: true as const } : {}) });
@@ -1461,7 +1457,7 @@ export class MediatedSessions {
   }
 
   /** D-445 (review round 6, D-413): THE way a call's held locks are found: by its call_seq, else by its tool_use_id. */
-  #heldCall(sessionId: string, callSeq: number | null, toolUseId: string | null): [number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }] | undefined {
+  #heldCall(sessionId: string, callSeq: number | null, toolUseId: string | null): [number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true; readonly changer?: string | null }] | undefined {
     const calls = this.#held.get(sessionId);
     if (calls === undefined) return undefined;
     return [...calls.entries()].find(([seq, held]) => (callSeq !== null ? seq === callSeq : toolUseId !== null && held.tool_use_id === toolUseId));
@@ -1579,6 +1575,16 @@ export class MediatedSessions {
     }
   }
 
+
+  /**
+   * D-692: a guest's question about another call ends the changes of files the same agent (`agent_id`; null for the
+   * conversation itself) was allowed before it: Claude Code makes one agent's changes one at a time, and says nothing of
+   * one it found invalid or its user refused. A question that names no call ends none.
+   */
+  #letChangesGo(session: Session, { agent_id: agent, tool_use_id: asked }: HookInput): void {
+    if (asked === undefined) return;
+    for (const [seq, { changer, tool_use_id: made }] of [...(this.#held.get(session.task.id) ?? [])]) if (changer !== undefined && changer === (agent ?? null) && made !== asked) this.#unlock(session, seq, made);
+  }
 
   /**
    * §3.3 (D-445): at a call's result, releases its locks, journalling the release: the call named by `callSeq`, else the
