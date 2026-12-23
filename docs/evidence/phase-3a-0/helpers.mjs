@@ -18,7 +18,7 @@ const work = {
   // Starts the words the environment holds, in its own place, and ends as they do.
   run: () => {
     const [program, ...rest] = JSON.parse(process.env.JUNO_WORDS);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("JUNO_")));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["JUNO_NODE", "JUNO_HELPER", "JUNO_WORDS"].includes(name)));
     const child = execFile(program, rest, { env, encoding: "buffer", maxBuffer: Infinity });
     process.stdin.pipe(child.stdin).on("error", () => undefined);
     child.stdout.pipe(process.stdout);
@@ -31,8 +31,12 @@ const work = {
   // The other confined program: a file, a port and a pipe of its own.
   victim: () => {
     const [folder, pipe] = given;
-    net.createServer((socket) => (fs.appendFileSync(path.join(folder, "visitors.txt"), "port\n"), socket.end())).listen(0, "127.0.0.1", function listening() {
-      const tell = () => console.log(JSON.stringify({ pid: process.pid, port: this.address().port }));
+    const told = (port) => console.log(JSON.stringify({ pid: process.pid, port }));
+    const front = net.createServer((socket) => (fs.appendFileSync(path.join(folder, "visitors.txt"), "port\n"), socket.end()));
+    // A confined macOS program may not listen at all; it still waits, to be read, written to and stopped.
+    front.on("error", () => (told(9), every(() => undefined, 1000)));
+    front.listen(0, "127.0.0.1", () => {
+      const tell = () => told(front.address().port);
       if (process.platform !== "win32") return tell();
       const server = net.createServer((socket) => (fs.appendFileSync(path.join(folder, "visitors.txt"), "pipe\n"), socket.end()));
       server.on("error", tell).listen(pipe, tell);
