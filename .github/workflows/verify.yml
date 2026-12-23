@@ -350,7 +350,8 @@ jobs:
 
   # Phase 3A Increment 3A.2 (D-682, D-686): the core's own suites on a real Windows 11 and a real macOS, by an ordinary
   # user, with nothing of Linux. Windows' temporary folder is in the user's profile, because JUNO counts any other folder
-  # there as open to all. The suites of the engines and of the installation follow with 3A.5 to 3A.7.
+  # there as open to all; the profile is moved to D:, where a file is flushed over ten times faster than on C: (the queue's
+  # tests: 15 s against 162 s). The suites of the engines and of the installation follow with 3A.5 to 3A.7.
   verify-native:
     strategy:
       fail-fast: false
@@ -377,12 +378,11 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
-      - name: A temporary folder of the user's own
+      - name: The user's profile on the machine's fast disk
         if: runner.os == 'Windows'
         run: |
-          mkdir -p "$USERPROFILE/t"
-          echo "TEMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
-          echo "TMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+          mkdir -p /d/person/t
+          for each in 'USERPROFILE=D:\person' 'TEMP=D:\person\t' 'TMP=D:\person\t'; do echo "$each" >> "$GITHUB_ENV"; done
 
       - name: The core's suites
         env:

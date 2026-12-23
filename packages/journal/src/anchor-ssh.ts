@@ -40,7 +40,7 @@ export function sshInvocation(gitArgs: readonly string[], env: Readonly<Record<s
       "-o", "ServerAliveCountMax=4",
       "-o", "StrictHostKeyChecking=yes",
       "-o", `UserKnownHostsFile=${knownHosts}`,
-      "-o", `GlobalKnownHostsFile=${devNull}`,
+      "-o", `GlobalKnownHostsFile=${devNull.split("\\").join("/")}`,
       "-o", "KnownHostsCommand=none",
       "-o", "VerifyHostKeyDNS=no",
       "-o", "UpdateHostKeys=no",
