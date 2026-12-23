@@ -60,13 +60,23 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 3 (D-701): a malformed request, or a provider's answer with no status, no longer ends the service.
 - Item 4 (D-702): a command typed at a numbered list is done.
 - Item 5 (D-703): gemini-4-argon is marked as needing payment.
-- Backlog: B-568 to B-581.
+- Backlog: B-568 to B-589.
 
 **Review:** round 1 DO NOT MERGE on 770686b: a public repository that answers with a file that is no anchor counted as one that cannot be reached, so a contradiction it proves was not seen. Fixed, with a test for the repository and for this machine; the rest are B-576 to B-581.
 
+Round 2 DO NOT MERGE on cade28c: the same fault once more, with a file name in the public repository that no file system takes. JUNO now writes out only what is at an anchor's path, and looks at the repository's history at every copy. Fixed, with tests; the rest are B-582 to B-584.
+
+Round 3 DO NOT MERGE on 4230547: the same kind again, three more ways (a second ref with the same ending, a link that cannot be made, more names than are read). The whole kind is closed now: once the repository's branch is on this machine, what git cannot read of it is a contradiction (D-699). Six kinds of push are in the test; the rest are B-585 to B-587.
+
+Round 4 DO NOT MERGE on e676399: a full disk was then taken for a contradiction, because git has many words for it. JUNO now reads what the repository holds as git's own objects and writes nothing for it, so a full disk only delays the copies. Fixed, with tests; the rest are B-585, B-588 and B-589.
+
+Round 5 DO NOT MERGE on 637245f: for a second or two after a start, or as long as a failed copy lasted, the clone's files were not written out yet, and `juno doctor` then said that the journal does not verify. The fetched repository now takes the clone's place only once its files are written out. Fixed, with a test.
+
+**STOP (CLAUDE.md §6):** five rounds are used. The pull request stays open; merging it needs the director's word, for example one more round on what changed since 637245f.
+
 **For the director:** kernel spec §3.4.1 needs your patch, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
 
-In progress on `claude/anchor-on-this-machine`: review and merge.
+On `claude/anchor-on-this-machine`, PR #147, open.
 
 ## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
 

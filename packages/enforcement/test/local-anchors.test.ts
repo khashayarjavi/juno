@@ -1,6 +1,6 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
 import { anchorFiles, installedAnchors, localAnchorsOf } from "../../journal/src/index.js";
@@ -55,7 +55,7 @@ const open = (): Promise<SessionLayer> =>
 const admit = (layer: SessionLayer, id: string): void => {
   layer.admit(id, LIMITS, { dataClass: { sensitivity: "internal", integrity: "operator" }, actor: "test", payload: { admitted_at: new Date().toISOString(), task: { grants: ["g"] } } });
 };
-const published = async (): Promise<string[]> => (await git(["--git-dir", remote, "ls-tree", "-r", "--name-only", "main"])).split("\n").filter((line) => /^[0-9a-f]{64}\//.test(line)).sort();
+const published = async (): Promise<string[]> => (await git(["--git-dir", remote, "ls-tree", "-r", "--name-only", "refs/heads/main"])).split("\n").filter((line) => /^[0-9a-f]{64}\//.test(line)).sort();
 const kept = (): string[] => anchorFiles(localAnchorsOf(config.anchorClone));
 
 describe("P3A-R7: anchors are kept on this machine, and copied in the background (D-699)", () => {
@@ -156,8 +156,31 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     expect(refused.ok ? "" : refused.refusals.join("\n")).toMatch(/cannot be used/);
   }, 60_000);
 
-  // proves P3A-R7 with §3.4.1: a repository that answers with a file that is no anchor, or a local anchor changed while
-  // the service runs, is no outage: every session stops, and a later one is refused
+  /** One ordinary commit in the public repository, by somebody who may push to it. */
+  const pushed = async (change: (folder: string) => Promise<void> | void, add = true): Promise<void> => {
+    const other = join(dir, "other");
+    rmSync(other, { recursive: true, force: true });
+    await git(["clone", "--quiet", "--branch", "main", remote, other]);
+    await change(other);
+    if (add) await git(["-C", other, "add", "--all"]);
+    await git(["-C", other, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--quiet", "-m", "a change"]);
+    await git(["-C", other, "push", "--quiet", remote, "HEAD:main"]);
+  };
+  /** The operator's own first commit: the repository is not empty. */
+  const pushedFirst = async (): Promise<void> => {
+    const tree = (await git(["--git-dir", remote, "hash-object", "-w", "-t", "tree", "/dev/null"])).trim();
+    await git(["--git-dir", remote, "update-ref", "refs/heads/main", (await git(["--git-dir", remote, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit-tree", "-m", "first", tree])).trim()]);
+  };
+  /** The sessions are stopped by a contradiction that is said as one, never as an outage. */
+  const stopped = async (layer: SessionLayer): Promise<void> => {
+    expect(said.filter((line) => line.includes("could not be copied"))).toEqual([]);
+    expect(said.filter((line) => line.includes("do not agree"))).toHaveLength(1);
+    expect(layer.session("session-1")?.stopped).toBe("anchor_disagrees");
+    expect(await copies.next()).toBeNull();
+    await layer.close();
+  };
+
+  // proves P3A-R7 with §3.4.1: a file that is no anchor, in the repository or on this machine, is no outage
   it.each(["the public repository", "this machine"])("stops every session when a file of %s is no anchor", async (where) => {
     const layer = await open();
     admit(layer, "session-1");
@@ -165,21 +188,110 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     const [first = ""] = kept();
     if (where === "this machine") writeFileSync(join(localAnchorsOf(config.anchorClone), first), "not json");
     else {
-      const other = join(dir, "other");
-      await git(["init", "--quiet", "--initial-branch=main", other]);
-      const path = `${first.slice(0, 64)}/000000009999.json`;
-      mkdirSync(join(other, first.slice(0, 64)));
-      writeFileSync(join(other, path), "not json");
-      await git(["-C", other, "add", "--", path]);
-      await git(["-C", other, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--quiet", "-m", "no anchor"]);
-      await git(["-C", other, "push", "--quiet", remote, "main"]);
+      await pushedFirst();
+      await pushed((other) => {
+        mkdirSync(join(other, first.slice(0, 64)));
+        writeFileSync(join(other, first.slice(0, 64), "000000009999.json"), "not json");
+      });
     }
     await copies.next();
-    expect(said.filter((line) => line.includes("do not agree"))).toHaveLength(1);
-    expect(said.filter((line) => line.includes("could not be copied"))).toEqual([]);
-    expect(layer.session("session-1")?.stopped).toBe("anchor_disagrees");
-    expect(await copies.next()).toBeNull();
-    await layer.close();
+    await stopped(layer);
+  }, 60_000);
+
+  /** One commit in the public repository that adds `text` (a link when `mode` is 120000) at each path, whatever a file system takes. */
+  const added = (mode: string, text: string, paths: readonly string[]): Promise<void> =>
+    pushed(async (other) => {
+      const file = join(dir, "text");
+      writeFileSync(file, text);
+      const blob = (await git(["-C", other, "hash-object", "-w", file])).trim();
+      for (let at = 0; at < paths.length; at += 2_000) await git(["-C", other, "update-index", "--add", ...paths.slice(at, at + 2_000).flatMap((path) => ["--cacheinfo", `${mode},${blob},${path}`])]);
+    }, false);
+  const record = "a".repeat(64);
+  const pushes: readonly { readonly what: string; readonly push: () => Promise<unknown>; readonly copied?: false }[] = [
+    { what: "names no file system takes", push: () => added("100644", "", ["n".repeat(300), `${"deep/".repeat(1000)}file`]) },
+    { what: "a branch that ends as the pinned branch does, and a tag of its name", push: async () => git(["-C", remote, "update-ref", "refs/heads/a/refs/heads/main", "main"]).then(() => git(["-C", remote, "tag", "main", "main"])) },
+    // Git itself refuses every push then: nothing more is copied, and what is there is still read.
+    { what: "a tag that git takes for the pinned branch", push: async () => git(["-C", remote, "update-ref", "refs/tags/refs/heads/main", "main"]), copied: false },
+    { what: "a link too long to make, at an anchor's path", push: () => added("120000", "x".repeat(5000), [`${record}/000000000001.json`]) },
+    { what: "a link to nothing, at an anchor's path", push: () => added("120000", "", [`${record}/000000000001.json`]) },
+    // Each line git lists is 250 characters and more: 80,000 of them are above the 16 MiB read of any one answer.
+    { what: "more files than JUNO reads the names of", push: () => added("100644", "", Array.from({ length: 80_000 }, (_, at) => `${"n".repeat(200)}${String(at)}`)) },
+    { what: "a file that has git ignore every anchor", push: () => added("100644", "*\n", [".gitignore"]) },
+  ];
+
+  // proves P3A-R7 with §3.4.1: whatever else is pushed to the repository, JUNO still reads its anchors there: a journal
+  // that was removed is found, and never passes as an outage; and beside a whole journal its anchors are still copied
+  it.each(pushes)("finds a journal that was removed, and copies beside a whole one, whatever was pushed: $what", async ({ push, copied }) => {
+    const before = await open();
+    admit(before, "session-1");
+    expect(await before.anchorPending()).toEqual([]);
+    await copies.next();
+    expect(await before.close()).toEqual([]);
+    await push();
+    const whole = await open();
+    admit(whole, "session-2");
+    expect(await whole.anchorPending()).toEqual([]);
+    await copies.next();
+    if (copied === undefined) {
+      expect(said).toEqual([]);
+      expect(await published()).toEqual(expect.arrayContaining(kept()));
+    }
+    expect(await whole.close()).toEqual([]);
+    said = [];
+    rmSync(journal, { recursive: true, force: true });
+    rmSync(config.anchorClone, { recursive: true, force: true });
+    rmSync(localAnchorsOf(config.anchorClone), { recursive: true, force: true });
+    const layer = await open();
+    admit(layer, "session-1");
+    await copies.next();
+    await stopped(layer);
+    // The slowest of these, 80,000 names, took 12 s on a 4-core Linux machine; the slowest supported machine is taken as
+    // 10 times slower, and the guard as twice that (D-471).
+  }, 240_000);
+
+  // proves D-699: this machine's own full disk is an outage, whatever words git has for it, and never a contradiction:
+  // what the repository holds is read without writing it out, and only the copy waits until there is room
+  it.each(["error: unable to write file x", "fatal: write error. Out of diskspace", "fatal: couldn't write 'x.lock'"])("works on when the disk has no room for the clone's files: %s", async (words) => {
+    const program = join(dir, "root-owned", "git");
+    const full = join(dir, "full");
+    // Git fails as on a full disk where it writes files out; everything else is the real git.
+    writeFileSync(full, "");
+    writeFileSync(program, `#!/bin/sh\ncase " $* " in *" reset "*) [ -e '${full}' ] && { echo "${words}" >&2; exit 128; };; esac\nexec ${GIT} "$@"\n`, { mode: 0o755 });
+    chmodSync(program, 0o755);
+    await pushedFirst();
+    writePin({ url: remote, branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: program, journals: journals() });
+    const layer = await open();
+    admit(layer, "session-1");
+    expect(await layer.anchorPending()).toEqual([]);
+    await copies.next();
+    expect(said.filter((line) => line.includes("could not be copied"))).toHaveLength(1);
+    expect(layer.session("session-1")?.stopped ?? null).toBeNull();
+    rmSync(full);
+    await copies.next();
+    expect(await published()).toEqual(kept());
+    expect(await layer.close()).toEqual([]);
+  }, 60_000);
+
+  // proves P3A-R7 with §3.4.1: something else at the path of the next anchor, or an anchor changed there while JUNO
+  // runs, is found at the next copy
+  it.each(["a link at the next anchor's path", "a changed anchor"])("stops every session at the next copy: %s", async (what) => {
+    const layer = await open();
+    admit(layer, "session-1");
+    expect(await layer.anchorPending()).toEqual([]);
+    await copies.next();
+    const old = kept();
+    admit(layer, "session-2");
+    expect(await layer.anchorPending()).toEqual([]);
+    const next = kept().find((path) => !old.includes(path)) ?? "";
+    expect(next).not.toBe("");
+    await pushed((other) => {
+      const path = join(other, what === "a changed anchor" ? (old[0] ?? "") : next);
+      mkdirSync(dirname(path), { recursive: true });
+      if (what === "a changed anchor") writeFileSync(path, "{}");
+      else symlinkSync("/nonexistent", path);
+    });
+    await copies.next();
+    await stopped(layer);
   }, 60_000);
 
   // proves P3A-R7 with §3.4.1: an anchor file changed on this machine refuses the next start

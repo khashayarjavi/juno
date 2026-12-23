@@ -1,12 +1,12 @@
 import { GIT, STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { platform } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
-import { AnchorExistsError, AnchorReadBackError, AnchorSinkError, AnchorUnreachableError, GitAnchorSink, type PinnedRepository, anchorOf, readAnchorDirectory, taskDigest } from "../src/index.js";
+import { AnchorExistsError, AnchorReadBackError, AnchorSinkError, AnchorUnreachableError, GitAnchorSink, type PinnedRepository, anchorHistoryVerdict, anchorOf, readAnchorDirectory, taskDigest } from "../src/index.js";
 
 /**
  * §3.4.1 (v0.6.1, D-094, D-098; D-122): the real destination is a public git repository whose history is protected
@@ -128,6 +128,58 @@ describe("§3.4.1: the git anchor destination (D-122)", () => {
     await git(["-C", attacker, "revert", "--no-edit", "HEAD"]);
     expect((await git(["-C", attacker, "push", "--quiet", "origin", "main"])).exitCode).toBe(0);
     await expect(sink.list(taskDigest("task-gone"))).rejects.toThrow(/history removes or changes/);
+  });
+
+  // proves D-699: what the anchors' folders hold is read, and no other folder is opened: a few small objects that stand
+  // for ten thousand million files in ten levels, which no git could write out or list, do not keep an anchor from being read
+  it("reads the anchors beside a folder no machine can write out", async () => {
+    const deepRemote = join(dir, "deep.git");
+    await git(["init", "--bare", "--quiet", deepRemote]);
+    const sink = new GitAnchorSink({ clone: join(dir, "clone-deep"), pin: pinOf(deepRemote) });
+    const task = taskDigest("task-deep");
+    await sink.append(anchorOf("task-deep", head(1), new Date("2026-11-04T10:00:00Z"), key.privateKey));
+    const file = join(dir, "object");
+    const inRemote = async (...args: readonly string[]): Promise<string> => (await git(["--git-dir", deepRemote, ...args])).stdout.trim();
+    const treeOf = (entries: readonly { readonly mode: string; readonly name: string; readonly id: string }[]): Promise<string> => {
+      writeFileSync(file, Buffer.concat(entries.flatMap(({ mode, name, id }) => [Buffer.from(`${mode} ${name}\0`), Buffer.from(id, "hex")])));
+      return inRemote("hash-object", "-w", "-t", "tree", file);
+    };
+    let object = { mode: "100644", id: await inRemote("hash-object", "-w", "/dev/null") };
+    for (let level = 0; level < 10; level += 1) object = { mode: "40000", id: await treeOf(Array.from({ length: 10 }, (_, at) => ({ ...object, name: String(at) }))) };
+    const top = (await inRemote("ls-tree", "main")).split("\n").map((line) => /^0?([0-9]+) \S+ (\S+)\t(.+)$/.exec(line)).map((match) => ({ mode: match?.[1] ?? "", id: match?.[2] ?? "", name: match?.[3] ?? "" }));
+    const tree = await treeOf([...top, { ...object, name: "zzz" }]);
+    await inRemote("update-ref", "refs/heads/main", await inRemote("commit-tree", "-p", "main", "-m", "deep", tree));
+    const again = new GitAnchorSink({ clone: join(dir, "clone-deep-2"), pin: pinOf(deepRemote) });
+    expect((await again.held([task])).get(task)).toHaveLength(1);
+  });
+
+  // proves D-699: at every moment of a service's start the clone's folder is a whole one, so `juno doctor` never takes a
+  // fetch in hand, or one that could not be written out, for a journal that does not verify
+  it("keeps the clone whole while a new fetch is read, and when it cannot be written out", async () => {
+    const own = join(dir, "whole.git");
+    await git(["init", "--bare", "--quiet", own]);
+    const whole = join(dir, "clone-whole");
+    const first = new GitAnchorSink({ clone: whole, pin: pinOf(own) });
+    await first.publish([anchorOf("task-whole", head(1), new Date("2026-11-04T10:00:00Z"), key.privateKey)]);
+    // Another machine's service has added one since: the clone is behind.
+    await new GitAnchorSink({ clone: join(dir, "clone-other"), pin: pinOf(own) }).publish([anchorOf("task-whole", head(2), new Date("2026-11-04T10:01:00Z"), key.privateKey)]);
+    const program = join(dir, "git-full");
+    writeFileSync(program, '#!/bin/sh\ncase " $* " in *" reset "*) echo "error: unable to write file x" >&2; exit 128;; esac\nexec /usr/bin/git "$@"\n', { mode: 0o755 });
+    const task = taskDigest("task-whole");
+    const seqs = (): number[] => (readAnchorDirectory(whole, task) as { seq: number }[]).map((anchor) => anchor.seq);
+    const full = new GitAnchorSink({ clone: whole, pin: { ...pinOf(own), git: program } });
+    expect((await full.held([task])).get(task)).toHaveLength(2);
+    expect(await anchorHistoryVerdict(whole)).toEqual({ ok: true });
+    await expect(full.publish([])).rejects.toThrow(/unable to write file/);
+    expect(await anchorHistoryVerdict(whole)).toEqual({ ok: true });
+    expect(seqs()).toEqual([1]);
+    const again = new GitAnchorSink({ clone: whole, pin: pinOf(own) });
+    expect((await again.held([task])).get(task)).toHaveLength(2);
+    expect(await anchorHistoryVerdict(whole)).toEqual({ ok: true });
+    await again.publish([]);
+    expect(await anchorHistoryVerdict(whole)).toEqual({ ok: true });
+    expect(seqs()).toEqual([1, 2]);
+    expect(readdirSync(dir).filter((name) => name.startsWith("clone-whole"))).toEqual(["clone-whole"]);
   });
 
   // proves §3.4.1 (D-205): an anchor file moved to another name, or its folder moved, is an anchor removed; git's rename
