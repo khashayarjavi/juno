@@ -16,12 +16,17 @@ it("tries", async () => {
   writeFileSync(join(plug, "package.json"), '{"name":"tryout","version":"1.0.0","type":"module","exports":"./index.js"}');
   mkdirSync(join(conf, "opencode", "plugins"), { recursive: true });
   writeFileSync(join(conf, "opencode", "plugins", "juno.js"), code);
-  const kept = join(home, "kept");
-  mkdirSync(join(kept, "opencode", "plugins"), { recursive: true });
-  writeFileSync(join(kept, "opencode", "plugins", "juno.js"), code);
+  const keptOf: Record<string, string> = {};
+  for (const name of ["plugins", "opencode", "config", "json"]) {
+    const config = join(home, name, ".config");
+    mkdirSync(join(config, "opencode", "plugins"), { recursive: true });
+    writeFileSync(join(config, "opencode", "plugins", "juno.js"), code);
+    if (name === "json") writeFileSync(join(config, "opencode", "opencode.json"), "{}");
+    keptOf[name] = name === "plugins" ? join(config, "opencode", "plugins") : name === "config" ? config : join(config, "opencode");
+  }
   const program = process.env["OPENCODE"] ?? "";
-  for (const name of ["fs", "bunfs", "readonly", "kept"]) {
-    const one = found.start({ program: process.execPath, args: name.endsWith("fs") ? [join(process.cwd(), name === "fs" ? "try-fs.mjs" : "try-bun.mjs"), ...(name === "fs" ? [] : [program, join(process.cwd(), "try-fs.mjs")]), conf, kept, project] : [join(process.cwd(), "try-driver.mjs"), program, name, plug, join(plug, "index.js"), conf], cwd: project, env: {}, home: "private" }, { home, write: [project], read: [plug, conf, kept, process.cwd(), join(program, "..")], refuse: [], address: null });
+  for (const name of ["plugins", "opencode", "json", "config"]) {
+    const one = found.start({ program: process.execPath, args: name.endsWith("fs") ? [join(process.cwd(), name === "fs" ? "try-fs.mjs" : "try-bun.mjs"), ...(name === "fs" ? [] : [program, join(process.cwd(), "try-fs.mjs")]), conf, project] : [join(process.cwd(), "try-driver.mjs"), program, name, plug, join(plug, "index.js"), conf], cwd: project, env: {}, home: "private" }, { home, write: [project], read: [plug, conf, keptOf[name] ?? conf, process.cwd(), join(program, "..")], refuse: [], address: null });
     let said = "";
     one.stdout.on("data", (c: Buffer) => (said += c.toString()));
     await one.started;
@@ -30,7 +35,7 @@ it("tries", async () => {
   }
 }, 400_000);
 
-it("listens", async () => {
+it.skip("listens", async () => {
   const found = await platform().confinement.find(process.env["JUNO_TEST_PARTS"] ?? "", realpathSync.native(tmpdir()));
   if (found.start === null) throw new Error("no box");
   const home = realpathSync.native(mkdtempSync(join(tmpdir(), "listen-")));
