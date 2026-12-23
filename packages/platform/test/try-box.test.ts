@@ -16,9 +16,12 @@ it("tries", async () => {
   writeFileSync(join(plug, "package.json"), '{"name":"tryout","version":"1.0.0","type":"module","exports":"./index.js"}');
   mkdirSync(join(conf, "opencode", "plugins"), { recursive: true });
   writeFileSync(join(conf, "opencode", "plugins", "juno.js"), code);
+  const kept = join(home, "kept");
+  mkdirSync(join(kept, "opencode", "plugins"), { recursive: true });
+  writeFileSync(join(kept, "opencode", "plugins", "juno.js"), code);
   const program = process.env["OPENCODE"] ?? "";
-  for (const name of ["folder", "file", "readonly", "preload"]) {
-    const one = found.start({ program: process.execPath, args: [join(process.cwd(), "try-driver.mjs"), program, name, plug, join(plug, "index.js"), conf], cwd: project, env: {}, home: "private" }, { home, write: [project], read: [plug, conf, process.cwd(), join(program, "..")], refuse: [], address: null });
+  for (const name of ["fs", "bunfs", "readonly", "kept"]) {
+    const one = found.start({ program: process.execPath, args: name.endsWith("fs") ? [join(process.cwd(), name === "fs" ? "try-fs.mjs" : "try-bun.mjs"), ...(name === "fs" ? [] : [program, join(process.cwd(), "try-fs.mjs")]), conf, kept, project] : [join(process.cwd(), "try-driver.mjs"), program, name, plug, join(plug, "index.js"), conf], cwd: project, env: {}, home: "private" }, { home, write: [project], read: [plug, conf, kept, process.cwd(), join(program, "..")], refuse: [], address: null });
     let said = "";
     one.stdout.on("data", (c: Buffer) => (said += c.toString()));
     await one.started;

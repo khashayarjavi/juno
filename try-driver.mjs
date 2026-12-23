@@ -10,6 +10,7 @@ const env = { ...process.env, HOME: own, USERPROFILE: own, XDG_CONFIG_HOME: path
 if (name === "folder") env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugins: [{ package: folder, options: {} }] });
 if (name === "file") { fs.mkdirSync(path.join(config, "plugins"), { recursive: true }); fs.copyFileSync(single, path.join(config, "plugins", "juno.js")); }
 if (name === "readonly") env.XDG_CONFIG_HOME = process.argv[6];
+if (name === "kept") env.XDG_CONFIG_HOME = path.join(home, "kept");
 if (name === "preload") env.BUN_OPTIONS = `--preload=${single}`;
 const child = execFile(program, ["serve", "--hostname", "127.0.0.1", "--port", "0"], { env, maxBuffer: 1e8 }, (error) => error && console.log("ended", error.code, error.message.slice(0, 300)));
 let said = "";
