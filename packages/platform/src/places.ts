@@ -26,9 +26,14 @@ export function placesUnder(base: string, user: string, join: (...parts: string[
 }
 
 /**
- * THE person's temporary folder, by its real path (D-413, D-686): macOS names it through a link (/var), and JUNO opens no
- * journal on a path that holds one, a scratch journal included.
+ * The temporary folder for JUNO's scratch journals, by its real path (D-686): macOS names it through a link (/var), and
+ * JUNO opens no journal on a path that holds one. One that is not there is named as the system names it, so whoever uses
+ * it says so.
  */
 export function temporaryFolder(): string {
-  return realpathSync.native(tmpdir());
+  try {
+    return realpathSync.native(tmpdir());
+  } catch {
+    return tmpdir();
+  }
 }

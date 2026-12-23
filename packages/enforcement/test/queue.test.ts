@@ -554,6 +554,9 @@ describe("D-322: a step reads only what was appended since the last one", () => 
         rmSync(j.dir, { recursive: true, force: true });
       }
     }
+    // The hang guard is the measured work (D-471, D-687): writing and flushing the journal of 3,000 entries took 12.7 s
+    // on GitHub's macOS machine (run 51316130306), the slowest it has run on; three times that is 38 s, and it gets the
+    // 46 s of its neighbours.
   }, 46_000);
 
   // proves D-322, D-403 (round 12 of PR #80, F3: the class D-322 closed): a step asks a task's plan (a read of its whole
