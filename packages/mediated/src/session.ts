@@ -1,4 +1,4 @@
-import { dirname, resolve as resolvePath } from "node:path";
+import { dirname, join, resolve as resolvePath } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -658,7 +658,7 @@ export class MediatedSessions {
     for (const root of session.reversible) {
       // D-240 (review round 14 on PR #62): the very check the restore refuses with (D-237), on the folder holding the
       // session's folder: its file system and its case-folding attribute (read with lsattr), never inferred from a name.
-      const holding = this.#view.viewRoot + dirname(root).slice("/work".length);
+      const holding = join(this.#view.viewRoot, dirname(root).slice("/work".length));
       const folding = await caseFoldingRefusals([{ what: "the folder holding the session's folder", path: holding }], this.#filesystem, { tree: false });
       if (folding.length > 0) {
         found[root] = folding.join("; ");
@@ -858,7 +858,7 @@ export class MediatedSessions {
     const located = [
       { what: "the workspace", path: viewRoot },
       ...this.#paths.roots.filter((root) => root !== viewRoot && this.#filesystem.realpath(root) !== null).map((root) => ({ what: "the workspace", path: root })),
-      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: viewRoot + source.selector.prefix.slice("/work".length) }] : [])),
+      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: join(viewRoot, source.selector.prefix.slice("/work".length)) }] : [])),
     ];
     failures.push(...(await caseFoldingRefusals(located, this.#filesystem)));
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) failures.push("no checkpoint store is configured, so no workspace can be reversible (D-136)");
