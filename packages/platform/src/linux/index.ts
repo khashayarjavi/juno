@@ -41,6 +41,8 @@ const confinement: PlatformConfinement = {
   level: "medium",
   how: `every AI program runs as ${INSTALL_LAYOUT.agent}, an account of its own that cannot read JUNO's keys or journal`,
   refusal: (pid, account) => isolationRefusal(processUids(pid), account, accounts.self.started),
+  // The launchers of the separate accounts start the programs, and JUNO asks the system about each process (`refusal`).
+  find: () => Promise.resolve({ level: confinement.level, how: confinement.how, why: "the AI's programs can use the network, and read files every account of this machine may read", start: null }),
 };
 
 const secrets: PlatformSecrets = {
