@@ -21,7 +21,7 @@ import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSp
  * late answer would be: the engine, not the fake, must refuse its calls.
  */
 
-export type FakeCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>> };
+export type FakeCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>>; /** Claude Code, or another guard on the machine, refuses it before JUNO is asked, with these words. */ readonly refused?: string; /** Claude Code finds it invalid once JUNO has judged it, with these words: it does not run, and no hook is told (as 2.1.356 does beside a guest hook). */ readonly invalid?: string };
 export type FakeTurn = { readonly calls: readonly FakeCall[]; readonly usage: SdkUsage; readonly text?: string; readonly held?: () => Promise<void> };
 
 export class FakeClaudeSdk implements ClaudeSdk {
@@ -88,13 +88,19 @@ export class FakeClaudeSdk implements ClaudeSdk {
       this.#turns.shift();
       if (turn.held !== undefined) await turn.held();
       this.#messages += 1;
-      const content = [...(turn.text === undefined ? [] : [{ type: "text", text: turn.text }]), ...turn.calls.map((call) => ({ type: "tool_use", id: call.id, name: call.name, input: call.input }))];
-      yield { type: "assistant", session_id: sessionId, parent_tool_use_id: null, message: { id: `msg_${String(this.#messages)}`, content, usage: turn.usage } };
+      const content = [...(turn.text === undefined && turn.calls.length > 0 ? [] : [{ type: "text", text: turn.text ?? "done" }]), ...turn.calls.map((call) => ({ type: "tool_use", id: call.id, name: call.name, input: call.input }))];
+      yield { type: "assistant", session_id: sessionId, parent_tool_use_id: null, message: { id: `msg_${String(this.#messages)}`, content, usage: { ...turn.usage, output_tokens: Math.min(1, turn.usage.output_tokens) } } };
+      // As the real program (2.1.356): the assistant message counts what its stream began with, its last event the turn.
+      yield { type: "stream_event", session_id: sessionId, parent_tool_use_id: null, event: { type: "message_delta", usage: { output_tokens: turn.usage.output_tokens } } };
       if (turn.calls.length === 0) {
         yield { type: "result", subtype: "success", session_id: sessionId, is_error: false, total_cost_usd: 0 };
         return;
       }
-      for (const call of turn.calls) await this.#call(options, sessionId, call, clients);
+      for (const call of turn.calls) {
+        if (call.refused === undefined) await this.#call(options, sessionId, call, clients);
+        const error = call.refused ?? call.invalid;
+        if (error !== undefined) yield { type: "user", session_id: sessionId, parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: call.id, is_error: true, content: `<tool_use_error>${error}</tool_use_error>` }] } };
+      }
     }
   }
 
@@ -144,6 +150,7 @@ export class FakeClaudeSdk implements ClaudeSdk {
       const permission = await options.canUseTool(call.name, input, { signal, toolUseID: call.id });
       if (permission.behavior === "deny") return;
     }
+    if (call.invalid !== undefined) return;
     this.#run(call, input);
     for (const matcher of options.hooks.PostToolUse) {
       if (!matches(matcher, call.name)) continue;

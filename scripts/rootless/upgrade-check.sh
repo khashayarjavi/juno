@@ -94,10 +94,11 @@ echo "127.0.0.1 api.groq.com # upgrade-check" >> /etc/hosts
 "$node" "$here/stand-ins.mjs" provider "$windows/ca.crt" "$windows/tls.key" "$windows/provider.key" &
 provider=$!
 
-# Claude: the files the engine and `juno doctor` need to find, root's; `auth status` answers "signed in".
+# Claude: the files the engine and `juno doctor` need to find, root's; `auth status` answers "signed in". It waits for its
+# input to close, which JUNO does once it has seen whose process it is: one that ended at once could not be checked.
 install -d -m 0755 "$SETUP_SDK" /opt/claude-code/bin
 echo 'export function query() { throw new Error("a stand-in: no Claude here"); }' > "$SETUP_SDK/sdk.mjs"
-printf '#!/bin/sh\n[ "$1 $2" = "auth status" ]\n' > /opt/claude-code/bin/claude
+printf '#!/bin/sh\ncat >/dev/null\n[ "$1 $2" = "auth status" ]\n' > /opt/claude-code/bin/claude
 chmod 0755 /opt/claude-code/bin/claude
 chmod -R go-w /opt/claude-agent-sdk /opt/claude-code
 
@@ -141,7 +142,9 @@ setup || fail "JUNO Setup did not upgrade JUNO"
 [ "$(git -C "$windows/juno" rev-parse HEAD)" = "$to" ] || fail "JUNO Setup did not update its folder"
 [ "$(git -C /opt/juno rev-parse HEAD)" = "$to" ] || fail "/opt/juno is not this commit"
 [ "$(git -C /opt/juno.previous rev-parse HEAD)" = "$old" ] || fail "/opt/juno.previous is not $FROM"
-if grep '^problem:' "$JUNO_UI_LOG"; then fail "JUNO Setup showed a problem"; fi
+# Its end tries one real task on each engine (D-667). There is no AI here, so each says so, and nothing else is wrong.
+[ "$(grep -c '^problem:' "$JUNO_UI_LOG")" = "$(grep -c '^problem: JUNO Setup | JUNO is installed, but one of your AIs did not do a real task yet' "$JUNO_UI_LOG")" ] || fail "JUNO Setup showed another problem"
+grep -q "a stand-in: no Claude here" "$JUNO_UI_LOG" || fail "JUNO Setup did not say why Claude did no real task"
 
 say "5. what is there now"
 getent passwd juno-extension
@@ -152,6 +155,7 @@ systemctl is-active juno-extension-launcher.service
 launcher="$(systemctl show --property MainPID --value juno-extension-launcher.service)"
 [ "$(stat -c %U "/proc/$launcher")" = juno-extension ] || fail "its launcher does not run as juno-extension"
 kept compare
-doctor 11
+# Every check is OK but for the real tasks, which need an AI (packages/*/test/real does them on the real programs).
+[ "$(juno doctor --problems)" = "[]" ] || fail "juno doctor is not clean"
 pwsh -NoProfile -NonInteractive -File "$windows/juno/scripts/windows/juno-project.ps1" renew diary --ssh-key "$windows/approval.pub" || fail "the approval key no longer approves"
 say "done: JUNO Setup upgraded $FROM to $to"

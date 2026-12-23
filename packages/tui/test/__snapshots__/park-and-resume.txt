@@ -1,5 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
-Session s1 started: engine script, model script-model, profile -.
+Session s1 started: engine script, model script-model, profile none.
 The engine started a run (created).
 > need cc.bash.fixed command=make deploy
 cc.bash.fixed
@@ -15,7 +15,7 @@ You decided: stop
 [stopped: stopped]
 This session takes no input now: the session is stopped (stopped): resume starts a new engine run. /resume s1 goes on, /new starts another.
   s1  script / script-model  stopped
-Session s1 started: engine script, model script-model, profile -.
+Session s1 started: engine script, model script-model, profile none.
 The engine started a run (created).
 > need cc.bash.fixed command=make deploy
 cc.bash.fixed

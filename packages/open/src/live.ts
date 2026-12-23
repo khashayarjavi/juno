@@ -38,6 +38,11 @@ export function offeredModels(name: string, preset: ProviderPreset, body: string
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
 }
 
+/** Whether a model of a provider is known to need payment (D-663): its preset's list says so. */
+export function needsPayment(preset: ProviderPreset, model: string): boolean {
+  return preset.list.paid.some((pattern) => matches(model, pattern));
+}
+
 /** How many tokens each model of a provider's live list takes in one request, where the list says so (Phase 2 Increment 2.6): OpenRouter as `context_length`, Groq as `context_window`. */
 export function listedContexts(preset: ProviderPreset, body: string): Readonly<Record<string, number>> {
   const parsed = ModelList.parse(JSON.parse(body));
@@ -86,6 +91,9 @@ export class LiveProviders implements ProviderControl {
   /** A key now, by its name, for the engine's gateways only. */
   readonly key = (name: string): string | undefined => (Object.hasOwn(this.#keys, name) ? this.#keys[name] : undefined);
 
+  /** Whether a model of a provider is known to need payment, for the engine's description. */
+  readonly paid = (name: string, model: string): boolean => Object.hasOwn(this.#options.presets, name) && needsPayment(this.#preset(name), model);
+
   #preset(name: string): ProviderPreset {
     const preset = Object.hasOwn(this.#options.presets, name) ? this.#options.presets[name] : undefined;
     if (preset === undefined) throw new Error(`JUNO does not know the provider ${JSON.stringify(name)}`);
@@ -123,7 +131,7 @@ export class LiveProviders implements ProviderControl {
     const offer = randomBytes(12).toString("hex");
     this.#offers.set(offer, { provider, key, models, contexts: listedContexts(preset, checked.models), until: now + this.#options.offerMs });
     const chosen = Object.hasOwn(this.#providers, provider) ? (this.#providers[provider]?.models ?? {}) : {};
-    return { offer, provider, models: models.map((model) => ({ model, chosen: Object.hasOwn(chosen, model) })) };
+    return { offer, provider, models: models.map((model) => ({ model, chosen: Object.hasOwn(chosen, model), paid: needsPayment(preset, model) })) };
   }
 
   add(offer: string, models: readonly string[]): ProviderView {

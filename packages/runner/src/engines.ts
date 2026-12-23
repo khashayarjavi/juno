@@ -5,7 +5,7 @@ import { type Parameter, parseJsonc } from "../../config/src/index.js";
 import { Sensitivity } from "../../contracts/src/index.js";
 import { EngineRegistry, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { type HostIo, systemHostIo } from "../../enforcement/src/index.js";
-import { type EngineHostModule, type HookServeIo, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
+import { type EngineHostModule, type HookServeIo, type HostedEngine, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
 import { SERVICE_INTERNET_SENSITIVITY, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, runRequest } from "../../service/src/index.js";
 
 /**
@@ -81,6 +81,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
     engines: async (layer, parameters, kernel, _file, workspace, models): Promise<HostedEngines> => {
       const registry = new EngineRegistry();
       const notes: string[] = [];
+      const on = new Map<string, HostedEngine["on"]>();
       let providers: HostedEngines["providers"];
       const launcher = agentAccountLauncher({ socket: file.launcher.socket, account: file.launcher.account });
       const layers = scratchLayers({ folder: file.scratch ?? tmpdir(), host: options.host ?? systemHostIo() });
@@ -94,14 +95,16 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
           const report = await runConformance(hosted.subject);
           // The report is for the engine of the same name, version and contract the subject built; the registry checks it.
           const registration = registry.register(hosted.engine, report);
-          if (registration.registered) providers ??= hosted.providers;
-          else notes.push(`engine ${name} is not registered: ${registration.refusals.join("; ")} (architecture §4.1)`);
+          if (registration.registered) {
+            on.set(name, hosted.on);
+            providers ??= hosted.providers;
+          } else notes.push(`engine ${name} is not registered: ${registration.refusals.join("; ")} (architecture §4.1)`);
         } catch (error: unknown) {
           notes.push(`engine ${name} is not registered: ${error instanceof Error ? error.message : String(error)} (D-549)`);
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, ...(providers === undefined ? {} : { providers }), settings: (_engine, run) => runRequest(run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), settings: (_engine, run) => runRequest(run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
     },
   };
 }

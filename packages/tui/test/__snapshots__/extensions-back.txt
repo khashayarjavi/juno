@@ -1,7 +1,6 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
 Installed packages:
   1. Tidy notes (tidy-notes) 2.0.0 (skill): on in app
-  It wants to: read files
 Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) 2.0.0 (skill): on in app
   Keeps notes in order.
@@ -26,5 +25,4 @@ Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) is on in this project.
 Installed packages:
   1. Tidy notes (tidy-notes) 1.0.0 (skill): on in app
-  It wants to: read files
 Type a number, or press Enter to go back.

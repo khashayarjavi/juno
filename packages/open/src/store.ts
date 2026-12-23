@@ -26,7 +26,7 @@ const Preset = z.strictObject({
   models: z.url(),
   check: Https,
   refused: z.array(z.int().min(400).max(499)).min(1),
-  list: z.strictObject({ url: Https, strip: z.string(), free_only: z.boolean(), skip: z.array(z.string().min(1)) }),
+  list: z.strictObject({ url: Https, strip: z.string(), free_only: z.boolean(), skip: z.array(z.string().min(1)), paid: z.array(z.string().min(1)) }),
 });
 const PresetsFile = z.strictObject({ schema: z.literal(1), presets: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), Preset) });
 export type ProviderPreset = z.output<typeof Preset>;

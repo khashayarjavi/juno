@@ -9,7 +9,7 @@ import { INSTALL_LAYOUT } from "../../runner/src/index.js";
 import { HostingWorld } from "../../runner/test/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 import { ENGINE_PARAMETERS, hostEngine, keysFolder } from "../src/host.js";
-import { FakeOpenCode, LiveProviders, ProviderGateway, ProviderStore, type ReachFetch, gatewayProviders, gatewayRoutes, listedContexts, offeredModels, readPresets } from "../src/index.js";
+import { FakeOpenCode, LiveProviders, ProviderGateway, ProviderStore, type ReachFetch, gatewayProviders, gatewayRoutes, listedContexts, needsPayment, offeredModels, readPresets } from "../src/index.js";
 
 /**
  * The director's ruling of 2026-12-22, item 2 (D-594, D-595): API keys live in JUNO. The real service (`juno hook serve`
@@ -100,6 +100,20 @@ function holding(key: string): string[] {
   return filesUnder(world.dir).filter(({ text }) => forms.some((form) => text.includes(form))).map(({ path }) => path.slice(world.dir.length + 1));
 }
 
+describe("Increment 2.9 item 5: models that need payment are marked where he picks them (D-663)", () => {
+  // proves item 5: gemini-4-carbon, which has no free tier, is marked; the free ones and the other providers' are not
+  it("marks the models the shipped presets know to have no free use", () => {
+    const presets = readPresets();
+    const paid = (provider: string, model: string): boolean => needsPayment(presets[provider] ?? raise(provider), model);
+    expect(["gemini-4-carbon", "gemini-4-neon", "gemini-3.1-pro-preview"].map((model) => paid("gemini", model))).toEqual([true, true, true]);
+    expect(["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"].map((model) => paid("gemini", model))).toEqual([false, false, false]);
+    expect(paid("groq", "llama-4")).toBe(false);
+  });
+});
+const raise = (name: string): never => {
+  throw new Error(`no preset ${name}`);
+};
+
 describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)", () => {
   // proves item 2: with no key JUNO's service is up and engine open is there; a key the provider refuses says why and
   // saves nothing; a good one gives the provider's live models, without those that do not chat; what he picks is usable
@@ -121,7 +135,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect(filesUnder(join(world.dir, "state", "providers"))).toEqual(files);
 
       const offered = await ask(client, "providers.offer", { provider: "groq", key: FIRST });
-      expect(offered.result["models"]).toEqual([{ model: "model-a", chosen: false }, { model: "model-b", chosen: false }]);
+      expect(offered.result["models"]).toEqual([{ model: "model-a", chosen: false, paid: false }, { model: "model-b", chosen: false, paid: false }]);
       // Checked, not kept: nothing is saved until he has picked.
       expect(filesUnder(join(world.dir, "state", "providers"))).toEqual(files);
       expect((await ask(client, "providers.add", { offer: offered.result["offer"], models: ["whisper-large"] })).error).toMatch(/not one of the models offered/);
@@ -218,7 +232,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect(await groqNow()).toEqual([{ engine: "open", model: "groq/a-model", ceiling: "public" }]);
       expect((await ask(client, "providers.test", { provider: "groq" })).result["ok"]).toBe(true);
       const offered = await ask(client, "providers.offer", { provider: "groq" });
-      expect(offered.result["models"]).toEqual([{ model: "a-model", chosen: true }, { model: "model-b", chosen: false }]);
+      expect(offered.result["models"]).toEqual([{ model: "a-model", chosen: true, paid: false }, { model: "model-b", chosen: false, paid: false }]);
       // Choosing models, then replacing the key: the model that stays keeps the stricter ceiling he set, a new one gets the parameter's.
       const both = [{ engine: "open", model: "groq/a-model", ceiling: "public" }, { engine: "open", model: "groq/model-b", ceiling: "internal" }];
       expect((await ask(client, "providers.add", { offer: offered.result["offer"], models: ["a-model", "model-b"] })).result["models"]).toEqual(both);

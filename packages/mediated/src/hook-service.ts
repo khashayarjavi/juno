@@ -31,6 +31,18 @@ export { nothingAnswers };
 
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 
+/** One request line: whether it reads as JSON, its hook event and Claude Code's hook input. */
+function readRequest(line: string): { readonly read: boolean; readonly event: unknown; readonly input: unknown } {
+  let request: unknown;
+  try {
+    request = JSON.parse(line);
+  } catch {
+    return { read: false, event: undefined, input: undefined };
+  }
+  const record = typeof request === "object" && request !== null ? (request as Record<string, unknown>) : {};
+  return { read: true, event: record["event"], input: record["input"] };
+}
+
 export class HookService {
   readonly #sessions: MediatedSessions;
   readonly #server: Server;
@@ -105,23 +117,23 @@ export class HookService {
       if (newline === -1) return;
       socket.pause();
       const line = text.slice(0, newline);
+      const request = readRequest(line);
+      // D-659: a call of a conversation JUNO itself is running waits for the engine's judgement of it, outside the queue.
+      const hosted = this.#sessions.hosted.answer(request.event, request.input);
+      if (hosted !== null) {
+        void hosted.then((answer) => socket.end(`${JSON.stringify(answer)}\n`));
+        return;
+      }
       this.#queue = this.#queue.then(async () => {
-        const answer = await this.#answer(line);
+        const answer = await this.#answer(request);
         socket.end(`${JSON.stringify(answer)}\n`);
       });
     });
     socket.on("error", () => socket.destroy());
   }
 
-  async #answer(line: string): Promise<unknown> {
-    let request: unknown;
-    try {
-      request = JSON.parse(line);
-    } catch {
-      return { decision: "deny", reason: "JUNO could not read the request, so the call is blocked (§4.3 fail-closed)" };
-    }
-    const event = typeof request === "object" && request !== null && "event" in request ? request.event : undefined;
-    const input = typeof request === "object" && request !== null && "input" in request ? request.input : undefined;
+  async #answer({ read, event, input }: ReturnType<typeof readRequest>): Promise<unknown> {
+    if (!read) return { decision: "deny", reason: "JUNO could not read the request, so the call is blocked (§4.3 fail-closed)" };
     try {
       if (event === "PreToolUse") return await this.#sessions.preToolUse(input);
       if (event === "PostToolUse" || event === "PostToolUseFailure") return await this.#sessions.postToolUse(input);

@@ -71,9 +71,9 @@ let devicePublic: ReturnType<typeof generateKeyPairSync>["publicKey"];
 let helloPublic: ReturnType<typeof generateKeyPairSync>["publicKey"];
 
 /** What Ubuntu answers, as the stand-in reads it for each call. */
-type Machine = { ubuntu: number; claudeInstalled: boolean; npm: number; install: number; installSays: string; problems: unknown[]; approval: { code: number; out: string } };
+type Machine = { ubuntu: number; claudeInstalled: boolean; npm: number; install: number; installSays: string; problems: unknown[]; tasks: unknown[]; approval: { code: number; out: string } };
 function machine(set: Partial<Machine>): void {
-  const all: Machine = { ubuntu: 0, claudeInstalled: true, npm: 0, install: 0, installSays: "juno install: done", problems: [], approval: { code: 0, out: '{"setting":"auto","now":null}\n' }, ...set };
+  const all: Machine = { ubuntu: 0, claudeInstalled: true, npm: 0, install: 0, installSays: "juno install: done", problems: [], tasks: [{ check: "Claude Code's sign-in as the agent account", passed: true, says: "Claude did a real task", fix: null }, { check: "Your provider keys", passed: null, says: "no provider keys", fix: null }], approval: { code: 0, out: '{"setting":"auto","now":null}\n' }, ...set };
   writeFileSync(join(dir, "machine.json"), JSON.stringify(all));
 }
 
@@ -137,6 +137,7 @@ process.stdin.on("end", () => {
   if (has("approval")) return say(m.approval.out, m.approval.code);
   if (has("npm")) return say("added 1 package\\n", m.npm);
   if (argv.some((a) => a.endsWith("juno-install.sh"))) return say("1. ...\\n" + m.installSays + "\\n", m.install);
+  if (has("--tasks")) return say(JSON.stringify(m.tasks) + "\\n", m.tasks.some((task) => task.passed === false) ? 1 : 0);
   if (has("doctor")) return say(JSON.stringify(m.problems) + "\\n", m.problems.length === 0 ? 0 : 1);
   return say("", 0);
 });
@@ -235,7 +236,7 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
         "root: /usr/bin/test",
         "root: npm install @anthropic-ai/claude-agent-sdk@0.3.346",
         "root: /usr/bin/chmod",
-        "root: npm install @anthropic-ai/claude-code",
+        "root: npm install @anthropic-ai/claude-code@2.1.356",
         "root: /usr/bin/chmod",
         "root: /usr/bin/dd",
         "root: /usr/bin/chmod",
@@ -246,7 +247,12 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
         "juno-runner: juno up",
         "juno-runner: juno doctor",
         "root: juno claude-login",
+        "juno-runner: juno doctor",
       ]);
+      // Phase 2 Increment 2.9 item 3 (D-667): last, the real task of each engine, and what it showed.
+      expect(calls().at(-1)?.argv.slice(-2)).toEqual(["doctor", "--tasks"]);
+      expect(ui()).toMatch(/JUNO is set up\.[\s\S]*Tried and working: Claude did a real task\./);
+      expect(ui()).not.toMatch(/^problem:|no provider keys/m);
       expect(ui()).toMatch(/^confirm: JUNO Setup \| Use Claude in JUNO\?/m);
       expect(ui()).toContain("window: -d Ubuntu-24.04 -u root --cd /srv/juno-work --exec /usr/local/bin/juno claude-login");
       expect(ui()).toContain("your browser");
@@ -288,6 +294,26 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
       expect(brief().filter((step) => step.includes("npm"))).toEqual([]);
       expect(calls().find(({ argv }) => argv.some((a) => a.endsWith("juno-install.sh")))?.argv).toContain("--claude-sdk");
       expect(shortcut("Desktop")).not.toBeNull();
+    },
+    GUARD_MS,
+  );
+
+  // proves Phase 2 Increment 2.9 item 3 (D-667): an engine that did no real task is a problem Setup shows with its reason
+  // and what to do, though its sign-in is fine; Setup still ends, and says at its end what does not work yet
+  it(
+    "says in plain words which engine did not do a real task",
+    async () => {
+      if (!pwshHere()) return;
+      machine({ tasks: [{ check: "Claude Code's sign-in as the agent account", passed: false, says: "Claude Code is signed in as juno-agent, but claude could not do a real task: JUNO denied its call of Read", fix: "do what the reason says" }, { check: "Your provider keys", passed: true, says: "a model did a real task", fix: null }] });
+      expect((await setup({ setup: true })).code).toBe(0);
+      expect(ui()).toMatch(/^problem: JUNO Setup \| JUNO is installed, but one of your AIs did not do a real task yet\.[\s\S]*JUNO denied its call of Read\.[\s\S]*What to do: do what the reason says\./m);
+      expect(ui()).toMatch(/Tried and working: a model did a real task\.\nNot working yet: 1 of the 2 AIs JUNO tried, as shown before\./);
+      expect(shortcut("Desktop")).not.toBeNull();
+
+      rmSync(join(dir, "ui.log"));
+      machine({ tasks: [] });
+      expect((await setup({ setup: true })).code).toBe(0);
+      expect(ui()).toContain("No AI is set up yet, so there was none to try.");
     },
     GUARD_MS,
   );

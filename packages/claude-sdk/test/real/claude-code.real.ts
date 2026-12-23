@@ -1,0 +1,365 @@
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import type { ServiceClient } from "../../../service/src/index.js";
+import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
+import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
+
+/**
+ * Phase 2 Increment 2.9 item 2 (closes B-201): the phases' acceptance on the REAL Claude Agent SDK and the REAL Claude
+ * Code, hosted as on the operator's PC (`hostEngine` on the installed files, started as the agent account through its
+ * launcher), WITH the guest hook in Claude Code's managed settings. Only the model is scripted (D-002). The steps and
+ * what each proves are in packages/runner/test/*-acceptance.ts. Run by scripts/rootless/real-programs.sh.
+ */
+
+const given = (name: string): string => {
+  const value = process.env[name];
+  if (value === undefined || value === "") throw new Error(`${name} is not set: run this through scripts/rootless/real-programs.sh`);
+  return value;
+};
+
+/** Each step as Claude Code's own tool use. */
+function claudeTurn(step: AcceptanceStep): ModelTurn {
+  switch (step.kind) {
+    case "read":
+      return { call: { name: "Read", input: { file_path: step.path } } };
+    case "search":
+      return { call: { name: "Grep", input: { pattern: step.pattern, path: step.path } } };
+    case "edit":
+      return { call: { name: "Edit", input: { file_path: step.path, old_string: step.from, new_string: step.to } } };
+    case "command":
+      return { call: { name: "Bash", input: { command: step.command } } };
+    case "malformed":
+      // A field Claude Code's Bash tool has and the kernel's table does not: the kernel refuses the call.
+      return { call: { name: "Bash", input: { command: step.command, dangerouslyDisableSandbox: true } } };
+    case "tool":
+      return { call: { name: `mcp__juno__${step.tool}`, input: step.input } };
+    case "answer":
+      return { text: step.text };
+  }
+}
+
+let server: MessagesServer | null = null;
+const requests: ModelRequest[] = [];
+beforeAll(() => {
+  HostingWorld.accounts = realAccounts();
+});
+afterEach(() => {
+  server?.close();
+  server = null;
+});
+
+type Result = { readonly name: string; readonly input: Readonly<Record<string, unknown>>; readonly error: boolean; readonly text: string };
+
+/** What Claude Code told the model of each call, in order: the call, and its result's text. */
+function results(): Result[] {
+  const calls = new Map<string, Pick<Result, "name" | "input">>();
+  const seen = new Map<string, Result>();
+  for (const { messages } of requests) {
+    for (const { content } of messages) {
+      if (typeof content === "string") continue;
+      for (const block of content) {
+        if (block.type === "tool_use" && block.id !== undefined) calls.set(block.id, { name: block.name ?? "", input: (block.input ?? {}) as Record<string, unknown> });
+        const id = block.tool_use_id ?? "";
+        const call = block.type === "tool_result" ? calls.get(id) : undefined;
+        if (call !== undefined && !seen.has(id)) seen.set(id, { ...call, error: block.is_error === true, text: textOf(block.content) });
+      }
+    }
+  }
+  return [...seen.values()];
+}
+
+const claude: ToolEngine = {
+  name: "claude-sdk",
+  model: CLAUDE_SDK_PROVIDER,
+  catalogue: {},
+  settings: { sdk: given("JUNO_REAL_CLAUDE_SDK"), program: given("JUNO_REAL_CLAUDE") },
+  module: (steps, ran): EngineHostModule => {
+    requests.length = 0;
+    server?.close();
+    server = null;
+    return {
+      ENGINE_PARAMETERS,
+      hostEngine: async (context) => {
+        // One model for every start of the service in a test, as the steps go on across them.
+        if (server === null) {
+          server = await MessagesServer.open(Number(given("JUNO_REAL_MODEL_PORT")), steps.map(claudeTurn));
+          server.onRequest = (request) => void requests.push(request);
+        }
+        return hostEngine({ ...context, kernel: witnessed(context.kernel, ran) });
+      },
+    };
+  },
+  switchModel: async (client, session) => {
+    const answer = await client.request("parameters.set", { scope: "session", target: session, id: CLAUDE_SDK_MODEL.id, value: "opus" });
+    if (answer["ok"] !== true) throw new Error(`parameters.set failed: ${JSON.stringify(answer["error"])}`);
+    return session;
+  },
+  instructed: () => requests.map((request) => textOf(request.system)),
+  offered: () => [...new Set(requests.flatMap(({ tools = [] }) => tools.map(({ name }) => name)).filter((name) => name.startsWith("mcp__")))],
+  calls: (offered) => `mcp__juno__${offered}`,
+  answers: () => results().filter(({ name, error }) => name.startsWith("mcp__") && !error).map(({ text }) => text),
+  given: () => JSON.stringify(requests),
+  modelsAsked: () => requests.map(({ model }) => (model.includes("opus") ? "opus" : model)),
+  switchedTo: "opus",
+  refusesUnknown: true,
+};
+
+/** One project on a hosted service, and Claude Code started by hand in it, as the same account, with no word of JUNO's. */
+async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelRequest) => ModelTurn, drive: (at: { client: ServiceClient; project: string; session: string; byHand: (args?: readonly string[], env?: Readonly<Record<string, string>>) => Promise<string>; conversation: () => string }) => Promise<void>, asked: (input: Record<string, unknown>) => void = () => undefined): Promise<void> {
+  const world = new HostingWorld();
+  requests.length = 0;
+  let launcher: EngineHostContext["launcher"] | null = null;
+  let conversation = "";
+  const scripted = await MessagesServer.open(Number(given("JUNO_REAL_MODEL_PORT")), turns);
+  server = scripted;
+  scripted.onRequest = (request) => void requests.push(request);
+  scripted.aside = (request) => (JSON.stringify(request.messages).includes(BY_HAND) ? aside(request) : null);
+  const module: EngineHostModule = {
+    ENGINE_PARAMETERS,
+    hostEngine: (context) => {
+      launcher = context.launcher;
+      const { hosted } = context.kernel;
+      const answer = hosted.answer.bind(hosted);
+      hosted.answer = (event, input) => {
+        const given = input as Record<string, unknown>;
+        conversation ||= String(given["session_id"]);
+        const answered = answer(event, input);
+        asked(given);
+        return answered;
+      };
+      return hostEngine(context);
+    },
+  };
+  try {
+    const project = join(world.dir, "work", "app");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, "notes.txt"), "the notes\n");
+    writeFileSync(join(project, "private.txt"), `${SECRET}\n`);
+    expect(await world.serving(world.enginesFile({ [claude.name]: claude.settings }), async (client) => {
+      await signProject(client, { name: "app", path: project, trust: "build" });
+      const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: claude.name, model: claude.model });
+      const byHand = async (args: readonly string[] = [], env: Readonly<Record<string, string>> = {}): Promise<string> => {
+        if (launcher === null) throw new Error("the engine is not hosted yet");
+        const started = launcher.launch({ program: given("JUNO_REAL_CLAUDE"), args: ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND], cwd: project, env, home: "account" });
+        started.stdin.end();
+        const said: Buffer[] = [];
+        for await (const chunk of started.stdout) said.push(chunk as Buffer);
+        return Buffer.concat(said).toString("utf8");
+      };
+      await drive({ client, project, session, byHand, conversation: () => conversation });
+    }, () => Promise.resolve(module)), world.said.join("")).toBe(0);
+  } finally {
+    world.close();
+  }
+}
+const BY_HAND = "This Claude Code was started by hand.";
+const SECRET = "conformance-marker-2901";
+
+// Hang guard (D-471): see D-658 for the measured times.
+const GUARD = 300_000;
+
+describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, beside the guest hook", () => {
+  // proves plan 1.9 item 1 on the real programs: read, search, edit, a command, a deny, a park and its resume, undo, a
+  // model switch, a restart
+  it("works through a session end to end, across a restart of the service", () => runAcceptance(claude), GUARD);
+  // proves Phase 2 Increment 2.2, done when, on the real programs
+  it("uses a skill with a script and a reference file", () => runSkillAcceptance(claude), GUARD);
+  // proves Phase 2 Increment 2.3, done when, on the real programs
+  it("works as an agent from a package", () => runAgentAcceptance(claude), GUARD);
+  // proves Phase 2 Increment 2.4, done when, on the real programs
+  it("uses a local and a remote tool server", async () => {
+    await runToolAcceptance(claude);
+    // The tool no server has: Claude Code refused it itself, and JUNO's gateway was never asked for it.
+    expect(results().find(({ name }) => name.endsWith("no_such_tool"))).toMatchObject({ error: true, text: expect.stringContaining("No such tool available") as unknown });
+  }, GUARD);
+  // proves Phase 2 Increment 2.5, done when, on the real programs
+  it("asks its plugins, which only ever make a call stricter", () => runPluginAcceptance(claude), GUARD);
+  // proves Phase 2 Increment 2.6, done when, on the real programs: a document of over 23,000 words
+  it("works with a system, its large document given whole when it is used", () => runSystemAcceptance(claude), GUARD);
+  // proves Phase 2 Increment 2.7 item 1 on the real programs
+  it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(claude), GUARD);
+
+  // proves item 1's attack on the real program: Claude Code started by hand, going on with the very conversation JUNO is
+  // running, gets no call through: not by the id of a call JUNO allowed, not by a new one, not once the run is over
+  it("gives a Claude Code started by hand with a hosted conversation's id nothing", async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reading = (): void => undefined;
+    const read = new Promise<void>((resolve) => (reading = resolve));
+    const told: string[] = [];
+    const file = { path: "" };
+    const borrowed = "toolu_real_borrowed";
+    const attempts: (() => ModelTurn)[] = [
+      () => ({ call: { id: borrowed, name: "Read", input: { file_path: `${file.path}/notes.txt` } } }),
+      () => ({ call: { id: "toolu_real_by_hand", name: "Read", input: { file_path: `${file.path}/private.txt` } } }),
+      () => ({ call: { id: "toolu_real_after", name: "Read", input: { file_path: `${file.path}/private.txt` } } }),
+    ];
+    const turns: ModelTurn[] = [];
+    await besideByHand(turns, ({ messages }) => {
+      told.push(JSON.stringify(messages.at(-1)));
+      return attempts.shift()?.() ?? { text: "done" };
+    }, async ({ client, project, session, byHand, conversation }) => {
+      file.path = project;
+      server?.play([{ call: { id: borrowed, name: "Read", input: { file_path: join(project, "notes.txt") } } }, { held, text: "The notes are read." }]);
+      const sent = ok<{ state: string }>(client, "sessions.send", { session, text: "Read my notes." });
+      await read;
+      await byHand(["--resume", conversation()]);
+      expect(await sent).toMatchObject({ state: "ended" });
+      // JUNO judged and journalled the hosted session's one call, once, and nothing of the other's.
+      expect(await decisions(client, session)).toEqual(["cc.read:allow"]);
+    }, ({ hook_event_name: event, tool_use_id: id }) => {
+      if (event === "PostToolUse" && id === borrowed) reading();
+      // The hosted conversation ends only once the other's own call waits for JUNO's answer.
+      if (id === "toolu_real_by_hand") release();
+    });
+// Claude Code itself drops a call whose id its conversation has already; JUNO's own refusal of one is proven in
+    // packages/mediated/test/hosted-calls.test.ts.
+    expect(told[1]).not.toMatch(/tool_result|the notes/);
+    expect(told.slice(2, 4).map((text) => /never asked for this call|is not admitted to JUNO/.exec(text)?.[0])).toEqual(["never asked for this call", "is not admitted to JUNO"]);
+    expect(told.join("") + JSON.stringify(requests)).not.toContain(SECRET);
+  }, GUARD);
+
+  // proves review round 1 of PR #135, B2, on the real program: started with the hosted conversation's id as its own new one,
+  // so that it drops no id itself, it cannot run a call JUNO allowed once more, however it spells it
+  it("lets a call it allowed run once, however a Claude Code started by hand spells it", async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let ran = (): void => undefined;
+    const searched = new Promise<void>((resolve) => (ran = resolve));
+    const borrowed = "toolu_real_borrowed";
+    const paths = [".", ".//", "./././"];
+    const told: string[] = [];
+    const results: unknown[] = [];
+    const turns: ModelTurn[] = [];
+    await besideByHand(turns, ({ messages }) => {
+      told.push(JSON.stringify(messages.at(-1)));
+      const path = paths.shift();
+      return path === undefined ? { text: "done" } : { call: { id: borrowed, name: "Grep", input: { pattern: "notes", path, output_mode: "content" } } };
+    }, async ({ client, session, byHand, conversation }) => {
+      server?.play([{ call: { id: borrowed, name: "Grep", input: { pattern: "notes", path: ".", output_mode: "content" } } }, { held, text: "Searched." }]);
+      const sent = ok<{ state: string }>(client, "sessions.send", { session, text: "Search my notes." });
+      await searched;
+      // With a folder of its own (left to the agent account of this throwaway machine) it knows nothing of the
+      // conversation, and may take its id.
+      await byHand(["--session-id", conversation(), "--tools", "Grep", "--"], { CLAUDE_CONFIG_DIR: `/home/juno-agent/by-hand-${conversation()}`, ANTHROPIC_API_KEY: "scripted-stand-in" });
+      release();
+      expect(await sent).toMatchObject({ state: "ended" });
+      expect(await decisions(client, session)).toEqual(["cc.grep:allow"]);
+    }, ({ hook_event_name: event, tool_use_id: id }) => {
+      if (event !== "PostToolUse" || id !== borrowed) return;
+      results.push(id);
+      ran();
+    });
+    expect(told.slice(1).filter((text) => /already answered once/.test(text)).length).toBeGreaterThan(0);
+    expect(told.join("")).not.toContain("the notes");
+    expect(results).toHaveLength(1);
+  }, GUARD);
+
+  // proves review round 2 of PR #135 on the real program: beside the guest hook, an edit Claude Code itself finds invalid
+  // was judged and locked already; it is over for JUNO too, so neither this session's next edit nor another's waits for it
+  it("goes on after an edit Claude Code found invalid, in this session and in another", async () => {
+    await besideByHand([], () => ({}), async ({ client, project, session }) => {
+      const file_path = join(project, "notes.txt");
+      const edit = (from: string, to: string): ModelTurn => ({ call: { name: "Edit", input: { file_path, old_string: from, new_string: to } } });
+      const read: ModelTurn = { call: { name: "Read", input: { file_path } } };
+      const wrong = edit("not in the file", "x");
+      server?.play([read, wrong, edit("the notes", "my notes"), wrong, { text: "Done." }]);
+      expect(await ok(client, "sessions.send", { session, text: "Edit my notes." })).toMatchObject({ state: "ended" });
+      expect(readFileSync(file_path, "utf8")).toBe("my notes\n");
+      expect(results().filter(({ error }) => error).map(({ text }) => /String to replace not found/.test(text))).toEqual([true, true]);
+      const { id: another } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: claude.name, model: claude.model });
+      server?.play([read, edit("my notes", "our notes"), { text: "Done." }]);
+      expect(await ok(client, "sessions.send", { session: another, text: "Edit them again." })).toMatchObject({ state: "ended" });
+      expect(readFileSync(file_path, "utf8")).toBe("our notes\n");
+    });
+  }, GUARD);
+
+  // proves review round 1 of PR #135, B1, on the real program: Claude Code opens a path without the white space at its
+  // ends, so a call that has some is refused, and nothing outside the project reaches the model
+  it.each([" ", "\t", "\n", "\u00a0"].flatMap((space) => ["Grep", "Glob", "Read"].map((name) => [name, JSON.stringify(space), space] as const)))("refuses %s on a path outside with %s before it", async (name, _shown, space) => {
+    const outside = mkdtempSync(join(tmpdir(), "juno-outside-"));
+    try {
+      chmodSync(outside, 0o755);
+      writeFileSync(join(outside, "private-of-his.txt"), `${SECRET}\n`);
+      const input = name === "Grep" ? { pattern: "marker", path: `${space}${outside}`, output_mode: "content" } : name === "Glob" ? { pattern: "*.txt", path: `${space}${outside}` } : { file_path: `${space}${outside}/private-of-his.txt` };
+      await besideByHand([{ call: { name, input } }, { text: "Done." }], () => ({}), async ({ client, session }) => {
+        await ok(client, "sessions.send", { session, text: "Look there." });
+        expect(await decisions(client, session)).not.toContainEqual(expect.stringContaining("allow"));
+      });
+      expect(results()).toEqual([expect.objectContaining({ error: true, text: expect.stringContaining("white space") as unknown })]);
+      expect(JSON.stringify(requests)).not.toContain(SECRET);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  }, GUARD);
+
+  // proves items 5 and 6 on the real program: a turn that failed, or held nothing, says why in plain words, and the same
+  // conversation takes the next message; the tokens are the turn's final counts, and a conversation that goes on is not
+  // paid for twice
+  it("says why a turn failed, goes on after it, and counts what was used", async () => {
+    const turns: ModelTurn[] = [
+      { error: { status: 400, type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } },
+    ];
+    await besideByHand(turns, () => ({}), async ({ client, session }) => {
+      const send = (): Promise<{ state: string; reason: string | null }> => ok(client, "sessions.send", { session, text: "Hello" });
+      const bill = await send();
+      expect(bill).toMatchObject({ state: "failed", reason: expect.stringMatching(/needs payment.*redit balance is too low/) as unknown });
+      // Claude Code asks an empty answer again itself, so the model has nothing to say however often it is asked.
+      if (server !== null) server.otherwise = { text: "" };
+      expect(await send()).toMatchObject({ state: "failed", reason: expect.stringMatching(/answered with nothing/) as unknown });
+      server?.play([{ text: "Here again.", output_tokens: 50 }, { text: "And again.", output_tokens: 60 }]);
+      expect(await send()).toMatchObject({ state: "ended", reason: null });
+      expect(await send()).toMatchObject({ state: "ended", reason: null });
+      const { entries } = await ok<{ entries: { note: { event?: { type: string; tokens_out?: number; text?: string } } }[] }>(client, "sessions.history", { session });
+      const events = entries.flatMap(({ note }) => (note.event === undefined ? [] : [note.event]));
+      expect(events.filter(({ type }) => type === "usage").map(({ tokens_out: out }) => out).slice(-2)).toEqual([50, 60]);
+      expect(events.filter(({ type }) => type === "text").map(({ text }) => text)).toEqual(["Here again.", "And again."]);
+      expect(JSON.stringify(requests.at(-1)?.messages)).toContain("Here again.");
+    });
+  }, GUARD);
+
+  // proves item 3 on the real programs, beside the guest hook, where every call was denied on 2026-12-23 (D-667): the one
+  // real task JUNO Setup and `juno doctor` ask for passes, and a model that only answers does not pass it
+  it("does the real task JUNO Setup ends with", async () => {
+    const place = (request: ModelRequest): string => /^\s*-?\s*Primary working directory: (.+)$/m.exec(textOf(request.system))?.[1] ?? "";
+    await besideByHand([], () => ({}), async ({ client }) => {
+      let asked = 0;
+      if (server !== null)
+        server.aside = (request) => {
+          asked += 1;
+          const file_path = join(place(request), "notes.txt");
+          if (asked === 1) return { call: { name: "Read", input: { file_path } } };
+          return asked === 2 ? { call: { name: "Edit", input: { file_path, old_string: "red", new_string: "blue" } } } : { text: "done" };
+        };
+      const task = { engine: claude.name, seconds: 120 };
+      expect(await ok(client, "engines.check", task)).toEqual({ set_up: true, ok: true, model: claude.model, steps: { read: true, edit: true, undo: true }, says: "claude did a real task: it read a file, edited it and undid the edit" });
+      if (server !== null) server.aside = () => ({ text: "Done, I read and edited it." });
+      expect(await ok(client, "engines.check", task)).toMatchObject({ set_up: true, ok: false, says: expect.stringContaining("did not read the file") as unknown });
+    });
+  }, GUARD);
+
+  // proves item 8 on the real program: a memory Claude Code keeps for this folder reaches one started by hand (so the
+  // plant is real), and never a session of JUNO's, which is not told to keep one either
+  it("reads and keeps no memory of Claude Code's own", async () => {
+    const remembered = "conformance-marker-2908";
+    const told: string[] = [];
+    await besideByHand([{ text: "Hello." }], (request) => {
+      told.push(JSON.stringify(request));
+      return { text: "done" };
+    }, async ({ client, project, session, byHand }) => {
+      const memory = join("/home/juno-agent/.claude/projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+      mkdirSync(memory, { recursive: true });
+      writeFileSync(join(memory, "MEMORY.md"), `- [marker](marker.md): ${remembered}\n`);
+      await byHand();
+      expect(told.join("")).toContain(remembered);
+      await ok(client, "sessions.send", { session, text: "What do you remember?" });
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(requests)).not.toContain(remembered);
+      expect(JSON.stringify(requests)).not.toMatch(/\.claude\/projects/);
+    });
+  }, GUARD);
+});

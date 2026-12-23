@@ -8,7 +8,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.4.0";
+export const ENGINE_CONTRACT_VERSION = "1.5.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -56,6 +56,8 @@ export type EngineDescription = {
   readonly instructions?: true;
   /** Optional (contract 1.4, Phase 2 Increment 2.4): the engine offers its model a session's `tools`, and no other tool server's. */
   readonly tools?: true;
+  /** Optional (contract 1.5, D-663): which of `models` are known to need payment, so he sees it before he picks one. */
+  readonly paid?: readonly string[];
 };
 
 /** `start(session, config)`: one session's request. */
@@ -101,6 +103,11 @@ export type EngineOutcome = {
   readonly state: EngineState;
   /** Why it parked, ended, stopped, failed or was refused. */
   readonly reason: string | null;
+  /**
+   * Optional (contract 1.5, D-663): with `failed`, only this turn failed (the model gave no answer): the conversation is
+   * whole, and the session takes the operator's next input.
+   */
+  readonly goes_on?: true;
 };
 
 /** `events()`: what a session reports, in the order it happened. */
@@ -113,6 +120,11 @@ export type EngineEvent =
   | { readonly type: "tool_call"; readonly call: string; readonly tool: string; readonly input?: ToolCallInput }
   /** The kernel's decision on a tool call, which the engine obeyed. */
   | { readonly type: "tool_decision"; readonly tool: string; readonly decision: KernelDecision; readonly reason: string | null }
+  /**
+   * A call the model asked for that did not run although the kernel did not say so (contract 1.5, D-664): the engine, its
+   * program or another guard blocked it, and why. Never a kernel decision, which is always a `tool_decision`.
+   */
+  | { readonly type: "tool_blocked"; readonly call: string; readonly tool: string; readonly reason: string }
   /** The kernel allowed the reading of a skill's file (contract 1.3): which skill, at which content hash, and the file. */
   | { readonly type: "skill"; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string }
   /** An allowed tool call ran. */

@@ -45,15 +45,16 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     now: () => Date.now(),
     changed: () => models?.changed(),
   });
-  const engine = new OpenEngine({
+  const on: HostedEngine["on"] = (kernel, journal) => new OpenEngine({
     host,
     program,
-    kernel: context.kernel,
-    journal: context.journal,
+    kernel,
+    journal,
     parameters,
     providers: live.providers,
     exchangeFolder: context.exchange,
     environment: live.key,
+    paid: live.paid,
   });
-  return Promise.resolve({ engine, subject: openSubject({ layers: context.layers }), ...(models === undefined ? {} : { providers: live }) });
+  return Promise.resolve({ engine: on(context.kernel, context.journal), on, subject: openSubject({ layers: context.layers }), ...(models === undefined ? {} : { providers: live }) });
 }

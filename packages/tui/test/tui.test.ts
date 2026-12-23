@@ -80,7 +80,7 @@ class ScriptedProviders implements ProviderControl {
   offer(provider: string, key: string | null): Promise<ProviderOffer> {
     this.given.push(key);
     if (key === "wrong") return Promise.reject(new Error("nothing was saved: Acme AI: it refused your key (HTTP 401)"));
-    return Promise.resolve({ offer: "o1", provider, models: this.live.map((model) => ({ model, chosen: this.models?.includes(model) ?? false })) });
+    return Promise.resolve({ offer: "o1", provider, models: this.live.map((model) => ({ model, chosen: this.models?.includes(model) ?? false, paid: model === "model-2" })) });
   }
 
   add(_offer: string, models: readonly string[]): ProviderView {
@@ -108,6 +108,7 @@ const packageView = (over: Partial<PackageView> = {}): PackageView => ({
   hash: HASH("a"),
   source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null },
   asks: ["read files"],
+  asks_grouped: over.asks ?? ["read files"],
   on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] },
   damaged: null,
   not_yet: null,
@@ -240,6 +241,8 @@ let packages: ScriptedExtensions;
 let engine: ScriptEngine;
 /** What the operator set at his own layer. */
 let operatorValues: Record<string, unknown>;
+/** The models the engine offers; a test may add one. */
+let models: string[];
 /** The engine offers no model (as an install with no key yet). */
 let unusable: boolean;
 
@@ -257,7 +260,8 @@ beforeEach(async () => {
   let next = 0;
   keeper = new ScriptedChanges();
   packages = new ScriptedExtensions();
-  engine = new ScriptEngine("script", { instructed: true });
+  models = ["script-model"];
+  engine = new ScriptEngine("script", { instructed: true, models });
   const manager = SessionManager.open({
     journal: layerJournal(layer),
     engines: await scriptRegistry(engine),
@@ -267,7 +271,7 @@ beforeEach(async () => {
     newId: () => `s${String((next += 1))}`,
     trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal, anchorText: ANCHOR_TEXT },
     clock: () => T0,
-    models: () => (unusable ? new Map() : scriptModels()()),
+    models: () => (unusable ? new Map() : scriptModels("confidential", models.slice(1))()),
     changes: keeper,
     extensions: packages,
     sensitivityOf: () => null,
@@ -316,7 +320,7 @@ describe("Increment 1.5: the terminal app `juno`, against a scripted session (sn
   // proves items 1 and 2: it opens on the project holding the folder; chat streams; tool calls show their diff and
   // the kernel's decision, a denied one with its reason
   it("chats, and shows each tool call with its diff and the kernel's decision", async () => {
-    const { code, screen } = await juno(["hello", "/model script script-model", "edit /work/app/settings.txt", "deny", "/quit"]);
+    const { code, screen } = await juno(["hello", "/model script script-model", "edit /work/app/settings.txt", "deny", "blocked", "/quit"]);
     expect(code).toBe(0);
     await expect(screen).toMatchFileSnapshot("__snapshots__/chat-and-tools.txt");
   });
@@ -331,7 +335,7 @@ describe("Increment 1.5: the terminal app `juno`, against a scripted session (sn
   // proves item 3: the commands /help, /grant, /profile, /model, /params (a free one set, an operator one refused), /sessions,
   // /new, /undo (Increment 1.7: here with nothing to undo) and an unknown one
   it("answers its commands", async () => {
-    const { code, screen } = await juno(["/help", "/grant", "/profile", "/model", "/model 7", "/model 1", "/profile careful", "/params", "/params set service.view.diff_lines 2", "edit /work/app/a.txt", "/params set service.api.history_page 9", "/sessions", "/new", "/undo", "/nope"]);
+    const { code, screen } = await juno(["/help", "/grant", "/profile", "", "/model", "7", "1", "/model", "", "/profile careful", "/params", "/params set service.view.diff_lines 2", "edit /work/app/a.txt", "/params set service.api.history_page 9", "/sessions", "/new", "/undo", "/nope"]);
     expect(code).toBe(0);
     await expect(screen).toMatchFileSnapshot("__snapshots__/commands.txt");
   });
@@ -578,6 +582,36 @@ async function sessionsOf(): Promise<unknown> {
   }
 }
 
+describe("Phase 2 Increment 2.9 item 7: the screens", () => {
+  // proves item 7 (D-665): /model waits for its number as /skill does; a switch that goes on in another session says
+  // so, and nothing of a stop he did not decide; and the names shown are the real ones, before and after
+  it("switches models by a number alone, without speaking of a stop", async () => {
+    models.push("script-two");
+    operatorValues["router.default.engine"] = "script";
+    operatorValues["router.default.model"] = "script-model";
+    const { code, screen } = await juno(["/model", "", "hello", "/model", "2", "hello again", "/model", "", "/quit"]);
+    expect(code).toBe(0);
+    expect(screen).toContain("A new session starts on engine script, model script-model, profile none.");
+    expect(screen).toContain("This session: engine script, model script-model, profile none.");
+    expect(screen).toContain("This session: engine script, model script-two, profile none.");
+    expect(screen).toContain("continues this one");
+    expect(screen).not.toMatch(/You decided|stopped|engine -|model -|profile -/);
+  });
+
+  // proves item 7 (D-666): one line for each package in the list; at most 5 lines for what it wants, however long its
+  // list is, with what reaches furthest first; and all of it when he asks
+  it("lists a large package on one line, and all of what it wants when he asks", async () => {
+    const asks = Array.from({ length: 12 }, (_, index) => `ask number ${String(index + 1)}`);
+    packages.packages = [packageView({ asks, asks_grouped: asks }), packageView({ name: "second", title: "Second" })];
+    const { screen } = await juno(["/extensions", "1", "4", "", "/quit"]);
+    const [list = "", detail = "", whole = ""] = screen.split("Type a number, or press Enter to go back.");
+    expect(list.slice(list.indexOf("Installed packages:")).trim().split("\n")).toHaveLength(3);
+    expect(detail.match(/It wants to:/g)).toHaveLength(5);
+    expect(detail).toContain('It wants to: 8 more. Pick "show all of it" below to read them.');
+    expect(whole.match(/It wants to: ask number/g)).toHaveLength(12);
+  });
+});
+
 describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /extensions", () => {
   const upgrade = { from: "1.0.0", to: "2.0.0", added: ["b.md"], removed: ["old.md"], changed: ["SKILL.md"], asks_more: ["reach https://example.com"], asks_less: [], parts: [], moved_from: null };
   const waiting = { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null }, changes: upgrade } as const;
@@ -735,7 +769,7 @@ describe("Phase 2 Increment 2.3: agents in the app, /agent", () => {
   // proves item 2 across a return: going back to a session goes back to its agent
   it("goes on as the session's agent after /resume", async () => {
     packages.working = [agent("reader", "Notes reader")];
-    const { screen } = await juno(["/model 1", "/model", "/model 1", "/agent", "1", "/quit"]);
+    const { screen } = await juno(["/model", "1", "/agent", "1", "/quit"]);
     expect(screen).toContain("It works as the agent Notes reader (reader) 1.0.0.");
     await juno(["/resume s2", "/new", "/quit"]);
     expect(engine.started.at(-1)?.instructions?.()).toContain("Read them.");
@@ -744,7 +778,7 @@ describe("Phase 2 Increment 2.3: agents in the app, /agent", () => {
   // proves item 3 in the app: a package's profile is in the list beside his own, picked by its number
   it("lists a package's profile, and starts a session with it by its number", async () => {
     packages.bundles = [{ ...loaded("calm-review", "Calm review", "profile"), values: { "service.view.diff_lines": 2 } }];
-    const { screen } = await juno(["/model", "/model 1", "/profile", "/profile 1", "/quit"]);
+    const { screen } = await juno(["/model", "1", "/profile", "1", "/quit"]);
     expect(screen).toContain("  1. Calm review (calm-review)\n  2. careful\n");
     expect(screen).toContain("profile calm-review.");
   });

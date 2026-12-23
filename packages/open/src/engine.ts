@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
-import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, NeedsNewRun } from "../../engine/src/index.js";
+import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, NeedsNewRun, turnFailure } from "../../engine/src/index.js";
 import { type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
 import { ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
 import { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
@@ -105,6 +105,8 @@ export type OpenEngineOptions = {
    * as it passes a request on (D-511, D-594).
    */
   readonly environment?: Readonly<Record<string, string | undefined>> | ((name: string) => string | undefined);
+  /** Whether a provider's model is known to need payment (its preset's list says; D-663). None: none is known to. */
+  readonly paid?: (provider: string, model: string) => boolean;
 };
 
 /** The options, with the providers and keys as they are now. */
@@ -135,14 +137,14 @@ export class OpenEngine implements Engine {
   }
 
   describe(): EngineDescription {
+    const named = Object.entries(this.#options.providers()).flatMap(([provider, configured]) => Object.keys(configured.models).map((model) => ({ provider, model })));
     return {
       name: "open",
       version: OPEN_ENGINE_VERSION,
       contract: ENGINE_CONTRACT_VERSION,
       // Every model a session may name: `<provider>/<model>` of the operator's providers (D-542).
-      models: Object.entries(this.#options.providers())
-        .flatMap(([provider, configured]) => Object.keys(configured.models).map((model) => `${provider}/${model}`))
-        .sort(),
+      models: named.map(({ provider, model }) => `${provider}/${model}`).sort(),
+      paid: named.filter(({ provider, model }) => this.#options.paid?.(provider, model) === true).map(({ provider, model }) => `${provider}/${model}`).sort(),
       interceptToolCall: "OpenCode's execute.before plugin hook hands every tool call (the main agent's, a sub-agent's and Code Mode's) to JUNO's governor plugin, which blocks it unless JUNO's kernel (mode C's judgement, through the tool table) allowed it",
       parameters: OPEN_PARAMETERS,
       instructions: true,
@@ -211,6 +213,11 @@ class OpenSession implements EngineSession {
   #results: Promise<unknown> = Promise.resolve();
   /** The assistant messages already reported, and each turn's usage. */
   readonly #seen = new Set<string>();
+  /** The model's calls already reported, and those a decision, a block or a result already accounts for (D-664). */
+  readonly #asked = new Set<string>();
+  readonly #accounted = new Set<string>();
+  /** The kernel's journal said no to the call being judged. */
+  #kernelDenied = false;
   readonly #turns: { tokens_in: number; tokens_out: number; tokens_cached: number }[] = [];
   #currency = 0;
   #unobserve: (() => void) | null = null;
@@ -246,6 +253,7 @@ class OpenSession implements EngineSession {
     this.#unobserve ??= this.#options.journal.observeEntries((entry, bytes) => {
       if (entry.task_id !== this.#record) return;
       const { events, parked } = hookEngineEvents(entry, bytes);
+      if (events.some((event) => event.type === "tool_decision" && event.decision !== "allow")) this.#kernelDenied = true;
       this.#report(...events);
       if (parked !== null) this.#parked = parked;
     });
@@ -341,7 +349,7 @@ class OpenSession implements EngineSession {
     let opencode: OpenCodeServer | null = null;
     try {
       channel = await GovernorChannel.open(this.#options.exchangeFolder);
-      channel.handle({ judge: (call) => this.#serial(() => this.#judge(call)), result: (result) => this.#recordResult(result) });
+      channel.handle({ judge: (call) => this.#serial(() => this.#answer(call)), result: (result) => this.#recordResult(result) });
       const config = {
         ...OPEN_FIXED_CONFIG,
         model: `${this.#model.providerID}/${this.#model.id}`,
@@ -381,6 +389,7 @@ class OpenSession implements EngineSession {
   async #run(text: string): Promise<EngineOutcome> {
     const server = this.#server;
     if (server === null) return this.#finish("failed", "the session has no OpenCode server");
+    let failed: string | null = null;
     try {
       this.#conversation ??= await server.opencode.createSession(this.#settings.cwd, this.#model);
       // Contract 1.3: the instructions as they are now; told to OpenCode only when they changed.
@@ -392,7 +401,7 @@ class OpenSession implements EngineSession {
       // D-504: the agent has stopped, so no command of this input may run on: any still running is stopped.
       for (const shell of await server.opencode.runningShells(this.#settings.cwd)) await server.opencode.stopShell(this.#settings.cwd, shell);
       if (this.#halted !== null) throw new EngineError(this.#halted);
-      this.#read(await server.opencode.messages(this.#conversation));
+      failed = this.#read(await server.opencode.messages(this.#conversation));
     } catch (error: unknown) {
       this.#releaseOutstanding();
       if (!this.#stopping) return this.#close("failed", this.#halted ?? (error instanceof Error ? error.message : String(error)));
@@ -405,6 +414,11 @@ class OpenSession implements EngineSession {
       return this.#outcome("parked", this.#parked);
     }
     this.#state = "ended";
+    if (failed !== null) {
+      // Only this turn failed (contract 1.5, D-663): the conversation is whole, and takes the operator's next input.
+      this.#report({ type: "done", state: "failed", reason: failed });
+      return { session: this.id, state: "failed", reason: failed, goes_on: true };
+    }
     this.#report({ type: "done", state: "ended", reason: null });
     return this.#outcome("ended", null);
   }
@@ -436,6 +450,13 @@ class OpenSession implements EngineSession {
     this.#outstanding.clear();
   }
 
+  /** A call that did not run, and no journal entry says so: reported once, whichever guard blocked it (D-664). */
+  #blocked(call: string, tool: string, reason: string): void {
+    if (this.#accounted.has(call)) return;
+    this.#accounted.add(call);
+    this.#report({ type: "tool_blocked", call, tool, reason });
+  }
+
   /** Records one result with the kernel, in arrival order, then lets the judgement queue go on. */
   #recordResult(result: PluginResult): Promise<void> {
     const work = async (): Promise<void> => {
@@ -452,14 +473,30 @@ class OpenSession implements EngineSession {
     return next;
   }
 
+  /** One call, as the model proposed it: reported once, as the kernel's tool table reads it (OpenCode's names translated; D-533). */
+  #proposed(call: Pick<PluginCall, "id" | "tool" | "input">): void {
+    if (this.#asked.has(call.id)) return;
+    this.#asked.add(call.id);
+    const translated = toKernel(call, this.#settings.cwd, this.#tools?.name);
+    this.#report({ type: "tool_call", call: call.id, tool: call.tool, input: { tool: translated.tool_name, fields: translated.tool_input } });
+  }
+
+  /** The answer to one call, and its report: what the kernel denied is in its journal, any other denial is said here (D-664). */
+  async #answer(call: PluginCall): Promise<PluginAnswer> {
+    this.#proposed(call);
+    this.#kernelDenied = false;
+    const answer = await this.#judge(call);
+    if (answer.decision === "deny" && !this.#kernelDenied) this.#blocked(call.id, call.tool, answer.reason);
+    this.#accounted.add(call.id);
+    return answer;
+  }
+
   /** The kernel judges one call; the engine obeys. Never throws: a call it cannot judge is denied. */
   async #judge(call: PluginCall): Promise<PluginAnswer> {
     if (this.#stopping) return deny("the operator stopped this session, so no call runs");
     if (this.#parked !== null) return deny("this session is parked, waiting for the operator, so no call runs");
     if (this.#state !== "running") return deny(`this session is ${this.#state}, so no call runs`);
     const translated = toKernel(call, this.#settings.cwd, this.#tools?.name);
-    // D-533: the call as the kernel's tool table reads it (OpenCode's names translated), as proposed.
-    this.#report({ type: "tool_call", call: call.id, tool: call.tool, input: { tool: translated.tool_name, fields: translated.tool_input } });
     let decision: HookDecision;
     try {
       decision = await this.#options.kernel.preToolUse({ session_id: this.id, hook_event_name: "PreToolUse", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: call.id, cwd: this.#settings.cwd });
@@ -510,18 +547,37 @@ class OpenSession implements EngineSession {
     // Its `tool_result` event comes from the journal's record of it (`hookEngineEvents`), as every decision's does.
   }
 
-  /** The session's assistant turns not yet reported: their text and their usage, oldest first. */
-  #read(messages: readonly OpenMessage[]): void {
+  /**
+   * The session's assistant turns not yet reported: their text and their usage, oldest first. Answers why the last of them
+   * failed, or null: the provider's error, or a turn with no words and no call (D-663).
+   */
+  #read(messages: readonly OpenMessage[]): string | null {
     const turns = messages.flatMap((message) => (message.type === "assistant" && "content" in message && !this.#seen.has(message.id) ? [message] : [])).reverse();
     for (const turn of turns) {
       this.#seen.add(turn.id);
-      for (const part of turn.content) if (part.type === "text" && "text" in part) this.#report({ type: "text", text: part.text });
+      for (const part of turn.content) {
+        if (part.type === "text" && "text" in part && part.text !== "") this.#report({ type: "text", text: part.text });
+        // A call OpenCode refused before JUNO was asked (a tool it does not have, an input it does not take).
+        if (part.type !== "tool" || !("name" in part) || part.state?.error === undefined || this.#accounted.has(part.id)) continue;
+        this.#proposed({ id: part.id, tool: part.name, input: part.state.input ?? {} });
+        this.#blocked(part.id, part.name, part.state.error.message);
+      }
+      // A turn the provider refused counted nothing.
+      if (turn.error !== undefined && turn.tokens === undefined) continue;
       const tokens = turn.tokens ?? { input: 0, output: 0 };
       const usage = { tokens_in: tokens.input + (tokens.cache?.write ?? 0), tokens_out: tokens.output + (tokens.reasoning ?? 0), tokens_cached: tokens.cache?.read ?? 0 };
       this.#turns.push(usage);
       this.#report({ type: "usage", ...usage });
       if (typeof turn.cost === "number" && Number.isFinite(turn.cost) && turn.cost >= 0) this.#currency += turn.cost;
     }
+    const last = turns.at(-1);
+    const answered = last?.content.some((part) => (part.type === "text" && "text" in part && part.text.trim() !== "") || part.type === "tool") ?? false;
+    // The newest message is the end of this input: it says why too, when no turn does.
+    const end = messages[0];
+    const error = last?.error ?? (end?.type === "idle" && "outcome" in end && end.outcome === "failed" ? end.error : undefined);
+    if (error === undefined && answered) return null;
+    const keys = this.#providerVariables(this.#options.providers()).map((name) => this.#options.key(name) ?? "");
+    return turnFailure(`${this.#model.providerID}/${this.#model.id}`, error === undefined ? null : { code: error.status ?? null, said: error.message }, keys);
   }
 
   /** Ends the session for good: its OpenCode server and channel are closed. */

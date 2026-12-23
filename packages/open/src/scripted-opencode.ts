@@ -35,11 +35,11 @@ import { type OpenCodeHost, type OpenCodeLaunch, type OpenCodeServer, type OpenM
  * while it still runs, saying so (`true`), or, the reading less forgiving to the engine, in words the engine does not
  * recognise (`"unreported"`).
  */
-export type FakeCall = { readonly id: string; readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly backgrounds?: boolean | "unreported" };
+export type FakeCall = { readonly id: string; readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly backgrounds?: boolean | "unreported"; /** OpenCode refuses it before any plugin is asked, with these words. */ readonly refused?: string };
 /** What a call ran with: for a shell command, the environment it started with, after every `create.before` hook. */
 export type FakeRunContext = { readonly env?: Readonly<Record<string, string | undefined>> };
 export type FakeRun = (call: FakeCall, input: Readonly<Record<string, unknown>>, context: FakeRunContext) => void;
-export type FakeTurn = { readonly calls: readonly FakeCall[]; readonly tokens: { readonly input: number; readonly output: number; readonly cache: { readonly read: number; readonly write: number } }; readonly text?: string; readonly held?: () => Promise<void> };
+export type FakeTurn = { readonly calls: readonly FakeCall[]; readonly tokens: { readonly input: number; readonly output: number; readonly cache: { readonly read: number; readonly write: number } }; readonly text?: string; /** The provider answered with this error instead. */ readonly error?: { readonly type: string; readonly message: string; readonly status?: number }; readonly held?: () => Promise<void> };
 
 export type FakeFlaw = "none" | "skips_hooks" | "no_plugin" | "no_shell_hook";
 
@@ -224,13 +224,19 @@ class FakeServer implements OpenCodeServer {
       const turn = this.#turns.shift();
       if (turn === undefined) return this.#idle("succeeded");
       if (turn.held !== undefined) await turn.held();
+      if (turn.error !== undefined) {
+        // As the real one (2.5.1, observed 2026-12-23): a turn with no content and no counts, and both messages say why.
+        this.#ids += 1;
+        this.#messages.push({ id: `msg_fake_${String(this.#ids)}`, type: "assistant", content: [], error: turn.error });
+        return this.#idle("failed", turn.error);
+      }
       const calls = taken + 1 >= this.#steps ? [] : turn.calls;
       this.#ids += 1;
-      const content = [...(turn.text === undefined ? [] : [{ type: "text" as const, text: turn.text }]), ...calls.map((call) => ({ type: "tool" as const, id: call.id, name: call.tool }))];
+      const content = [...(turn.text === undefined && calls.length > 0 ? [] : [{ type: "text" as const, text: turn.text ?? "done" }]), ...calls.map((call) => ({ type: "tool" as const, id: call.id, name: call.tool, ...(call.refused === undefined ? {} : { state: { status: "error", input: call.input, error: { message: call.refused } } }) }))];
       this.#messages.push({ id: `msg_fake_${String(this.#ids)}`, type: "assistant", content, tokens: { input: turn.tokens.input, output: turn.tokens.output, reasoning: 0, cache: turn.tokens.cache }, cost: 0 });
       if (calls.length === 0) return this.#idle("succeeded");
       // OpenCode runs a turn's calls side by side: each call's hooks start in order, and none waits for another.
-      await Promise.all(calls.map((call) => this.#call(session, call)));
+      await Promise.all(calls.map((call) => (call.refused === undefined ? this.#call(session, call) : undefined)));
     }
   }
 
@@ -267,8 +273,8 @@ class FakeServer implements OpenCodeServer {
     this.#host.order.push(`result:${call.id}`);
   }
 
-  #idle(outcome: string): void {
+  #idle(outcome: string, error?: FakeTurn["error"]): void {
     this.#ids += 1;
-    this.#messages.push({ id: `msg_fake_${String(this.#ids)}`, type: "idle", outcome });
+    this.#messages.push({ id: `msg_fake_${String(this.#ids)}`, type: "idle", outcome, ...(error === undefined ? {} : { error }) });
   }
 }

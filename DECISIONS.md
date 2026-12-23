@@ -8121,3 +8121,114 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **What is compared:** the bytes, owner and mode of everything the upgrade must keep (`scripts/rootless/upgrade/kept.mjs`), and JUNO's own words for the projects, the approval method and the engines. The check refuses to pass when there was nothing to keep.
 - The runner image's own additions are taken away first (folders open to everyone, `XDG_*` variables for all accounts), because a plain Ubuntu has none of them.
 - No change to JUNO's installer was needed. What is stood in for is in `docs/evidence/phase-2-upgrade.md`.
+
+## D-656 — The operator's Phase 2 try failed; Phase 2 stays open; Increment 2.9 (the director's ruling, word for word)
+- Date: 2026-12-23
+- Status: ruled by the director
+- The try was on main 9683aed, on the operator's PC. Every tool call of engine claude-sdk was denied, so no real tool call has ever succeeded there. The message, whole:
+
+> Director: Increment 2.9, one branch, one PR. The operator's Phase 2 try FAILED at 9683aed, 2026-12-23 (record as D-numbers, quoting this message). On his PC every tool call of engine claude-sdk was denied: "this Claude Code session is not admitted to JUNO, so no call is allowed (§4.3)". No real tool call has ever succeeded there. Phase 2 stays open.
+>
+> FIRST COMMIT. Take JUNO-runs-anywhere.patch from the project's Context. Its SHA-256 must be 2bedae3985e7569258d76f03e4849c060150af6011fe42af65a8ada99db6886f. Apply it verbatim with `git am`; if it does not match or apply, stop. It holds the operator's rule NS-9: JUNO runs on any system without WSL. Phase 3A's plan is in it. Do not start 3A. In this increment, do not deepen the dependence on WSL.
+> Then carry in 2.8's merge record and review notes.
+>
+> REPRODUCE EACH FAULT BEFORE FIXING IT. If a cause below is wrong, say so and fix the real one.
+>
+> 1. The denial. Confirmed on his PC: /etc/claude-code/managed-settings.json exists (root, 0644, 1395 bytes, Nov 17), left by `juno hook install` (operator-setup Part E step 15). Claude Code reads managed settings even with settingSources: [], so the guest hook also judges JUNO's own claude-sdk conversations, under Claude's session id, which session.ts does not know.
+>    - Both must work side by side. Every call of a hosted conversation is judged once, by that session's own rules, and journalled once.
+>    - Never skip judging because an id looks hosted: a Claude Code started by hand with a hosted conversation's id must gain nothing. Test that attack.
+>    - Upgrading must repair his PC with no step from him.
+> 2. Real programs in CI. Run the real Claude Agent SDK and the real Claude Code through engine claude-sdk against the scripted messages server (as mediated-e2e does), installed as on his PC, WITH the guest hook present: read, edit, a denied call, a parked call, resume, a skill, an agent, a document of 23,000 words, a tool server. It must fail on 9683aed. Do the same for the real OpenCode. If a licence or sign-in prevents part of it, say exactly which part at the top of the report. Close B-201.
+> 3. Proof on his PC. JUNO Setup ends with one real, small task on each engine he has set up: read a file, edit it, undo it. It passes, or says in plain words what failed. `juno doctor` can run the same check. A sign-in alone is no longer "OK".
+> 4. Instructions that change during a conversation. After he turned skills on, the running Claude session got 56 new tokens and said it had none. Find out whether a resumed conversation takes a changed systemPrompt append. Make changes reach the model in the running session: skills, agents, plugins and, above all, documents (2.6), which use the same path. Prove it from what the model receives.
+> 5. Silent failures. OpenCode's turn errors are never read (OpenMessage has no error field), so a failed Gemini turn showed "(0 in, 0 out)" and "[ended]". Any turn with no text and no tool call is a failure, shown with the provider's own reason in plain words and what to do.
+>    - gemini-4-carbon has no free tier. When he picks models, mark those known to need payment. When a provider answers that a model needs billing or has no quota, say that.
+> 6. Token counts. Output tokens come from the assistant frame's partial usage ("5 out" for long answers). Take the final counts, and check every budget that used the wrong ones.
+> 7. The screens.
+>    - Every numbered list waits for its number: /model as /skill does.
+>    - A denied or parked call always shows on screen with its reason, whichever guard decided. A tool call shows its file or command.
+>    - /extensions shows one line per package. "It wants to" is grouped in at most 5 lines, with the full list on request.
+>    - Switching models does not say "You decided: stop". "engine -, model -, profile -" becomes the real names.
+> 8. Claude Code's own memory across sessions is off in JUNO's sessions, whichever way it stores it. JUNO's memory is Phase 4.
+> 9. From now on, a phase closes only on real work: a tool call that succeeds on his PC, on each engine. An answer in words does not count.
+>
+> Then "Report for the director", NOT PROVEN first, and stop.
+
+- **The patch:** its SHA-256 matched and `git am` applied it as this branch's first commit. It brings NS-9 (JUNO runs on any system without WSL) and Phase 3A's plan. Phase 3A is not started.
+
+## D-657 — A phase closes only on real work (the director's ruling, word for word)
+- Date: 2026-12-23
+- Status: ruled by the director (D-656, item 9); in force from Phase 2 on
+- "From now on, a phase closes only on real work: a tool call that succeeds on his PC, on each engine. An answer in words does not count."
+- NS-7's close of Phase 1 on "Claude answered in it" would not pass this rule. It is not reopened: the rule holds from now on.
+
+## D-658 — The operator's real AI programs run in CI, with scripted models
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 2 (D-656); closes B-201
+- **What:** CI's job `verify-real-programs` installs the Claude Agent SDK, Claude Code and OpenCode at the versions JUNO installs, makes JUNO's three accounts and both launchers, and installs the guest hook with `juno hook install`, as `docs/operator-setup.md` Part E step 15 does. Then the acceptances of Phases 1 and 2 run on them through the hosted service: read, search, edit, a command, a denied call, a parked call and its resume, undo, a model switch, a restart, a skill, an agent, a local and a remote tool server, a plugin, a system with a document of over 23,000 words, and all of them in one session.
+- **Scripted:** the model only, on the loopback address (D-002), and the words in the agent account's sign-in file, which are no login. **Licences:** nothing was prevented by one. A real sign-in with Anthropic, and a real provider's answers, are not in CI.
+- **On 9683aed:** the 20 tests of the first head, laid over that commit's code. All 11 of Claude Code's fail: the seven acceptances because no tool call ever runs, the other four because what they test is not there. Of OpenCode's nine, two fail (a failed turn says nothing; there is no real task). Its tool calls did work: the denial was engine `claude-sdk`'s alone.
+- **Claude Code is pinned** (`scripts/windows/juno-setup.json`, 2.1.356), as the SDK and OpenCode are: what CI proves is what Setup installs. An install that is there already is kept as it is.
+- **Private:** Claude Code reads its managed settings from one place on a machine. The run has its own copy of `/etc`, so no other Claude Code on the machine is governed by it.
+- **Hang guards (D-471):** measured on 4 CPUs, the slowest test takes 15.6 s and the whole 35 (20 at first, the rest from the reviews) take under 3 min. Each test's guard is 300 s, about 19 times the slowest; the step's limit is 18 min and the job's 25.
+
+## D-659 — JUNO's own Claude conversations and the guest hook, side by side
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 1 (D-656)
+- **The cause is the director's:** Claude Code reads managed settings whatever settings JUNO starts it with. One thing more was found: it runs the managed hook BEFORE the engine's own interception, and asks it again when it settles the call's input (a relative path made whole).
+- **The rule** (`packages/mediated/src/hosted-calls.ts`): the guest hook's question about a hosted conversation is answered by the engine's one judgement of that call, which the engine's own interception then uses too. So a call is judged once, by its session's own rules, and journalled once.
+- **An id proves nothing.** The question is answered only for a call the engine saw in the output of the very program it started: its id, its tool and its whole input. Any other is denied, at the latest when the run ends. The attack is tested on the real Claude Code, started by hand with a running hosted conversation's id, both going on with it and taking its id as a new one: it gets nothing, neither with the id of a call JUNO allowed, however it spells the call, nor with a new call, nor after the run.
+- **One judgement, one run** (review round 1 of PR #135). Only the questions Claude Code itself asks about a call are answered, each once: the input as the model wrote it, and, for a file named by a relative path, the same call with the path made whole. The first form of this rule took every spelling of a call for a new question, so an allowed search could be run again unjudged.
+- **What is judged is what is opened** (review round 1 of PR #135). Claude Code drops white space at the ends of a path before it opens it. JUNO had made such a path whole first, and so judged a file inside the project while Claude Code searched one outside it. A file tool's path with white space at an end is now rejected and journalled, in JUNO's own sessions and in a guest's. In a guest session, main judged such a path as it was written.
+- **A call Claude Code itself refuses is over for JUNO too** (review round 2 of PR #135). Beside the guest hook, JUNO judges an edit before Claude Code checks it, so an edit with a wrong old text was allowed and locked, and then never reported as ended: the project stayed locked, for the other AIs too. Its error now ends it in the kernel, as a failed call.
+- **What is left:** a program of the same account that is quick enough can put its own question in the place of the very same call. It gets that one call, already judged and journalled; JUNO's own session is then refused it (B-475).
+- **Upgrading repairs his PC.** His managed settings name the hook's program inside `/opt/juno`, which JUNO Setup replaces; the settings file stays as it is and nothing is asked of him.
+
+## D-660 — Changed instructions reach the running conversation
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 4 (D-656)
+- **The answer to the director's question:** a resumed conversation of Claude Code does not take a changed append by default. It keeps the system prompt it started with (`systemPrompt.snapshot`). Engine `claude-sdk` now turns that off, so every turn is asked with the instructions of now: skills, agents, plugins and documents. Proven from what the scripted model receives, on the real program.
+- OpenCode did deliver changes already, in a message of its own that counts over the first. It writes `&`, `<` and `>` in it as XML does (B-417).
+
+## D-661 — Claude Code's own memory is off in JUNO's sessions
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 8 (D-656)
+- Its automatic memory is neither read nor written, and memory files and file mentions are not expanded behind the kernel's back. The test plants a memory where Claude Code keeps one: a Claude Code started by hand reads it, so the plant is real, and JUNO's session never does. JUNO's memory is Phase 4.
+
+## D-662 — Tokens and cost are the turn's final counts
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 6 (D-656)
+- The output count came from the assistant frame, which holds what was counted when the answer began. The final one is in the stream's `message_delta` only, and is taken from there.
+- **A second fault, found on the way:** Claude Code's `total_cost_usd` adds up over a resumed conversation, and JUNO added it again at each turn, so cost was counted more than once. JUNO now takes the difference.
+- **What used the wrong counts:** the engine's own usage, which the session's budgets read, and the room a document is judged to have (`packages/service/src/documents.ts`). Both now read the corrected counts. Mode C's guest sessions carry no cost and were not affected.
+
+## D-663 — A turn that failed, or held nothing, says why (Engine contract 1.5.0)
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 5 (D-656)
+- A turn with no text and no tool call is a failure, on every hosted engine. OpenCode's own error on a message is read. JUNO says what it means in plain words, then the provider's own reason, then what to do: the model needs payment or has no quota, the key was refused, the provider is busy, and so on (`packages/engine/prompts/turn-failures.jsonc`). A key is never in it. The session takes the next message.
+- **Models known to need payment** are marked where he picks models. The list is data, read from Google's price page on 2026-12-23: `gemini-4-carbon`, `gemini-4-neon` and `gemini-3.1-pro-preview` have no free use. It can fall out of date; the provider's own answer is what counts then.
+
+## D-664 — Every call that did not run is on screen, with its reason and what it was about
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 7 (D-656)
+- A new event, `tool_blocked`: the AI's own program, or another guard on the PC, refused a call the kernel did not. It is not a kernel decision and is never counted as one; the screen shows it as a denied call. A call's line shows its file or its command.
+
+## D-665 — Lists wait for a number, and switching models is quiet
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 7 (D-656)
+- `/model` and `/profile` wait for a number, as `/skill` does. Leaving one session for another on his word is no decision to show, so "You decided: stop" is gone there. The screen names the engine and model a new session will really use, from the router's own answer (`sessions.next`), or says why there is none.
+
+## D-666 — A package's wishes in at most five lines
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 item 7 (D-656)
+- `/extensions` has one line a package. "It wants to" is grouped, the furthest-reaching first, in at most five lines; when there is more, the last line says how much, and "show all of it" lists everything. What he accepts is unchanged: the whole of what the package asks for.
+
+## D-667 — One real task on each engine: what "OK" means from now on (Service API 1.13.0)
+- Date: 2026-12-23
+- Status: autopilot ruling, Phase 2 Increment 2.9 items 3 and 9 (D-656, D-657)
+- **The task:** with his own model, sign-in or key, the AI reads a file and edits it, and JUNO undoes the edit. JUNO checks the file itself; an answer in words does not pass.
+- **Where it runs:** in the running service (`engines.check`), because the guest hook asks that service, and that is where every call failed. It has a scratch folder, journal and grant of its own, thrown away after, so it touches no project of his, needs no approval and widens nothing. So the real task is not in his journal.
+- **`juno doctor`:** the sign-in's check and the keys' check are OK only when that engine did the task. `juno doctor --problems`, which the JUNO shortcut runs at every start, leaves the tasks out: they cost a little of his plan or key and take up to minutes.
+- **JUNO Setup** ends with the tasks (`juno doctor --tasks`) and says for each engine that it works, or what failed and what to do. A failure stops nothing: JUNO is installed.
+- **The model:** his default when it is on that engine, else the first of his models not known to need payment. An engine with no model yet is not tried, and Setup says so.
+- New parameter `doctor.task_seconds` (300 s). JUNO's start is not made longer by any of this.

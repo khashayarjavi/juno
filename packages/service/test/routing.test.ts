@@ -209,6 +209,8 @@ describe("Increment 1.6 item 2: switching (D-542, D-544)", () => {
     await ok("sessions.send", { session: next.id, text: "thanks" });
     expect(other.sent[1]).toBe("thanks");
     expect(notes(sessionRecord(next.id)).filter((note) => note.type === "service_input")).toEqual([{ type: "service_input", text: "and the border" }, { type: "service_input", text: "thanks" }]);
+    // The operator decided a switch, not a stop (Increment 2.9 item 7, D-665): the journal names no stop of his.
+    expect(notes(sessionRecord(made.id)).filter((note) => note.type === "service_decision")).toEqual([]);
     // The earlier session is continued: it switches no more.
     expect((await refusal("sessions.switch", { session: made.id, engine: "script", model: "script-big" })).message).toMatch(/goes on as/);
   });

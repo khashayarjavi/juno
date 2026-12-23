@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type LayerInput, ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/index.js";
-import { type EntryView, SERVICE_EVENT_INPUT_BYTES, SERVICE_PARAMETERS, SERVICE_VIEW_DIFF_LINES, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, projectAt, toolDiff } from "../src/index.js";
+import { type EntryView, SERVICE_EVENT_INPUT_BYTES, SERVICE_PARAMETERS, SERVICE_VIEW_DIFF_LINES, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, projectAt, toolDiff, toolTarget } from "../src/index.js";
 import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
@@ -98,7 +98,7 @@ describe("Increment 1.5 item 2: tool calls with the kernel's decision, and file 
     const { entries } = await ok<History>("sessions.history", { session: id });
     const views = entries.map((entry) => entry.view).filter((view): view is EntryView => view !== null);
     expect(views.map((view) => view.kind)).toEqual(["created", "run", "input", "text", "tool_call", "decision", "tool_result", "usage", "text", "outcome"]);
-    expect(views[4]).toEqual({ seq: expect.any(Number), kind: "tool_call", call: "e1", tool: "Edit", input_omitted: false, diff: { file: "/work/app/settings.txt", hidden: 0, lines: [{ op: "-", text: "colour = red" }, { op: "-", text: "size = 1" }, { op: "+", text: "colour = blue" }, { op: "+", text: "size = 1" }] } });
+    expect(views[4]).toEqual({ seq: expect.any(Number), kind: "tool_call", call: "e1", tool: "Edit", target: "/work/app/settings.txt", input_omitted: false, diff: { file: "/work/app/settings.txt", hidden: 0, lines: [{ op: "-", text: "colour = red" }, { op: "-", text: "size = 1" }, { op: "+", text: "colour = blue" }, { op: "+", text: "size = 1" }] } });
     expect(views[5]).toMatchObject({ kind: "decision", tool: "Edit", decision: "allow", reason: null });
   });
 
@@ -129,7 +129,7 @@ describe("Increment 1.5 item 2: tool calls with the kernel's decision, and file 
     const call = entries.find((entry) => entry.view?.kind === "tool_call");
     expect(call?.note).not.toHaveProperty("event.input");
     expect(call?.note).toMatchObject({ event: { input_omitted: true } });
-    expect(call?.view).toMatchObject({ diff: null, input_omitted: true });
+    expect(call?.view).toMatchObject({ diff: null, input_omitted: true, target: "/work/app/a.txt".slice(0, 16) });
   });
 
   // proves D-534 with D-249: nothing a model writes reaches a screen as a control character
@@ -139,6 +139,29 @@ describe("Increment 1.5 item 2: tool calls with the kernel's decision, and file 
     expect(toolDiff({ tool: "Patch", fields: { patch_text: "*** Begin Patch\n*** Update File: a.txt\n@@\n-old\n+new\n same\n*** End Patch" } }, 10)).toEqual({ file: null, hidden: 0, lines: [{ op: "@", text: "*** Update File: a.txt" }, { op: "@", text: "@@" }, { op: "-", text: "old" }, { op: "+", text: "new" }] });
     expect(toolDiff({ tool: "Read", fields: { file_path: "/work/a" } }, 10)).toBeNull();
     expect(toolDiff(undefined, 10)).toBeNull();
+  });
+
+  // proves Increment 2.9 item 7 (D-664): each call names its file or command, whatever engine asked for it, escaped as
+  // any text a model wrote
+  it("says what each tool call is about", () => {
+    const about = (tool: string, fields: unknown): string | null => toolTarget({ tool, fields });
+    expect(about("Read", { file_path: "/work/a.txt", limit: 5 })).toBe("/work/a.txt");
+    expect(about("Bash", { command: "make\u001b[2J\nls", description: "x" })).toBe("make\\u{1b}[2J\\nls");
+    expect(about("Grep", { pattern: "colour", path: "/work/src" })).toBe("colour  /work/src");
+    expect(about("Patch", { patch_text: "*** Begin Patch\n*** Update File: a.txt\n@@\n-old\n+new\n*** Add File: b.txt\n+x\n*** End Patch" })).toBe("a.txt, b.txt");
+    expect(about("mcp__juno__notebook__send_note", { to: "a friend" })).toBe('{"to":"a friend"}');
+    for (const [tool, fields] of [["mcp__juno__notebook__read_note", {}], ["TodoWrite", { todos: [] }], ["constructor", { command: "x" }], ["Read", null]] as const) expect(about(tool, fields)).toBeNull();
+    expect(toolTarget(undefined)).toBeNull();
+  });
+
+  // proves the same item: a call another guard blocked is shown as the kernel's denials are, with that guard's reason
+  it("shows a call that any guard blocked as denied, with the reason", async () => {
+    await start([]);
+    const id = await session();
+    await ok("sessions.send", { session: id, text: "blocked" });
+    const views = (await ok<History>("sessions.history", { session: id })).entries.map((entry) => entry.view);
+    expect(views).toContainEqual(expect.objectContaining({ kind: "tool_call", tool: "Bash", target: "make test" }));
+    expect(views).toContainEqual(expect.objectContaining({ kind: "decision", tool: "Bash", decision: "deny", reason: "a company rule blocks it" }));
   });
 });
 

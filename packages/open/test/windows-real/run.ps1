@@ -184,7 +184,10 @@ try {
   Send-Line ''
   Send-Line '/model'
   Wait-Terminal '1. open groq/model-a: data up to internal'
+  Wait-Terminal 'Type the number of the model to work on from now on'
   $said = Read-Terminal
+  Test-That 'The screens name the model, and no word stands empty (2.9 item 7)' (-not ($said -match '(engine|model|profile) -[,.]')) $said
+  Send-Line ''
   Test-That 'The pasted key is never shown (item 2)' (-not $said.Contains($Key) -and -not $said.Contains('stand-in-key')) $said
   $holding = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "grep -rlaF -- '$Key' /var/lib/juno-runner /var/lib/juno-engines /srv/juno-work /home /etc /tmp || true")
   Test-That 'The key is in its own file and in nothing else JUNO wrote (item 2)' ($holding.Trim() -eq '/var/lib/juno-runner/providers/keys/groq.key') $holding
@@ -249,7 +252,10 @@ try {
   Wait-Terminal 'count (count-in-shop-site) 0.0.0 (skill) is installed, and turned off.'
   Send-Line '1'
   Wait-Terminal 'count (count-in-shop-site) is on in this project.'
-  Send-Line '/model 1'
+  Send-Line '/model'
+  Send-Line '1'
+  Wait-Terminal 'started: engine open, model groq/model-a, profile none.'
+  Test-That '/model waits for its number, as /skill does (2.9 item 7)' $true
   Send-Line '/skill'
   Wait-Terminal '2. tidy-notes: Puts rough notes in order.'
   Send-Line '2'
@@ -358,6 +364,7 @@ try {
   Wait-Terminal 'I may not read that file.'
   $said = Read-Terminal
   Test-That "A plugin's words and its denial are on the screen, with its name (2.5 items 2 to 4)" ($said.Contains("Plugin guard adds to the model's instructions:") -and $said.Contains('the plugin Guard (guard) denies it')) $said
+  Test-That 'A denied call shows its file and the reason (2.9 item 7)' ($said -match 'read: \S*private\.txt\s+JUNO: denied \(') $said
   Send-Line '/extensions'
   Wait-Terminal '1. Guard (guard) 1.0.0 (plugin): on in shop-site'
   Send-Line '1'

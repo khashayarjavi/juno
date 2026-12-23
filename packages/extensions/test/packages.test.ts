@@ -10,7 +10,7 @@ import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal, serverIdentity } from "../../service/src/index.js";
 import { type FixtureFile, noPlugins, noServers } from "../src/conformance.js";
-import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
+import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, groupedAsks, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
 import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, values, writeFiles } from "./support.js";
 
 /** Phase 2 Increment 2.1: packages and the store. */
@@ -159,6 +159,19 @@ describe("Increment 2.1: the package format (item 1)", () => {
     expect(one.package).toMatchObject({ name: "pdf-forms", title: "PDF Forms", description: "Fills in forms. Use it for PDFs.", version: "0.0.0", asks: ["add a skill the model can read", "use Read", "use Bash(python3 *)"] });
     const two = await installed([{ path: "SKILL.md", content: "Only words.\n" }]);
     expect(two.package).toMatchObject({ name: "notes", description: "" });
+  });
+
+  // proves Increment 2.9 item 7 (D-666): the parts of a system that ask for one thing are one line, counted, and what
+  // reaches furthest (a program, an address, a key) is said first; nothing asked for is left out
+  it("groups what a system's parts ask for", () => {
+    const parts = [{ name: "a", title: "A" }, { name: "b", title: "b" }, { name: "c", title: "c" }];
+    expect(groupedAsks(["add a skill", "A (a): add a skill the model can read", "b: add a skill the model can read", "b: use the tool Read", "c: run a program on this PC: node x.mjs", "c: be given a key you have for it, K"], parts)).toEqual([
+      "run a program on this PC: node x.mjs",
+      "be given a key you have for it, K",
+      "add a skill",
+      "add a skill the model can read (2 times: once for each part that does)",
+      "use the tool Read",
+    ]);
   });
 
   it("shows what a package asks for in plain words, and gives it nothing", async () => {

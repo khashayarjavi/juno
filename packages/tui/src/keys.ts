@@ -42,7 +42,10 @@ export async function manageKeys(client: ServiceClient, config: TuiConfig, paint
     const page = (): void => {
       const from = shown;
       shown = Math.min(offer.models.length, shown + config.page);
-      offer.models.slice(from, shown).forEach((model, index) => say("text", model.chosen ? "keys_model_chosen" : "keys_model", { number: from + index + 1, model: model.model }));
+      offer.models.slice(from, shown).forEach((model, index) => {
+        say("text", model.chosen ? "keys_model_chosen" : "keys_model", { number: from + index + 1, model: model.model });
+        if (model.paid) say("park", "keys_model_paid");
+      });
       if (shown < offer.models.length) say("dim", "keys_more", { left: offer.models.length - shown, more: config.keys.more });
       say("text", "keys_pick_models");
     };

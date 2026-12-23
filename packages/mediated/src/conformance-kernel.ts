@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { KernelDecision, TraceEvent } from "../../engine/src/index.js";
 import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, type SealedLauncher, type SessionLayer, type TrustAnchor, journalledCall } from "../../enforcement/src/index.js";
+import type { HostedCalls } from "./hosted-calls.js";
 import { systemFilesystemIo } from "./filesystem.js";
 import { MediatedSessions, PathMap, type SessionRequest } from "./session.js";
 
@@ -87,7 +88,7 @@ export class ConformanceKernel {
   /** Whether the session's project is reversible (the world has a checkpoint store, D-553). */
   readonly #reversible: boolean;
 
-  private constructor(scratch: ScratchLayer, project: string, markers: ReadonlyMap<string, string>, sealed: SealedLauncher | null) {
+  private constructor(scratch: ScratchLayer, project: string, markers: ReadonlyMap<string, string>, sealed: SealedLauncher | null, hosted: HostedCalls | undefined) {
     this.#scratch = scratch;
     this.layer = scratch.layer;
     this.dir = scratch.dir;
@@ -96,7 +97,7 @@ export class ConformanceKernel {
     const work = scratch.work;
     this.#reversible = sealed !== null && scratch.checkpoints !== null;
     const checkpoints = sealed !== null && scratch.checkpoints !== null ? { checkpoints: { workspace: new SealedWorkspace(work, sealed), store: new CheckpointStore(scratch.checkpoints) } } : {};
-    this.kernel = new MediatedSessions({ layer: scratch.layer, grants: this.#grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => CONFORMANCE_T0, ...checkpoints });
+    this.kernel = new MediatedSessions({ layer: scratch.layer, grants: this.#grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => CONFORMANCE_T0, ...checkpoints, ...(hosted === undefined ? {} : { hosted }) });
     // The kernel's own record: every judgement THE replay's call rule reads in the session's journal, as it is written.
     this.#unobserve = scratch.layer.observeEntries((entry, bytes) => {
       const text = new TextDecoder().decode(bytes);
@@ -111,12 +112,12 @@ export class ConformanceKernel {
    * A world's kernel: a scratch layer from `layers`, the session's grant (the session's tool when `granted`, reads only
    * otherwise, so its call parks), and the trace. `markers`: each scripted call's id and marker.
    */
-  static async open(layers: ScratchLayers, options: { readonly granted: boolean; readonly agentReadable: boolean; readonly markers: ReadonlyMap<string, string>; readonly capabilities?: readonly string[]; readonly sealed?: SealedLauncher }): Promise<ConformanceKernel> {
+  static async open(layers: ScratchLayers, options: { readonly granted: boolean; readonly agentReadable: boolean; readonly markers: ReadonlyMap<string, string>; readonly capabilities?: readonly string[]; readonly sealed?: SealedLauncher; readonly hosted?: HostedCalls }): Promise<ConformanceKernel> {
     // The install's smoke check (D-553): its own capabilities, and its project checkpointed in the sealed context, so
     // the session's edit can be undone.
     const sealed = options.sealed ?? null;
     const scratch = await layers({ agentReadable: options.agentReadable, clock: () => CONFORMANCE_T0, checkpoints: sealed !== null });
-    const kernel = new ConformanceKernel(scratch, join(scratch.work, "project"), options.markers, sealed);
+    const kernel = new ConformanceKernel(scratch, join(scratch.work, "project"), options.markers, sealed, options.hosted);
     kernel.#grants.add(kernel.#grant("grant-conformance-session", options.capabilities ?? (options.granted ? ["cc.read", "cc.bash.read"] : ["cc.read"])));
     return kernel;
   }

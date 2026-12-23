@@ -1,7 +1,6 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
 Installed packages:
   1. Tidy notes (tidy-notes) 1.0.0 (skill): on in app
-  It wants to: read files
 Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) 1.0.0 (skill): on in app
   Keeps notes in order.
@@ -16,7 +15,6 @@ Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) is off in this project.
 Installed packages:
   1. Tidy notes (tidy-notes) 1.0.0 (skill): off
-  It wants to: read files
 Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) 1.0.0 (skill): off
   Keeps notes in order.
@@ -31,7 +29,6 @@ Remove Tidy notes (tidy-notes) from JUNO, with all of its files here? Type 1 to 
 Kept: nothing was changed.
 Installed packages:
   1. Tidy notes (tidy-notes) 1.0.0 (skill): off
-  It wants to: read files
 Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) 1.0.0 (skill): off
   Keeps notes in order.

@@ -10,7 +10,7 @@ import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureVali
 import type { ServiceJournal } from "./journal.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
-import { type EntryView, entryView } from "./view.js";
+import { type EntryView, entryView, toolTarget } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedDocument, LoadedPackage, ProjectFolder } from "./extensions.js";
@@ -132,6 +132,8 @@ export type ChangeView = { readonly run: string; readonly call: number; readonly
 /** An undo's answer (D-547): the outcome, its reason, each file put back or removed, and the session as it is now. */
 export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly session: SessionView };
 
+/** What a new session is asked for: the operator's own choices; what he left out is the agent's or the project's. */
+type StartRequest = { readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string };
 /** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
 type Drafted = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly grant: Omit<Grant, "signature"> };
 type Draft = Drafted & { readonly isNew: boolean; readonly access: TrustAccess };
@@ -705,7 +707,7 @@ export class SessionManager {
 
   #view(id: string): SessionView {
     const view = sessionView(this.#sessions.get(id) ?? []);
-    if (view === null) return { id, project: "", engine: "", model: "", profile: null, packaged: null, agent: null, attended: true, handoff: { from: null, to: null }, state: "damaged", reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
+    if (view === null) return { id, project: "", engine: "", model: "", profile: null, packaged: null, agent: null, attended: true, handoff: { from: null, to: null }, state: "damaged", goes_on: false, reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
     return view;
   }
 
@@ -733,13 +735,22 @@ export class SessionManager {
     const parameters = this.#resolution(this.#inputs(project === null ? {} : { project }));
     const catalogue = this.#catalogue();
     const routing = project === null ? null : this.#routing(project, true, parameters);
+    const described = (engine: string) => this.#options.engines.engine(engine)?.describe();
     return this.#options.engines.names().flatMap((engine) =>
-      (this.#options.engines.engine(engine)?.describe().models ?? []).map((model) => {
+      (described(engine)?.models ?? []).map((model) => {
         const choice = { engine, model };
         const listed = catalogue.get(keyOf(choice));
-        return { engine, model, says: listed?.says ?? null, listed: listed !== undefined, ceiling: ceilingOf(choice, catalogue, parameters), refusal: routing === null ? null : modelRefusal(choice, routing) };
+        return { engine, model, says: listed?.says ?? null, listed: listed !== undefined, paid: described(engine)?.paid?.includes(model) ?? false, ceiling: ceilingOf(choice, catalogue, parameters), refusal: routing === null ? null : modelRefusal(choice, routing) };
       }),
     );
+  }
+
+  /** The model an engine's real task is asked of (D-667): the operator's default there, else its first not known to need payment. */
+  taskModel(engine: string): string | null {
+    const defaults = this.#resolution(this.#inputs({}));
+    const { models = [], paid = [] } = this.#options.engines.engine(engine)?.describe() ?? {};
+    const chosen = defaults.read(ROUTER_DEFAULT_ENGINE) === engine ? defaults.read(ROUTER_DEFAULT_MODEL) : "";
+    return models.includes(chosen) ? chosen : (models.find((model) => !paid.includes(model)) ?? models[0] ?? null);
   }
 
   /**
@@ -750,16 +761,11 @@ export class SessionManager {
    * Increment 2.3): the one it works as; the engine and model that agent prefers come after the operator's choice and
    * before the project's defaults.
    */
-  async create(request: { readonly project: string; readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string; readonly attended?: boolean }): Promise<SessionView> {
+  async create(request: { readonly project: string; readonly attended?: boolean } & StartRequest): Promise<SessionView> {
     const project = this.project(request.project);
-    if ((request.engine === undefined) !== (request.model === undefined)) throw new ServiceError("bad_request", "a session names both its engine and its model, or neither (the project's defaults are used)");
-    const defaults = this.#resolution(this.#inputs({ project }));
-    const works = request.agent === undefined ? null : this.#agentToStart(project, request.agent);
+    const { asked, profile, works } = this.#startsOn(project, request);
     const agent = works === null ? null : asSessionAgent(works);
-    const asked = { engine: request.engine ?? works?.agent.prefers?.engine ?? defaults.read(ROUTER_DEFAULT_ENGINE), model: request.model ?? works?.agent.prefers?.model ?? defaults.read(ROUTER_DEFAULT_MODEL) };
     if (asked.engine === "" || asked.model === "") throw new ServiceError("refused", `no engine and model were named, and project ${project.id} has no default (set ${ROUTER_DEFAULT_ENGINE.id} and ${ROUTER_DEFAULT_MODEL.id})`);
-    const fallbackProfile = defaults.read(ROUTER_DEFAULT_PROFILE);
-    const profile = request.profile ?? (fallbackProfile === "" ? null : fallbackProfile);
     const attended = request.attended ?? true;
     const packaged = this.#packaged(project, profile);
     const parameters = this.#resolution(this.#inputs({ project, session: { values: {}, profile, packaged, agent } }));
@@ -772,6 +778,32 @@ export class SessionManager {
     const id = this.#newSession({ project, chosen: decided.chosen, profile, packaged, agent, attended, effective: parameters.snapshot(), decided });
     await this.#startRun(id, "created");
     return this.#view(id);
+  }
+
+  /** THE engine, model and profile a new session asks for (D-413, D-665): the operator's choice, the agent's, the defaults. */
+  #startsOn(project: ProjectView, request: StartRequest): { readonly asked: ModelChoice; readonly profile: string | null; readonly works: LoadedAgent | null } {
+    if ((request.engine === undefined) !== (request.model === undefined)) throw new ServiceError("bad_request", "a session names both its engine and its model, or neither (the project's defaults are used)");
+    const defaults = this.#resolution(this.#inputs({ project }));
+    const works = request.agent === undefined ? null : this.#agentToStart(project, request.agent);
+    const fallbackProfile = defaults.read(ROUTER_DEFAULT_PROFILE);
+    return {
+      asked: { engine: request.engine ?? works?.agent.prefers?.engine ?? defaults.read(ROUTER_DEFAULT_ENGINE), model: request.model ?? works?.agent.prefers?.model ?? defaults.read(ROUTER_DEFAULT_MODEL) },
+      profile: request.profile ?? (fallbackProfile === "" ? null : fallbackProfile),
+      works,
+    };
+  }
+
+  /**
+   * What a new session with this request would start on, by the router's own answer, so a surface shows the real names;
+   * `refusal`: why none would start. Null names: nothing is set.
+   */
+  next(request: { readonly project: string } & StartRequest): { readonly engine: string | null; readonly model: string | null; readonly profile: string | null; readonly refusal: string | null } {
+    const project = this.project(request.project);
+    const { asked, profile } = this.#startsOn(project, request);
+    if (asked.engine === "" || asked.model === "") return { engine: null, model: null, profile, refusal: "no model is set" };
+    const decided = route(asked, this.#routing(project, true, this.#resolution(this.#inputs({ project }))));
+    const { engine, model } = decided.chosen ?? asked;
+    return { engine, model, profile, refusal: decided.chosen === null ? routeRefusalText(decided) : null };
   }
 
   /** Journals a new session: named in the index, created on its route's model, and its route. */
@@ -883,8 +915,8 @@ export class SessionManager {
     if (Object.keys(view.values).length > 0) this.#write(next, { type: "service_values", scope: "session", target: next, values: { ...view.values }, effective });
     this.#write(next, { type: "service_handoff", from: view.id, summary });
     this.#write(view.id, { type: "service_handoff", to: next });
-    // The earlier session's run is no longer needed: it stops, as the operator's stop would stop it.
-    if (holdsRun(view) && this.#live.has(view.id)) await this.#stopSession(view.id);
+    // The earlier session's run is no longer needed: it stops, which the handoff says; the operator decided no stop (D-665).
+    if (holdsRun(view) && this.#live.has(view.id)) await this.#stopSession(view.id, null);
     await this.#startRun(next, "created");
     return this.#view(next);
   }
@@ -1252,15 +1284,16 @@ export class SessionManager {
    * then); any other is stopped now.
    */
   stop(id: string): Promise<SessionView> {
-    return this.#stopSession(id);
+    return this.#stopSession(id, "stop");
   }
 
-  async #stopSession(id: string): Promise<SessionView> {
+  /** `decision`: the operator's own, journalled; null when a switch ends the run. */
+  async #stopSession(id: string, decision: "stop" | null): Promise<SessionView> {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.stop) throw new ServiceError("refused", `the stop is refused: ${allowed.why}`);
     const live = this.#live_(id);
-    this.#write(id, { type: "service_decision", decision: "stop", grants: [] });
+    if (decision !== null) this.#write(id, { type: "service_decision", decision, grants: [] });
     if (allowed.stop === "at_safe_point") {
       this.#stopAsked.add(id);
       await live.stop();
@@ -1309,7 +1342,7 @@ export class SessionManager {
       written = Math.max(written, events.length);
     };
     const unobserve = live.observe?.(flush) ?? null;
-    let outcome: Pick<EngineOutcome, "state" | "reason">;
+    let outcome: Pick<EngineOutcome, "state" | "reason" | "goes_on">;
     try {
       outcome = await call();
     } catch (error: unknown) {
@@ -1318,20 +1351,21 @@ export class SessionManager {
       unobserve?.();
     }
     flush();
-    this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason });
+    this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason, ...(outcome.goes_on === true ? { goes_on: true as const } : {}) });
     if (this.#stopAsked.delete(id)) this.#settleStopped(id);
     if (!holdsRun(this.#view(id))) this.#endRun(id);
   }
 
   /**
    * An event as it is journalled (D-534): a tool call's proposed input is kept only up to the operator's
-   * `service.event.input_bytes`; a larger one is journalled without it, marked `input_omitted`.
+   * `service.event.input_bytes`; a larger one is journalled without it, marked `input_omitted`, with its file or command alone.
    */
   #kept(event: EngineEvent): EngineEvent & { readonly type: string } {
     if (event.type !== "tool_call" || event.input === undefined) return event;
     const limit = this.#parameters().read(SERVICE_EVENT_INPUT_BYTES);
     if (Buffer.byteLength(JSON.stringify(event.input), "utf8") <= limit) return event;
-    return { type: event.type, call: event.call, tool: event.tool, input_omitted: true } as EngineEvent & { readonly type: string };
+    const target = toolTarget(event.input);
+    return { type: event.type, call: event.call, tool: event.tool, input_omitted: true, ...(target === null ? {} : { target: target.slice(0, limit) }) } as EngineEvent & { readonly type: string };
   }
 
   /** After a stop: a session the engine left in a live state is stopped by the service's own note, so its run ends. */
@@ -1387,7 +1421,7 @@ export class SessionManager {
     const offer = parkOffer(this.session(id));
     if (offer === null) return Promise.reject(new ServiceError("refused", `session ${id} is not parked, so there is nothing to decide`));
     if (!offer.decisions.includes(decision)) return Promise.reject(new ServiceError("refused", `the park does not offer ${decision}`));
-    return decision === "resume" ? this.resume(id, grants) : this.#stopSession(id);
+    return decision === "resume" ? this.resume(id, grants) : this.#stopSession(id, decision);
   }
 
   // Writes.

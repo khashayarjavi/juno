@@ -1,5 +1,7 @@
 import process from "node:process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../enforcement/test/index.js";
@@ -9,11 +11,39 @@ import { engineHosting } from "../src/engines.js";
 import { extensionsHosting } from "../src/extensions.js";
 
 /**
+ * The operator's PC, as far as a world of `HostingWorld` lies on it (Phase 2 Increment 2.9 item 2): the agent account
+ * behind its real launcher, the exchange folder and the hook's socket at their installed places, and JUNO's own shim.
+ * scripts/rootless/real-programs.sh makes them, and gives them in the environment `realAccounts` reads.
+ */
+export type RealAccounts = {
+  readonly launcher: { readonly socket: string; readonly account: number };
+  readonly exchange: string;
+  readonly hookSocket: string;
+  readonly shim: { readonly command: string; readonly file: string };
+};
+
+export function realAccounts(env: NodeJS.ProcessEnv = process.env): RealAccounts {
+  const given = (name: string): string => {
+    const value = env[name];
+    if (value === undefined || value === "") throw new Error(`${name} is not set: run this through scripts/rootless/real-programs.sh`);
+    return value;
+  };
+  return {
+    launcher: { socket: given("JUNO_AGENT_LAUNCHER_SOCKET"), account: Number(given("JUNO_AGENT_UID")) },
+    exchange: given("JUNO_ENGINE_EXCHANGE"),
+    hookSocket: given("JUNO_REAL_HOOK_SOCKET"),
+    shim: { command: process.execPath, file: given("JUNO_REAL_SHIM") },
+  };
+}
+
+/**
  * Phase 1 Increment 1.8 (D-549): a test's service hosting the engines of an engines file: the real `juno hook serve`
  * with the Service API, the engine packages loaded by name, and their conformance suites run at its start. Each engine's
  * own hosting tests (in its package, so they go with it, R1) and the runner's use it.
  */
 export class HostingWorld {
+  /** The real accounts every world of this test file lies on; null: this test's own account, and stand-ins. */
+  static accounts: RealAccounts | null = null;
   readonly dir: string;
   /** How tool servers are reached (Phase 2 Increment 2.4): a test's own launcher and call. */
   servers: NonNullable<Parameters<typeof extensionsHosting>[1]> = {};
@@ -36,19 +66,24 @@ export class HostingWorld {
     writeFileSync(join(this.dir, "anchor", "operator.pub"), TEST_ANCHOR.export({ type: "spki", format: "pem" }), { mode: 0o444 });
     chmodSync(join(this.dir, "anchor", "operator.pub"), 0o444);
     chmodSync(join(this.dir, "anchor"), 0o555);
+    // The agent account enters the world, and reads nothing of the service's in it.
+    if (HostingWorld.accounts !== null) chmodSync(this.dir, 0o711);
     // Stands in for the built `juno-mcp.js`, whose own source packages/mediated/test/gateway-service.test.ts runs.
     writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { connect } from "node:net";\nconst socket = connect(process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
   }
 
   close(): void {
     chmodSync(join(this.dir, "anchor"), 0o755);
+    // A test that failed before it removed its packages: the store's folders are read-only, and would hide its own error.
+    const kept = join(this.dir, "store", "kept");
+    if (lstatSync(kept, { throwIfNoEntry: false })?.isDirectory() === true) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
     rmSync(this.dir, { recursive: true, force: true });
   }
 
   /** The operator's engines file, with `engines` as its engines' sections. */
   enginesFile(engines: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
     const path = join(this.dir, "etc", "engines.jsonc");
-    writeFileSync(path, `// The operator's engines file (juno install writes it).\n${JSON.stringify({ schema: 1, launcher: { socket: join(this.dir, "launcher.sock"), account: (process.getuid?.() ?? 0) + 1 }, exchange: join(this.dir, "exchange"), scratch: join(this.dir, "scratch"), engines, ...extra })}\n`, { mode: 0o644 });
+    writeFileSync(path, `// The operator's engines file (juno install writes it).\n${JSON.stringify({ schema: 1, launcher: HostingWorld.accounts?.launcher ?? { socket: join(this.dir, "launcher.sock"), account: (process.getuid?.() ?? 0) + 1 }, exchange: HostingWorld.accounts?.exchange ?? join(this.dir, "exchange"), scratch: join(this.dir, "scratch"), engines, ...extra })}\n`, { mode: 0o644 });
     return path;
   }
 
@@ -72,6 +107,9 @@ export class HostingWorld {
    * `extra`: more of the command's own options (a trust-levels file, a model catalogue).
    */
   async serving(engines: string, drive: (client: ServiceClient) => Promise<void>, modules?: (name: string) => Promise<EngineHostModule | null>, extra: readonly string[] = []): Promise<number> {
+    const accounts = HostingWorld.accounts;
+    // The workspace is open to both accounts, as `juno install` opens his (setfacl on the workspace's folder).
+    if (accounts !== null) for (const how of [["-R", "-m"], ["-R", "-d", "-m"]]) await promisify(execFile)("/usr/bin/setfacl", [...how, `u:${String(process.getuid?.() ?? 0)}:rwx,u:${String(accounts.launcher.account)}:rwx`, join(this.dir, "work")]);
     const hosting = await engineHosting(engines, { host: ordinaryHost(), ...(modules === undefined ? {} : { modules }) });
     const packages = await extensionsHosting(undefined, this.servers);
     const api = join(this.dir, "sock", "api.sock");
@@ -92,15 +130,18 @@ export class HostingWorld {
           }
         })();
       },
-      stopped: () => driving,
+      // A failed drive still has the service stop, and leave its sockets free for the next test; its error comes after.
+      stopped: () => driving.catch(() => undefined),
       hostedParameters: [...hosting.parameters, ...packages.parameters],
       extensions: packages.extensions,
       engines: hosting.engines,
-      toolShim: { command: process.execPath, file: join(this.dir, "etc", "relay.mjs") },
+      toolShim: accounts?.shim ?? { command: process.execPath, file: join(this.dir, "etc", "relay.mjs") },
       out: (text: string) => this.said.push(text),
       err: (text: string) => this.said.push(text),
     };
-    return runHookServeCli([...this.args(engines, api), ...extra], io);
+    const code = await runHookServeCli([...this.args(engines, api), ...extra], io);
+    await driving;
+    return code;
   }
 
   /** The names of the engines the service registered. */
@@ -116,7 +157,7 @@ export class HostingWorld {
     mkdirSync(join(dir, "root-owned"), { recursive: true, mode: 0o755 });
     writeFileSync(pin, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals: [{ path: join(dir, "state", "journal"), recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
     return [
-      ...["--socket", join(dir, "sock", "hook.sock"), "--control", join(dir, "sock", "admit.sock"), "--journal", join(dir, "state", "journal"), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", join(dir, "work")],
+      ...["--socket", HostingWorld.accounts?.hookSocket ?? join(dir, "sock", "hook.sock"), "--control", join(dir, "sock", "admit.sock"), "--journal", join(dir, "state", "journal"), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", join(dir, "work")],
       ...["--checkpoints", join(dir, "state", "checkpoints"), "--journal-key", join(dir, "state", "journal-key"), "--anchors", join(dir, "state", "juno-anchors"), "--anchor-pin", pin, "--api", api, "--engines", engines],
     ];
   }

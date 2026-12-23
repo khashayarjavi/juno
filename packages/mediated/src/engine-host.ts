@@ -36,6 +36,8 @@ export type ModelsFile = { readonly path: string; readonly changed: () => void }
 /** An engine ready to register: the engine the service runs sessions on, and the conformance subject that proves it. */
 export type HostedEngine = {
   readonly engine: Engine;
+  /** The same engine on another kernel and journal: a scratch world's, for the real task (D-667). */
+  readonly on: (kernel: MediatedSessions, journal: SessionLayer) => Engine;
   readonly subject: ConformanceSubject;
   /** The operator's providers and their keys, when the engine has them (D-594). */
   readonly providers?: ProviderControl;

@@ -16,7 +16,7 @@ export type ProviderView = {
 };
 
 /** A key the provider accepted, held until the operator has picked from the provider's live models. */
-export type ProviderOffer = { readonly offer: string; readonly provider: string; readonly models: readonly { readonly model: string; readonly chosen: boolean }[] };
+export type ProviderOffer = { readonly offer: string; readonly provider: string; readonly models: readonly { readonly model: string; readonly chosen: boolean; readonly paid: boolean }[] };
 
 export interface ProviderControl {
   list(): readonly ProviderView[];

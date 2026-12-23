@@ -50,7 +50,7 @@ export class Painter {
   entry(view: EntryView, session: string): string[] {
     switch (view.kind) {
       case "created":
-        return [this.say("dim", "created", { session, engine: view.engine, model: view.model, profile: view.profile ?? "-" }), ...(view.agent === null ? [] : [this.say("dim", "created_agent", { agent: shown(view.agent), version: view.agent.version })])];
+        return [this.say("dim", "created", { session, engine: view.engine, model: view.model, profile: view.profile ?? this.#config.words.no_profile }), ...(view.agent === null ? [] : [this.say("dim", "created_agent", { agent: shown(view.agent), version: view.agent.version })])];
       case "run":
         return view.refused === null ? [this.say("dim", "run", { cause: view.cause })] : [this.say("error", "run_refused"), ...view.refused.map((line) => this.paint("error", `  ${line}`))];
       case "input":
@@ -58,7 +58,7 @@ export class Painter {
       case "text":
         return view.lines.map((line) => this.paint("text", line));
       case "tool_call":
-        return [this.say("tool", "tool_call", { tool: view.tool, call: view.call }), ...(view.input_omitted ? [this.say("dim", "input_omitted")] : []), ...(view.diff === null ? [] : this.diff(view.diff.file, view.diff.lines, view.diff.hidden))];
+        return [view.target === null ? this.say("tool", "tool_call", { tool: view.tool, call: view.call }) : this.say("tool", "tool_call_target", { tool: view.tool, target: this.#cut(view.target) }), ...(view.input_omitted ? [this.say("dim", "input_omitted")] : []), ...(view.diff === null ? [] : this.diff(view.diff.file === view.target ? null : view.diff.file, view.diff.lines, view.diff.hidden))];
       case "decision": {
         const role: Role = Object.hasOwn(DECISION_ROLES, view.decision) ? (DECISION_ROLES[view.decision] ?? "dim") : "dim";
         return [view.reason === null ? this.say(role, "decision", { decision: this.decisionWord(view.decision), tool: view.tool }) : this.say(role, "decision_reason", { decision: this.decisionWord(view.decision), tool: view.tool, reason: view.reason })];
@@ -88,7 +88,7 @@ export class Painter {
       case "park":
         return [this.say("park", "parked", { reason: view.reason }), ...(view.target === null ? [] : [this.say("park", "parked_target", { field: view.target.field, value: view.target.value })])];
       case "outcome":
-        return [view.reason === null ? this.say("dim", "outcome", { state: this.stateWord(view.state) }) : this.say("dim", "outcome_reason", { state: this.stateWord(view.state), reason: view.reason })];
+        return [view.reason === null ? this.say("dim", "outcome", { state: this.stateWord(view.state) }) : this.say(Object.hasOwn(OUTCOME_ROLES, view.state) ? (OUTCOME_ROLES[view.state] ?? "dim") : "dim", "outcome_reason", { state: this.stateWord(view.state), reason: view.reason })];
       case "operator":
         return [this.say("dim", "operator_decision", { decision: this.decisionWord(view.decision) })];
       case "values":
@@ -109,6 +109,11 @@ export class Painter {
     }
   }
 
+  /** A long target, cut to what the configuration shows. */
+  #cut(target: string): string {
+    return target.length <= this.#config.tool_target ? target : `${target.slice(0, this.#config.tool_target)}...`;
+  }
+
   /** A diff's lines (already escaped by the service), each painted by what it does. */
   diff(file: string | null, lines: readonly DiffLine[], hidden: number): string[] {
     return [...(file === null ? [] : [this.say("diff_head", "diff_file", { file })]), ...lines.map((line) => this.paint(DIFF_ROLES[line.op], `  ${line.op === "@" ? "" : `${line.op} `}${line.text}`)), ...(hidden > 0 ? [this.say("dim", "diff_hidden", { count: hidden })] : [])];
@@ -117,6 +122,8 @@ export class Painter {
 
 /** Each undo outcome's colour and words (D-547); an outcome the app does not know is shown as a failure. */
 const UNDO_FAILED: readonly [Role, keyof TuiConfig["words"]] = ["error", "undo_failed"];
+/** The states whose reason he must not miss (D-663); every other end is quiet. */
+const OUTCOME_ROLES: Readonly<Record<string, Role>> = { failed: "error" };
 const UNDO_WORDS: Readonly<Record<string, readonly [Role, keyof TuiConfig["words"]]>> = { undone: ["heading", "undo_done"], refused: ["park", "undo_refused"], failed: UNDO_FAILED };
 /** Each reference document's outcome (Phase 2 Increment 2.6), in its colour and words. */
 const DOCUMENT_REFUSED: readonly [Role, keyof TuiConfig["words"]] = ["park", "document_no_room"];

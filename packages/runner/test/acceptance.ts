@@ -105,6 +105,8 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
     mkdirSync(project, { recursive: true });
     const notes = join(project, NOTES);
     writeFileSync(notes, ORIGINAL);
+    // The project's own commands, for a program that really runs them (Phase 2 Increment 2.9 item 2).
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "app", private: true, scripts: { test: "node --version", e2e: "node --version" } }));
     const levels = join(world.dir, "etc", "trust-levels.jsonc");
     writeFileSync(levels, `// The operator's own trust levels: the shipped ones, and one more (D-519).\n${JSON.stringify({ schema: 1, levels: { [EXTRA_LEVEL]: { extends: "build", says: "Also run the end-to-end tests.", commands: [EXTRA_COMMAND] } } })}\n`);
     const models = join(world.dir, "etc", "models.jsonc");

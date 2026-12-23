@@ -36,6 +36,7 @@ Between October and December 2026 the build drifted into treating JUNO as "a gov
 | P6 | **Zero-cost default** | JUNO must be fully usable without paying for anything beyond the operator's existing Claude Pro plan: Claude through the Agent SDK on the plan's own limits, and other work on free or local models. Paid APIs are an option, never a requirement. |
 | P7 | **The operator's locked decisions hold** | Fewer than 5 interruptions a day; fail closed under uncertainty; gated and unattended work weighted equally; hybrid inference configurable per use, with local-first a preference, not a rule; data class as the join key; DPBDS as a plugin. |
 | P8 | **Built by one person on a Pro plan** | Rent the commodity (agent loops, provider SDKs); own the mothership (control plane, orchestration, extensions, governance, UI). |
+| P9 | **Runs anywhere, needs nothing** | JUNO installs and works on any desktop system with what that system already has. It never needs WSL, Docker, a virtual machine, or a program the user must install first. Whatever small thing JUNO needs, its own setup brings (NS-9). |
 
 ## 4. Liquidity: the flexibility mandate
 
@@ -64,6 +65,7 @@ Any of the following is a North Star violation:
 - Hard-coding a behaviour that should be a parameter, or putting logic in a UI that belongs in the service.
 - Finishing a phase without the operator using its result (P5, NS-7).
 - Building a feature that only works with one model vendor.
+- Building a feature that only works on one operating system, or that needs something the user must install first (P9).
 
 ## 6. Change control
 
@@ -90,3 +92,4 @@ Any of the following is a North Star violation:
 | NS-6 | 2026-12-13 | The liquidity mandate (§4) is vital: everything must be easy to tune, alter, replace or delete after the build. Parameter control planes are future work; building that prevents them is a defect now. |
 | NS-7 | 2026-12-22 | Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it. |
 | NS-8 | 2026-12-22 | The desktop app is built before orchestration and Bots. The operator: "the process for the user from start to the first message is still too long, remember, as few clicks as possible". Target for the app: one click opens JUNO, and no more than three clicks lead from a new project to its first message. NS-4 (terminal first, then the desktop app) stands. |
+| NS-9 | 2026-12-23 | JUNO runs without WSL. The operator: "JUNO HAS TO BE ABLE TO WORK WITHOUT WSL ON ANY SYSTEM, this is a rule i want to introduce, if juno is installed on any system, it has to be able to work with the least requirements of that environment, it has to be able to work on anything without installing any dependencies (small dependencies that can be installed alongside juno in the setup are allowed)". How to reach it is the director's to decide. |

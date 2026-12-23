@@ -51,6 +51,7 @@ import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
+import { type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
 import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
@@ -317,6 +318,8 @@ export type UndoAnswer = {
 export type KeptChange = { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
 
 export type MediatedOptions = {
+  /** The hosted conversations of the service this kernel runs in, when it is not the service's own (a scratch world's, D-667). */
+  readonly hosted?: HostedCalls;
   /**
    * The shared session layer (D-193, D-194), opened by the shared start-up check for the hook service: it holds the
    * journal, judged JUNO's state (the journal, the checkpoint store, the trust anchor, the hook's socket and Claude
@@ -499,6 +502,8 @@ export class MediatedSessions {
   readonly #kept: SealedChanges | undefined;
   readonly #view: Workspace;
   readonly #filesystem: FilesystemIo;
+  /** The conversations JUNO's own engine is running, for the guest hook (D-659). */
+  readonly hosted: HostedCalls;
   readonly #sessions = new Map<string, Session>();
   readonly #locks: LockTable;
   readonly #lockSweepMs: number;
@@ -532,6 +537,7 @@ export class MediatedSessions {
   constructor(options: MediatedOptions) {
     if (options.gateway !== undefined && !GATEWAY_NAME.test(options.gateway.server)) throw new MediatedError(`the gateway's server name ${JSON.stringify(options.gateway.server)} must be letters, digits and hyphens only (D-190)`);
     this.#gateway = options.gateway?.server;
+    this.hosted = options.hosted ?? new HostedCalls();
     // D-194: only through the shared session layer; what this service touches must be what its start-up check judged.
     this.#layer = SessionLayer.require(options.layer, "hook");
     for (const root of options.paths.roots) this.#layer.requireWorkspace("the workspace root", root);
@@ -954,6 +960,11 @@ export class MediatedSessions {
     return this.#sessions.get(`session-${sessionId}`)?.task;
   }
 
+  /** The engine runs Claude Code's `conversation` for its session `run`, until it says it ended (D-659). */
+  host(run: string, conversation: string, judge: HostedJudge): HostedConversation {
+    return this.hosted.host(run, conversation, judge);
+  }
+
   /** Judges one PreToolUse (D-141). Never throws on bad input: anything it cannot judge is denied. */
   async preToolUse(raw: unknown): Promise<HookDecision> {
     // §2.7.1 D5 (D-151, D-152): a Bash command string is the call's one instruction value, so it is judged first, from
@@ -1021,6 +1032,9 @@ export class MediatedSessions {
     if (!withinTools(session.request.tools, input.tool_name)) return this.#reject(session, "this session's agent does not have this tool", input.tool_name, undefined, input.tool_use_id);
     const served = session.request.server_tools?.find((entry) => entry.tool === input.tool_name);
     if (served === undefined && input.tool_name.startsWith("mcp__")) return this.#mcp(session, input);
+    // What is judged must be what the program opens (D-659): hosted or guest, whichever tool of the program's own it is.
+    const unclear = served === undefined ? unclearPath(input.tool_input) : null;
+    if (unclear !== null) return this.#reject(session, unclear, input.tool_name, undefined, input.tool_use_id);
     const skill = await this.#skillCall(session, input);
     if (skill !== null) return skill;
 

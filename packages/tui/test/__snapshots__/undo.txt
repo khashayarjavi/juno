@@ -1,6 +1,6 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
 There is no session yet: type a message, or /new.
-Session s1 started: engine script, model script-model, profile -.
+Session s1 started: engine script, model script-model, profile none.
 The engine started a run (created).
   Write (run r1, call 3):
     a.txt

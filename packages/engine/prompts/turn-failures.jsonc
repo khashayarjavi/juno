@@ -1,0 +1,48 @@
+// What JUNO says when a model's turn failed (Phase 2 Increment 2.9 item 5; DECISIONS.md D-663). The provider's own words
+// are always shown; this file decides which kind of failure it is, and what to do about it.
+//
+// For each kind, tried in this order, the first that fits:
+//   "codes"   the provider's HTTP statuses, and the words a program gives for the kind (Claude Code's);
+//   "says"    words of the provider's message, any of which make it this kind, whatever its code;
+//   "words"   the sentence. {model} is the model, {said} what the provider said.
+// "nothing" is a turn with no text, no tool call and no error; "other" is any failure no kind fits.
+// "said_chars" is how much of the provider's message is shown.
+{
+  "schema": 1,
+  "said_chars": 300,
+  "kinds": [
+    {
+      "kind": "payment",
+      "codes": ["402", "billing_error"],
+      // Google answers 429 with "limit: 0" for a model its free tier does not have.
+      "says": ["limit: 0,", "limit: 0 ", "credit balance", "insufficient credits", "insufficient_quota", "insufficient balance", "requires billing", "enable billing", "payment required"],
+      "words": "{model} needs payment: this key has no free use of it. The provider says: {said}. Pick another model with /model, or set up billing at the provider."
+    },
+    {
+      "kind": "sign_in",
+      "codes": ["401", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "verification_required", "cloud_credential_error"],
+      "says": ["invalid api key", "api key not valid", "incorrect api key"],
+      "words": "The provider of {model} did not accept the sign-in or the key. The provider says: {said}. For Claude, sign in again with JUNO Setup; for another provider, replace its key with /keys."
+    },
+    {
+      "kind": "quota",
+      "codes": ["429", "rate_limit"],
+      "says": ["exceeded your current quota", "rate limit"],
+      "words": "{model} has no quota left for now. The provider says: {said}. Wait and send your message again, or pick another model with /model."
+    },
+    {
+      "kind": "model",
+      "codes": ["404", "model_not_found"],
+      "says": ["model not found", "does not exist"],
+      "words": "The provider does not offer {model} to you. The provider says: {said}. Pick another model with /model."
+    },
+    {
+      "kind": "busy",
+      "codes": ["500", "502", "503", "504", "529", "overloaded", "server_error"],
+      "says": ["overloaded"],
+      "words": "The provider of {model} is not working right now. The provider says: {said}. Send your message again in a while, or pick another model with /model."
+    }
+  ],
+  "nothing": "{model} answered with nothing: no words and no action. Send your message again, or pick another model with /model.",
+  "other": "{model} could not answer. The reason given: {said}. Send your message again, or pick another model with /model."
+}

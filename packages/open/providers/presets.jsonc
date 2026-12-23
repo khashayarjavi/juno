@@ -14,7 +14,8 @@
 //   "refused"  the HTTP answers that mean the key was refused (Google answers 400 to a key that is not one);
 //   "list"     its live model list, and what of it JUNO offers: "strip" is taken off the front of each id, "free_only"
 //              keeps the models whose listed prices are all zero, and "skip" leaves out models whose id matches one of
-//              these patterns (* any characters): those that do not chat or cannot use tools.
+//              these patterns (* any characters): those that do not chat or cannot use tools. "paid" marks the models
+//              known to have no free use (Google's own price list, read 2026-12-23): JUNO says so where you pick them.
 {
   "schema": 1,
   "presets": {
@@ -26,7 +27,7 @@
       "models": "https://openrouter.ai/models?max_price=0",
       "check": "https://openrouter.ai/api/v1/key",
       "refused": [401, 403],
-      "list": { "url": "https://openrouter.ai/api/v1/models", "strip": "", "free_only": true, "skip": [] }
+      "list": { "url": "https://openrouter.ai/api/v1/models", "strip": "", "free_only": true, "skip": [], "paid": [] }
     },
     "groq": {
       "name": "Groq",
@@ -36,7 +37,7 @@
       "models": "https://console.groq.com/docs/models",
       "check": "https://api.groq.com/openai/v1/models",
       "refused": [401, 403],
-      "list": { "url": "https://api.groq.com/openai/v1/models", "strip": "", "free_only": false, "skip": ["*whisper*", "*tts*", "*orpheus*", "*guard*", "*safeguard*"] }
+      "list": { "url": "https://api.groq.com/openai/v1/models", "strip": "", "free_only": false, "skip": ["*whisper*", "*tts*", "*orpheus*", "*guard*", "*safeguard*"], "paid": [] }
     },
     "gemini": {
       "name": "Google Gemini",
@@ -46,7 +47,7 @@
       "models": "https://ai.google.dev/gemini-api/docs/models",
       "check": "https://generativelanguage.googleapis.com/v1beta/openai/models",
       "refused": [400, 401, 403],
-      "list": { "url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "strip": "models/", "free_only": false, "skip": ["*embedding*", "*imagen*", "*veo*", "*lyria*", "*tts*", "*audio*", "*image*", "*live*", "aqa"] }
+      "list": { "url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "strip": "models/", "free_only": false, "skip": ["*embedding*", "*imagen*", "*veo*", "*lyria*", "*tts*", "*audio*", "*image*", "*live*", "aqa"], "paid": ["gemini-4-carbon*", "gemini-4-neon*", "gemini-*-pro-preview*"] }
     }
   }
 }

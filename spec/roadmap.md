@@ -6,7 +6,7 @@ Every phase has a goal the operator can feel, a time box, the layers it advances
 
 **Phase rules**
 1. Only the current phase is worked on. Nothing is built "for later", except the extension points and parameters the architecture requires.
-2. A phase is done when its exit gate is met: CI green, merged, and **the operator has used the result as stated**. Until the desktop app exists, that use is a try of about 10 minutes on his PC (NS-7).
+2. A phase is done when its exit gate is met: CI green, merged, and **the operator has used the result as stated**. Until the desktop app exists, that use is a try of about 10 minutes on his PC (NS-7). An answer in words is not use: a real task has to succeed on each engine he has set up.
 3. Running more than 30% over the time box: the director stops and reports to the operator (North Star §7).
 4. Each phase starts with a short plan, `docs/plans/phase-<n>-<name>.md`, written by the director: increments, acceptance tests and parameters introduced.
 
@@ -52,7 +52,7 @@ These form layer L1 and the guest engines. They are not reopened unless a phase 
 - A one-command install path for the operator's PC; the full test suite stays in CI.
 
 **Out of scope:** skills and plugins; multiple simultaneous agents; Bots; the desktop app.
-**Exit gate (amended by NS-7):** met on 2026-12-22, when the operator added a real project on his PC and Claude answered in it. The week of real work moved to Phase 3's gate.
+**Exit gate (amended by NS-7):** met on 2026-12-22, when the operator added a real project on his PC and Claude answered in it. (Corrected 2026-12-23: that answer was words only, and no tool call had ever succeeded on his PC. The gate is met when Phase 2's try succeeds.) The week of real work moved to Phase 3's gate.
 
 ## Phase 2: skills and systems (time box: 3 weeks) — L5
 
@@ -65,7 +65,21 @@ These form layer L1 and the guest engines. They are not reopened unless a phase 
 **Exit gate:** the operator installs a skill and DPBDS, a session uses both, and he removes one cleanly.
 **Plan:** `docs/plans/phase-2-skills-and-systems.md`.
 
-## Phase 3: the desktop app (time box: 6 weeks) — L8, L0
+## Phase 3A: runs anywhere (time box: 5 weeks) — L0, L1, L2, L5, L8
+
+**Goal:** JUNO installs and works on Windows, macOS and Linux with nothing installed first (NS-9).
+**Deliver:**
+- The platform contract (architecture §5.6), with its drivers and protection levels.
+- JUNO's whole core, both engines, undo, skills, tool servers and plugins, without WSL, Docker or separate Linux accounts.
+- One setup file per system: no administrator where the system allows it, and a clean uninstall.
+- Projects worked on in the user's own folder, with undo, so nothing is copied in or sent back.
+- The operator's present JUNO moved over, with nothing lost.
+
+**Out of scope:** the desktop app's screens; anything new for WSL.
+**Exit gate:** on the operator's PC, with WSL shut down, JUNO's setup finishes, a real task succeeds on Claude and on a free model, and it is undone.
+**Plan:** `docs/plans/phase-3a-runs-anywhere.md`.
+
+## Phase 3B: the desktop app (time box: 6 weeks) — L8, L0
 
 **Goal:** JUNO is an app like any other: the operator opens it with one click and does everything in it.
 **Deliver:**
@@ -110,3 +124,4 @@ Licence choice; installer and documentation; multiple users; the hosted service;
 |---|---|
 | 2026-12-13 | Adopted (NS-1 to NS-6). |
 | 2026-12-22 | NS-7 and NS-8. The desktop app is now Phase 3; orchestration and Bots are now Phase 4. In documents written before this date, "Phase 3" means orchestration and "Phase 4" means the desktop app. The week of real use moved from Phase 1 to Phase 3. |
+| 2026-12-23 | NS-9. Phase 3 is split: 3A makes JUNO run on any system without WSL; 3B is the desktop app, unchanged. A phase now closes only on a tool call that succeeded on the operator's PC, on each engine. |
