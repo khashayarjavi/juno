@@ -1,5 +1,5 @@
 import { type KeyObject, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -206,6 +206,12 @@ function anchorValue(text: string): unknown {
   }
 }
 
+/**
+ * The only files git writes out of the repository (its sparse checkout): what is at an anchor's path. Anything else the
+ * repository holds, whatever its name or depth, can then never keep JUNO from reading the anchors.
+ */
+const WRITTEN_OUT = `/${"[0-9a-f]".repeat(64)}/${"[0-9]".repeat(12)}.json\n!/*/*/*\n`;
+
 const ANCHOR_FILE = /^[0-9a-f]{64}\/[0-9]{12}\.json$/;
 
 /**
@@ -361,7 +367,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
 
   async #try(repo: string, args: readonly string[]): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
     this.#unchanged(repo);
-    const result = await outbound(["-C", repo, "-c", "user.name=juno-runner", "-c", "user.email=juno-runner@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], this.#git, this.#env, this.#timeoutMs, undefined, this.#ending.signal);
+    const result = await outbound(["-C", repo, "-c", "user.name=juno-runner", "-c", "user.email=juno-runner@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false", ...args], this.#git, this.#env, this.#timeoutMs, undefined, this.#ending.signal);
     // A git command ended by the time limit has no exit code: it is a failure, and says why.
     const stderr = result.exitCode === null ? `git did not finish within ${String(this.#timeoutMs / 1000)} s (the pinned anchor repository did not answer)` : result.stderr.toString("utf8");
     return { exitCode: result.exitCode, stdout: result.stdout.toString("utf8"), stderr };
@@ -408,6 +414,8 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     // configuration; it is started outside every folder (`/`). (`GIT_DIR` cannot be set here: init would make the repository there.)
     const init = await outbound(["init", "--quiet", "--template=", repo], this.#git, this.#env, this.#timeoutMs, "/");
     if (init.exitCode !== 0) throw new AnchorSinkError(`git init failed: ${init.stderr.toString("utf8").trim()}`);
+    mkdirSync(join(repo, ".git", "info"), { recursive: true });
+    writeFileSync(join(repo, ".git", "info", "sparse-checkout"), WRITTEN_OUT);
     const config = readFileSync(join(repo, ".git", "config"), "utf8");
     const foreign = foreignConfig(config);
     if (foreign !== null) throw new AnchorReadBackError(`the repository git just made at ${repo} does not hold git's own settings only: ${foreign} (D-213)`);
@@ -446,7 +454,10 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
         // The branch may have moved between the two (another service anchoring): then what was fetched is what counts,
         // and it is confirmed against the pinned repository once more below.
         remote = fetched;
-        await this.#in(fresh, ["reset", "--hard", "--quiet", remote]);
+        const written = await this.#try(fresh, ["reset", "--hard", "--quiet", remote]);
+        // The repository answered with what git itself refuses as a path: no repository JUNO's anchors are in.
+        if (written.exitCode !== 0 && written.stderr.includes("invalid path")) throw new AnchorDisagreesError(`what the anchor repository holds cannot be read: ${written.stderr.trim()}`);
+        if (written.exitCode !== 0) throw new AnchorSinkError(`git reset failed: ${written.stderr.trim()}`);
       }
       // 2. The clone the host holds, compared with it.
       const replayed = await this.#compareCache(fresh, remote);
@@ -565,6 +576,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     try {
       await this.#start();
       await this.#sync();
+      await this.#appendOnly(false);
       before = await this.#here();
       await this.#copy(anchors);
     } catch (error: unknown) {
@@ -587,8 +599,10 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     for (const { relative, text } of files) {
       const path = join(this.#clone, relative);
       mkdirSync(dirname(path), { recursive: true });
-      if (!existsSync(path)) writeExclusive(path, text, 0o644);
-      else if (readFileSync(path, "utf8") !== text) throw new AnchorDisagreesError(`the pinned repository holds another anchor at ${relative} than this machine (§3.4.1)`);
+      // Not followed: a link, or a folder, where an anchor belongs is something else than the anchor.
+      const there = lstatSync(path, { throwIfNoEntry: false });
+      if (there === undefined) writeExclusive(path, text, 0o644);
+      else if (!there.isFile() || readFileSync(path, "utf8") !== text) throw new AnchorDisagreesError(`the pinned repository holds another anchor at ${relative} than this machine (§3.4.1)`);
     }
     for (let at = 0; at < files.length; at += PATHS_AT_ONCE) await this.#run(["add", "--", ...files.slice(at, at + PATHS_AT_ONCE).map(({ relative }) => relative)]);
     if ((await this.#try(this.#clone, ["diff", "--cached", "--quiet"])).exitCode !== 0) await this.#run(["commit", "--quiet", "-m", files.length === 1 ? `anchor ${files[0]?.relative ?? ""}` : `${String(files.length)} anchors`]);
@@ -695,7 +709,13 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
 
   /** One fetch, one push and one read-back; then every task is read from the commit the pinned repository confirmed. */
   async listMany(tasks: readonly string[]): Promise<Map<string, unknown[]>> {
-    return this.#read(await this.#current(), tasks);
+    try {
+      return await this.#read(await this.#current(), tasks);
+    } catch (error: unknown) {
+      // The next look starts from what the repository holds then, fetched afresh, not from this clone.
+      this.#started = null;
+      throw error;
+    }
   }
 
   /**

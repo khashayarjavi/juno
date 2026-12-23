@@ -526,3 +526,6 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-579 | 2026-12-23 | PR #147 review round 1 | L1 | A start compares the journal with the anchors kept on this machine only, although the clone beside them may hold more; `juno journal check` reads both. |
 | B-580 | 2026-12-23 | PR #147 review round 1 | L0 | A new installation that never reached its repository has no clone, so the doctor does not say that anchors wait to be copied. |
 | B-581 | 2026-12-23 | PR #147 review round 1 | L0 | The own-loop runner gives `anchoringOf` no parameters, so the three `anchors.*` settings keep their defaults there. |
+| B-582 | 2026-12-23 | PR #147 review round 2 | L1 | A local anchor file that cannot be read (its permissions, or a folder in its place) is reported as an outage of the public repository while the service runs (by reading only). |
+| B-583 | 2026-12-23 | PR #147 review round 2 | L1 | Before a local anchor is copied its shape is checked, not its signature, so one altered on this machine could be published to a repository that never forgets (by reading only). |
+| B-584 | 2026-12-23 | PR #147 review round 2 | L1 | An outage is said once with its first reason; a later, different reason is not shown. |

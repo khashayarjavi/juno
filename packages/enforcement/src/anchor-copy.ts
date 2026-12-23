@@ -4,7 +4,7 @@ import { type Anchor, AnchorDisagreesError, type AnchorPublisher, anchorPath } f
  * The copies of the anchors in the operator's public repository (P3A-R7; D-699): an option, made in the background. No
  * call, no session and no start ever waits for one. When the repository cannot be reached, JUNO says so once, works on,
  * and tries again later and later. What it holds is compared with the journal the first time it answers in a run, and
- * after every failure: a repository that contradicts the journal, or that no longer holds what it was given, stops every
+ * after every failure; at every copy it must still hold every anchor it ever held, unchanged. A repository that contradicts the journal, or that no longer holds what it was given, stops every
  * session, as a contradiction found at a start does.
  */
 export type AnchorCopies = {

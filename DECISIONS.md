@@ -8380,7 +8380,7 @@ Phase 2 closes under D-657. NOT PROVEN on the operator's PC: the farsi-rtl-revie
 
 - Every anchor is written and flushed in a folder beside the repository's clone (`<clone>.local`) before a call goes on. That is the only wait.
 - The public repository is an option: a copier publishes the kept anchors in the background (`anchors.copy_seconds`, `anchors.copy_retry_seconds`, `anchors.copy_stop_seconds`). Unreachable is said once per outage, and the doctor says how many wait and since when.
-- An anchor, on this machine or in the repository, that contradicts the journal or another anchor still stops every session (`anchor_disagrees`), found by one comparison at start and at each copy.
+- An anchor, on this machine or in the repository, that contradicts the journal or another anchor still stops every session (`anchor_disagrees`), found by one comparison: at a start with those of this machine, and with the repository's when it first answers in a run and after each failure. At every copy the repository's history must still remove and change no anchor. A file in it that is not at an anchor's path is never written out, so it cannot hide the anchors.
 - An installation moves over by itself: its old anchors are read from the clone it has. A pin may name no repository (`"url": null`).
 - Spec text that no longer fits (kernel spec §3.4.1; the director's to change): "Anchored head", the part that has each anchor published off the host at intervals; "Who signs, and what counts as off-host", the public repository as v1's required place; and the closing sentence on the interval and what stays exposed within it. What stays: B-568, B-569.
 

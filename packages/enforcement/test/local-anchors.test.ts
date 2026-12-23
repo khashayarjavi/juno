@@ -1,6 +1,6 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
 import { anchorFiles, installedAnchors, localAnchorsOf } from "../../journal/src/index.js";
@@ -156,8 +156,26 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     expect(refused.ok ? "" : refused.refusals.join("\n")).toMatch(/cannot be used/);
   }, 60_000);
 
-  // proves P3A-R7 with §3.4.1: a repository that answers with a file that is no anchor, or a local anchor changed while
-  // the service runs, is no outage: every session stops, and a later one is refused
+  /** One ordinary commit in the public repository, by somebody who may push to it. */
+  const pushed = async (change: (folder: string) => Promise<void> | void, add = true): Promise<void> => {
+    const other = join(dir, "other");
+    rmSync(other, { recursive: true, force: true });
+    await git(["clone", "--quiet", "--branch", "main", remote, other]);
+    await change(other);
+    if (add) await git(["-C", other, "add", "--all"]);
+    await git(["-C", other, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--quiet", "-m", "a change"]);
+    await git(["-C", other, "push", "--quiet", remote, "HEAD:main"]);
+  };
+  /** The sessions are stopped by a contradiction that is said as one, never as an outage. */
+  const stopped = async (layer: SessionLayer): Promise<void> => {
+    expect(said.filter((line) => line.includes("could not be copied"))).toEqual([]);
+    expect(said.filter((line) => line.includes("do not agree"))).toHaveLength(1);
+    expect(layer.session("session-1")?.stopped).toBe("anchor_disagrees");
+    expect(await copies.next()).toBeNull();
+    await layer.close();
+  };
+
+  // proves P3A-R7 with §3.4.1: a file that is no anchor, in the repository or on this machine, is no outage
   it.each(["the public repository", "this machine"])("stops every session when a file of %s is no anchor", async (where) => {
     const layer = await open();
     admit(layer, "session-1");
@@ -165,21 +183,60 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     const [first = ""] = kept();
     if (where === "this machine") writeFileSync(join(localAnchorsOf(config.anchorClone), first), "not json");
     else {
-      const other = join(dir, "other");
-      await git(["init", "--quiet", "--initial-branch=main", other]);
-      const path = `${first.slice(0, 64)}/000000009999.json`;
-      mkdirSync(join(other, first.slice(0, 64)));
-      writeFileSync(join(other, path), "not json");
-      await git(["-C", other, "add", "--", path]);
-      await git(["-C", other, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--quiet", "-m", "no anchor"]);
-      await git(["-C", other, "push", "--quiet", remote, "main"]);
+      await git(["--git-dir", remote, "-c", "user.name=t", "-c", "user.email=t@localhost", "update-ref", "refs/heads/main", (await git(["--git-dir", remote, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit-tree", "-m", "empty", (await git(["--git-dir", remote, "hash-object", "-w", "-t", "tree", "/dev/null"])).trim()])).trim()]);
+      await pushed((other) => {
+        mkdirSync(join(other, first.slice(0, 64)));
+        writeFileSync(join(other, first.slice(0, 64), "000000009999.json"), "not json");
+      });
     }
     await copies.next();
-    expect(said.filter((line) => line.includes("do not agree"))).toHaveLength(1);
-    expect(said.filter((line) => line.includes("could not be copied"))).toEqual([]);
-    expect(layer.session("session-1")?.stopped).toBe("anchor_disagrees");
-    expect(await copies.next()).toBeNull();
-    await layer.close();
+    await stopped(layer);
+  }, 60_000);
+
+  // proves P3A-R7 with §3.4.1: nothing else a commit adds can keep JUNO from reading the anchors, and so hide that the
+  // journal was cut back: a name no file system takes, and a path too deep to write out
+  it("finds a journal that was removed, whatever else the repository holds", async () => {
+    const before = await open();
+    admit(before, "session-1");
+    expect(await before.anchorPending()).toEqual([]);
+    await copies.next();
+    expect(await before.close()).toEqual([]);
+    const blob = (await git(["--git-dir", remote, "hash-object", "-w", "/dev/null"])).trim();
+    const names = ["n".repeat(300), `${"deep/".repeat(1000)}file`];
+    await pushed(async (other) => {
+      for (const path of names) await git(["-C", other, "update-index", "--add", "--cacheinfo", `100644,${blob},${path}`]);
+    }, false);
+    expect((await git(["--git-dir", remote, "ls-tree", "-r", "--name-only", "main"])).split("\n")).toEqual(expect.arrayContaining(names));
+    rmSync(journal, { recursive: true, force: true });
+    rmSync(config.anchorClone, { recursive: true, force: true });
+    rmSync(localAnchorsOf(config.anchorClone), { recursive: true, force: true });
+    said = [];
+    const layer = await open();
+    admit(layer, "session-1");
+    await copies.next();
+    await stopped(layer);
+  }, 60_000);
+
+  // proves P3A-R7 with §3.4.1: something else at the path of the next anchor, or an anchor changed there while JUNO
+  // runs, is found at the next copy
+  it.each(["a link at the next anchor's path", "a changed anchor"])("stops every session at the next copy: %s", async (what) => {
+    const layer = await open();
+    admit(layer, "session-1");
+    expect(await layer.anchorPending()).toEqual([]);
+    await copies.next();
+    const old = kept();
+    admit(layer, "session-2");
+    expect(await layer.anchorPending()).toEqual([]);
+    const next = kept().find((path) => !old.includes(path)) ?? "";
+    expect(next).not.toBe("");
+    await pushed((other) => {
+      const path = join(other, what === "a changed anchor" ? (old[0] ?? "") : next);
+      mkdirSync(dirname(path), { recursive: true });
+      if (what === "a changed anchor") writeFileSync(path, "{}");
+      else symlinkSync("/nonexistent", path);
+    });
+    await copies.next();
+    await stopped(layer);
   }, 60_000);
 
   // proves P3A-R7 with §3.4.1: an anchor file changed on this machine refuses the next start
