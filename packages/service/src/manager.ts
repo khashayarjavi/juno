@@ -9,6 +9,8 @@ import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DE
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
 import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
+import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
+import { type ProtectionLevel, platform } from "../../platform/src/index.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView, toolTarget } from "./view.js";
@@ -65,7 +67,7 @@ export type ApiLayer = (typeof API_LAYERS)[number];
  * What an engine needs to start one run of a session, beyond its model (its workspace, its kernel request): the
  * hosting service's to build (each engine reads its own settings; architecture §4.1 `start(session, config)`).
  */
-export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
+export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; /** How strongly this machine holds an AI's program now. */ readonly protection: ProtectionLevel; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
 
 export type ManagerOptions = {
   readonly journal: ServiceJournal;

@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
   /help  show the commands
   /model  list the AI models; type the number of the one to work on from now on
   /profile  list profiles; type a number to start a session with one
@@ -21,6 +22,7 @@ JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /skill  use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder
   /agent  start a session as one of your agents: pick it from the list; also goes back to working without one
   /approve  allow the one call this session waits on, exactly as it is, once (you approve it on Windows)
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
   Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to the engine's search service (for Claude, Anthropic's; for other models, the one OpenCode uses), and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).

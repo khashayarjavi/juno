@@ -1,4 +1,5 @@
 [1mJUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.[0m
+[2mProtection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.[0m
 [2mSession s1 started: engine script, model script-model, profile none.[0m
 [2mThe engine started a run (created).[0m
 [1m> edit /work/app/settings.txt[0m

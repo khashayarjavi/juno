@@ -6,6 +6,7 @@ import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
 import { ID, PACKAGE_HASH } from "./ids.js";
 import { PLUGIN_POINTS } from "./plugins.js";
+import { PROTECTION_LEVELS, type ProtectionLevel } from "../../platform/src/index.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 import { type ProjectTools, ToolsApproval, approvalHash } from "./tools.js";
 

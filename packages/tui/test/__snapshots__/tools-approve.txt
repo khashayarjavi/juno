@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Installed packages:
   1. Notebook (notebook) 1.0.0 (mcp-server): off
 Type a number, or press Enter to go back.
