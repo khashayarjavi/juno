@@ -7,7 +7,9 @@ describe("the tests Windows and macOS do not run (D-686)", () => {
   // proves D-686: the list names files that are there, gives each its reason, and grows only with this number
   it("are these, each with why", () => {
     for (const { file, why } of UNIX_ONLY) {
-      expect(existsSync(new URL(`../../${file}`, import.meta.url)), file).toBe(true);
+      // An optional package may be taken out of JUNO (§5.6; verify-removal): its tests go with it.
+      const owner = new URL(`../../${file.split("/").slice(0, 2).join("/")}/src`, import.meta.url);
+      expect(existsSync(new URL(`../../${file}`, import.meta.url)), file).toBe(existsSync(owner));
       expect(why.length, file).toBeGreaterThan(20);
     }
     expect(new Set(UNIX_ONLY.map(({ file }) => file)).size).toBe(UNIX_ONLY.length);
