@@ -2,14 +2,14 @@
 
 **Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
-**Main** takes the director's Part 1 alone (PR #147, D-698 to D-703), then it is frozen again (D-671).
+**Main** took the director's Part 1 (PR #147, D-698 to D-703, merge commit 40bc5f6) and is frozen again (D-671).
 **Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a`; the rulings on #139 (merged), #140 (merged) and #141; then 3A.5 and 3A.6. **STOP before 3A.7**, with the report for the director.
 
 ## For the director (Phase 3A)
 
 The eight points before were answered on 2026-12-23 (D-698).
 
-1. **PR #147 to main** used its five review rounds; the last one still found a fault, which is fixed. One more review is needed before it may merge.
+1. **Kernel spec §3.4.1 needs your patch** after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -80,11 +80,17 @@ Round 4 DO NOT MERGE on e676399: a full disk was then taken for a contradiction,
 
 Round 5 DO NOT MERGE on 637245f: for a second or two after a start, or as long as a failed copy lasted, the clone's files were not written out yet, and `juno doctor` then said that the journal does not verify. The fetched repository now takes the clone's place only once its files are written out. Fixed, with a test.
 
-**STOP (CLAUDE.md §6):** five rounds are used. The pull request stays open; merging it needs the director's word, for example one more round on what changed since 637245f.
+Five rounds were used, so the pull request stopped there. The operator then allowed one more round (2026-12-23, 20:38 UTC, on a card in the build's thread).
+
+Round 6, MERGE on 106c0be. It also ran a real upgrade from 87be211, a rollback, starts on a full disk and 1,568 malformed gateway requests. Its notes are B-599 to B-603.
 
 **For the director:** kernel spec §3.4.1 needs your patch, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
 
-On `claude/anchor-on-this-machine`, PR #147, open.
+Merged as PR #147:
+
+- **PR:** [khashayarjavi/juno#147](https://github.com/khashayarjavi/juno/pull/147), merged 2026-12-23 as `40bc5f632a334f599c9030cf71e1a472ec78bf1f`, pinned to head `106c0be36861080fb44feb1bcace10898da64a27`, from main 87be211.
+- **CI on the head 106c0be:** verify run 51431390026, all nine jobs green on the first attempt (verify 158925237027, verify-rootless 158925236929, verify-rootless-operator 158925236561, verify-slow 158925237046, verify-slow-disk 158925236989, verify-removal 158925237129, verify-windows 158925236817, verify-windows-app 158925237182, verify-real-programs 158925237347); north-star 158924974808, and after the description's edit 158951251567, green.
+- **CI on main for 40bc5f6:** verify run 51439145970, read in the next increment's record. Main's tree equals the green head.
 
 ## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
 

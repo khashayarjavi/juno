@@ -1,3 +1,5 @@
+import { GIT, STARTS_SCRIPTS } from "../../../test/support/programs.js";
+import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,7 +15,6 @@ import { ordinaryHost } from "./layer.js";
  * background. With the real git, the real `SessionLayer.open` and `anchoringOf`, and no clock: `CopiesByHand`.
  */
 const LIMITS: SessionLimits = { rejection_limit: 3, ttl: 3_600_000, budget: { tokens: 1, currency: 1, wall_clock_ms: 3_600_000, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" };
-const GIT = "/usr/bin/git";
 async function git(args: readonly string[]): Promise<string> {
   const result = await executeOutbound({ file: GIT, args });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString("utf8"));
@@ -100,7 +101,8 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
 
   // proves P3A-R7: while the public repository takes a connection and never answers, sessions are admitted and anchored,
   // and a stop ends the copy after its registered time instead of waiting for it
-  it("works and stops while the public repository never answers", async () => {
+  // (with a git stood in by a script, which Windows does not start)
+  it.runIf(STARTS_SCRIPTS)("works and stops while the public repository never answers", async () => {
     const program = join(dir, "root-owned", "git");
     const held = join(dir, "held");
     await executeOutbound({ file: "/usr/bin/mkfifo", args: [held] });
@@ -157,12 +159,12 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
   }, 60_000);
 
   /** One ordinary commit in the public repository, by somebody who may push to it. */
-  const pushed = async (change: (folder: string) => Promise<void> | void, add = true): Promise<void> => {
+  const pushed = async (change: (folder: string) => Promise<void> | void): Promise<void> => {
     const other = join(dir, "other");
     rmSync(other, { recursive: true, force: true });
     await git(["clone", "--quiet", "--branch", "main", remote, other]);
     await change(other);
-    if (add) await git(["-C", other, "add", "--all"]);
+    await git(["-C", other, "add", "--all"]);
     await git(["-C", other, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--quiet", "-m", "a change"]);
     await git(["-C", other, "push", "--quiet", remote, "HEAD:main"]);
   };
@@ -199,13 +201,21 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
   }, 60_000);
 
   /** One commit in the public repository that adds `text` (a link when `mode` is 120000) at each path, whatever a file system takes. */
-  const added = (mode: string, text: string, paths: readonly string[]): Promise<void> =>
-    pushed(async (other) => {
-      const file = join(dir, "text");
-      writeFileSync(file, text);
-      const blob = (await git(["-C", other, "hash-object", "-w", file])).trim();
-      for (let at = 0; at < paths.length; at += 2_000) await git(["-C", other, "update-index", "--add", ...paths.slice(at, at + 2_000).flatMap((path) => ["--cacheinfo", `${mode},${blob},${path}`])]);
-    }, false);
+  const added = async (mode: string, text: string, paths: readonly string[]): Promise<void> => {
+    // Straight into the repository, with no work tree: Git for Windows cannot look for the longest of these on a disk.
+    const file = join(dir, "text");
+    writeFileSync(file, text);
+    const bare = ["--git-dir", remote];
+    const blob = (await git([...bare, "hash-object", "-w", file])).trim();
+    await git([...bare, "read-tree", "refs/heads/main"]);
+    // The paths go in as its input: Windows takes only 32,767 characters of words.
+    await new Promise<void>((resolve, reject) => {
+      const index = execFile(GIT, [...bare, "update-index", "--index-info"], (error) => (error === null ? resolve() : reject(error)));
+      index.stdin?.end(paths.map((path) => `${mode} ${blob}\t${path}\n`).join(""));
+    });
+    const tree = (await git([...bare, "write-tree"])).trim();
+    await git([...bare, "update-ref", "refs/heads/main", (await git([...bare, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit-tree", "-p", "refs/heads/main", "-m", "a change", tree])).trim()]);
+  };
   const record = "a".repeat(64);
   const pushes: readonly { readonly what: string; readonly push: () => Promise<unknown>; readonly copied?: false }[] = [
     { what: "names no file system takes", push: () => added("100644", "", ["n".repeat(300), `${"deep/".repeat(1000)}file`]) },
@@ -251,7 +261,8 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
 
   // proves D-699: this machine's own full disk is an outage, whatever words git has for it, and never a contradiction:
   // what the repository holds is read without writing it out, and only the copy waits until there is room
-  it.each(["error: unable to write file x", "fatal: write error. Out of diskspace", "fatal: couldn't write 'x.lock'"])("works on when the disk has no room for the clone's files: %s", async (words) => {
+  // (with a git stood in by a script, which Windows does not start)
+  it.runIf(STARTS_SCRIPTS).each(["error: unable to write file x", "fatal: write error. Out of diskspace", "fatal: couldn't write 'x.lock'"])("works on when the disk has no room for the clone's files: %s", async (words) => {
     const program = join(dir, "root-owned", "git");
     const full = join(dir, "full");
     // Git fails as on a full disk where it writes files out; everything else is the real git.
