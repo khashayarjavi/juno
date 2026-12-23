@@ -1,12 +1,14 @@
-import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { type AddressInfo, type Socket, createServer } from "node:net";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { expect } from "vitest";
 import { type VerifiedPin, anchoringOf } from "../../enforcement/src/index.js";
+import { GitAnchorSink, type PinnedRepository } from "../../journal/src/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 import { type AcceptanceStep, decisions, ok, signProject } from "./acceptance.js";
 import type { ToolEngine } from "./tool-acceptance.js";
+import { GIT } from "../../../test/support/programs.js";
 import { HostingWorld } from "./engine-hosting.js";
 
 /** How the operator's public anchor repository behaves: it takes the question and never answers, or it cannot be reached. */
@@ -20,6 +22,12 @@ export type Repository = "never answers" | "unreachable";
  */
 export async function runAnchorAcceptance(engine: ToolEngine, repository: Repository, told: () => readonly string[]): Promise<void> {
   const world = new HostingWorld();
+  // The repository's computer, on any system: it takes the connection and never says a word, or nothing listens there.
+  const connections = new Set<Socket>();
+  const host = createServer((socket) => connections.add(socket.on("error", () => undefined))).listen(0, "127.0.0.1");
+  await once(host, "listening");
+  const { port } = host.address() as AddressInfo;
+  if (repository === "unreachable") host.close();
   try {
     const project = join(world.dir, "work", "app");
     mkdirSync(project, { recursive: true });
@@ -28,16 +36,20 @@ export async function runAnchorAcceptance(engine: ToolEngine, repository: Reposi
     writeFileSync(outside, "not of this project\n");
     const models = join(world.dir, "etc", "models.jsonc");
     writeFileSync(models, JSON.stringify({ schema: 1, models: engine.catalogue }));
-    const [git, held, reached] = ["git", "held", "reached"].map((name) => join(world.dir, "etc", name)) as [string, string, string];
-    await promisify(execFile)("/usr/bin/mkfifo", [held]);
-    // Every git command that goes to the repository: it reads a pipe nobody writes to, or fails as ssh does offline.
-    const answer = repository === "unreachable" ? "echo 'ssh: Could not resolve hostname github.com' >&2; exit 128" : `exec /bin/cat '${held}'`;
-    writeFileSync(git, `#!/bin/sh\ncase " $* " in *" ls-remote "*|*" fetch "*|*" pull "*|*" push "*) echo asked >> '${reached}'; ${answer};; esac\nexec /usr/bin/git "$@"\n`);
-    chmodSync(git, 0o755);
+    const [knownHosts, pushKey] = [join(world.dir, "etc", "known_hosts"), join(world.dir, "etc", "push-key")];
+    for (const file of [knownHosts, pushKey]) writeFileSync(file, "", { mode: 0o600 });
     const config = { journalKeyDir: join(world.dir, "state", "journal-key"), anchorClone: join(world.dir, "state", "juno-anchors"), intervalMs: 1, pin: "" };
-    const pinned = { repository: { url: join(world.dir, "public.git"), branch: "main", transport: "local", knownHosts: null, pushKey: null, git } } as VerifiedPin;
+    const pinned = { repository: { url: `ssh://git@127.0.0.1:${String(port)}/operator/anchors.git`, branch: "main", transport: "ssh", knownHosts, pushKey, git: GIT } } as VerifiedPin;
     // Each call waits for an anchor of what came before it, as the first call of an input did on the operator's PC.
-    world.anchoring = (root) => ({ ...anchoringOf(config, root, pinned), every: () => () => undefined });
+    // Git's way to ssh is JUNO's own program, from its source, as `juno-anchor-ssh.js` is once built.
+    const wrapper = join(world.dir, "etc", "juno-anchor-ssh.mjs");
+    writeFileSync(wrapper, `#!/usr/bin/env node\nconst { main } = await import(${JSON.stringify(new URL("../../journal/src/anchor-ssh.ts", import.meta.url).href)});\nprocess.exit(await main(process.argv.slice(2), process.env, (text) => process.stderr.write(text)));\n`);
+    chmodSync(wrapper, 0o755);
+    world.anchoring = (root) => {
+      const made = anchoringOf(config, root, pinned);
+      if (made.copies === undefined) throw new Error("the anchors are to be copied");
+      return { ...made, copies: { ...made.copies, to: new GitAnchorSink({ clone: config.anchorClone, pin: pinned.repository as PinnedRepository, ssh: { wrapper } }) }, every: () => () => undefined };
+    };
 
     const read = (path: string): AcceptanceStep => ({ kind: "read", path });
     const say = (text: string): AcceptanceStep => ({ kind: "answer", text });
@@ -61,9 +73,12 @@ export async function runAnchorAcceptance(engine: ToolEngine, repository: Reposi
     expect(results[3]).not.toContain("not of this project");
     expect(engine.given()).toMatch(/JUNO parked your last call \([a-z_]+\): it did not run/);
     expect(results.join("\n")).not.toMatch(/did not answer|did not receive the result/);
+    expect(connections.size > 0).toBe(repository === "never answers");
     // The repository was asked, and said to be out of reach when it was; a slow one had said nothing yet.
     expect(world.said.some((line) => line.includes("the anchors could not be copied to your public repository"))).toBe(repository === "unreachable");
   } finally {
+    for (const socket of connections) socket.destroy();
+    host.close();
     world.close();
   }
 }

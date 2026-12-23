@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../engine/src/index.js";
 import type { EngineBox } from "../../mediated/src/index.js";
+import { platform } from "../../platform/src/index.js";
 
 /**
  * OpenCode 2's server (`opencode serve`), as engine `open` uses it (Phase 0 Increment 0.5; D-499): only the part of its
@@ -110,9 +111,12 @@ const pluginIn = (home: string): string => join(configIn(home), "opencode", "plu
 
 /** What OpenCode is told in a box beside its settings: its folders, all of the box's own, and JUNO's address for everything outside. */
 function boxedVariables(home: string, governor: Readonly<Record<string, unknown>>): Record<string, string> {
+  const shell = platform().programs.commandShell;
   return {
     ...{ XDG_CONFIG_HOME: configIn(home), XDG_DATA_HOME: join(home, "data"), XDG_STATE_HOME: join(home, "state"), XDG_CACHE_HOME: join(home, "cache") },
     ...{ HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "127.0.0.1,localhost,::1" },
+    // The shell JUNO's kernel reads commands for, where the system's own is not it (D-706): OpenCode runs the one named here.
+    ...(shell === null ? {} : { SHELL: shell.program }),
     [GOVERNOR_VARIABLE]: JSON.stringify(governor),
   };
 }

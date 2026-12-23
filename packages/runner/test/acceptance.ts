@@ -141,7 +141,7 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
     // The first start: steps 1 to 4.
     expect(await world.serving(enginesFile, async (client) => {
       // The engine is registered with the report its conformance suite made at this start (architecture §4.1).
-      expect(await HostingWorld.registered(client)).toEqual([engine.name]);
+      expect(await HostingWorld.registered(client), world.said.join("")).toEqual([engine.name]);
 
       // Step 1 (plan 1.9; 1.3 items 1 and 2): the project at trust level `build`, its grant signed by the operator.
       const added = await signProject(client, { name: "app", path: project, trust: "build" });
@@ -186,7 +186,7 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
     // and works on, on the switched model.
     const before = engine.modelsAsked().length;
     expect(await world.serving(enginesFile, async (client) => {
-      expect(await HostingWorld.registered(client)).toEqual([engine.name]);
+      expect(await HostingWorld.registered(client), world.said.join("")).toEqual([engine.name]);
       const listed = await ok<View[]>(client, "sessions.list", { project: projectId });
       expect(listed.map((view) => view.id)).toContain(session);
       const back = await ok<View>(client, "sessions.resume", { session });
