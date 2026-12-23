@@ -30,16 +30,31 @@ export function connectServer(loaded: LoadedServer, host: ServerHost): ToolConne
 
 const TAKEN_OUT = "[a key JUNO took out]";
 
+/** `text` with every one of `keys` taken out; where two overlap, all that either covers goes. */
+function takenOut(text: string, keys: readonly string[]): string {
+  const found = keys.flatMap((key) => {
+    const places: { readonly from: number; readonly to: number }[] = [];
+    for (let from = text.indexOf(key); from !== -1; from = text.indexOf(key, from + 1)) places.push({ from, to: from + key.length });
+    return places;
+  }).sort((one, other) => one.from - other.from);
+  let left = "";
+  let end = 0;
+  for (const { from, to } of found) {
+    if (from >= end) left += text.slice(end, from) + TAKEN_OUT;
+    end = Math.max(end, to);
+  }
+  return left + text.slice(end);
+}
+
 /**
  * THE withholding of a server's keys (item 6; D-413, D-691): the way to a server, with every key it was given taken out
- * of what it sends, before anything reads, cuts or writes it. A longer key goes first, so one that begins another leaves
- * nothing of it.
+ * of what it sends, before anything reads, cuts or writes it. A number that spells a key is one too.
  */
-function withoutKeys(transport: Transport, given: readonly string[]): Transport {
-  const keys = [...given].sort((one, other) => other.length - one.length);
-  const clean = (text: string): string => keys.reduce((left, key) => left.replaceAll(key, TAKEN_OUT), text);
+function withoutKeys(transport: Transport, keys: readonly string[]): Transport {
+  const clean = (text: string): string => takenOut(text, keys);
   const every = (value: unknown): unknown => {
     if (typeof value === "string") return clean(value);
+    if (typeof value === "number") return clean(String(value)) === String(value) ? value : clean(String(value));
     if (Array.isArray(value)) return value.map(every);
     return typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([name, held]) => [clean(name), every(held)])) : value;
   };
