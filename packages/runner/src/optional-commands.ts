@@ -1,5 +1,5 @@
 import { isHostPath } from "../../contracts/src/index.js";
-import { platform } from "../../platform/src/index.js";
+import { platform, temporaryFolder } from "../../platform/src/index.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { tmpdir } from "node:os";
@@ -147,7 +147,7 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
     return 1;
   }
   const report = await open.runInstalledSmoke({
-    layers: scratchLayers({ folder: tmpdir(), host: systemHostIo() }),
+    layers: scratchLayers({ folder: temporaryFolder(), host: systemHostIo() }),
     sealed: await installedLauncher(),
     exchange: file.exchange,
     settings: file.engines["open"],

@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import type { PlatformPlaces } from "./contract.js";
 
 /**
@@ -21,4 +23,12 @@ export function placesUnder(base: string, user: string, join: (...parts: string[
     exampleClaude: at("claude-code", "claude"), exampleOpenCode: at("opencode", "opencode"),
     terminalSettings: at("terminal", "tui.jsonc"), appWindows: at("terminal", "windows"), lastProject: at("terminal", "last-project"),
   });
+}
+
+/**
+ * THE person's temporary folder, by its real path (D-413, D-686): macOS names it through a link (/var), and JUNO opens no
+ * journal on a path that holds one, a scratch journal included.
+ */
+export function temporaryFolder(): string {
+  return realpathSync.native(tmpdir());
 }

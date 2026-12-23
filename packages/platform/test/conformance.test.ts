@@ -1,9 +1,9 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DRIVERS, NoDriver, type Platform, platform, runPlatformConformance } from "../src/index.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DRIVERS, NoDriver, type Platform, platform, runPlatformConformance, temporaryFolder } from "../src/index.js";
 
 let folder: string;
 beforeEach(() => {
@@ -44,5 +44,26 @@ describe("the platform contract (spec/architecture.md §5.6; D-680)", () => {
     expect(DRIVERS[process.platform]).toBe(platform());
     expect(() => platform("aix")).toThrow(NoDriver);
     expect(() => platform("aix")).toThrow(/does not run on this system yet \(aix\)/);
+  });
+
+  // proves D-680: a key's name, or a method in a journal, reads the same on every system
+  it("names every way of approving on every system, in the same words", () => {
+    const ways = Object.values(DRIVERS).map(({ approval }) => approval.ways);
+    expect(ways).toHaveLength(3);
+    for (const each of ways) expect(each).toEqual(platform().approval.ways);
+  });
+
+  // proves D-686: where the system names its temporary folder through a link, JUNO's scratch journals use the real path
+  it("gives the temporary folder by its real path", () => {
+    const real = join(folder, "real");
+    mkdirSync(real);
+    symlinkSync(real, join(folder, "named"), "junction");
+    for (const name of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, join(folder, "named"));
+    try {
+      expect(tmpdir()).toBe(join(folder, "named"));
+      expect(temporaryFolder()).toBe(real);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
