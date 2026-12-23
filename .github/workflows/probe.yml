@@ -14,6 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-11-arm, macos-latest]
+        part: [platform contracts config journal enforcement, mediated, service router registry extensions tui]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -27,11 +28,10 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
-      - run: npx vitest run packages/platform 2>&1 | grep -vE '^ *$' | tail -80 || true
       - name: suites
         timeout-minutes: 45
         run: |
-          npx vitest run --reporter=json --outputFile=out.json > run.log 2>&1 || true
+          npx vitest run $(for p in ${{ matrix.part }}; do echo packages/$p/; done) --reporter=json --outputFile=out.json > run.log 2>&1 || true
           head -40 run.log
           node -e '
           const r = JSON.parse(require("fs").readFileSync("out.json", "utf8"));
