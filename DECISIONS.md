@@ -8377,6 +8377,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Everything that differs between operating systems is in one package, `packages/platform`, behind one contract with one driver per system: files (opening without following a link, held folders, letter case), liveness, processes, accounts, programs, the service, confinement, secrets, approval, and the places JUNO keeps things. The Linux driver holds today's code, moved and not rewritten: 3A.1 changes nothing the operator sees.
 - `runPlatformConformance` is the suite every driver must pass; 3A.2 runs it for Windows and macOS.
 - Where a driver cannot tell, it says so, and the caller refuses. A driver never decides what an AI may do.
+- Every driver names every way of approving, with the same words (`APPROVAL_WAYS`): a trust anchor or a journal may come from another computer and must read the same.
 - An older installed unit names the launcher's old path, so the build copies it there too: a step back to an older version still starts it.
 
 ## D-681 — The names that are left outside the platform package are listed, and the list only shrinks
@@ -8418,13 +8419,15 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-686 — Every test runs on Windows and macOS too, but the ones about a means Windows does not have
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; CLAUDE.md §2 rule 6)
-- Eight test files prove one driver's own means (the container, the separate Unix account, a program started by its first line). They are listed in `test/support/unix-only.ts`, each with why, and Windows leaves them out. A lint test holds the list to that number. On Linux all of them run, so no test was weakened.
+- Eight test files prove one driver's own means (the container, the separate Unix account, a program started by its first line). They are listed in `test/support/unix-only.ts`, each with why, and Windows leaves them out; macOS leaves out the five whose means is Linux's own `/proc`. A lint test holds both numbers. On Linux all of them run, so no test was weakened.
 - A test about a file's mode bits runs where the system keeps them (`KEEPS_MODES`).
+- The macOS machine's temporary folder is a real path: JUNO refuses a symbolic link in a journal's path, and macOS' own `/var` is one. The operator's JUNO is in his Library folder, which is not reached through a link; the scratch journals of JUNO's own checks use the folder's real path (`temporaryFolder`, 3A.3).
 
 ## D-687 — The hang guard of a test on Windows is sized from Windows
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
 - Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests of the queue that name one get 46 s, on every system, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. (Those 15.2 s are on the machine's fast disk; CI moves the user's profile there, because its C: flushes a file over ten times slower.) No assertion changed, and no test judges by time.
+- On GitHub's macOS machine a third test of the queue, which named no guard, took 12.7 s in run 51316130306 (it writes and flushes a journal of 3,000 entries). It gets the same 46 s: more than three times 12.7 s.
 
 ## D-688 — Strong on Windows and macOS is the system's sandbox, and JUNO finds the level by trying it
 - Date: 2026-12-23

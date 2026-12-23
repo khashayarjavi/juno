@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import type { PlatformPlaces } from "./contract.js";
 
 /**
@@ -21,4 +23,17 @@ export function placesUnder(base: string, user: string, join: (...parts: string[
     exampleClaude: at("claude-code", "claude"), exampleOpenCode: at("opencode", "opencode"),
     terminalSettings: at("terminal", "tui.jsonc"), appWindows: at("terminal", "windows"), lastProject: at("terminal", "last-project"),
   });
+}
+
+/**
+ * The temporary folder for JUNO's scratch journals, by its real path (D-686): macOS names it through a link (/var), and
+ * JUNO opens no journal on a path that holds one. One that is not there is named as the system names it, so whoever uses
+ * it says so.
+ */
+export function temporaryFolder(): string {
+  try {
+    return realpathSync.native(tmpdir());
+  } catch {
+    return tmpdir();
+  }
 }

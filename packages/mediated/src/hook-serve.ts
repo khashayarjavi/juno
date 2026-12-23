@@ -1,6 +1,6 @@
+import { temporaryFolder } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
@@ -506,7 +506,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       const tasks: EngineTasks = (engine, model, seconds) => {
         const engineOn = hosted.on?.get(engine);
         if (engineOn === undefined) return Promise.reject(new Error(`engine ${engine} is not running in JUNO's service`));
-        return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: tmpdir(), host: io.host }), sealed: launcher, hosted: sessions.hosted });
+        return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: temporaryFolder(), host: io.host }), sealed: launcher, hosted: sessions.hosted });
       };
       apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(extensions === null ? {} : { extensions }) });
     } catch (error: unknown) {

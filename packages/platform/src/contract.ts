@@ -239,7 +239,10 @@ export interface PlatformSecrets {
   keep(path: string, text: string): void;
 }
 
-/** A way the operator approves (D-584): `key` is what JUNO Setup writes after a key it makes for it, null for none. */
+/**
+ * A way the operator approves (D-584): `key` is what JUNO Setup writes after a key it makes for it, null for none. Every
+ * system names every way: a trust anchor or a journal may come from another computer, and must read the same here.
+ */
 export type ApprovalWay<Id extends string = string> = { readonly id: Id; readonly key: string | null; readonly words: string };
 export interface PlatformApproval {
   readonly ways: readonly ApprovalWay[];

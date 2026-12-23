@@ -1,3 +1,4 @@
+import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sshFingerprint } from "../../enforcement/src/index.js";
 import { HOOK_EVENTS, MANAGED_SETTINGS, hookEntry } from "../src/install.js";
@@ -45,11 +46,20 @@ type Layout = Map<string, FileFacts & { readonly text?: string }>;
 const dir = (uid: number, mode: number, gid = uid): FileFacts => ({ uid, gid, mode, kind: "directory" });
 const file = (uid: number, mode: number, gid = uid): FileFacts => ({ uid, gid, mode, kind: "file" });
 
+/** The folder of Claude Code's managed settings on this system (Linux: /etc/claude-code). */
+const CLAUDE_FOLDER = dirname(MANAGED_SETTINGS);
+
+/** Every folder on the way to `path`, the topmost first. */
+function foldersTo(path: string): string[] {
+  const above = dirname(path);
+  return above === path ? [] : [...foldersTo(above), above];
+}
+
 function good(): Layout {
   return new Map<string, FileFacts & { text?: string }>([
+    ...foldersTo(MANAGED_SETTINGS).map((path) => [path, dir(0, 0o755)] as const),
     ["/", dir(0, 0o755)],
     ["/etc", dir(0, 0o755)],
-    ["/etc/claude-code", dir(0, 0o755)],
     [MANAGED_SETTINGS, { ...file(0, 0o644), text: SETTINGS }],
     ["/opt", dir(0, 0o755)],
     ["/opt/node22", dir(0, 0o755)],
@@ -88,7 +98,7 @@ function io(layout: Layout, passwd = PASSWD, group = GROUP): PreflightIo {
   return {
     lstat: (path) => layout.get(path) ?? null,
     realpath: (path) => (layout.has(path) ? path : null),
-    readdir: (path) => (layout.has(path) ? [...layout.keys()].filter((key) => key !== path && key.startsWith(path === "/" ? "/" : `${path}/`) && !key.slice(path.length + 1).includes("/")).map((key) => key.slice(path.length + 1)) : null),
+    readdir: (path) => (layout.has(path) ? [...layout.keys()].filter((key) => key !== path && dirname(key) === path).map((key) => basename(key)) : null),
     readFile: (path) => layout.get(path)?.text ?? null,
     passwd,
     group,
@@ -133,21 +143,21 @@ describe("juno hook check (D-173): the Claude Code user is separated from the ru
   it("refuses managed settings the agent could change, or that do not hold JUNO's fail-closed hook", () => {
     expect(hookPreflight(INPUT, io(changed(MANAGED_SETTINGS, { uid: AGENT }))).join(" ")).toMatch(/managed settings/);
     expect(hookPreflight(INPUT, io(changed(MANAGED_SETTINGS, { mode: 0o666 }))).join(" ")).toMatch(/managed settings/);
-    expect(hookPreflight(INPUT, io(changed("/etc/claude-code", { mode: 0o777 }))).join(" ")).toMatch(/managed settings/);
-    expect(hookPreflight(INPUT, io(changed("/etc", { gid: AGENT, mode: 0o775 }))).join(" ")).toMatch(/managed settings/);
+    expect(hookPreflight(INPUT, io(changed(CLAUDE_FOLDER, { mode: 0o777 }))).join(" ")).toMatch(/managed settings/);
+    expect(hookPreflight(INPUT, io(changed(dirname(CLAUDE_FOLDER), { gid: AGENT, mode: 0o775 }))).join(" ")).toMatch(/managed settings/);
     const noAllow = good();
     noAllow.set(MANAGED_SETTINGS, { ...file(0, 0o644), text: JSON.stringify({ ...JSON.parse(SETTINGS), allowManagedHooksOnly: false }) });
     expect(hookPreflight(INPUT, io(noAllow)).join(" ")).toMatch(/allowManagedHooksOnly/);
     const disabled = good();
     disabled.set(MANAGED_SETTINGS, { ...file(0, 0o644), text: JSON.stringify({ ...JSON.parse(SETTINGS), disableAllHooks: true }) });
     expect(hookPreflight(INPUT, io(disabled)).join(" ")).toMatch(/disableAllHooks/);
-    expect(hookPreflight({ ...INPUT, settings: "/home/juno-agent/.claude/settings.json" }, io(good())).join(" ")).toMatch(/must be \/etc\/claude-code\/managed-settings.json/);
+    expect(hookPreflight({ ...INPUT, settings: "/home/juno-agent/.claude/settings.json" }, io(good())).join(" ")).toContain(`must be ${MANAGED_SETTINGS}`);
     const otherSocket = good();
     otherSocket.set(MANAGED_SETTINGS, { ...file(0, 0o644), text: SETTINGS.replaceAll(SOCKET, "/tmp/agent.sock") });
     expect(hookPreflight(INPUT, io(otherSocket)).join(" ")).toMatch(/does not run/);
     const dropIn = good();
-    dropIn.set("/etc/claude-code/managed-settings.d", dir(0, 0o755));
-    dropIn.set("/etc/claude-code/managed-settings.d/other.json", { ...file(0, 0o644), text: "{}" });
+    dropIn.set(join(CLAUDE_FOLDER, "managed-settings.d"), dir(0, 0o755));
+    dropIn.set(join(CLAUDE_FOLDER, "managed-settings.d", "other.json"), { ...file(0, 0o644), text: "{}" });
     expect(hookPreflight(INPUT, io(dropIn)).join(" ")).toMatch(/drop-in/);
   });
 

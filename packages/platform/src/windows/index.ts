@@ -1,3 +1,4 @@
+import { APPROVAL_WAYS } from "../approval-ways.js";
 import { randomBytes } from "node:crypto";
 import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { type Server, Socket, connect } from "node:net";
@@ -357,12 +358,6 @@ export const windows: Platform = Object.freeze({
       }
     },
   },
-  approval: {
-    ways: Object.freeze([
-      { id: "hello", key: "JUNO Windows Hello", words: "Windows Hello (your PIN, fingerprint or face)" },
-      { id: "device", key: "JUNO device key", words: "JUNO's approval window and Windows' own confirmation (a key Windows keeps for you)" },
-      { id: "other", key: null, words: "a signing key set up by hand, not by JUNO Setup" },
-    ]),
-  },
+  approval: { ways: APPROVAL_WAYS },
   places: placesUnder(win32.join(env("LOCALAPPDATA") ?? win32.join(homedir(), "AppData", "Local"), "JUNO"), userInfo().username, win32.join, "node.exe"),
 } satisfies Platform);

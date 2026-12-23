@@ -1,6 +1,6 @@
 import process from "node:process";
 import { configDefaults, defineConfig } from "vitest/config";
-import { UNIX_ONLY } from "./test/support/unix-only.js";
+import { notRunOn } from "./test/support/unix-only.js";
 
 // Unit tests: fast, no Docker. `npm run test:watch` gives watch mode.
 export default defineConfig({
@@ -13,6 +13,6 @@ export default defineConfig({
     // longer (measured: up to 8.4 s for a test that starts plugins); elsewhere it is vitest's own 5 s.
     ...(process.platform === "win32" ? { testTimeout: 30_000, hookTimeout: 60_000 } : {}),
     include: ["packages/*/test/**/*.test.ts", "test/lint/**/*.test.ts", "test/evidence/**/*.test.ts"],
-    exclude: [...configDefaults.exclude, ...(process.platform === "win32" ? UNIX_ONLY.map(({ file }) => file) : [])],
+    exclude: [...configDefaults.exclude, ...notRunOn(process.platform)],
   },
 });
