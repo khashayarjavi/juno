@@ -32,6 +32,7 @@ const HELD = /\/\.vol\/\d+\/\d+/g;
 export const files: PlatformFiles = {
   ...paths,
   folds: true,
+  programMark: true,
   heldPaths: Object.freeze(["/.vol/*"]),
   nothing: "/dev/null",
   open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),

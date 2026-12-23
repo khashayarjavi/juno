@@ -141,6 +141,7 @@ export const files: PlatformFiles = {
   },
   top: (path) => win32.parse(path).root,
   folds: true,
+  programMark: false,
   heldPaths: Object.freeze([]),
   nothing: "\\\\.\\NUL",
   open: (path, use, mode = 0o600) => {

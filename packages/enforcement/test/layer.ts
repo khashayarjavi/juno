@@ -27,7 +27,7 @@ export function ordinaryHost(): HostIo {
       const holder = files.holder(path, facts);
       const owner = ROOT_OWNED.test(path) ? 0 : RUNNER_OWNED.test(path) ? uid : holder.uid;
       // The same facts, with the owner the folder's name stands for.
-      return Object.assign(Object.create(Object.getPrototypeOf(facts) as object) as typeof facts, facts, { uid: owner, mode: holder.mode });
+      return Object.assign(Object.create(Object.getPrototypeOf(facts) as object) as typeof facts, facts, { uid: owner, mode: (facts.mode & ~0o777) | (holder.mode & 0o777) });
     } catch {
       return null;
     }

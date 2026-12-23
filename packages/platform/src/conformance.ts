@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
 import { PLATFORM_CONTRACT, PROTECTION_LEVELS, type Platform } from "./contract.js";
@@ -120,6 +120,17 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       const folds = readFileSync(join(base, "Name"), "utf8") === "lower";
       const refusals = await files.letterCaseRefusals([{ what: "the folder", path: base }]);
       must(!folds || refusals.length > 0 || basename(realpathSync.native(join(base, "nAME"))) === "Name", "a folder whose names fold letter case was accepted, and the system does not say how a name is stored");
+    },
+  },
+  {
+    name: "a file keeps the mark that it is a program, or the driver says that none is kept",
+    run: ({ files }, folder) => {
+      const path = join(made(folder, "program-mark"), "program");
+      writeFileSync(path, "");
+      chmodSync(path, 0o700);
+      const marked = (lstatSync(path).mode & 0o111) !== 0;
+      chmodSync(path, 0o600);
+      must((marked && (lstatSync(path).mode & 0o111) === 0) === files.programMark, "the driver says otherwise");
     },
   },
   {
