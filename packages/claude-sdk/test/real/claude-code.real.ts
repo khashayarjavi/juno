@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, HostingWorld, type ToolEngine, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../../runner/test/index.js";
+import type { EngineHostModule } from "../../../mediated/src/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
 
@@ -66,27 +66,6 @@ function results(): Result[] {
     }
   }
   return [...seen.values()];
-}
-
-/**
- * The kernel, with a witness of what ran: Claude Code reports each call it ran, with the input it ran it with, to its hooks
- * after the call, and it reports no call that was blocked.
- */
-function witnessed(kernel: EngineHostContext["kernel"], ran: (what: AcceptanceRan) => void): EngineHostContext["kernel"] {
-  return Object.assign(Object.create(kernel) as EngineHostContext["kernel"], {
-    admit: kernel.admit.bind(kernel),
-    preToolUse: kernel.preToolUse.bind(kernel),
-    addGrants: kernel.addGrants.bind(kernel),
-    host: kernel.host.bind(kernel),
-    postToolUse: (raw: unknown) => {
-      const { tool_name: name, tool_input: input } = raw as { tool_name: string; tool_input: Record<string, unknown> };
-      if (name === "Read") ran({ kind: "read", detail: String(input["file_path"]) });
-      if (name === "Grep") ran({ kind: "search", detail: String(input["pattern"]) });
-      if (name === "Edit") ran({ kind: "edit", detail: String(input["file_path"]) });
-      if (name === "Bash") ran({ kind: "command", detail: String(input["command"]) });
-      return kernel.postToolUse(raw);
-    },
-  });
 }
 
 const claude: ToolEngine = {

@@ -9,3 +9,4 @@ export { runPluginAcceptance } from "./plugin-acceptance.js";
 export { handbook, runSystemAcceptance } from "./system-acceptance.js";
 export { runPhase2Acceptance } from "./phase-2-acceptance.js";
 export { type SkillEngine, runSkillAcceptance } from "./skill-acceptance.js";
+export { witnessed } from "./witness.js";

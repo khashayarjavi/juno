@@ -1,0 +1,138 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
+import type { EngineHostModule } from "../../../mediated/src/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../../runner/test/index.js";
+import { ENGINE_PARAMETERS, SCRIPTED_MODEL, hostEngine } from "../../src/index.js";
+import { ChatServer, type ChatTurn, chatText } from "./chat-server.js";
+
+/**
+ * Phase 2 Increment 2.9 item 2 (closes B-201): the phases' acceptance on the REAL OpenCode, hosted as on the operator's
+ * PC (`hostEngine` on the installed program, started as the agent account through its launcher, its providers and their
+ * key read from his providers file). Only the model is scripted (D-002). The steps and what each proves are in
+ * packages/runner/test/*-acceptance.ts. Run by scripts/rootless/real-programs.sh.
+ */
+
+const given = (name: string): string => {
+  const value = process.env[name];
+  if (value === undefined || value === "") throw new Error(`${name} is not set: run this through scripts/rootless/real-programs.sh`);
+  return value;
+};
+const PORT = Number(given("JUNO_REAL_MODEL_PORT"));
+const folder = mkdtempSync(join(tmpdir(), "juno-real-providers-"));
+const providers = join(folder, "providers.jsonc");
+
+/** Each step as OpenCode's own tool call (translate.ts names its tools and fields). */
+function openTurn(step: AcceptanceStep): ChatTurn {
+  switch (step.kind) {
+    case "read":
+      return { call: { name: "read", input: { path: step.path } } };
+    case "search":
+      return { call: { name: "grep", input: { pattern: step.pattern, path: step.path } } };
+    case "edit":
+      return { call: { name: "edit", input: { path: step.path, oldString: step.from, newString: step.to } } };
+    case "command":
+      return { call: { name: "shell", input: { command: step.command } } };
+    case "malformed":
+      // `workdir`: a field of OpenCode's shell tool the kernel's table does not have; the kernel refuses the call.
+      return { call: { name: "shell", input: { command: step.command, workdir: "/" } } };
+    case "tool":
+      return { call: { name: `juno_${step.tool}`, input: step.input } };
+    case "answer":
+      return { text: step.text };
+  }
+}
+
+let server: ChatServer | null = null;
+const requests = (): ChatServer["requests"] => server?.requests ?? [];
+beforeAll(() => {
+  HostingWorld.accounts = realAccounts();
+  writeFileSync(join(folder, "scripted.key"), "scripted-stand-in\n", { mode: 0o600 });
+  const models = { model: { name: "Scripted model" }, other: { name: "Another scripted model" } };
+  writeFileSync(providers, JSON.stringify({ schema: 1, providers: { scripted: { name: "Scripted", package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: `http://127.0.0.1:${String(PORT)}/v1`, apiKey: "{env:SCRIPTED_KEY}" }, models } }, keys: { SCRIPTED_KEY: join(folder, "scripted.key") } }), { mode: 0o600 });
+});
+afterEach(() => {
+  server?.close();
+  server = null;
+});
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+type Result = { readonly name: string; readonly text: string };
+
+/** What OpenCode told the model of each call, in order. */
+function results(): Result[] {
+  const names = new Map<string, string>();
+  const seen = new Map<string, Result>();
+  for (const { messages } of requests()) {
+    for (const message of messages) {
+      for (const call of message.tool_calls ?? []) names.set(call.id, call.function.name);
+      const id = message.role === "tool" ? (message.tool_call_id ?? "") : "";
+      if (id !== "" && !seen.has(id)) seen.set(id, { name: names.get(id) ?? "", text: chatText(message.content) });
+    }
+  }
+  return [...seen.values()];
+}
+
+/**
+ * The instructions in force in one request. OpenCode keeps a conversation's first system prompt and says each later change
+ * in a message of its own, the last one of which counts, with `&`, `<` and `>` written as XML writes them (observed on
+ * 2.5.1, D-660; B-471): read back here, every other character must be as JUNO gave it.
+ */
+function inForce({ messages }: ChatServer["requests"][number]): string {
+  const updates = messages.filter(({ role, content }) => role === "user" && /^<system-update>[^]*"juno"/.test(chatText(content)));
+  return updates.length > 0 ? chatText(updates.at(-1)?.content).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&") : messages.filter(({ role }) => role === "system").map(({ content }) => chatText(content)).join("\n");
+}
+
+const open: ToolEngine = {
+  name: "open",
+  model: SCRIPTED_MODEL,
+  catalogue: { [`open/${SCRIPTED_MODEL}`]: { says: "The scripted model.", ceiling: "internal", fallback: [] }, "open/scripted/other": { says: "Another scripted model.", ceiling: "internal", fallback: [] } },
+  settings: { program: given("JUNO_REAL_OPENCODE"), providers },
+  module: (steps, ran): EngineHostModule => {
+    server?.close();
+    server = null;
+    return {
+      ENGINE_PARAMETERS,
+      hostEngine: async (context) => {
+        // One model for every start of the service in a test, as the steps go on across them.
+        server ??= await ChatServer.open(PORT, steps.map(openTurn));
+        return hostEngine({ ...context, kernel: witnessed(context.kernel, ran) });
+      },
+    };
+  },
+  switchModel: async (client, session) => {
+    const answer = await client.request("sessions.switch", { session, model: "scripted/other" });
+    if (answer["ok"] !== true) throw new Error(`sessions.switch failed: ${JSON.stringify(answer["error"])}`);
+    return session;
+  },
+  instructed: () => requests().map(inForce),
+  offered: () => [...new Set(requests().flatMap(({ tools = [] }) => tools.map((tool) => tool.function.name)).filter((name) => name.startsWith("juno_")))],
+  calls: (offered) => `juno_${offered}`,
+  answers: () => results().filter(({ name, text }) => name.startsWith("juno_") && !text.startsWith('{"error":')).map(({ text }) => text),
+  given: () => JSON.stringify(requests()),
+  modelsAsked: () => requests().map(({ model }) => `scripted/${model}`),
+  switchedTo: "scripted/other",
+};
+
+// Hang guard (D-471): see D-658 for the measured times.
+const GUARD = 300_000;
+
+describe("Increment 2.9 item 2: the real OpenCode", () => {
+  // proves plan 1.9 item 1 on the real program: read, search, edit, a command, a deny, a park and its resume, undo, a model
+  // switch, a restart
+  it("works through a session end to end, across a restart of the service", () => runAcceptance(open), GUARD);
+  // proves Phase 2 Increment 2.2, done when, on the real program
+  it("uses a skill with a script and a reference file", () => runSkillAcceptance(open), GUARD);
+  // proves Phase 2 Increment 2.3, done when, on the real program
+  it("works as an agent from a package", () => runAgentAcceptance(open), GUARD);
+  // proves Phase 2 Increment 2.4, done when, on the real program
+  it("uses a local and a remote tool server", () => runToolAcceptance(open), GUARD);
+  // proves Phase 2 Increment 2.5, done when, on the real program
+  it("asks its plugins, which only ever make a call stricter", () => runPluginAcceptance(open), GUARD);
+  // proves Phase 2 Increment 2.6, done when, on the real program: a document of over 23,000 words
+  it("works with a system, its large document given whole when it is used", () => runSystemAcceptance(open), GUARD);
+  // proves Phase 2 Increment 2.7 item 1 on the real program
+  it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(open), GUARD);
+});
