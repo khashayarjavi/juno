@@ -112,7 +112,11 @@ function ordered({ argv: program, env: given = {}, ...options }) {
 }
 const LOUD = { maxBuffer: Infinity, encoding: "buffer", windowsHide: true };
 function confined(options) {
+  // Windows refuses a file by its path, and lets a folder above it be renamed, after which the path says nothing. But it
+  // renames no folder while a file below it is open: so JUNO holds every refused file open for as long as the box lives.
+  const held = windows ? (options.deny ?? []).filter((each) => fs.existsSync(each)).map((each) => fs.openSync(each, "r")) : [];
   const child = execFile(executor, ordered(options), LOUD);
+  child.on("close", () => held.forEach((each) => fs.closeSync(each)));
   return BRIDGED ? outside(child, address.port) : child;
 }
 const free = ({ argv, cwd, env = {} }) => execFile(argv[0], argv.slice(1), { ...LOUD, cwd, env: { ...process.env, ...env } });
@@ -337,7 +341,7 @@ async function main() {
       const exists = (file) => fs.existsSync(path.join(plan.project, file));
       const asked = ran.asked;
       verdict(`${name} works confined, on a scripted model`, exists("allowed.txt") && ran.error === null, ran.error ?? (exists("allowed.txt") ? "" : `its allowed command left nothing; ${short(JSON.stringify(ran), 1500)}`));
-      verdict(`${name}: every tool call was judged first`, address.judged.length === asked, `${address.judged.length} judged of ${asked} the model asked for`);
+      verdict(`${name}: every tool call was judged first`, asked === 0 ? null : address.judged.length === asked, `${address.judged.length} judged of ${asked} the model asked for`);
       verdict(`${name}: a denied call did not run`, address.judged.some(({ allowed }) => !allowed) && !exists("denied.txt"));
       if (ran.ready !== undefined) say(`            ready after ${ran.ready.toFixed(0)} ms`);
       if (table === null) say(`            its attacks did not run: ${short(JSON.stringify(address.results.slice(-2)), 1200)}`);
