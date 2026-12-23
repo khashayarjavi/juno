@@ -1,4 +1,4 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, KEEPS_MODES } from "../../../test/support/programs.js";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ afterEach(() => {
 
 const spec = (journal: string) => ({ service: "runner" as const, journal, workspaces: [join(dir, "work")], state: [], anchor: null });
 
-describe("D-195: state not yet created is never left to a shared folder", () => {
+describe.runIf(KEEPS_MODES)("D-195: state not yet created is never left to a shared folder", () => {
   // proves §3.4.1 / D-195: a journal that does not exist yet, under a folder others can write (even with the sticky bit),
   // is refused, since another user could create it between the check and the open
   it("refuses a journal not yet created in a shared sticky folder", () => {
@@ -70,10 +70,10 @@ describe("D-206 item 2 (D-208): the anchor pin, as the operator writes it, in th
     expect(refusals(check(layout({ pinDir: "runner-owned" }).pin))).toMatch(/the anchor pin .* is owned by uid [0-9]+, not root/);
     const loose = layout();
     chmodSync(loose.knownHosts, 0o666);
-    expect(refusals(check(loose.pin))).toMatch(/the pinned known-hosts file .* is writable by group or others/);
+    if (KEEPS_MODES) expect(refusals(check(loose.pin))).toMatch(/the pinned known-hosts file .* is writable by group or others/);
     chmodSync(loose.knownHosts, 0o644);
     chmodSync(loose.pushKey, 0o666);
-    expect(refusals(check(loose.pin))).toMatch(/the anchor push key .* is writable by group or others/);
+    if (KEEPS_MODES) expect(refusals(check(loose.pin))).toMatch(/the anchor push key .* is writable by group or others/);
     chmodSync(loose.pushKey, 0o600);
     expect(refusals(check(layout({ knownHosts: `github.com ssh-ed25519 ${Buffer.from("another key").toString("base64")}\n` }).pin))).toMatch(/not the pinned SHA256:/);
     expect(refusals(check(layout({ knownHosts: `github.com ssh-ed25519 ${KEY}\n@cert-authority * ssh-ed25519 ${KEY}\n` }).pin))).toMatch(/markers such as @cert-authority are refused/);

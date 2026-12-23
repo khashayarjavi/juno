@@ -1,4 +1,4 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,7 +77,7 @@ describe("D-214 item 5 (round 8 note 2): the read-back catches a push that never
   // proves D-211 item 1 with §3.4.1: when git says a push succeeded but the pinned repository did not receive it, the
   // read-back finds the pinned branch is not the clone's commit, the anchor is not counted, and every session stops,
   // each stop journalled (D-203), not only the session whose anchor was being pushed
-  it("a push that reports success but never reaches the pinned repository stops every session", async () => {
+  it.runIf(STARTS_SCRIPTS)("a push that reports success but never reaches the pinned repository stops every session", async () => {
     mkdirSync(join(dir, "state"), { mode: 0o700 });
     const journal = join(dir, "state", "journal");
     const switchFile = join(dir, "drop-pushes");

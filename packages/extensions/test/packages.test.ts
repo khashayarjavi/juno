@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateRawSync } from "node:zlib";
+import { platform } from "../../platform/src/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal, serverIdentity } from "../../service/src/index.js";
 import { type FixtureFile, noPlugins, noServers } from "../src/conformance.js";
@@ -429,6 +430,9 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
   });
 });
 
+/** Fetching needs the system's own bound on what a program writes; where there is none (Windows), JUNO fetches nothing. */
+const fetches = it.runIf(platform().programs.limit !== null);
+
 describe("Increment 2.1: the sources (item 2)", () => {
   const run = async (...args: string[]): Promise<string> => (await promisify(execFile)(GIT, ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } })).stdout.trim();
   const commit = async (files: readonly FixtureFile[]): Promise<string> => {
@@ -446,7 +450,7 @@ describe("Increment 2.1: the sources (item 2)", () => {
     extensions = open();
   });
 
-  it("installs from a git address at the named commit, never a later one", async () => {
+  fetches("installs from a git address at the named commit, never a later one", async () => {
     const first = await commit([SKILL]);
     await commit([{ ...SKILL, content: `${String(SKILL.content)}Later.\n` }]);
     const pinned = await extensions.install({ address: `https://git.example/me/skills#${first}` });
@@ -456,7 +460,7 @@ describe("Increment 2.1: the sources (item 2)", () => {
     expect(readdirSync(join(root, "inbox"))).toEqual([]);
   });
 
-  it("offers a choice when the place holds several packages, naming the ones it cannot install", async () => {
+  fetches("offers a choice when the place holds several packages, naming the ones it cannot install", async () => {
     await commit([{ path: "skills/one/SKILL.md", content: "---\nname: one\ndescription: First.\n---\n" }, { path: "skills/one/a.md", content: "a" }, { path: "skills/two/SKILL.md", content: "---\nname: two\n---\n" }, { path: "bad/juno-package.json", content: "{}" }]);
     const asked = await extensions.install({ address: "https://git.example/me/skills#main" });
     if (asked.outcome !== "choose") throw new Error("no choice was asked");
@@ -467,26 +471,26 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await expect(extensions.install({ offer: asked.offer, path: "skills/two" })).rejects.toThrow(/no longer open/);
   });
 
-  it("offers no more packages than its bound", async () => {
+  fetches("offers no more packages than its bound", async () => {
     await commit([{ path: "one/SKILL.md", content: "a" }, { path: "two/SKILL.md", content: "b" }]);
     extensions = open({ ...LIMITS, choices: 1 });
     await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/2 packages there, more than 1 \(the parameter extensions\.max_choices\)/);
   });
 
-  it("refuses links and other projects inside a git package as in a zip file", async () => {
+  fetches("refuses links and other projects inside a git package as in a zip file", async () => {
     await commit([SKILL]);
     symlinkSync("../../etc/passwd", join(dir, "origin", "link"));
     await commit([]);
     await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/link link leaves the package/);
   });
 
-  it("says plainly when there is no such commit or project", async () => {
+  fetches("says plainly when there is no such commit or project", async () => {
     await commit([SKILL]);
     await expect(extensions.install({ address: "https://git.example/me/skills#nowhere" })).rejects.toThrow(/no commit, branch or tag named nowhere/);
     await expect(extensions.install({ address: `https://git.example/me/skills#${"a".repeat(40)}` })).rejects.toThrow(/could not fetch it/);
   });
 
-  it("stops a download larger than its bound", async () => {
+  fetches("stops a download larger than its bound", async () => {
     await commit([SKILL, { path: "big.bin", content: Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * index * 7919) % 251)) }]);
     extensions = open({ ...LIMITS, sourceBytes: 4_096 });
     await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/larger than|could not fetch/);
@@ -494,7 +498,7 @@ describe("Increment 2.1: the sources (item 2)", () => {
   });
 
   // proves the service's own stop never waits for the network: a fetch that would never end is ended by close()
-  it("ends a running download when the service stops", async () => {
+  fetches("ends a running download when the service stops", async () => {
     const endless = join(dir, "endless-git");
     writeFileSync(endless, `#!/bin/sh\n: > ${join(dir, "started")}\nexec /usr/bin/tail -f /dev/null\n`, { mode: 0o755 });
     // Told by the system when git has started.
@@ -513,6 +517,13 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await fetching;
     await expect(install([SKILL])).rejects.toThrow(/JUNO is stopping/);
     extensions = open();
+  });
+
+  // proves D-682: where nothing bounds what a fetch writes, JUNO fetches nothing, and says what to do instead
+  it("fetches nothing where it cannot bound what is written", async () => {
+    const without = new Extensions({ root: join(dir, "without"), journal, limits: () => LIMITS, values, secret, git: { ...git, prlimit: null }, servers: noServers(root), plugins: noPlugins() });
+    await expect(without.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/cannot yet bound what fetching an address writes .* Give it the package's folder/);
+    await without.close();
   });
 
   it("reads only https addresses without a login, and never repeats a login", () => {

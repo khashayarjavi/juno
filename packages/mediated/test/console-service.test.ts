@@ -1,5 +1,5 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -49,7 +49,7 @@ afterEach(async () => {
 /** Connects and returns every line the service sends until it ends the connection, after sending `lines`. */
 function raw(send: (challenge: string) => readonly string[] | null): Promise<string[]> {
   return new Promise((resolve, reject) => {
-    const socket = connect(socketPath);
+    const socket = platform().channels.connect(socketPath);
     const received: string[] = [];
     let buffered = "";
     socket.on("data", (chunk: Buffer) => {

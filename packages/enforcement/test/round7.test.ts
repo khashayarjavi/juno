@@ -1,4 +1,4 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, HELD_FOLDERS_MOVE } from "../../../test/support/programs.js";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -178,7 +178,7 @@ describe("D-211 item 1, round 7 F3: the journal is opened from a directory handl
 
   // proves D-211 item 1 (the reviewer's reproduction): a folder above the journal swapped for a symbolic link between
   // the start-up check and the opening of the journal is refused; the service does not start as new
-  it("a symbolic-link swap timed between the check and the opening is refused", async () => {
+  it.runIf(HELD_FOLDERS_MOVE)("a symbolic-link swap timed between the check and the opening is refused", async () => {
     const { journal, config } = layout();
     let swap = false;
     const open = opener("hook", journal, config, () => {
@@ -197,7 +197,7 @@ describe("D-211 item 1, round 7 F3: the journal is opened from a directory handl
 
   // proves D-211 item 1: the same swap with a real, empty folder instead of a link gives no new record either: the
   // journal's own record is named after the path the pin names, whose anchors the pinned repository holds
-  it("a folder above the journal replaced by an empty one is refused", async () => {
+  it.runIf(HELD_FOLDERS_MOVE)("a folder above the journal replaced by an empty one is refused", async () => {
     const { journal, config } = layout();
     let swap = false;
     const open = opener("hook", journal, config, () => {
@@ -213,8 +213,18 @@ describe("D-211 item 1, round 7 F3: the journal is opened from a directory handl
     await expect(open()).rejects.toThrow(/disagrees with its off-host anchors/);
   }, 60_000);
 
+  // proves D-211 item 1 where the system itself keeps the folder in its place: the swap of the two tests above cannot be made
+  it.runIf(!HELD_FOLDERS_MOVE)("nobody moves a folder above the journal while a service holds it", async () => {
+    const { journal, config } = layout();
+    const layer = await opener("hook", journal, config)();
+    expect(() => renameSync(join(dir, "state"), join(dir, "state-moved"))).toThrow(/EPERM|EBUSY|EACCES/);
+    admit(layer, "session-1");
+    expect(readTrajectory(journal, "session-1").length).toBe(1);
+    await layer.close();
+  }, 60_000);
+
   // proves D-211 item 1: once open, the service keeps writing to the folder it opened, whatever is done to the path
-  it("a running service keeps writing to the folder it opened when a folder above it is moved and linked", async () => {
+  it.runIf(HELD_FOLDERS_MOVE)("a running service keeps writing to the folder it opened when a folder above it is moved and linked", async () => {
     const { journal, config } = layout();
     const layer = await opener("hook", journal, config)();
     renameSync(join(dir, "state"), join(dir, "state-moved"));

@@ -290,7 +290,7 @@ export class GitAnchorSink implements AnchorSink {
       PATH: `${dirname(process.execPath)}:${platform().programs.searchPath}`,
       HOME: "/nonexistent",
       LC_ALL: "C",
-      GIT_CONFIG_GLOBAL: platform().files.nothing,
+      GIT_CONFIG_GLOBAL: platform().programs.gitNothing,
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0",
       GIT_ALLOW_PROTOCOL: pin.transport === "ssh" ? "ssh:file" : "file",
@@ -328,7 +328,7 @@ export class GitAnchorSink implements AnchorSink {
 
   async #try(repo: string, args: readonly string[]): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
     this.#unchanged(repo);
-    const result = await outbound(["-C", repo, "-c", `user.name=${platform().places.runner}`, "-c", `user.email=${platform().places.runner}@localhost`, "-c", "commit.gpgsign=false", "-c", `core.hooksPath=${platform().files.nothing}`, ...args], this.#git, this.#env, this.#timeoutMs);
+    const result = await outbound(["-C", repo, "-c", `user.name=${platform().places.runner}`, "-c", `user.email=${platform().places.runner}@localhost`, "-c", "commit.gpgsign=false", "-c", `core.hooksPath=${platform().programs.gitNothing}`, ...args], this.#git, this.#env, this.#timeoutMs);
     // A git command ended by the time limit has no exit code: it is a failure, and says why.
     const stderr = result.exitCode === null ? `git did not finish within ${String(this.#timeoutMs / 1000)} s (the pinned anchor repository did not answer)` : result.stderr.toString("utf8");
     return { exitCode: result.exitCode, stdout: result.stdout.toString("utf8"), stderr };

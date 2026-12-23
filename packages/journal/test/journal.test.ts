@@ -1,3 +1,5 @@
+import { KEEPS_MODES } from "../../../test/support/programs.js";
+import { platform } from "../../platform/src/index.js";
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -382,7 +384,7 @@ describe("payloads (D-025: the chain covers each payload's digest, never its byt
 describe("journal location (§3.2, §3.4.1: no selector may name journal storage)", () => {
   // proves §3.4.1: the journal cannot be opened, read or written anywhere a selector could name
   it.each(["/work", "/work/journal", "/work/repo/.juno", "/", "journal", "/journal/../work", ""])("refuses the journal root %j", (bad) => {
-    expect(() => JournalWriter.open(bad)).toThrow(bad.startsWith("/") && !bad.includes("..") ? JournalLocationError : BoundaryError);
+    expect(() => JournalWriter.open(bad)).toThrow(platform().files.refusal(bad) === null && !bad.includes("..") ? JournalLocationError : BoundaryError);
     expect(() => readTrajectory(bad, TASK)).toThrow();
     expect(() => verifyTrajectory(bad, TASK)).toThrow();
     expect(() => readPayload(bad, contentAddress("x"))).toThrow();
@@ -393,12 +395,13 @@ describe("journal location (§3.2, §3.4.1: no selector may name journal storage
   it("accepts no journal root that any path selector can reach", () => {
     const segment = fc.constantFrom("work", "journal", "repo", "tasks", "blobs", "work-x", "w");
     const path = fc.array(segment, { minLength: 0, maxLength: 4 }).map((segments) => `/${segments.join("/")}`);
+    const machine = KEEPS_MODES ? "" : "C:";
     let pairs = 0;
     fc.assert(
       fc.property(path, path, (rootCandidate, prefixCandidate) => {
         let accepted: string;
         try {
-          accepted = journalRoot(rootCandidate);
+          accepted = journalRoot(`${machine}${rootCandidate}`);
         } catch {
           return;
         }
@@ -412,7 +415,7 @@ describe("journal location (§3.2, §3.4.1: no selector may name journal storage
     );
     // guards against a vacuous pass: many accepted (root, selector) pairs were actually compared
     expect(pairs).toBeGreaterThan(100);
-    expect(journalRoot("/journal")).toBe("/journal");
+    expect(journalRoot(`${machine}/journal`)).toBe(`${machine}/journal`);
     expect(pathWithin(WORK_NAMESPACE, "/journal")).toBe(false);
   });
 

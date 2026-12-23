@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { connect } from "node:net";
+import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -100,7 +100,7 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
   // proves item 4: an unauthenticated connection is refused, and nothing it sends is read or answered
   it("refuses a connection that does not answer the challenge, and answers nothing it sent", async () => {
     const lines = await new Promise<string[]>((resolve) => {
-      const raw = connect(socket);
+      const raw = platform().channels.connect(socket);
       let text = "";
       raw.on("data", (chunk: Buffer) => {
         text += chunk.toString("utf8");

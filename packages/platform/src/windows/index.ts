@@ -290,6 +290,8 @@ export const windows: Platform = Object.freeze({
   },
   programs: Object.freeze({
     git: win32.join(env("ProgramFiles") ?? "C:\\Program Files", "Git", "cmd", "git.exe"),
+    // Git for Windows takes this name for itself, and cannot open the empty device by its full name.
+    gitNothing: "/dev/null",
     ssh: system("OpenSSH", "ssh.exe"),
     hash: "/usr/bin/sha256sum",
     list: "/usr/bin/ls",

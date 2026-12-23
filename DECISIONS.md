@@ -8413,3 +8413,9 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - After each change JUNO journals what it left in every file (`change_after`). An undo compares: a file that holds anything else, or that changed between two of the changes being undone, stops the whole undo. Nothing is changed, and the operator is shown the lines that differ and asked. His yes is the same command ended with `anyway`; what he had is kept in the store first.
 - The program that writes compares once more, in the step that replaces the file. Between that look and the replacement an instant is left that no system closes without locking the operator's own editor out.
 - A change made before this version has no such record. JUNO says so, and asks.
+
+## D-686 — Every test runs on Windows and macOS too, but the ones about a means Windows does not have
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; CLAUDE.md §2 rule 6)
+- Eight test files prove one driver's own means (the container, the separate Unix account, a program started by its first line). They are listed in `test/support/unix-only.ts`, each with why, and Windows leaves them out. A lint test holds the list to that number. On Linux all of them run, so no test was weakened.
+- A test about a file's mode bits runs where the system keeps them (`KEEPS_MODES`).

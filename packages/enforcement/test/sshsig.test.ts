@@ -1,3 +1,4 @@
+import { STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { type ChildProcess, execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
@@ -204,7 +205,7 @@ describe("D-271 (finding 21 of the field report): juno grant sign never waits on
   // proves D-271's backstop: once the agent holds the key, a signing run that does not finish is stopped at the bound
   // and nothing is signed (a stand-in ssh-keygen that never ends by itself, run by execFile, no shell: so an answer at all
   // is the bound firing, on any machine; D-465)
-  it("stops a signing run that does not finish within its bound", async () => {
+  it.runIf(STARTS_SCRIPTS)("stops a signing run that does not finish within its bound", async () => {
     const hanging = join(dir, "hanging-ssh-keygen");
     writeFileSync(hanging, `#!${process.execPath}\nsetInterval(() => undefined, 1000);\n`);
     chmodSync(hanging, 0o755);

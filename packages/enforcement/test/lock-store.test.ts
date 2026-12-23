@@ -1,3 +1,4 @@
+import { KEEPS_MODES } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,7 +137,8 @@ describe("D-289, D-442: one lock table for every mode on the host", () => {
   // proves D-442: the folder must be the service's own and reachable by no one else; a table it cannot read grants nothing
   it("refuses a folder others can reach, and an unreadable table", () => {
     chmodSync(join(dir, "locks"), 0o750);
-    expect(() => new LockStore(join(dir, "locks"), "hook", { probe: probe(202) })).toThrow(/0700/);
+    // Where the system keeps no mode, whose folder it is, is where it lies.
+    if (KEEPS_MODES) expect(() => new LockStore(join(dir, "locks"), "hook", { probe: probe(202) })).toThrow(/0700/);
     chmodSync(join(dir, "locks"), 0o700);
     writeFileSync(join(dir, "locks", "locks.json"), "{not json", { mode: 0o600 });
     const hook = new LockStore(join(dir, "locks"), "hook", { probe: probe(202) });
