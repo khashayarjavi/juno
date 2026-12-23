@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EffectiveParameters, type Parameter, ParameterRegistry, resolveParameters } from "../../config/src/index.js";
 import type { AgentLauncher, ConformanceSubject, ConformanceWorld, EngineSession, ScriptedCall, ScriptedTurn, TraceEvent, WorldSetup } from "../../engine/src/index.js";
-import { CONFORMANCE_MARKER, ConformanceKernel, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
+import { CONFORMANCE_MARKER, ConformanceKernel, type EngineBoxes, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
 import { OpenEngine, type OpenProvider } from "./engine.js";
 import { type OpenCodeHost, type OpenCodeLaunch, openCodeHost } from "./opencode.js";
 import { OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_REASONING_EFFORT, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P } from "./parameters.js";
@@ -68,6 +68,8 @@ export type WorldOptions = {
   readonly exchange?: string;
   /** Replaces the scripted OpenCode: a test's way to give the engine a broken one. */
   readonly host?: (turns: readonly FakeTurn[], run: FakeRun) => OpenCodeHost;
+  /** With a `host` that runs in a box: how one is made (default: a folder of its own, and nothing held). */
+  readonly boxes?: EngineBoxes;
   /**
    * The proof's way (`packages/open/test/proof/open.proof.ts`, never CI): the real `opencode` program at this absolute
    * path, started through `launcher`, talking to the scripted model (`ScriptedModel`) on the loopback address; the
@@ -165,7 +167,7 @@ export class OpenWorld implements ConformanceWorld {
       parameters: openParameters(options.operator),
       providers,
       exchangeFolder: options.exchange ?? state,
-      ...(host.boxed ? { boxes: standInBoxes } : {}),
+      ...(host.boxed ? { boxes: options.boxes ?? standInBoxes } : {}),
       environment: options.environment ?? { SCRIPTED_KEY: "scripted-stand-in" },
     });
     const session = await engine.start({ id: "conformance-session", model: options.live?.model ?? SCRIPTED_MODEL, settings: { cwd: kernel.project, session: kernel.sessionRequest() }, ...(options.session === undefined ? {} : { parameters: openParameters(options.session) }) });

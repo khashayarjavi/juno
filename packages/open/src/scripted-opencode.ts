@@ -66,6 +66,8 @@ export class FakeOpenCode implements OpenCodeHost {
   /** The tools the configured MCP servers listed, as the model calls them, and every answer one gave to a call. */
   readonly offered: string[] = [];
   readonly served: Readonly<Record<string, unknown>>[] = [];
+  /** The session of each prompt, in order. */
+  readonly asked: string[] = [];
   /** The model each prompt ran on, in order, as `<provider>/<model>` (D-542: a switch in place takes the next prompt). */
   readonly prompted: string[] = [];
   /** A test's OpenCode that cannot stop a shell command (`DELETE /api/shell/:id` fails). */
@@ -81,6 +83,13 @@ export class FakeOpenCode implements OpenCodeHost {
     this.#turns = [...turns];
     this.#run = run;
     this.#flaw = flaw;
+  }
+
+  readonly #conversations = new Map<string, OpenMessage[]>();
+  #conversationOf(home: string | undefined): OpenMessage[] {
+    const messages = (home === undefined ? undefined : this.#conversations.get(home)) ?? [];
+    if (home !== undefined) this.#conversations.set(home, messages);
+    return messages;
   }
 
   async launch(options: OpenCodeLaunch): Promise<OpenCodeServer> {
@@ -131,7 +140,7 @@ export class FakeOpenCode implements OpenCodeHost {
       for (const client of clients.values()) client.close();
       juno?.close();
       started?.kill("SIGTERM");
-    }, started?.gone ?? null);
+    }, started?.gone ?? null, this.#conversationOf(options.box?.made.home));
   }
 }
 
@@ -160,7 +169,8 @@ class FakeServer implements OpenCodeServer {
   readonly #hooks: Hooks;
   readonly #steps: number;
   readonly #env: Readonly<Record<string, string>>;
-  readonly #messages: OpenMessage[] = [];
+  /** Its conversation, which lies in the box's own folder: OpenCode started anew there goes on with it. */
+  readonly #messages: OpenMessage[];
   #sessions = 0;
   #model = "";
   #instructions = "";
@@ -172,7 +182,9 @@ class FakeServer implements OpenCodeServer {
   readonly gone: Promise<void>;
   readonly #clients: ReadonlyMap<string, ScriptedToolClient>;
 
-  constructor(host: FakeOpenCode, turns: FakeTurn[], run: FakeRun, hooks: Hooks, steps: number, env: Readonly<Record<string, string>>, clients: ReadonlyMap<string, ScriptedToolClient>, stop: () => void, gone: Promise<void> | null) {
+  constructor(host: FakeOpenCode, turns: FakeTurn[], run: FakeRun, hooks: Hooks, steps: number, env: Readonly<Record<string, string>>, clients: ReadonlyMap<string, ScriptedToolClient>, stop: () => void, gone: Promise<void> | null, messages: OpenMessage[]) {
+    this.#messages = messages;
+    this.#ids = messages.length;
     this.#clients = clients;
     this.#host = host;
     // Started through the launcher: its word for it. Else nothing is alive once the server is closed.
@@ -207,6 +219,7 @@ class FakeServer implements OpenCodeServer {
   }
 
   prompt(session: string): Promise<void> {
+    this.#host.asked.push(session);
     this.#host.prompted.push(this.#model);
     this.#host.instructed.push(this.#instructions);
     this.#interrupted = false;

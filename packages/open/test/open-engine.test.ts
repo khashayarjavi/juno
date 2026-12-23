@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { type IncomingMessage, request } from "node:http";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, type ScriptedTurn, runConformance } from "../../engine/src/index.js";
@@ -5,7 +7,7 @@ import { RecordingLauncher, type StandInProcess } from "../../engine/test/index.
 import { parametersWith } from "../../config/test/index.js";
 import { OPEN_FIXED_CONFIG, OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OPEN_PLUGIN_FOLDER, TRANSLATIONS, UNTRANSLATED, fromKernel, openCodeAgentLaunch, openCodeHost, toKernel, withSampling } from "../src/index.js";
 import { platform } from "../../platform/src/index.js";
-import { MediatedSessions, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { type EngineBox, type EngineBoxes, MediatedSessions, SUPPORTED_TOOLS, standInBoxes } from "../../mediated/src/index.js";
 import { type FakeCall, FakeOpenCode, type FakeRun, type FakeTurn } from "./fake-opencode.js";
 import { OpenWorld, SCRIPTED_MODEL, openSubject } from "./open-conformance.js";
 
@@ -114,6 +116,64 @@ describe("Increment 0.5 item 1: what the engine starts OpenCode with", () => {
       for (const secret of ["stand-in-key", "never-passed"]) expect(JSON.stringify({ config, env })).not.toContain(secret);
     } finally {
       world.close();
+    }
+  });
+
+  // proves B-426 with one conversation: a package turned on or off between two inputs starts OpenCode anew in the same
+  // folder, once nothing of the box before is alive, and it goes on with the same session; nothing else does
+  it("goes on in a box made anew when what it may read of the packages changed", async () => {
+    let changed = false;
+    const removed: string[] = [];
+    const boxes: EngineBoxes = async (cwd) => {
+      const first = await standInBoxes(cwd);
+      const box = (which: string): EngineBox => ({ ...first, renewed: () => Promise.resolve(changed ? box("second") : null), remove: () => { removed.push(which); first.remove(); } });
+      return box("first");
+    };
+    const world = await OpenWorld.open({ granted: true, turns: [1, 2, 3].map(() => ({ calls: [], usage })) }, { environment: ENVIRONMENT, host: inBox, boxes });
+    const host = world.host as FakeOpenCode;
+    try {
+      for (const [turned, servers] of [[false, 1], [false, 1], [true, 2]] as const) {
+        changed = turned;
+        expect(await world.session.send("hello")).toMatchObject({ state: "ended", reason: null });
+        expect(host.launched).toHaveLength(servers);
+      }
+      expect(new Set(host.launched.map(({ box }) => box?.made.home)).size).toBe(1);
+      expect(host.asked).toEqual(["ses_fake_1", "ses_fake_1", "ses_fake_1"]);
+      expect(removed).toEqual([]);
+      await world.session.stop();
+      await vi.waitFor(() => expect(removed).toEqual(["second"]));
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves B-475 closed in a box, as an attack: a program of one conversation's box asks about a call with another
+  // conversation's own word, as if it were its OpenCode; the only JUNO it reaches is its own conversation's, which does
+  // not know that word, and no call of the other is judged
+  it("judges no call for a program of another conversation's box", async () => {
+    const worlds: OpenWorld[] = [];
+    try {
+      while (worlds.length < 2) worlds.push(await OpenWorld.open({ granted: true, turns: [{ calls: [], usage }] }, { environment: ENVIRONMENT, host: inBox }));
+      const boxed = [];
+      for (const world of worlds) {
+        expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
+        const { box } = (world.host as FakeOpenCode).launched[0] ?? {};
+        if (box === undefined) throw new Error("no server was launched in a box");
+        boxed.push(box);
+      }
+      const [one, other] = boxed;
+      const ask = async (word: unknown): Promise<number | undefined> => {
+        const asked = request({ createConnection: () => other?.address() as never, path: "/-/judge", method: "POST", headers: { authorization: `Bearer ${String(word)}` } });
+        asked.end(JSON.stringify({ id: "call_1", tool: "read", input: { path: NOTES }, codemode: false }));
+        const [answer] = (await once(asked, "response")) as [IncomingMessage];
+        answer.resume();
+        return answer.statusCode;
+      };
+      expect(one?.governor["token"]).not.toBe(other?.governor["token"]);
+      expect([await ask(one?.governor["token"]), await ask(other?.governor["token"])]).toEqual([401, 200]);
+      expect(worlds[0]?.trace().filter(({ kind }) => kind === "judged")).toEqual([]);
+    } finally {
+      for (const world of worlds) world.close();
     }
   });
 

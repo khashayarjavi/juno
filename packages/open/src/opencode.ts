@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -176,6 +176,8 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
     launch: async (options) => {
       const { box } = options;
       if (box !== undefined) {
+        // Whatever an earlier box of this folder left in OpenCode's settings is gone.
+        rmSync(configIn(box.made.home), { recursive: true, force: true, maxRetries: 10 });
         mkdirSync(dirname(pluginIn(box.made.home)), { recursive: true });
         copyFileSync(GOVERNOR_PLUGIN, pluginIn(box.made.home));
       }

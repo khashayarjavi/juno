@@ -117,7 +117,7 @@ export type HookServeIo = {
    * Phase 1 Increment 1.2 (D-518): the engines the Service API's sessions run on, registered with their conformance
    * reports, and the settings each engine's run takes. Unset: the API serves with no engine registered.
    */
-  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, held: { readonly by: FoundConfinement; /** What a box may read beside its project: the installed packages, whose every use the kernel judges. */ readonly read: readonly string[] }, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
+  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, held: { readonly by: FoundConfinement; /** What a box at work in the project at `path` may read beside it: the packages on there, whose every use the kernel judges. */ readonly read: (path: string) => readonly string[] }, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
   /** How the machine holds an AI's program, where a caller looks for it itself (the parts of a test's sandbox lie elsewhere). */
   readonly confinement?: () => Promise<FoundConfinement>;
   /**
@@ -460,10 +460,15 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   let packagesOff: string | null = null;
   if (apiSocket !== undefined) {
     let hosted: HostedEngines;
+    // What a held program may read of the packages (B-426): the skills and systems on in the project it works in, as they are now.
+    const packagesIn = (path: string): readonly string[] => {
+      const project = manager?.projectFor(path) ?? null;
+      return project === null ? [] : (extensions?.loaded(project.id) ?? []).flatMap(({ kind, folder }) => (kind === "skill" || kind === "system" ? [folder] : [])).sort();
+    };
     // Phase 3A Increment 3A.4: how strongly this machine holds an AI's program, tried at every start; the programs JUNO brings for it lie with its code.
     const protection = await (io.confinement?.() ?? platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()));
     try {
-      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace, { by: protection, read: extensionsDir === undefined ? [] : [extensionsDir] }, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
+      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace, { by: protection, read: packagesIn }, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
