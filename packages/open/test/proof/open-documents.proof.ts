@@ -17,6 +17,8 @@ const kernel: OpenKernel = {
   admit: () => Promise.resolve({ admitted: true, task_id: "proof" }),
   preToolUse: () => Promise.resolve({ decision: "none" }),
   postToolUse: () => Promise.resolve({ recorded: true }),
+  stopping: () => undefined,
+  callsGone: () => undefined,
   addGrants: () => ({ ok: false, failures: ["unused"] }),
 };
 

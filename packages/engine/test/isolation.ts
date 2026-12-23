@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import type { Server, Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,24 @@ import { type AgentLauncher, agentAccountLauncher } from "../src/index.js";
  * engine process (`test/rootless/agent/stand-in.mjs`), its root-owned copy the agent account's launcher lists, and a
  * launcher wrongly run as the service's own account.
  */
+
+/**
+ * Closes a launcher run inside a test. Its account is the test's own, whose other programs it cannot tell from what a
+ * launch left (D-669), so it may still watch a launch that has ended: its connections are ended with it. Call it before
+ * the first launch; what it answers closes the launcher.
+ */
+export function launcherCloser(server: Server): () => Promise<void> {
+  const sockets = new Set<Socket>();
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
+  return () =>
+    new Promise((resolve) => {
+      server.close(() => resolve());
+      for (const socket of sockets) socket.destroy();
+    });
+}
 
 /** The stand-in in the checkout, which the service's own account can run. */
 export const LOCAL_STAND_IN = fileURLToPath(new URL("../../../test/rootless/agent/stand-in.mjs", import.meta.url));
@@ -36,11 +55,11 @@ export async function withServiceAccountLauncher<T>(work: (launcher: AgentLaunch
   const own = mkdtempSync(join(homedir(), "juno-own-launcher-"));
   mkdirSync(join(own, "homes"), { mode: 0o700 });
   const config = parseConfig({ socket: join(own, "launcher.sock"), homes: join(own, "homes"), programs: [LOCAL_STAND_IN] });
-  const server = await serve(config, () => undefined);
+  const close = launcherCloser(await serve(config, () => undefined));
   try {
     return await work(agentAccountLauncher({ socket: config.socket, account: agentUid() }));
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await close();
     rmSync(own, { recursive: true, force: true });
   }
 }

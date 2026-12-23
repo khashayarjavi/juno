@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, ok, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, ok, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, hostEngine } from "../../src/index.js";
 import { ChatServer, type ChatTurn, chatText } from "./chat-server.js";
 
@@ -135,6 +135,9 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
   it("works with a system, its large document given whole when it is used", () => runSystemAcceptance(open), GUARD);
   // proves Phase 2 Increment 2.7 item 1 on the real program
   it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(open), GUARD);
+
+  // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
+  it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(open), GUARD);
 
   // proves item 3 on the real program (D-667): the one real task JUNO Setup and `juno doctor` ask for passes, and a model
   // that only answers, or needs payment, does not pass it

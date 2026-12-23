@@ -1,7 +1,10 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.9, real work on the operator's PC (the director's ruling, D-656). The operator's Phase 2 try FAILED at 9683aed on 2026-12-23: every tool call of engine claude-sdk was denied on his PC. **Phase 2 stays open**, and closes only on real work: a tool call that succeeds on his PC, on each engine (D-657). Increments 2.0 to 2.8 are merged (PRs #125 to #134). After 2.9: "Report for the director", and stop; Phase 3A is not started.
+**Phase 2 stays open** (D-668). Increments 2.0 to 2.9 are merged (PRs #125 to #135), and 2.9 is accepted at 1bc6845. Phase 2 closes only on tool calls that succeed in the operator's own project, on each engine, in his journal; Setup's own real task does not close it. His first try FAILED at 9683aed on 2026-12-23; the next is when he has time.
+**Current work:** the director's Part 1 (D-668), one small pull request to main. **After its merge main is frozen** until the director reports on the operator's try; only a fix the director orders goes in (D-671).
+**The overnight run (D-672) is in force until the operator writes "awake":** its order of work is A (PR #136 into main, then main is frozen), B (3A.0), C (3A.1 to 3A.3, into `phase-3a`), D (3A.4, never merged), then its list of small pull requests. A STOP becomes an entry under "For the director" here.
+**Next:** Phase 3A (`docs/plans/phase-3a-runs-anywhere.md`), started before that try by the operator's decision, this once. It is built on the branch `phase-3a`, made from Part 1's merge; nothing of it goes to main. Start with 3A.0; stop after 3A.3.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -16,6 +19,27 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 > Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
+
+## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
+
+**NOT PROVEN:** nothing ran on the operator's PC. The locks are proven on the real Claude Code and the real OpenCode, on Linux, with a scripted model (D-002). What a stopped command may leave behind unseen is B-493; a session the kernel ends by itself still lets go at once (B-491).
+
+**Done:**
+- Item 1: 2.9's merge record is below; round 3's notes are B-484 to B-490.
+- Item 2 (D-669, closes B-484 and B-485): a stopped session lets go of the project once nothing its calls started is alive, and never before. Both faults were reproduced on 1bc6845's code, and a third with them: the lock could go too early. `packages/runner/test/stop-acceptance.ts`, on both real programs, in `verify-real-programs`.
+- Item 3 (D-670, closes B-487): `doctor.task_seconds` and the doctor's other two settings take effect. Before, a settings file that named one was refused whole.
+- Item 4 (D-671): CI runs for `phase-3a` too.
+- New in the backlog: B-491 to B-508. No parameter was added.
+
+**Review:** round 1 DO NOT MERGE on 3982dfd: a program that keeps handing itself on to a new process was missed, so the lock went too early. Fixed, with a test on both real programs that fails without the fix; the rest are B-497 to B-502.
+
+Round 2 DO NOT MERGE on 6e639db: the same fault with thousands of new processes a second, when process numbers are used again within one look. Fixed, with a test; the rest are B-503 to B-506.
+
+Round 3 DO NOT MERGE on 46ac8f3: the same fault once more, with thousands of processes in the list, because the system does not read the list in one instant. Fixed, with a test; the rest are B-507 and B-508.
+
+**CI on superseded heads:** 3982dfd and 6e639db: verify and verify-removal failed in `claude-login.test.ts`, whose cleanup waited for a launcher that was still looking for what is left; the test now ends its launcher's connections, as the others do.
+
+In progress on `claude/project-thread-ignqeu`: review and merge.
 
 ## Phase 2, Increment 2.9: real work on his PC (D-656 on)
 
@@ -32,7 +56,7 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 7 (D-664, D-665, D-666): the screens. Item 8 (D-661): Claude Code's own memory is off. Item 9 (D-657): recorded.
 - His actions: upgrading JUNO 3 (double-click JUNO Setup, Yes, and OK at the end), one more OK for each AI that did not do its real task. Choosing a model 2 (/model, its number).
 
-In progress on `claude/project-thread-bf1vp5`: review and merge.
+Merged as PR #135. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.8: before the operator's try (D-651 to D-655)
 
@@ -236,9 +260,9 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, merged: plugins); L5 (2.6, merged: systems); all of Phase 2 (2.7, merged: acceptance); L5, L8, L0 (2.8, on its branch: going back, the upgrade check) |
-| Days used | 1 of 21 (3 weeks from 2026-12-23): 2026-12-22, before the box opens |
-| Operator use | Not yet: a try of about 10 minutes on his PC after 2.8 (NS-7, D-651), when the director says so. |
+| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, merged: plugins); L5 (2.6, merged: systems); all of Phase 2 (2.7, merged: acceptance); L5, L8, L0 (2.8, merged: going back, the upgrade check); L2, L0, L1, L8 (2.9, merged: real work on his PC); L2, L1, L0 (the director's Part 1, on its branch: locks after a stop) |
+| Days used | 1 of 21 (3 weeks from 2026-12-23): 2026-12-23. Work began 2026-12-22, before the box opened |
+| Operator use | One try, 2026-12-23, at 9683aed: it FAILED (D-656). The next runs on main after Part 1, when he has time (D-668). |
 
 ## North Star scorecard (Phase 1, closed)
 
@@ -255,13 +279,20 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - One increment per thread. No step needs the operator's PC until the director says so.
 - Phase 2's standing rules (its plan): each report opens with **NOT PROVEN**; a change to what he sees on Windows extends `verify-windows-app` with no scripted answers; count his actions for each thing he does.
 - DPBDS never enters this repository, and its files are not asked for (P2-R6, D-605).
-- The merge gate reads eight verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal, verify-windows, verify-windows-app) and the `north-star` job.
+- The merge gate reads nine verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal, verify-windows, verify-windows-app, verify-real-programs) and the `north-star` job.
 - Engine `claude-sdk` loads the SDK from the operator's path (R1: never a dependency); its proof runs only on his machine (`packages/claude-sdk/test/proof/`, docs/evidence/phase-0-claude-sdk.md).
 - Engine `open` starts the operator's `opencode` program (2.5.1, pinned; never a dependency); `packages/open/test/proof/open.proof.ts` proves it against the real program with no key (re-run on any OpenCode upgrade).
 - Engines run as the agent account through its launcher (D-511): the real-program proofs need the launcher's variables (docs/evidence/phase-1-isolation.md).
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 2, Increment 2.9: real work on the operator's PC, PR #135
+- **PR:** [khashayarjavi/juno#135](https://github.com/khashayarjavi/juno/pull/135), merged 2026-12-23 at 03:32 UTC as `1bc6845ac6c31966978d4953f34f09d6ff847d53`, pinned to head `6cf3bd01d9addddf4969b262002e85b5db2090e5`, branch `claude/project-thread-bf1vp5`. Main's tree equals the head (`git diff --stat` empty).
+- Reviewer: round 1 DO NOT MERGE on 50ef4cf (two safety faults, fixed in 7a8e049); round 2 DO NOT MERGE on 7a8e049 (one regression, fixed in 6cf3bd0); round 3 MERGE on 6cf3bd0, nothing blocking. Its notes: B-484 to B-490; those of rounds 1 and 2: B-471 to B-483.
+- CI on the head 6cf3bd0: verify run 51231315755, all nine jobs green on the first attempt (verify 158245287203, verify-rootless 158245287244, verify-rootless-operator 158245287146, verify-slow 158245287321, verify-slow-disk 158245287254, verify-removal 158245287615, verify-windows 158245286919, verify-windows-app 158245287242, verify-real-programs 158245287172). North-star 158245133397 and, after the description edit, 158268664827 green; 158245122180 was cancelled by the first, its re-run 158268653155 by the second, and it is green as 158269093063.
+- Superseded heads: b10c6b2, red (run 51222543711: a doctor that ended when the launcher refused, and two structural tests); fixed in 50ef4cf.
+- CI on main for 1bc6845: verify run 51238609243: all nine jobs green on the first attempt (verify 158269283233, verify-rootless 158269283384, verify-rootless-operator 158269283509, verify-slow 158269283032, verify-slow-disk 158269283359, verify-removal 158269283543, verify-windows 158269283491, verify-windows-app 158269283614, verify-real-programs 158269283843).
 
 ### Phase 2, Increment 2.8, PR #134
 - **PR:** [khashayarjavi/juno#134](https://github.com/khashayarjavi/juno/pull/134), merged 2026-12-22 at about 23:08 UTC as `9683aede40515abe3a4deb68733d29f3a22b51db`, pinned to head `bb1c017f9bc0361e946ddfa3572bd09f64788208`, branch `claude/project-thread-xdp2vm`. Main's tree equals the head (`git diff --stat` empty).

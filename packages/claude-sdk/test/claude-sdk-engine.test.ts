@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
-import { RecordingLauncher } from "../../engine/test/index.js";
+import { RecordingLauncher, type StandInProcess } from "../../engine/test/index.js";
 import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
-import { CLAUDE_CODE_TOOLS, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { CLAUDE_CODE_TOOLS, MediatedSessions, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
 import { type FakeCall, FakeClaudeSdk } from "../src/scripted-sdk.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
 
@@ -195,5 +195,88 @@ describe("R2 (Phase 1 Increment 1.1; D-511): Claude Code runs as the agent accou
     const own = typeof process.getuid === "function" ? process.getuid() : 0;
     expect(() => agentAccountLauncher({ socket: "/nonexistent/launcher.sock", account: own })).toThrow(IsolationError);
     expect(() => agentAccountLauncher({ socket: "/nonexistent/launcher.sock", account: 0 })).toThrow(/root|service's own/);
+  });
+});
+
+describe("D-669: a stopped session's calls let go of the project once nothing of them is alive", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A launcher whose processes' ends the test tells, and what the engine tells the kernel, in order. */
+  function watched(): { readonly launcher: RecordingLauncher; readonly gone: () => void; readonly order: string[]; readonly released: Promise<void> } {
+    const order: string[] = [];
+    let gone: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => (gone = resolve));
+    const launcher = new RecordingLauncher();
+    const start = launcher.launch.bind(launcher);
+    vi.spyOn(launcher, "launch").mockImplementation((spec) => Object.assign(start(spec) as StandInProcess, { gone: ended }));
+    vi.spyOn(MediatedSessions.prototype, "stopping").mockImplementation(() => void order.push("stopping"));
+    const released = new Promise<void>((resolve) => {
+      vi.spyOn(MediatedSessions.prototype, "callsGone").mockImplementation(() => {
+        order.push("released");
+        resolve();
+      });
+    });
+    return { launcher, order, released, gone: () => { order.push("gone"); gone(); } };
+  }
+
+  // proves D-669: the session's outcome does not wait for it; the kernel is told only once the launcher says that nothing is alive
+  it("tells the kernel after the launcher's word, not at the stop", async () => {
+    const { launcher, gone, order, released } = watched();
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage, held: true }] }, { launcher });
+    try {
+      const run = world.session.send("hello");
+      await world.asked();
+      await world.session.stop();
+      world.release();
+      expect(await run).toMatchObject({ state: "stopped" });
+      // Everything already due has run: nothing but the launcher's word is waited for.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(order).not.toContain("released");
+      gone();
+      await released;
+      expect(order[0]).toBe("stopping");
+      expect(order.slice(-2)).toEqual(["gone", "released"]);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves note 2 of 2.9's round 3 (B-485): a stop while the kernel judges denies the call, and its lock is let go only
+  // once that judgement is over, even when nothing is alive before
+  it("waits for a call the kernel is judging as the session is stopped", async () => {
+    const { launcher, gone, order, released } = watched();
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [{ id: "call_1", kind: "tool", marker: "conformance-marker-960" }], usage }, { calls: [], usage }] }, { launcher });
+    const judge = Object.getOwnPropertyDescriptor(MediatedSessions.prototype, "preToolUse")?.value as MediatedSessions["preToolUse"];
+    vi.spyOn(MediatedSessions.prototype, "preToolUse").mockImplementation(async function (this: MediatedSessions, input) {
+      await world.session.stop();
+      gone();
+      const decision = await judge.call(this, input);
+      order.push("judged");
+      return decision;
+    });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "stopped" });
+      await released;
+      expect(order.indexOf("released")).toBeGreaterThan(order.indexOf("judged"));
+      expect(world.trace().filter((event) => event.kind === "executed")).toEqual([]);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves D-669 with D-445: a session that fails for good cannot be stopped any more, so it lets go by itself
+  it("does the same for a session that failed", async () => {
+    const { launcher, gone, released } = watched();
+    launcher.refuse = "refused (R2)";
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage }] }, { launcher });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "failed" });
+      gone();
+      await released;
+    } finally {
+      world.close();
+    }
   });
 });

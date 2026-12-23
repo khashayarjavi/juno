@@ -71,6 +71,10 @@ export interface OpenKernel {
   admit(request: unknown): Promise<{ readonly admitted: true; readonly task_id: string } | { readonly admitted: false; readonly failures: readonly string[] }>;
   preToolUse(input: unknown): Promise<HookDecision>;
   postToolUse(input: unknown): Promise<{ readonly recorded: boolean }>;
+  /** The session is being stopped: its calls keep their locks whatever is reported of them, until `callsGone` (D-669). */
+  stopping(sessionId: string): void;
+  /** The session is over and nothing its calls started is alive: their locks are released (D-669). */
+  callsGone(sessionId: string): void;
   addGrants(sessionId: string, grantIds: readonly string[]): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] };
 }
 
@@ -199,6 +203,8 @@ class OpenSession implements EngineSession {
   #stopping = false;
   /** Why the engine stopped OpenCode itself (D-504), once it has. */
   #halted: string | null = null;
+  /** Resolves once nothing of any OpenCode server this session started is alive (D-669). */
+  #gone: Promise<unknown> = Promise.resolve();
   /** Why the kernel parked the session, from its journal, while it waits for the operator. */
   #parked: string | null = null;
   /**
@@ -291,7 +297,7 @@ class OpenSession implements EngineSession {
   }
 
   async stop(): Promise<EngineOutcome> {
-    this.#stopping = true;
+    this.#over();
     // From now on every call is denied (`#judge`), so no call starts after this returns; the agent is interrupted too.
     this.#releaseOutstanding();
     if (this.#state === "running") {
@@ -361,6 +367,7 @@ class OpenSession implements EngineSession {
         ...(this.#tools === undefined ? {} : { mcp: { servers: { [this.#tools.name]: { type: "local", command: [this.#tools.command, ...this.#tools.args], codemode: false } } } }),
       };
       opencode = await this.#options.host.launch({ program: this.#options.program, cwd: this.#settings.cwd, config, password: randomBytes(24).toString("hex"), deadline });
+      this.#gone = Promise.all([this.#gone, opencode.gone]);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new EngineError(`JUNO's governor plugin did not report ready within ${String(deadline)} ms, so OpenCode is not used`)), deadline)));
       await Promise.race([channel.ready(), late]).finally(() => clearTimeout(timer));
@@ -580,10 +587,17 @@ class OpenSession implements EngineSession {
     return turnFailure(`${this.#model.providerID}/${this.#model.id}`, error === undefined ? null : { code: error.status ?? null, said: error.message }, keys);
   }
 
+  /** From now on no call is judged, and no result of one lets go of the project (D-669). */
+  #over(): void {
+    this.#stopping = true;
+    this.#options.kernel.stopping(this.id);
+  }
+
   /** Ends the session for good: its OpenCode server and channel are closed. */
   async #close(state: EngineState, reason: string | null): Promise<EngineOutcome> {
     const server = this.#server;
     this.#server = null;
+    this.#over();
     if (server !== null) {
       await server.opencode.close().catch(() => undefined);
       await server.channel.close().catch(() => undefined);
@@ -592,8 +606,22 @@ class OpenSession implements EngineSession {
     return this.#finish(state, reason);
   }
 
+  /**
+   * The session is over, stopped or failed: its calls let go of the project once nothing of them is alive (D-669), which
+   * the outcome does not wait for. A call being judged now is waited for.
+   */
+  async #letGo(): Promise<void> {
+    this.#over();
+    await this.#gone;
+    this.#releaseOutstanding();
+    await Promise.all([this.#queue, this.#results]);
+    this.#options.kernel.callsGone(this.id);
+  }
+
   #finish(state: EngineState, reason: string | null): EngineOutcome {
     this.#state = state;
+    // A release that fails is the kernel's to have journalled; the stop is over either way.
+    if (state !== "ended") this.#letGo().catch(() => undefined);
     this.#report({ type: "done", state, reason });
     this.#unobserve?.();
     this.#unobserve = null;

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { LaunchedProcess, parseLauncherConfig, serveLauncher } from "../../engine/src/index.js";
+import { launcherCloser } from "../../engine/test/index.js";
 import { claudeLoginPlan, runClaudeLoginCli } from "../src/claude-login.js";
 import { launcherConfig, launcherUnit } from "../src/install.js";
 import { INSTALL_LAYOUT } from "../src/layout.js";
@@ -43,7 +44,7 @@ describe("Increment 1.10 item 2: juno claude-login (D-563)", () => {
   it("signs in with exactly the home the launcher starts Claude Code with", async () => {
     const world = installed([STAND_IN], STAND_IN);
     const server: Server = await serveLauncher(parseLauncherConfig(JSON.parse(JSON.stringify({ ...launcherConfig([STAND_IN]), socket: world.socket, homes: join(world.dir, "homes") })) as unknown), () => undefined);
-    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    cleanups.push(launcherCloser(server));
     const started = new LaunchedProcess(connect(world.socket), { program: STAND_IN, args: [], cwd: tmpdir(), env: {}, home: "account" }, () => null);
     let text = "";
     started.stdout.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));

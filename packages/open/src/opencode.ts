@@ -74,6 +74,8 @@ export interface OpenCodeServer {
   stopShell(directory: string, id: string): Promise<void>;
   /** Stops the server. */
   close(): Promise<void>;
+  /** Resolves once nothing of the server, or of what it started, is alive (D-669). */
+  readonly gone: Promise<void>;
 }
 
 export interface OpenCodeHost {
@@ -199,6 +201,7 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
           child.kill("SIGTERM");
           return Promise.resolve();
         },
+        gone: child.gone,
       };
     },
   };

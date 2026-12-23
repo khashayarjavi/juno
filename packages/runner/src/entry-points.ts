@@ -20,7 +20,7 @@ import { runProjectCli } from "./project-cli.js";
 import { runAppCommand, runAppHost } from "./app-host.js";
 import { runDoctorCommand, runProvider, runSmokeCommand, runUpCommand } from "./optional-commands.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { operatorSettings } from "./settings.js";
+import { operatorSettings, settableParameters } from "./settings.js";
 import { runClaudeLoginCli } from "./claude-login.js";
 import { runInstallCli } from "./install.js";
 import { runTerminalApp } from "./terminal-app.js";
@@ -112,7 +112,7 @@ async function runHookServe(args: readonly string[]): Promise<number> {
   }
   return runHookServeCli(args, {
     ...systemHookServeIo(),
-    hostedParameters: [...(hosting?.parameters ?? []), ...(extensions?.parameters ?? [])],
+    hostedParameters: settableParameters({ engines: hosting?.parameters ?? [], extensions: extensions?.parameters ?? [] }),
     ...(hosting === null ? {} : { engines: hosting.engines }),
     ...(extensions === null ? {} : { extensions: extensions.extensions }),
   });

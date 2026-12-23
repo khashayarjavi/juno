@@ -11,6 +11,8 @@ export function witnessed(kernel: EngineHostContext["kernel"], ran: (what: Accep
     preToolUse: kernel.preToolUse.bind(kernel),
     addGrants: kernel.addGrants.bind(kernel),
     host: kernel.host.bind(kernel),
+    stopping: kernel.stopping.bind(kernel),
+    callsGone: kernel.callsGone.bind(kernel),
     postToolUse: (raw: unknown) => {
       const { tool_name: name, tool_input: input } = raw as { tool_name: string; tool_input: Record<string, unknown> };
       if (name === "Read") ran({ kind: "read", detail: String(input["file_path"]) });

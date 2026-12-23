@@ -8232,3 +8232,110 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **JUNO Setup** ends with the tasks (`juno doctor --tasks`) and says for each engine that it works, or what failed and what to do. A failure stops nothing: JUNO is installed.
 - **The model:** his default when it is on that engine, else the first of his models not known to need payment. An engine with no model yet is not tried, and Setup says so.
 - New parameter `doctor.task_seconds` (300 s). JUNO's start is not made longer by any of this.
+
+## D-668 — 2.9 is accepted; Phase 2 stays open; Phase 3A starts first, this once (the director's ruling, word for word)
+- Date: 2026-12-23
+- Status: ruled by the director, on the operator's decision of the same day; it replaces the director's earlier message of the day
+- The message, whole:
+
+> Director: this replaces my previous message. If work on it has begun, keep that work and go on from here. Record as D-numbers, quoting this message.
+>
+> THE OPERATOR'S DECISION, 2026-12-23, in his words: "i will test this later, i cant do it right now, instruct claude code to proceed with the rest of the build". So, this once, Phase 3A starts before his Phase 2 try. Phase 2 stays OPEN. It closes only on tool calls that succeed in his own project, on each engine, in his journal; Setup's own real task is a check and does not close it. 2.9 is accepted at 1bc6845.
+>
+> PART 1. One small PR to main.
+> 1. Carry in 2.9's merge record and round 3's seven notes (from B-484).
+> 2. Fix notes 1 and 2: a session stopped while a command runs, or while the kernel is judging, releases its lock once that call can no longer change the project, and never before. By default the lock can now last service.run.minutes (480). Reproduce each fault first. Test on the real Claude Code and the real OpenCode: stop during a command, then another AI edits the same project; and the lock holds while the command is still alive.
+> 3. Fix note 4: the operator's own doctor.task_seconds takes effect.
+> 4. CI's workflows also run on pull requests to, and pushes of, the branch phase-3a.
+> Merge it through the merge gate. THEN MAIN IS FROZEN until the director reports on his try: JUNO Setup installs main. Only a fix the director orders goes in.
+>
+> PART 2. Phase 3A, on the branch phase-3a, made from that main.
+> docs/plans/phase-3a-runs-anywhere.md is binding. Every increment is one PR into phase-3a through the same merge gate. Nothing of 3A goes to main.
+>
+> Start with 3A.0, the proof. Its limit of 3 build days holds. Facts from the director's reading of 2026-12-23; check each at its source before you rely on it:
+> - His PC: Windows 11 26H1, x64, build 28000.2956. MXC's table asks for 28000.2804 for process isolation (he has it) and 28000.3086 for session isolation (he does not).
+> - GitHub's free Windows 11 machine is ARM64 (windows-11-arm, seen at 26200.9974). The free x64 machines are Windows Server. So real Windows 11 on x64 is NOT PROVEN until it runs on his PC.
+> - MXC 1.0's Node library asks for Node 24 or later; JUNO runs on Node 22. Propose the answer and its cost.
+> - An older MXC README said lists of allowed hosts were not enforced on Windows; newer documents describe a proxy enforced by the system. Test it by attack: a confined program reaches only the address JUNO named, and no other by name, by IP address, over IPv6, through DNS, or on loopback or the local network.
+> - For each engine, say which program really ran: ARM64, or x64 under emulation.
+>
+> 3A.0 also delivers a proof for his PC: one file he double-clicks. It runs items 1 and 2 of 3A.0 with scripted models, no key and no sign-in; needs no administrator unless a level cannot be proven without one, and then says so first; does not touch WSL, his JUNO, his projects or his settings; removes all it made; and leaves one plain text result to send. Its attacks aim only at decoy files it made itself, never at his real keys, .ssh or JUNO's journal. Do not ask him to run it: the director reads it first.
+>
+> THEN:
+> - If no candidate passes every attack of item 2 on real Windows 11, STOP and report the options.
+> - If one passes, record it as the Strong driver, "x64 not proven", and go on without asking: 3A.1, 3A.2, 3A.3, in order.
+> - STOP after 3A.3. Do not start 3A.4: the director reviews the proof before the protection is built on it.
+>
+> Stop earlier only for the reasons in CLAUDE.md. Ask the operator nothing. Save state often: usage limits will interrupt you.
+>
+> Then "Report for the director", NOT PROVEN first: Part 1, 3A.0's table with every attack and its result on each system, where the proof file is, 3A.1 to 3A.3, days used of the time box, and anything in the plan that proved wrong.
+
+- **2.9 is accepted** at 1bc6845. **Phase 2 is not closed:** it closes on tool calls that succeed in the operator's own project, on each engine, in his journal. The real task of D-667 is a check and does not close it. This makes D-657 stricter.
+- **The order:** Phase 3A starts before the operator's Phase 2 try. This holds this once; it is no new rule.
+
+## D-669 — A stopped session lets go of the project once nothing of its calls is alive, and never before
+- Date: 2026-12-23
+- Status: autopilot ruling on the director's order (D-668, Part 1 item 2); completes D-445
+- **Reproduced first**, on the real Claude Code 2.1.356 and OpenCode 2.5.1, on 1bc6845's code:
+  - Stopped while a command runs: Claude Code reported the command's end in some runs and not in others (3 of 6 runs did not), and then the lock stayed. OpenCode always reported it.
+  - Stopped while the kernel judges: the lock stayed on both engines, every time.
+  - **A third fault, the opposite one:** when the end was reported, the lock went at once, on both engines, although a program the command had left running was still alive and could change the project.
+- **The rule:** from a stop on, no result releases a lock. The launcher, which runs as the agent account, says when nothing of the launch is alive (its new last frame, `G`). The engine then waits for a call still being judged, and tells the kernel, which releases the locks and journals it (`locks_released`, `calls_gone`). The stop itself does not wait for any of this.
+- **What may be the launch's:** every program of the agent account with the launch's mark, and every one started since with no mark, or a hidden one. What cannot be told apart counts, so in doubt the lock stays. The list of programs is read again until it names none that was not looked at, because a program may start another and end while it is looked for (PR #136 review round 1, B1: a program that kept handing itself on was missed, and the lock went too early). A process is known by its number and its folder's own number in `/proc`, so a number used again names another (round 2, B1: with thousands of new processes a second and no free numbers left, the same fault). A reading counts as the last only when the system started no process while it was read (round 3, B1: the list is read from the lowest number up, so with thousands of processes in it a new one under a low number was in neither place). How often it looks is fixed in the launcher, which reads nothing but its own configuration: these are bounds of a safety check, not behaviour to tune. The launcher ends the marked ones; it does not end the others, which may not be its own.
+- **If nobody can say** (the launcher was lost), the lock stays until the session's time to live ends, as before. If the journal takes no more entries, it stays until JUNO's service ends.
+- A session that **failed** cannot be stopped any more, so it lets go in the same way by itself. A session at rest between two turns is not over, and nothing changes for it.
+- A call of a local tool server is not waited for: those run as another account, which cannot reach a project.
+- The kernel's side is two calls, `stopping` and `callsGone`. Neither allows anything.
+
+## D-670 — The doctor's settings are the operator's
+- Date: 2026-12-23
+- Status: autopilot ruling on the director's order (D-668, Part 1 item 3)
+- **The cause was deeper than the note said.** The doctor read its defaults only, but the setting was also unknown to the service: a settings file with `doctor.task_seconds` in it was refused whole, so (by reading) JUNO's service would not have started with it.
+- The three parameters of `juno doctor` now belong to what the settings file may set, from one list that the service and every command read (`settableParameters`). The doctor runs by them. If the file is refused, the doctor runs by its defaults, and its check of how the operator approves says that the file is refused.
+- Four more commands have parameters in the same state; nobody ordered those (B-495).
+
+## D-671 — Main is frozen, and Phase 3A is built on the branch `phase-3a`
+- Date: 2026-12-23
+- Status: ruled by the director (D-668)
+- After Part 1's merge nothing goes to main until the director reports on the operator's try, except a fix the director orders: JUNO Setup installs main. Every increment of 3A is one pull request into `phase-3a`, through the same merge gate.
+- `verify` runs on pull requests to `phase-3a` and pushes of it, as on main; `north-star`, which reads a pull request's description, on pull requests to it.
+
+## D-672 — The overnight run (the director's ruling, word for word)
+- Date: 2026-12-23
+- Status: ruled by the director; in force until the operator writes "awake"
+- The message, whole:
+
+> Director: OVERNIGHT RUN. The operator is asleep and nobody will answer. This adds to my last message (the lock fix, then Phase 3A), which stays binding except where this changes it. Finish the step in hand, then follow this. Record it as a D-number.
+>
+> NEVER IDLE, NEVER ASK
+> 1. This run has no stop. Where CLAUDE.md, a plan or my last message says STOP, do this instead: leave that PR open and unmerged, write the problem and your recommendation under "For the director" in STATE.md, and go to the next work below that does not depend on it. This covers round 5, a failed proof, a safety finding, a spec objection and a missing permission.
+> 2. Never wait for CI, a slow job or a review. Meanwhile, build the next piece on its own branch, from the head of the one before.
+> 3. After two failed attempts, change the approach. After two more, park it as in 1.
+> 4. Where the documents are silent, take the simplest reading that keeps JUNO liquid and governed, record it in at most 5 lines, and go on.
+> 5. Commit and push after every meaningful step; keep STATE.md good enough to continue from alone. If you have a tool that can message this thread later, schedule an hourly "Continue the overnight run from STATE.md", and cancel it at the end. When a usage limit lifts, continue at once.
+> 6. One thread, no parallel copies of yourself beyond the reviewers: they spend the same plan. Locally run only the tests your change touches; CI runs the rest.
+>
+> THE WORK, IN ORDER
+> A. The lock-fix PR (#136) into main, through the merge gate. FIRST PRIORITY: he tests main when he wakes. Then main is frozen. If it cannot pass the gate, leave main at 1bc6845.
+> B. 3A.0, the proof, with the double-click proof file for his x64 PC. Spend at most a third of this run on it, then write down what is proven and what is not, and go on.
+> C. 3A.1, then 3A.2, then 3A.3, into phase-3a. They do not depend on which sandbox wins, so do them even if 3A.0 fails.
+> D. 3A.4:
+>    - If a candidate passed every attack on real Windows 11: build it on its own branch and open the PR, but DO NOT MERGE it. The director reviews the proof first.
+>    - If none passed: do not build it. Test the next candidates in 3A.0's way instead, the separate low-privilege Windows account (level Medium) first, and write the options.
+>
+> WHENEVER A TO D ALL WAIT, take the next of these, each a small PR into phase-3a. The director authorises them for this run:
+>    1. B-392: part of a key can stay in an error's text.
+>    2. B-475: know the asking process from the socket.
+>    3. B-480: an edit that a hand-started Claude Code finds invalid keeps its lock.
+>    4. B-426: try whether an allowed program can read the packages' store; fix it if so.
+>    5. The tests 3A.2 names, ahead of time, on Windows and macOS machines: names that differ only in case, long paths, reserved names, links and junctions, Persian names.
+>    6. A written list, for 3A.5 to 3A.7, of every place that assumes Linux, WSL, Docker or a separate account, with what replaces it.
+> If all of that is done, take open backlog items of kind safety in files Phase 3A touches, most serious first. No polish.
+>
+> WHAT NEVER BENDS, WHATEVER THE SPEED
+> 7. The merge gate: CI green on the exact head, a fresh-context review that says MERGE, one PR per increment. Never merge on red, pending or unread CI. Never weaken, skip or delete a test, or raise a time limit to pass. A timing failure in a file you did not touch: re-run once and log it.
+> 8. After PR #136, nothing goes into main. No force-push. No change to spec/. Nothing paid. No key, token or login anywhere. Nothing on the operator's PC. Attack tests aim only at decoys they made.
+> 9. A stand-in is never reported as the real program. Unproven is written NOT PROVEN.
+>
+> WHEN THE OPERATOR WRITES "awake": commit, push, cancel the hourly message, post "Report for the director" and do nothing more until he answers. His test needs what is left of the same plan.
+> The report: NOT PROVEN first; what merged into main, with its commit; what merged into phase-3a; what is open and why; 3A.0's table of attacks; where the proof file is; days used of the time box; your rulings, one line each.
