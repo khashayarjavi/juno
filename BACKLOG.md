@@ -597,3 +597,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-596 | 2026-12-23 | review of PR #140 | L1 | Node's permission rules let the undo's program read `/proc/self/fd/N/../other`; the comment on `programSealedLauncher` promises more. The program is JUNO's own. |
 | B-597 | 2026-12-23 | review of PR #140 | L1 | A project path that holds `*` goes unescaped into Node's permission flags, where it is a pattern. |
 | B-598 | 2026-12-23 | review of PR #140 | L1 | Windows: the check for `..` after a link should also cover a path whose first part is `..`. |
+| B-599 | 2026-12-23 | PR #147 review round 6 | L0 | `juno doctor` that runs between the `git add` and the `git commit` of a copy can call the clone changed, for that moment. |
+| B-600 | 2026-12-23 | PR #147 review round 6 | L0 | `juno doctor` does not say so when a disk fills up after the start and copies wait for room; the service's own notice does. |
+| B-601 | 2026-12-23 | PR #147 review round 6 | L0 | `juno doctor`'s `git status` can hold the clone's `index.lock` for a moment, so a copy then fails and is tried again. `GIT_OPTIONAL_LOCKS=0` would end it. |
+| B-602 | 2026-12-23 | PR #147 review round 6 | L1 | An empty public repository that refuses the very first push leaves that commit counted as copied until the next start. |
+| B-603 | 2026-12-23 | PR #147 review round 6 | L1 | `HookService` hands its first answer to a connection that has closed after the call was withdrawn. Nobody reads it; the answer should be the withdrawal. |
