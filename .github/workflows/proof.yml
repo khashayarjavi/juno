@@ -1,61 +1,21 @@
-name: proof
-# Phase 3A Increment 3A.0: which protection each system's own sandbox gives, tried by attack on real machines. The
-# programs it runs are in docs/evidence/phase-3a-0/. It guards nothing in the product; 3A.4 makes the attacks permanent.
-
+name: diag
 on:
-  pull_request:
-    branches: [phase-3a]
   push:
-    branches: [claude/phase-3a-0-proof]
-
+    branches: [claude/phase-3a-0-diag]
 permissions:
   contents: read
-
-concurrency:
-  group: proof-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  proof:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-11-arm, macos-latest, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
+  diag:
+    runs-on: windows-11-arm
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
-
-      # MXC's Linux sandbox needs these programs, and Ubuntu 24.04 lets an ordinary program make the private world they
-      # build only after an administrator says so. Both are findings of the proof.
-      - name: What MXC needs on Linux
-        if: runner.os == 'Linux'
+      - shell: bash
         run: |
-          sudo apt-get install -y -q bubblewrap slirp4netns iproute2 nftables
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo chmod 666 /dev/net/tun
-
-      - name: The real programs, at exact versions
-        run: |
-          mkdir "$RUNNER_TEMP/programs"
-          cp docs/evidence/phase-3a-0/package.json docs/evidence/phase-3a-0/package-lock.json "$RUNNER_TEMP/programs/"
-          npm ci --prefix "$RUNNER_TEMP/programs" --ignore-scripts --no-audit --no-fund
-
-      - name: An ordinary Next.js project, with its node_modules
-        run: |
-          cp -R docs/evidence/phase-3a-0/next-project "$RUNNER_TEMP/next-project"
-          npm ci --prefix "$RUNNER_TEMP/next-project" --no-audit --no-fund
-
-      - name: The proof
-        run: |
-          work="${LOCALAPPDATA:-$HOME}/juno-proof"
-          node docs/evidence/phase-3a-0/prove.mjs "$RUNNER_TEMP/programs" "$work" "$RUNNER_TEMP/result.txt" --build "$RUNNER_TEMP/next-project"
+          mkdir "$RUNNER_TEMP/p" && npm install --prefix "$RUNNER_TEMP/p" --ignore-scripts --no-audit --no-fund @microsoft/mxc-sdk@1.3.0
+          node docs/evidence/diag/diag.mjs "$RUNNER_TEMP/p/node_modules/@microsoft/mxc-sdk/bin/arm64/wxc-exec.exe" "$LOCALAPPDATA\\juno-diag"
