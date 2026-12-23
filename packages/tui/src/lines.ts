@@ -9,6 +9,9 @@ import { Writable } from "node:stream";
  */
 export type TerminalOutput = NodeJS.WritableStream & { readonly isTTY?: boolean; readonly columns?: number };
 
+/** He typed a command where a question waited: the question is left as if he went back, and the command is the next line. */
+export class CommandTyped extends Error {}
+
 export class Lines {
   #lines: Interface;
   readonly #input: NodeJS.ReadableStream;
@@ -85,6 +88,17 @@ export class Lines {
     return new Promise((resolve) => {
       this.#taker = resolve;
     });
+  }
+
+  /**
+   * His answer to a question JUNO asks inside a command (a numbered list, or words for one of its entries). One of
+   * `commands` typed there is no answer: it is kept as the next line, and the question is left (D-702).
+   */
+  async answer(commands: Readonly<Record<string, unknown>>): Promise<string | null> {
+    const line = await this.next();
+    if (line === null || !Object.hasOwn(commands, line.trim().split(/\s+/)[0] ?? "")) return line;
+    this.#waiting.unshift(line);
+    throw new CommandTyped();
   }
 
   /** A line that is not shown as it is typed or pasted. On a terminal, lines typed before the question are not it. */

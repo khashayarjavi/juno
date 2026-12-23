@@ -139,7 +139,9 @@ function refuse(outgoing: ServerResponse, status: number, reason: string): void 
 
 /** One request: `/<provider>/<rest>` goes to the provider's address plus `<rest>`, with its keys in place of its tokens. */
 function forward(routes: ReadonlyMap<string, GatewayRoute>, incoming: IncomingMessage, outgoing: ServerResponse): void {
-  const target = new URL(incoming.url ?? "/", "http://gateway.invalid");
+  // Any program of the agent account can write to this port: what is no address is refused, never thrown (D-701).
+  const target = URL.parse(incoming.url ?? "/", "http://gateway.invalid");
+  if (target === null) return refuse(outgoing, 400, "that is not an address");
   const [, id = "", ...rest] = target.pathname.split("/");
   const route = routes.get(id);
   if (route === undefined) return refuse(outgoing, 404, "JUNO's gateway has no such provider");
@@ -164,9 +166,14 @@ function forward(routes: ReadonlyMap<string, GatewayRoute>, incoming: IncomingMe
   upstream.search = reveal(target.search, keys);
   const send = upstream.protocol === "https:" ? httpsRequest : httpRequest;
   const call = send(upstream, { method: incoming.method ?? "GET", headers }, (answer) => {
+    const { statusCode = 0 } = answer;
+    if (statusCode < 100) {
+      answer.destroy();
+      return refuse(outgoing, 502, "the provider's answer was none");
+    }
     const back: OutgoingHttpHeaders = {};
     for (const [name, value] of Object.entries(answer.headers)) if (value !== undefined && !HOP_BY_HOP.has(name.toLowerCase())) back[name] = value;
-    outgoing.writeHead(answer.statusCode ?? 502, back);
+    outgoing.writeHead(statusCode, back);
     answer.pipe(outgoing);
   });
   call.on("error", () => {

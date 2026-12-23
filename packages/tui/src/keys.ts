@@ -28,7 +28,7 @@ export async function manageKeys(client: ServiceClient, config: TuiConfig, paint
   /** One of `count` numbers, or null to go back. */
   const pick = async (count: number): Promise<number | null> => {
     for (;;) {
-      const typed = ((await lines.next()) ?? "").trim();
+      const typed = ((await lines.answer(config.commands)) ?? "").trim();
       if (typed === "") return null;
       const number = /^[0-9]{1,6}$/.test(typed) ? Number(typed) : 0;
       if (number >= 1 && number <= count) return number - 1;
@@ -51,7 +51,7 @@ export async function manageKeys(client: ServiceClient, config: TuiConfig, paint
     };
     page();
     for (;;) {
-      const typed = wordsOf((await lines.next()) ?? "");
+      const typed = wordsOf((await lines.answer(config.commands)) ?? "");
       if (typed.length === 0) return null;
       if (typed.length === 1 && typed[0] === config.keys.more && shown < offer.models.length) {
         page();
