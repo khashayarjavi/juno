@@ -1,14 +1,15 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, JUDGES_MOUNTS, KEEPS_MODES, STARTS_SCRIPTS, UP_AFTER_LINK } from "../../../test/support/programs.js";
 import { execFile } from "node:child_process";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { platform } from "../../platform/src/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DecisionQueue, START_ANCHOR_READ_RETRY, type SessionLayer, surfaceRecordId } from "../../enforcement/src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/index.js";
 import { ordinaryHost } from "../../enforcement/test/index.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
-import { AnchorSinkError, AnchorUnreachableError, readPayload, readTrajectory } from "../../journal/src/index.js";
+import { AnchorSinkError, AnchorUnreachableError, LIVENESS_PIPE, readPayload, readTrajectory } from "../../journal/src/index.js";
 import { caseFoldingRefusals, systemFilesystemIo } from "../src/filesystem.js";
 import { runHookClient } from "../src/hook-client.js";
 import { unsealedLauncher } from "../../enforcement/test/index.js";
@@ -27,6 +28,7 @@ import { fileURLToPath } from "node:url";
 // ordinary user), the container runtime's report and the stop signal are given.
 
 const PRINCIPAL = "alireza";
+const PATH_SEP = sep === "/" ? "/" : "\\\\";
 const SESSION = "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab";
 /** The in-memory anchor destination of each test (D-198). */
 let anchors = new MemoryAnchorSink();
@@ -127,7 +129,7 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
       expect(await runHookAdmitCli(["--control", join(sockets, "admit.sock"), join(dir, "state", "session.json")], quiet)).toBe(0);
       expect(said.join("")).toContain(`claude --session-id ${SESSION}`);
       // §3.4.1 (D-198): it prints the operator's journal check for this session, with the paths the service uses.
-      expect(said.join("")).toContain(`journal check --journal ${join(dir, "state", "journal")} --anchors ${join(dir, "state", "juno-anchors")} --key ${join(dir, "state", "journal-key", "journal-key.pub.pem")} session-${SESSION}`);
+      expect(said.join("").replaceAll("'", "")).toContain(`journal check --journal ${join(dir, "state", "journal")} --anchors ${join(dir, "state", "juno-anchors")} --key ${join(dir, "state", "journal-key", "journal-key.pub.pem")} session-${SESSION}`);
       const read = await runHookClient(pre("Read", { file_path: join(work, "project", "notes.txt") }), hookSocket);
       expect(read).toMatchObject({ exitCode: 0, stdout: "" });
       // Claude Code reports the read's result, as it does after every call it ran (plan item 8).
@@ -239,9 +241,9 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
       return path;
     };
     const code = await serving(async (layer) => {
-      expect(await admit(write(join(dir, "state", "open.json"), sessionFile(), 0o666))).toBe(1);
+      if (KEEPS_MODES) expect(await admit(write(join(dir, "state", "open.json"), sessionFile(), 0o666))).toBe(1);
       expect(await admit(write(join(work, "project", "inside.json"), sessionFile()))).toBe(1);
-      expect(await admit(write(join(dir, "state", "loose-grant.json"), sessionFile({}, [write(join(dir, "state", "g-open.json"), grant("grant-cc"), 0o666)])))).toBe(1);
+      if (KEEPS_MODES) expect(await admit(write(join(dir, "state", "loose-grant.json"), sessionFile({}, [write(join(dir, "state", "g-open.json"), grant("grant-cc"), 0o666)])))).toBe(1);
       expect(await admit(write(join(dir, "state", "forged.json"), sessionFile({}, [write(join(dir, "state", "g-forged.json"), { ...grant("grant-cc"), max_invocations: 9999 })])))).toBe(1);
       expect(await admit(write(join(dir, "state", "not-a-session.json"), { session: { session_id: SESSION } }))).toBe(1);
       expect(await admit("relative.json")).toBe(2);
@@ -252,9 +254,9 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     });
     expect(code).toBe(0);
     const out = said.join("");
-    expect(out).toMatch(/session file .*open\.json is writable by group or others/);
+    if (KEEPS_MODES) expect(out).toMatch(/session file .*open\.json is writable by group or others/);
     expect(out).toMatch(/inside\.json is JUNO's own state and overlaps the workspace/);
-    expect(out).toMatch(/g-open\.json is writable by group or others/);
+    if (KEEPS_MODES) expect(out).toMatch(/g-open\.json is writable by group or others/);
     expect(out).toMatch(/g-forged\.json holds grant grant-cc without a valid operator signature/);
     expect(out).toContain("already admitted");
   }, 60_000);
@@ -271,7 +273,7 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
 
   // proves D-178 (plan Increment 6): the command refuses to start on a workspace whose file system JUNO cannot check;
   // nothing listens
-  it("refuses to start on a workspace D-178 refuses", async () => {
+  it.runIf(JUDGES_MOUNTS)("refuses to start on a workspace D-178 refuses", async () => {
     expect(await serving(() => Promise.resolve(), { filesystem: { ...systemFilesystemIo(), mountinfo: () => null } })).toBe(1);
     expect(said.join("")).toMatch(/juno hook serve: refused:[\s\S]*workspace/);
     expect(existsSync(join(sockets, "hook.sock"))).toBe(false);
@@ -279,7 +281,7 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
 
   // proves D-178 at the command: a workspace whose file system JUNO cannot check (as on a case-folding or non-Linux one) is
   // refused at admission, so the session is never admitted
-  it("refuses at admission a workspace D-178 refuses", async () => {
+  it.runIf(JUDGES_MOUNTS)("refuses at admission a workspace D-178 refuses", async () => {
     // A host whose mount table JUNO can read at start but not afterwards: D-178 refuses what it cannot check.
     let reads = 0;
     const real = systemFilesystemIo();
@@ -313,8 +315,10 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
 
   // proves plan Increment 6 step 2: the example session file the operator copies is a valid hook session file
   it("ships an example session file that parses", () => {
-    const example = JSON.parse(readFileSync(fileURLToPath(new URL("../../../docs/examples/session.example.json", import.meta.url)), "utf8")) as unknown;
-    expect(HookSessionFile.safeParse(example).success).toBe(true);
+    const example = JSON.parse(readFileSync(fileURLToPath(new URL("../../../docs/examples/session.example.json", import.meta.url)), "utf8")) as { grants: string[] };
+    // The example is for Linux; elsewhere the operator writes the grant's place in that system's own form.
+    const here = UP_AFTER_LINK ? example : { ...example, grants: [join(dir, "state", "grant-cc.json")] };
+    expect(HookSessionFile.safeParse(here).success).toBe(true);
   });
 
   // proves Phase 0 Increment 0.2 items 2 and 5 (D-484, D-486): the service reads the operator's configuration file (judged
@@ -439,7 +443,7 @@ describe("juno checkpoint restore for a hook session's host folder (§2.2.2, D-2
     expect(await runCheckpointCli(restoreArgs(held), done.io, undefined, undefined, runner), done.text()).toBe(0);
     // D-234: the folder as it stood is kept, whole, beside it; the answer and the journal name where.
     const kept = (JSON.parse(done.text()) as { kept?: string }).kept ?? "";
-    expect(JSON.parse(done.text())).toEqual({ ok: true, root: "/work/project", kept: expect.stringMatching(new RegExp(`^${work.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}/project\\.juno-undone-\\d{8}T\\d{6}Z-[0-9a-f]{8}$`)) });
+    expect(JSON.parse(done.text())).toEqual({ ok: true, root: "/work/project", kept: expect.stringMatching(new RegExp(`^${work.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}${PATH_SEP}project\\.juno-undone-\\d{8}T\\d{6}Z-[0-9a-f]{8}$`)) });
     expect(readFileSync(join(kept, "created.txt"), "utf8")).toBe("made by Claude\n");
     expect(existsSync(join(work, "project", "created.txt"))).toBe(false);
     expect(readFileSync(join(work, "project", "notes.txt"), "utf8")).toBe("notes\n");
@@ -464,7 +468,7 @@ describe("juno checkpoint restore for a hook session's host folder (§2.2.2, D-2
   }, 90_000);
 
   // proves D-223 (F1): a reversible workspace holding a set-user-ID file is refused at admission, before any effect
-  it("refuses to admit a reversible workspace holding a set-user-ID file", async () => {
+  it.runIf(KEEPS_MODES)("refuses to admit a reversible workspace holding a set-user-ID file", async () => {
     writeFileSync(join(dir, "state", "session.json"), JSON.stringify(sessionFile({ reversible_workspaces: ["/work/project"] })), { mode: 0o600 });
     writeFileSync(join(work, "project", "tool"), "#!/bin/sh\n", { mode: 0o755 });
     chmodSync(join(work, "project", "tool"), 0o4755);
@@ -481,7 +485,7 @@ describe("juno checkpoint restore for a hook session's host folder (§2.2.2, D-2
   // than 50,000 folders in it, a chain 2,500 levels deep, a folder whose name holds a line break, and a folder the
   // runner cannot list, `juno checkpoint restore --workspace` restores it and keeps the old folder aside; the service's
   // own start-up check still judges the whole workspace (D-178, fail-closed) and refuses until the kept folder is gone
-  it("undoes through the real command whatever the folder holds", async () => {
+  it.runIf(JUDGES_MOUNTS)("undoes through the real command whatever the folder holds", async () => {
     writeFileSync(join(dir, "state", "session.json"), JSON.stringify(sessionFile({ reversible_workspaces: ["/work/project"] })), { mode: 0o600 });
     const { runCheckpointCli } = await import("../../runner/src/index.js");
     const { removeEntry } = await import("../../enforcement/src/index.js");
@@ -586,7 +590,7 @@ describe("the hook service holds the journal's lock (D-221)", () => {
     const mine = ownedBy(base.uid);
     // A live listener at the path, this user's own: left alone, and the start refuses.
     const live = createServer();
-    await new Promise<void>((resolve) => live.listen(path, resolve));
+    await platform().channels.listen(live, path, 0o600);
     said = [];
     expect(await serving(() => Promise.resolve(), { host: mine, anchoring: testAnchoring({ sink: anchors, journalKey: key }) })).toBe(1);
     expect(said.join("")).toContain("EADDRINUSE");
@@ -599,11 +603,20 @@ describe("the hook service holds the journal's lock (D-221)", () => {
     expect(readFileSync(path, "utf8")).toBe("not a socket\n");
     rmSync(path);
     // A listener killed with SIGKILL leaves its socket file, on which nothing answers: the start removes it, says so, and serves.
+    // (On Windows the file left behind names a pipe nobody listens on any more.)
+    if (!STARTS_SCRIPTS) {
+      const killed = createServer();
+      await platform().channels.listen(killed, path, 0o600);
+      const left = readFileSync(path);
+      await new Promise<void>((resolve) => killed.close(() => resolve()));
+      writeFileSync(path, left);
+    } else {
     const child = execFile(process.execPath, ["-e", "require(\"node:net\").createServer().listen(process.argv[1], () => process.stdout.write(\"up\\n\"))", path]);
     await new Promise<void>((resolve) => child.stdout?.once("data", () => resolve()));
     const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
     child.kill("SIGKILL");
     await gone;
+    }
     expect(existsSync(path)).toBe(true);
     // Someone else's socket file: left alone, and the start refuses.
     said = [];
@@ -633,7 +646,12 @@ describe("the hook service holds the journal's lock (D-221)", () => {
       child.on("error", reject);
       child.on("exit", () => (child.pid === undefined ? reject(new Error("no pid")) : resolve(child.pid)));
     });
-    const stale = JSON.stringify({ pid: dead, host: systemProbe.hostId(), boot: systemProbe.bootId(), pid_ns: systemProbe.pidNamespace(), pid_start: 1, started_at: "2026-11-24T09:00:00.000Z", nonce: "killed" });
+    // Where process numbers do not prove an owner dead, its sign of life does: the one this journal has, held by nobody.
+    const byNumber = systemProbe.pidNamespace() !== null;
+    const sign = byNumber ? null : platform().liveness.hold(journal(), LIVENESS_PIPE);
+    if (sign !== null) closeSync(sign.fd);
+    const why = byNumber ? "owner_not_running" : "owner_pipe_closed";
+    const stale = JSON.stringify({ ...(sign === null ? {} : { pipe: { dev: sign.pipe.dev, ino: sign.pipe.ino } }), pid: dead, host: systemProbe.hostId(), boot: systemProbe.bootId(), pid_ns: systemProbe.pidNamespace(), pid_start: 1, started_at: "2026-11-24T09:00:00.000Z", nonce: "killed" });
     const lockFile = join(journal(), "runner.lock");
     writeFileSync(lockFile, stale, { mode: 0o600 });
     const restore = cliIo();
@@ -641,18 +659,18 @@ describe("the hook service holds the journal's lock (D-221)", () => {
     expect(await runCheckpointCli(["restore", "--journal", journal(), "--checkpoints", join(dir, "state", "checkpoints"), "--workspace", work, "--principal", PRINCIPAL, `session-${SESSION}`, "0".repeat(64)], restore.io, undefined, undefined, runner)).toBe(1);
     expect(restore.text()).toContain("stopped without releasing the journal's lock");
     expect(restore.text()).toContain("systemctl --user start juno-hook.service");
-    expect(restore.text()).toContain(`${journal()}/runner.lock`);
+    expect(restore.text()).toContain(join(journal(), "runner.lock"));
     expect(restore.text()).not.toContain("/proc/self/fd");
     expect(readFileSync(lockFile, "utf8")).toBe(stale);
     said = [];
     expect(await serving(() => Promise.resolve(), { anchoring: testAnchoring({ sink: anchors, journalKey: key }) }), said.join("")).toBe(0);
-    expect(said.join("")).toContain(`the journal's lock was left by a JUNO process that is no longer running (owner_not_running, process ${String(dead)})`);
+    expect(said.join("")).toContain(`the journal's lock was left by a JUNO process that is no longer running (${why}, process ${String(dead)})`);
     expect(existsSync(lockFile)).toBe(false);
     const notes = listRecords(journal()).flatMap((record) => (record.taskId === null ? [] : readTrajectory(journal(), record.taskId)).map((entry) => {
       const blob = readPayload(journal(), entry.payload_ref);
       return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
     })).filter((payload) => payload["type"] === "stale_lock_reclaimed");
-    expect(notes).toEqual([{ type: "stale_lock_reclaimed", reason: "owner_not_running", holder: expect.objectContaining({ pid: dead, nonce: "killed" }) }]);
+    expect(notes).toEqual([{ type: "stale_lock_reclaimed", reason: why, holder: expect.objectContaining({ pid: dead, nonce: "killed" }) }]);
     // The next start verifies the journal's own record with that note in it, and takes nothing over.
     said = [];
     expect(await serving(() => Promise.resolve(), { anchoring: testAnchoring({ sink: anchors, journalKey: key }) }), said.join("")).toBe(0);

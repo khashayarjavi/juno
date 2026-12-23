@@ -210,6 +210,10 @@ export class RunnerLockRefused extends RunnerLockError {
   ) {
     super(message);
   }
+  /** Whether the lock was seen to be held by a JUNO process that runs now: by its number, or by its sign of life (D-270). */
+  get inUse(): boolean {
+    return this.reason === "owner_running" || this.reason === "owner_holds_pipe";
+  }
 }
 
 const isCode = (error: unknown, code: string): boolean => error instanceof Error && "code" in error && error.code === code;

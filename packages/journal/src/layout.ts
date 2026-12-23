@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { HostPath, type ContentHash, WORK_NAMESPACE, parseAtBoundary, hostPathsOverlap } from "../../contracts/src/index.js";
+import { HostPath, type ContentHash, WORK_NAMESPACE, parseAtBoundary, inWorkNamespace } from "../../contracts/src/index.js";
 
 /**
  * Where the journal keeps things on disk (DECISIONS.md D-027):
@@ -22,7 +22,7 @@ import { HostPath, type ContentHash, WORK_NAMESPACE, parseAtBoundary, hostPathsO
  */
 export function journalRoot(root: unknown): HostPath {
   const path = parseAtBoundary("journal root", HostPath, root);
-  if (hostPathsOverlap(path, WORK_NAMESPACE)) {
+  if (inWorkNamespace(path)) {
     throw new JournalLocationError(path);
   }
   return path;

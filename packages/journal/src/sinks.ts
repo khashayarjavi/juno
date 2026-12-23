@@ -4,7 +4,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { HostPath, WORK_NAMESPACE, parseAtBoundary, hostPathsOverlap } from "../../contracts/src/index.js";
+import { HostPath, WORK_NAMESPACE, parseAtBoundary, hostPathsOverlap, inWorkNamespace } from "../../contracts/src/index.js";
 import { type Anchor, TaskDigest, anchorPath, encodeAnchor } from "./anchor.js";
 import { SSH_ENVIRONMENT } from "./anchor-ssh.js";
 import { executeOutbound } from "../../registry/src/index.js";
@@ -75,7 +75,7 @@ const PUBLIC_FILE = JOURNAL_KEY_PUBLIC_FILE;
  */
 export function loadOrCreateJournalKey(dir: string, options: { readonly journalRoot: string }): JournalKey {
   const path = parseAtBoundary("journal key directory", HostPath, dir);
-  if (hostPathsOverlap(path, WORK_NAMESPACE)) throw new JournalKeyError(`the journal key directory ${path} lies in the capability namespace ${WORK_NAMESPACE} (§3.2, §3.4.1)`);
+  if (inWorkNamespace(path)) throw new JournalKeyError(`the journal key directory ${path} lies in the capability namespace ${WORK_NAMESPACE} (§3.2, §3.4.1)`);
   if (hostPathsOverlap(path, options.journalRoot)) throw new JournalKeyError(`the journal key directory ${path} overlaps the journal ${options.journalRoot} (§3.4.1)`);
   const privatePath = join(path, PRIVATE_FILE);
   if (!existsSync(privatePath)) {
@@ -275,7 +275,7 @@ export class GitAnchorSink implements AnchorSink {
 
   constructor(options: { readonly clone: string; readonly pin: PinnedRepository; readonly ssh?: { readonly wrapper?: string; readonly program?: string }; readonly timeoutMs?: number }) {
     this.#clone = parseAtBoundary("anchor repository clone", HostPath, options.clone);
-    if (hostPathsOverlap(this.#clone, WORK_NAMESPACE)) throw new AnchorSinkError(`the anchor clone ${this.#clone} lies in the capability namespace ${WORK_NAMESPACE}`);
+    if (inWorkNamespace(this.#clone)) throw new AnchorSinkError(`the anchor clone ${this.#clone} lies in the capability namespace ${WORK_NAMESPACE}`);
     const pin = options.pin as PinnedRepository | undefined;
     if (pin === undefined || pin === null || typeof pin.url !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(pin.branch) || pin.url.startsWith("-")) throw new AnchorSinkError("the anchor destination needs the pinned repository address and branch (D-208)");
     if (pin.transport === "ssh" && (pin.knownHosts === null || pin.pushKey === null)) throw new AnchorSinkError("an SSH anchor repository needs the pinned host key file and push key (D-208)");

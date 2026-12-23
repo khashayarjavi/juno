@@ -19,6 +19,7 @@ export async function runWorkspaceCopy(argv: readonly string[]): Promise<void> {
     // What an ordinary program of the person's makes: their own umask decides.
     make: (folder, name) => files.open(files.held(folder, name), "make", 0o666),
     close: files.closeFolder,
+    holdBy: files.holdBy,
     fixed: false,
   });
   await main(argv, readStdin);

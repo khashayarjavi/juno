@@ -1,4 +1,4 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { platform } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -427,6 +427,7 @@ describe("D-272: which failures of the git destination a start reads again for",
     const error = await gone.listMany([taskDigest("t")]).then(() => null, (caught: unknown) => caught);
     expect(error).toBeInstanceOf(AnchorUnreachableError);
     expect((error as Error).message).toMatch(/the pinned anchor repository could not be reached/);
+    if (!STARTS_SCRIPTS) return;
     // A git whose every talk with the repository never ends (a stand-in run by execFile, no shell): the time limit ends
     // it, and that is the repository not answering.
     const hanging = join(dir, "hanging-git");

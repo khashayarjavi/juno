@@ -215,7 +215,7 @@ const USAGE =
 export function lockRefusal(error: unknown): string {
   // D-247: every command named here is built by the one shared helper; the lock's own message names its real path.
   if (!(error instanceof RunnerLockRefused)) return operatorText(`the journal could not be locked: ${error instanceof Error ? error.message : String(error)}`);
-  if (error.reason === "owner_running") return `the journal is in use, so its service is running. Stop it first (${commandText(serviceCommand("stop"))}), then run this again. (${error.message})`;
+  if (error.inUse) return `the journal is in use, so its service is running. Stop it first (${commandText(serviceCommand("stop"))}), then run this again. (${error.message})`;
   if (error.reason === "owner_dead")
     return `JUNO's service stopped without releasing the journal's lock (for example WSL shut down under it). Start the service once, so that it takes the lock over, records that and checks the journal (${commandText(serviceCommand("start"))}, then ${commandText(serviceCommand("status"))} must show active (running)); stop it again (${commandText(serviceCommand("stop"))}); then run this again. (${error.message})`;
   return error.message;

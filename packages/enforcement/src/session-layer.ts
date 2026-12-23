@@ -505,7 +505,7 @@ export class SessionLayer {
         if (unmade !== null) layer.#notice(`the journal's liveness pipe is not held, so a start in another process namespace cannot take this lock over if this process is killed: ${unmade} (D-270)`);
         layer.#lock = acquireRunnerLock(layer.root as AbsolutePath, undefined, undefined, { shown: layer.path });
       } catch (error: unknown) {
-        const running = error instanceof RunnerLockRefused && error.reason === "owner_running";
+        const running = error instanceof RunnerLockRefused && error.inUse;
       return refuse([`the journal ${spec.journal} ${running ? "is in use by another process (a service already running on it, or a checkpoint restore)" : "cannot be locked for this service"}: ${error instanceof Error ? error.message : String(error)} (D-221, D-243)`], { journalInUse: running });
       }
     }
@@ -1808,4 +1808,4 @@ export class GovernedSession {
   }
 }
 
-const realOrGiven = (path: string): string => hostPathResolved(path, realpathSync);
+const realOrGiven = (path: string): string => hostPathResolved(path, realpathSync.native);

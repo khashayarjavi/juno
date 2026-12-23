@@ -1,3 +1,4 @@
+import { UP_AFTER_LINK } from "../../../test/support/programs.js";
 import { type Stats, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
@@ -369,7 +370,7 @@ describe("D-167: the kernel is the oracle for every tool in the table (§4.3 V6-
       expect(oracle(join(work, "other", "pub", "readme.txt"), classes)).toBe("public");
       expect(oracle(join(work, "project", "probe", "to-key"), classes)).toBe("secret");
       // `..` after a link is taken by the kernel: to-sub/.. is the secrets folder.
-      expect(oracle(`${join(work, "project", "probe", "to-sub")}/../key.txt`, classes)).toBe("secret");
+      if (UP_AFTER_LINK) expect(oracle(`${join(work, "project", "probe", "to-sub")}/../key.txt`, classes)).toBe("secret");
       // A hard link to an unregistered file is that file: the highest class.
       expect(oracle(join(work, "project", "probe", "hard"), classes)).toBe(HIGHEST);
       expect(oracle(join(work, "other", "plain.txt"), classes)).toBe(HIGHEST);
@@ -438,7 +439,7 @@ describe("D-167: the kernel is the oracle for every tool in the table (§4.3 V6-
     symlinkSync(place("project/docs"), fromPub);
     const at = (host: string) => ({ runRoot: root, host, fromProject: relative(join(work, "project"), host) || "." });
     try {
-      const same = [join(nm, ".bin", "tool"), join(nm, ".bin"), nm, join(nm, "alias", "package.json"), join(nm, "alias"), `${join(nm, "alias")}/../pkg/bin/tool.js`, `${join(nm, ".bin", "tool-again")}`];
+      const same = [join(nm, ".bin", "tool"), join(nm, ".bin"), nm, join(nm, "alias", "package.json"), join(nm, "alias"), ...(UP_AFTER_LINK ? [`${join(nm, "alias")}/../pkg/bin/tool.js`] : []), `${join(nm, ".bin", "tool-again")}`];
       const crossing = [join(cross, "to-secrets"), join(cross, "to-key"), `${join(cross, "to-sub")}/../key.txt`, join(cross, "to-pub"), join(cross, "to-unregistered"), join(cross, "to-outside"), cross, back, fromPub, join(fromPub, "guide.txt")];
       for (const host of [...same, ...crossing]) await compareAt(at(host), [], fixed);
       // The same-source shortcuts kept `internal`: positive controls that the refinement is live, not the safe default.
