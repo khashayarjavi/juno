@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +14,6 @@ import { ordinaryHost } from "./layer.js";
  * layer, asserting the safe outcome. The reviewer's originals failed on a47eab4 (docs/evidence/d210-round7/repro-output.txt).
  */
 
-const GIT = "/usr/bin/git";
 const LIMITS: SessionLimits = { rejection_limit: 3, ttl: 3_600_000, budget: { tokens: 1, currency: 1, wall_clock_ms: 3_600_000, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" };
 const CLASS = { sensitivity: "internal" as const, integrity: "operator" as const };
 

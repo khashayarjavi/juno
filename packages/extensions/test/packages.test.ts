@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -429,7 +430,7 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
 });
 
 describe("Increment 2.1: the sources (item 2)", () => {
-  const run = async (...args: string[]): Promise<string> => (await promisify(execFile)("/usr/bin/git", ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } })).stdout.trim();
+  const run = async (...args: string[]): Promise<string> => (await promisify(execFile)(GIT, ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } })).stdout.trim();
   const commit = async (files: readonly FixtureFile[]): Promise<string> => {
     writeFiles(join(dir, "origin"), files);
     await run("add", "-A");
