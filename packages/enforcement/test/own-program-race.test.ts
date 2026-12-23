@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -72,7 +73,8 @@ describe("an undo while a program an AI started still runs (D-684)", () => {
   it("never says a file is back when another one took its place", () => {
     const before = statSync(outside).mode;
     const said = undo({ holdBy: swap });
-    expect(String(said)).toContain("another program changed");
+    // Windows replaces no file by a link to a folder: there the replacement itself is refused, and told.
+    expect(String(said)).toMatch(platform().system === "Windows" ? /"a\.txt" could not be put back \(EPERM\)/ : /another program changed/);
     expect(statSync(outside).mode).toBe(before);
   });
 

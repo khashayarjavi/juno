@@ -11,6 +11,7 @@
 2. **OpenCode inside the Windows sandbox** (D-678): it silently leaves JUNO's plugin out. It fails closed: JUNO will not use OpenCode there until this is solved. Claude Code works.
 3. **JUNO's trust anchor where JUNO has no account of its own** (D-682, 3A.2): on Windows and macOS JUNO runs as the operator, so the file that says whose signature counts is protected from an AI's program only by the sandbox (3A.4) and the kernel, not by another account. Recommendation: accept that at Strong; at Basic, 3A.7 asks an administrator once to put the file where the operator's account cannot change it.
 4. **The proof file** for the operator's PC is `docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`. Read it before he runs it.
+5. **3A.2 (PR #139) is finished and not merged: its five review rounds are used** (CLAUDE.md §6). Round 5 said MERGE on 50455ea, with nothing blocking. Then CI on that head was red in two jobs, each a fault of a test, not of JUNO: on GitHub's Mac a test of the queue took 12.7 s against vitest's own 5 s, and a list of test files did not allow for an optional package taken out. Both are fixed in the commit after 50455ea, which no reviewer may read any more by the five-round rule. Recommendation: allow one more review round for that one commit, then merge #139, and after it #140 (3A.3), which stands on it.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
