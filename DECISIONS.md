@@ -8339,3 +8339,34 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 >
 > WHEN THE OPERATOR WRITES "awake": commit, push, cancel the hourly message, post "Report for the director" and do nothing more until he answers. His test needs what is left of the same plan.
 > The report: NOT PROVEN first; what merged into main, with its commit; what merged into phase-3a; what is open and why; 3A.0's table of attacks; where the proof file is; days used of the time box; your rulings, one line each.
+
+## D-673 — The Strong driver on Windows is MXC's process isolation, "x64 not proven"
+- Date: 2026-12-23
+- Status: autopilot ruling, under D-668 and D-672; the director reviews it before 3A.4 merges
+- On real Windows 11 (25H2, ARM64) the real Claude Code ran inside it and tried 50 attacks (`docs/evidence/phase-3a-0-runs-anywhere.md`). Not proven: x64, which only the operator's PC can show, and OpenCode, which starts there but leaves JUNO's plugin out (D-678).
+- 3A.4 is built on it in a pull request that is not merged.
+
+## D-674 — JUNO stays on Node 22 and starts MXC's own program
+- Date: 2026-12-23
+- Status: autopilot ruling (3A.0)
+- MXC's Node library asks for Node 24. Its programs do not: JUNO starts them with a request file, as the library does. Cost: JUNO writes the request, and pins the program's version. 8 to 13 MB for one system.
+
+## D-675 — The sandbox gets no network; JUNO's one address comes over the program's own input and output
+- Date: 2026-12-23
+- Status: autopilot ruling (3A.0)
+- On Windows, a rule that lets one port of this machine opens them all; on Linux a proxy rule needs more programs. With no network at all, a small bridge inside listens on 127.0.0.1 and hands each connection to JUNO over standard input and output. On macOS, where a confined program may not listen, MXC's rule for one address holds, and was tested the same way.
+
+## D-676 — A refused file is held open on Windows
+- Date: 2026-12-23
+- Status: autopilot ruling (3A.0)
+- The sandbox refuses a file by its path, so renaming a folder above it opens it. Windows renames no folder while a file in it is open: JUNO holds each refused file open for as long as the sandbox lives. macOS has no such rule; there JUNO needs a sandbox profile of its own (3A.4).
+
+## D-677 — MXC's required usage events are the director's to accept
+- Date: 2026-12-23
+- Status: open, for the director
+- Its Windows program sends Microsoft four events it marks as required; only a build from source leaves them out. The proof file says so before it starts. Recommendation: build it from source in 3A.7, on a free machine, and publish its hash.
+
+## D-678 — OpenCode on Windows is parked
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672 item 3)
+- Inside the sandbox OpenCode silently leaves JUNO's plugin out, whatever way it was given (seven tried); outside it loads it. JUNO refuses an engine whose governor is not there, so this fails closed. Next to try in 3A.5: JUNO's plugin built into the one file OpenCode loads first, or a sandbox rule that lets it list the names above its folder.

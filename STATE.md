@@ -1,10 +1,21 @@
 # STATE
 
-**Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Phase 2 stays open** (D-668). Increments 2.0 to 2.9 are merged (PRs #125 to #135), and 2.9 is accepted at 1bc6845. Phase 2 closes only on tool calls that succeed in the operator's own project, on each engine, in his journal; Setup's own real task does not close it. His first try FAILED at 9683aed on 2026-12-23; the next is when he has time.
-**Current work:** the director's Part 1 (D-668), one small pull request to main. **After its merge main is frozen** until the director reports on the operator's try; only a fix the director orders goes in (D-671).
-**The overnight run (D-672) is in force until the operator writes "awake":** its order of work is A (PR #136 into main, then main is frozen), B (3A.0), C (3A.1 to 3A.3, into `phase-3a`), D (3A.4, never merged), then its list of small pull requests. A STOP becomes an entry under "For the director" here.
-**Next:** Phase 3A (`docs/plans/phase-3a-runs-anywhere.md`), started before that try by the operator's decision, this once. It is built on the branch `phase-3a`, made from Part 1's merge; nothing of it goes to main. Start with 3A.0; stop after 3A.3.
+**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`; nothing of it goes to main. Time box 3 weeks from 2026-12-23. Layers: L0 mainly.
+**Phase 2 stays open** (D-668): it closes only on tool calls that succeed in the operator's own project, on each engine, in his journal. **Main is frozen** at 87be211 until the director reports on the operator's try (D-671).
+**The overnight run (D-672) is in force until the operator writes "awake":** its order of work is A (done: PR #136), B (3A.0), C (3A.1 to 3A.3), D (3A.4, a pull request that is not merged), then its list of small pull requests. A STOP becomes an entry under "For the director" here.
+**Branches, each on the one before:** `claude/phase-3a-0-proof` (3A.0), `claude/phase-3a-1-platform` (3A.1, PR #137), `claude/phase-3a-2-core` (3A.2).
+
+## For the director (Phase 3A)
+
+1. **MXC's usage events** (D-677): its Windows program sends Microsoft four events nobody can switch off. Recommendation: JUNO builds it from its source.
+2. **OpenCode inside the Windows sandbox** (D-678): it silently leaves JUNO's plugin out. It fails closed: JUNO will not use OpenCode there until this is solved. Claude Code works.
+3. **The proof file** for the operator's PC is `docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`. Read it before he runs it.
+
+## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
+
+**NOT PROVEN:** Windows 11 on x64; OpenCode inside the sandbox on Windows; JUNO's own kernel judging there (a stand-in rule answered). The whole list, and every attack with its result on each system, is in `docs/evidence/phase-3a-0-runs-anywhere.md`.
+
+**Done:** the real Claude Code works inside Windows' own sandbox on Windows 11 ARM64; it and the real OpenCode do on macOS and Ubuntu. An ordinary Next.js project builds inside on all three. No administrator is needed on Windows or macOS. macOS has two holes that 3A.4 must close.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
