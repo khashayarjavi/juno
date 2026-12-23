@@ -1,3 +1,4 @@
+import type { Duplex } from "node:stream";
 import type { GrantStore } from "../../enforcement/src/index.js";
 import { instant } from "../../contracts/src/index.js";
 import type { ExtensionControl } from "./extensions.js";
@@ -5,7 +6,7 @@ import type { ProjectView } from "./records.js";
 import { type ApprovedTool, DOOR_TOOL_PREFIX, type LoadedServer, type ServerTool, type ToolAnswer, type ToolConnection, isApproved } from "./tools.js";
 
 /** The tools' own way into an engine run: what its MCP client is started with, and its end. */
-export type OpenDoor = { readonly command: string; readonly args: readonly string[]; readonly close: () => void };
+export type OpenDoor = { readonly command: string; readonly args: readonly string[]; /** The same way in without a program (3A.5): for an engine held in a box. */ readonly connect?: () => Duplex; readonly close: () => void };
 /** What a door serves: the tools offered now, and one call the kernel has just allowed. */
 export type DoorTools = {
   readonly list: () => Promise<readonly (Pick<ServerTool, "name" | "description" | "input_schema"> & { readonly offered: string })[]>;

@@ -1,5 +1,11 @@
+import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
+import { request } from "node:http";
+import { dirname, join } from "node:path";
+import type { Duplex } from "node:stream";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import type { AgentLaunch, AgentLauncher } from "../../engine/src/index.js";
+import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../engine/src/index.js";
+import type { EngineBox } from "../../mediated/src/index.js";
 
 /**
  * OpenCode 2's server (`opencode serve`), as engine `open` uses it (Phase 0 Increment 0.5; D-499): only the part of its
@@ -8,6 +14,9 @@ import type { AgentLaunch, AgentLauncher } from "../../engine/src/index.js";
  * (`npm install -g @opencode/cli`), so JUNO starts it as a program and talks to it, and ships no copy (D-501). CI drives
  * the engine with the scripted fake OpenCode (D-002), which implements this same port.
  */
+
+/** JUNO's governor plugin, one file that needs no other. */
+const GOVERNOR_PLUGIN = fileURLToPath(new URL("../plugin/index.js", import.meta.url));
 
 /** Everything a server is started with. */
 export type OpenCodeLaunch = {
@@ -21,7 +30,12 @@ export type OpenCodeLaunch = {
   readonly password: string;
   /** How long to wait for the server to listen, in milliseconds. */
   readonly deadline: number;
+  /** The box it runs in, where the launcher holds it in one (3A.5); what the governor plugin is told there. */
+  readonly box?: { readonly made: EngineBox; readonly address: () => Duplex; readonly governor: Readonly<Record<string, unknown>> };
 };
+
+/** The variable JUNO's governor plugin reads its channel from in a box, where OpenCode gives it no options. */
+export const GOVERNOR_VARIABLE = "JUNO_GOVERNOR";
 
 /** One part of an assistant message the engine reads; every other kind is ignored. */
 export const OpenPart = z.union([
@@ -76,14 +90,31 @@ export interface OpenCodeServer {
   close(): Promise<void>;
   /** Resolves once nothing of the server, or of what it started, is alive (D-669). */
   readonly gone: Promise<void>;
+  /** Whether OpenCode's own settings in its box are as JUNO made them, so no other plugin is beside JUNO's; always, where there is no box. */
+  untouched(): boolean;
 }
 
 export interface OpenCodeHost {
+  /** Whether each server runs in a box of the system's own: then `OpenCodeLaunch.box` is given. */
+  readonly boxed: boolean;
   launch(options: OpenCodeLaunch): Promise<OpenCodeServer>;
 }
 
 export class OpenCodeError extends Error {
   override readonly name = "OpenCodeError";
+}
+
+const configIn = (home: string): string => join(home, ".config");
+/** Where OpenCode finds JUNO's plugin in a box: a file of its own settings folder (D-707). */
+const pluginIn = (home: string): string => join(configIn(home), "opencode", "plugins", "juno.js");
+
+/** What OpenCode is told in a box beside its settings: its folders, all of the box's own, and JUNO's address for everything outside. */
+function boxedVariables(home: string, governor: Readonly<Record<string, unknown>>): Record<string, string> {
+  return {
+    ...{ XDG_CONFIG_HOME: configIn(home), XDG_DATA_HOME: join(home, "data"), XDG_STATE_HOME: join(home, "state"), XDG_CACHE_HOME: join(home, "cache") },
+    ...{ HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "127.0.0.1,localhost,::1" },
+    [GOVERNOR_VARIABLE]: JSON.stringify(governor),
+  };
 }
 
 /**
@@ -96,6 +127,7 @@ export class OpenCodeError extends Error {
  * the gateway's tokens, each made fresh for this server and useless once it stops.
  */
 export function openCodeAgentLaunch(options: OpenCodeLaunch): AgentLaunch {
+  const { box } = options;
   return {
     program: options.program,
     args: ["serve", "--hostname", "127.0.0.1", "--port", "0"],
@@ -108,9 +140,25 @@ export function openCodeAgentLaunch(options: OpenCodeLaunch): AgentLaunch {
       // The models are the operator's providers' own: OpenCode fetches no catalogue over the network at start.
       OPENCODE_DISABLE_MODELS_FETCH: "1",
       OPENCODE_SERVER_PASSWORD: options.password,
+      ...(box === undefined ? {} : boxedVariables(box.made.home, box.governor)),
     },
     home: "private",
+    ...(box === undefined ? {} : { confines: box.made.confines({ read: [], keep: [pluginIn(box.made.home)], address: box.address }) }),
   };
+}
+
+/** One request to the server, over a connection to the port it listens on as it sees it: its box may have a loopback of its own. */
+function ask(child: AgentProcess, port: number, method: string, path: string, headers: Readonly<Record<string, string>>, body: string): Promise<{ readonly status: number; readonly text: string }> {
+  return new Promise((resolve, reject) => {
+    const sent = request({ method, path, headers: { ...headers, host: `127.0.0.1:${String(port)}`, connection: "close", "content-length": String(Buffer.byteLength(body)) }, createConnection: () => child.reach(port) }, (answer) => {
+      const chunks: Buffer[] = [];
+      answer.on("data", (chunk: Buffer) => chunks.push(chunk));
+      answer.on("error", reject);
+      answer.on("end", () => resolve({ status: answer.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));
+    });
+    sent.on("error", reject);
+    sent.end(body);
+  });
 }
 
 /**
@@ -120,9 +168,15 @@ export function openCodeAgentLaunch(options: OpenCodeLaunch): AgentLaunch {
  */
 export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
   return {
+    boxed: launcher.boxed,
     launch: async (options) => {
+      const { box } = options;
+      if (box !== undefined) {
+        mkdirSync(dirname(pluginIn(box.made.home)), { recursive: true });
+        copyFileSync(GOVERNOR_PLUGIN, pluginIn(box.made.home));
+      }
       const child = launcher.launch(openCodeAgentLaunch(options));
-      const address = await new Promise<string>((resolve, reject) => {
+      const port = await new Promise<number>((resolve, reject) => {
         let seen = "";
         const timer = setTimeout(() => reject(new OpenCodeError(`OpenCode's server did not start within ${String(options.deadline)} ms`)), options.deadline);
         child.started.catch((error: unknown) => {
@@ -131,10 +185,10 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
         });
         child.stdout.on("data", (chunk: Buffer) => {
           seen += chunk.toString("utf8");
-          const found = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(seen);
+          const found = /listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(seen);
           if (found?.[1] !== undefined) {
             clearTimeout(timer);
-            resolve(found[1]);
+            resolve(Number(found[1]));
           }
         });
         child.once("exit", (code) => {
@@ -151,9 +205,8 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
       await child.started;
       const authorization = `Basic ${Buffer.from(`opencode:${options.password}`).toString("base64")}`;
       const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
-        const response = await fetch(`${address}${path}`, { method, headers: { authorization, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-        const text = await response.text();
-        if (!response.ok) throw new OpenCodeError(`OpenCode answered ${String(response.status)} to ${method} ${path}: ${text.slice(0, 500)}`);
+        const { status, text } = await ask(child, port, method, path, { authorization, "content-type": "application/json" }, body === undefined ? "" : JSON.stringify(body));
+        if (status < 200 || status > 299) throw new OpenCodeError(`OpenCode answered ${String(status)} to ${method} ${path}: ${text.slice(0, 500)}`);
         return text.length === 0 ? null : (JSON.parse(text) as unknown);
       };
       const located = (directory: string): string => new URLSearchParams({ "location[directory]": directory }).toString();
@@ -202,6 +255,8 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
           return Promise.resolve();
         },
         gone: child.gone,
+        // What OpenCode finds in its settings folder it loads, JUNO's plugin and any other.
+        untouched: () => box === undefined || readdirSync(configIn(box.made.home), { recursive: true }).map(String).sort().join("\n") === ["opencode", join("opencode", "plugins"), join("opencode", "plugins", "juno.js")].join("\n"),
       };
     },
   };

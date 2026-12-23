@@ -988,7 +988,7 @@ export class SessionManager {
       const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
       this.#plugins?.open(run, { project: project.id, given: this.#workOf(id), write: (note) => this.#write(id, note) });
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
-      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
+      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {

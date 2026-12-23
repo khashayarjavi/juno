@@ -2,13 +2,12 @@ import { platform } from "../../platform/src/index.js";
 import { statSync } from "node:fs";
 import process from "node:process";
 import type { EffectiveParameters, LayerInput, Parameter } from "../../config/src/index.js";
-import { ContentScanner, loadSecretPatterns } from "../../enforcement/src/index.js";
+import { ContentScanner, holdsSecret, loadSecretPatterns } from "../../enforcement/src/index.js";
 import type { HookServeIo } from "../../mediated/src/index.js";
 import type { ExtensionControl, ServiceJournal } from "../../service/src/index.js";
 import { type AgentLauncher, agentAccountLauncher } from "../../engine/src/index.js";
 import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { holdsSecret } from "./project-import.js";
 
 /**
  * The extensions package, hosted (Phase 2 Increment 2.1): an optional package (architecture §5.3), so it is loaded here

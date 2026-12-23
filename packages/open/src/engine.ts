@@ -1,14 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
-import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, NeedsNewRun, turnFailure } from "../../engine/src/index.js";
-import { ASKER_GONE, type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
-import { ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
+import { Door, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, NeedsNewRun, turnFailure } from "../../engine/src/index.js";
+import { ASKER_GONE, type EngineBoxes, type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
+import { RELAY } from "../../platform/src/index.js";
+import { ProviderGateway, gatewayAnswers, gatewayProviders, gatewayRoutes } from "./gateway.js";
 import { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
-import type { OpenCodeHost, OpenCodeServer, OpenMessage } from "./opencode.js";
+import { GOVERNOR_VARIABLE, type OpenCodeHost, type OpenCodeLaunch, type OpenCodeServer, type OpenMessage } from "./opencode.js";
 import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE, withSampling } from "./parameters.js";
 import { OpenProvider } from "./providers-file.js";
 import { fromKernel, toKernel } from "./translate.js";
@@ -55,7 +57,7 @@ export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, a
  * token (with it a command could forge results). The provider keys the configuration names are hidden too
  * (`#hidden`). The governor plugin removes each from every shell command's environment before it starts.
  */
-export const OPEN_HIDDEN_VARIABLES: readonly string[] = Object.freeze(["OPENCODE_SERVER_PASSWORD", "OPENCODE_PASSWORD", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG"]);
+export const OPEN_HIDDEN_VARIABLES: readonly string[] = Object.freeze(["OPENCODE_SERVER_PASSWORD", "OPENCODE_PASSWORD", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", GOVERNOR_VARIABLE]);
 
 /**
  * D-504: a shell result OpenCode answers while the command still runs (it was moved to the background, or asked to
@@ -105,6 +107,8 @@ export type OpenEngineOptions = {
    * channel's socket and nothing else of the service's.
    */
   readonly exchangeFolder: string;
+  /** How the box of a server is made, where the host holds each server in one (level Strong; 3A.5). */
+  readonly boxes?: EngineBoxes;
   /**
    * Where the operator's provider keys are read (default: this process's environment): each `{env:NAME}` a provider's
    * settings name, or a function that gives a key now. None of it reaches OpenCode: the engine's gateway reads each key
@@ -186,7 +190,25 @@ export class OpenEngine implements Engine {
   }
 }
 
+/** The host of an address a call reads, or null. */
+const hostOf = (address: unknown): string | null => (typeof address === "string" ? (URL.parse(address)?.hostname ?? null) : null);
+
 const deny = (reason: string): PluginAnswer => ({ decision: "deny", reason });
+
+/** The name of JUNO's tool server at JUNO's address of a box. */
+const TOOLS_SERVICE = "juno-tools";
+
+/** How one OpenCode server reaches JUNO: its governor channel, the providers' gateway and the tool server. */
+type Way = {
+  readonly channel: GovernorChannel;
+  readonly door: Door | null;
+  readonly providers: Providers;
+  /** The governor plugin as OpenCode's settings name it; null: OpenCode finds it in its box. */
+  readonly plugin: Readonly<Record<string, unknown>> | null;
+  readonly tools: (tools: NonNullable<EngineSessionSpec["tools"]>) => readonly string[];
+  readonly box?: NonNullable<OpenCodeLaunch["box"]>;
+  readonly close: () => Promise<void>;
+};
 
 class OpenSession implements EngineSession {
   readonly id: string;
@@ -199,7 +221,9 @@ class OpenSession implements EngineSession {
   readonly #listeners = new Set<() => void>();
   #state: EngineState = "ready";
   #admitted = false;
-  #server: { readonly opencode: OpenCodeServer; readonly channel: GovernorChannel; readonly gateway: ProviderGateway; readonly knows: (model: { readonly providerID: string; readonly id: string }) => boolean } | null = null;
+  #server: { readonly opencode: OpenCodeServer; readonly channel: GovernorChannel; readonly close: () => Promise<void>; readonly knows: (model: { readonly providerID: string; readonly id: string }) => boolean } | null = null;
+  /** JUNO's one address of the server's box, which opens a host while a call the kernel allowed needs it. */
+  #door: Door | null = null;
   /** OpenCode's session, once created; a later input or a resume goes on with it. */
   #conversation: string | null = null;
   #stopping = false;
@@ -217,6 +241,8 @@ class OpenSession implements EngineSession {
   #queue: Promise<unknown> = Promise.resolve();
   /** The allowed calls whose result has not been recorded yet, by OpenCode's call id. */
   readonly #outstanding = new Map<string, () => void>();
+  /** The hosts opened for a call that runs, each to be closed with its result. */
+  readonly #hosts = new Map<string, () => void>();
   /** Results are recorded one at a time, in arrival order. */
   #results: Promise<unknown> = Promise.resolve();
   /** The assistant messages already reported, and each turn's usage. */
@@ -353,35 +379,89 @@ class OpenSession implements EngineSession {
     const deadline = parameters.read(OPEN_START_DEADLINE);
     // The providers as they are now; a server keeps those it was started with (`knows`), its gateway asks for each key anew.
     const providers = this.#options.providers();
-    const routes = gatewayRoutes(providers, this.#options.key);
-    const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
-    let channel: GovernorChannel | null = null;
+    const way = this.#options.host.boxed ? await this.#boxedWay(providers) : await this.#openWay(providers);
+    const { channel } = way;
     let opencode: OpenCodeServer | null = null;
     try {
-      channel = await GovernorChannel.open(this.#options.exchangeFolder);
       channel.handle({ judge: (call, asker) => this.#serial(() => this.#answer(call, asker)), result: (result) => this.#recordResult(result) });
       const config = {
         ...OPEN_FIXED_CONFIG,
         model: `${this.#model.providerID}/${this.#model.id}`,
-        providers: withSampling(gatewayProviders(providers, routes, gateway.address), parameters),
-        plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden(providers) } }],
+        providers: withSampling(way.providers, parameters),
+        ...(way.plugin === null ? {} : { plugins: [way.plugin] }),
         agents: { build: { steps: parameters.read(OPEN_MAX_TURNS) } },
         // Contract 1.4: JUNO's own tool server alone; each of its tools is one the model calls (`codemode` off), so the
         // governor plugin sees every call by its name.
-        ...(this.#tools === undefined ? {} : { mcp: { servers: { [this.#tools.name]: { type: "local", command: [this.#tools.command, ...this.#tools.args], codemode: false } } } }),
+        ...(this.#tools === undefined ? {} : { mcp: { servers: { [this.#tools.name]: { type: "local", command: way.tools(this.#tools), codemode: false } } } }),
       };
-      opencode = await this.#options.host.launch({ program: this.#options.program, cwd: this.#settings.cwd, config, password: randomBytes(24).toString("hex"), deadline });
+      opencode = await this.#options.host.launch({ program: this.#options.program, cwd: this.#settings.cwd, config, password: randomBytes(24).toString("hex"), deadline, ...(way.box === undefined ? {} : { box: way.box }) });
       this.#gone = Promise.all([this.#gone, opencode.gone]);
+      // The box's folder goes once nothing of the box is alive.
+      void opencode.gone.then(() => way.box?.made.remove());
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new EngineError(`JUNO's governor plugin did not report ready within ${String(deadline)} ms, so OpenCode is not used`)), deadline)));
       await Promise.race([channel.ready(), late]).finally(() => clearTimeout(timer));
+      if (!opencode.untouched()) throw new EngineError("OpenCode's settings in its sandbox are not as JUNO made them, so it is not used");
     } catch (error: unknown) {
       await opencode?.close().catch(() => undefined);
-      await channel?.close().catch(() => undefined);
-      await gateway.close().catch(() => undefined);
+      await way.close();
       throw error;
     }
-    this.#server = { opencode, channel, gateway, knows: (model) => Object.hasOwn(providers, model.providerID) && Object.hasOwn(providers[model.providerID]?.models ?? {}, model.id) };
+    this.#door = way.door;
+    this.#server = { opencode, channel, close: way.close, knows: (model) => Object.hasOwn(providers, model.providerID) && Object.hasOwn(providers[model.providerID]?.models ?? {}, model.id) };
+  }
+
+  /** How OpenCode reaches JUNO as another account of this machine: a socket, and a port of the gateway's (D-511). */
+  async #openWay(providers: Providers): Promise<Way> {
+    const routes = gatewayRoutes(providers, this.#options.key);
+    const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
+    const channel = await GovernorChannel.open(this.#options.exchangeFolder).catch(async (error: unknown) => {
+      await gateway.close().catch(() => undefined);
+      throw error;
+    });
+    return {
+      channel,
+      door: null,
+      providers: gatewayProviders(providers, routes, gateway.address),
+      plugin: { package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden(providers) } },
+      tools: ({ command, args }) => [command, ...args],
+      close: async () => {
+        await channel.close().catch(() => undefined);
+        await gateway.close().catch(() => undefined);
+      },
+    };
+  }
+
+  /** How OpenCode reaches JUNO from the system's own box (level Strong; 3A.5): one address, which is all it reaches. */
+  async #boxedWay(providers: Providers): Promise<Way> {
+    const { boxes } = this.#options;
+    if (boxes === undefined) throw new EngineError("engine open is told to hold OpenCode in a sandbox and not how one is made");
+    const routes = gatewayRoutes(providers, this.#options.key, true);
+    const channel = GovernorChannel.behind();
+    const gateway = gatewayAnswers(new Map([...routes].map(([id, routed]) => [id, routed.route])));
+    const connect = this.#tools?.connect;
+    const door = new Door({
+      // No provider's id starts with `-`, so the channel's requests are never a provider's.
+      answer: (request, response) => {
+        if (request.url?.startsWith("/-/") !== true) return gateway(request, response);
+        request.url = request.url.slice(2);
+        channel.serve(request, response);
+      },
+      ...(connect === undefined ? {} : { services: { [TOOLS_SERVICE]: connect } }),
+    });
+    const made = await boxes(this.#settings.cwd);
+    return {
+      channel,
+      door,
+      providers: gatewayProviders(providers, routes, "JUNO_ADDRESS"),
+      plugin: null,
+      tools: () => [process.execPath, RELAY, "JUNO_ADDRESS", TOOLS_SERVICE],
+      box: { made, address: door.open, governor: { address: "JUNO_ADDRESS", token: channel.token, strip: this.#hidden(providers) } },
+      close: () => {
+        door.close();
+        return Promise.resolve();
+      },
+    };
   }
 
   /** The variables the operator's providers name (`{env:NAME}`): their keys. */
@@ -457,6 +537,8 @@ class OpenSession implements EngineSession {
   readonly #allowedId = new WeakMap<object, string>();
 
   #releaseOutstanding(): void {
+    for (const close of this.#hosts.values()) close();
+    this.#hosts.clear();
     for (const release of this.#outstanding.values()) release();
     this.#outstanding.clear();
   }
@@ -475,6 +557,8 @@ class OpenSession implements EngineSession {
         await this.#endShell(result);
         await this.#result(result);
       } finally {
+        this.#hosts.get(result.id)?.();
+        this.#hosts.delete(result.id);
         this.#outstanding.get(result.id)?.();
         this.#outstanding.delete(result.id);
       }
@@ -531,6 +615,15 @@ class OpenSession implements EngineSession {
     // `none`: the kernel proceeded with the call as translated; `allow`: as the kernel rebuilt it (a Bash command, D-152).
     const input = fromKernel(call.tool, decision.decision === "allow" ? decision.updatedInput : translated.tool_input, this.#tools?.name);
     if (input === null) return deny("JUNO could not hand this call back to OpenCode as it judged it, so it is blocked");
+    if (this.#server?.opencode.untouched() === false) {
+      // Something it ran put another plugin beside JUNO's: nothing of this server is trusted any more.
+      this.#halted = "a command changed OpenCode's own settings in its sandbox, so JUNO stopped it";
+      this.#options.kernel.withdraw(asked);
+      await this.#server.opencode.close().catch(() => undefined);
+      return deny(this.#halted);
+    }
+    const host = translated.tool_name === "WebFetch" ? hostOf(translated.tool_input["url"]) : null;
+    if (host !== null && this.#door !== null) this.#hosts.set(call.id, this.#door.allow(host));
     const answer: PluginAnswer = { decision: "allow", input };
     this.#allowedId.set(answer, call.id);
     return answer;
@@ -610,8 +703,7 @@ class OpenSession implements EngineSession {
     this.#over();
     if (server !== null) {
       await server.opencode.close().catch(() => undefined);
-      await server.channel.close().catch(() => undefined);
-      await server.gateway.close().catch(() => undefined);
+      await server.close();
     }
     return this.#finish(state, reason);
   }

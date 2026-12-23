@@ -1,0 +1,102 @@
+import { type RequestListener, type Server, type ServerResponse, createServer } from "node:http";
+import { connect } from "node:net";
+import { type Duplex, duplexPair } from "node:stream";
+
+/**
+ * JUNO's one address, as a program in a box reaches it (`JUNO_ADDRESS`; spec/architecture.md §5.6; Phase 3A Increment
+ * 3A.5). It listens nowhere: each connection comes over the box's own input and output (`Confines.address`). Behind it is
+ * what the engine puts there: the answers to plain requests, the services it names, and, as an ordinary web proxy, the
+ * hosts it opens. Nothing else of any network is reached from the box.
+ */
+export type DoorOptions = {
+  /** Answers a request to the address itself. */
+  readonly answer?: RequestListener;
+  /** JUNO's end of a connection to a service, by the name the box asks for (relay.mjs). */
+  readonly services?: Readonly<Record<string, () => Duplex>>;
+  /** The hosts a program of the box may always reach, over TLS alone: a name, or `*.` and a name for all below it. */
+  readonly hosts?: readonly string[];
+};
+
+const TLS = "443";
+
+const refuse = (response: ServerResponse, status: number, reason: string): void => {
+  response.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+  response.end(`${reason}\n`);
+};
+
+export class Door {
+  readonly #server: Server;
+  readonly #options: DoorOptions;
+  readonly #sockets = new Set<Duplex>();
+  /** The hosts opened for a while, each as often as it was opened. */
+  readonly #opened = new Map<string, number>();
+
+  constructor(options: DoorOptions) {
+    this.#options = options;
+    this.#server = createServer((request, response) => {
+      // A whole address is a proxy's plain request: only TLS is carried, so nobody on the way reads or changes it.
+      if (options.answer === undefined || request.url?.startsWith("/") !== true) return refuse(response, 403, "JUNO opens no such address to an AI's program");
+      options.answer(request, response);
+    });
+    this.#server.on("connect", (request, socket: Duplex, head: Buffer) => this.#carry(request.url ?? "", socket, head));
+    this.#server.on("clientError", (_error, socket) => socket.destroy());
+  }
+
+  /** The box's connection to this address (`Confines.address`). */
+  readonly open = (): Duplex => {
+    const [box, juno] = duplexPair();
+    this.#keep(juno);
+    this.#server.emit("connection", juno);
+    return box;
+  };
+
+  /** Opens `host` until the answer is called: for as long as one call the kernel allowed runs. */
+  allow(host: string): () => void {
+    const name = host.toLowerCase();
+    this.#opened.set(name, (this.#opened.get(name) ?? 0) + 1);
+    let open = true;
+    return () => {
+      if (!open) return;
+      open = false;
+      const left = (this.#opened.get(name) ?? 1) - 1;
+      if (left === 0) this.#opened.delete(name);
+      else this.#opened.set(name, left);
+    };
+  }
+
+  close(): void {
+    for (const socket of this.#sockets) socket.destroy();
+  }
+
+  /** THE judgement of which host the box reaches (D-413). */
+  #reaches(host: string): boolean {
+    const name = host.toLowerCase();
+    return this.#opened.has(name) || (this.#options.hosts ?? []).some((each) => (each.startsWith("*.") ? name.endsWith(each.slice(1)) : name === each));
+  }
+
+  #keep(socket: Duplex): void {
+    this.#sockets.add(socket);
+    socket.on("error", () => undefined);
+    socket.on("close", () => this.#sockets.delete(socket));
+  }
+
+  #carry(target: string, socket: Duplex, head: Buffer): void {
+    const [, host = "", port = ""] = /^([^:/@\s]+):(\d{1,5})$/.exec(target) ?? [];
+    const service = Object.hasOwn(this.#options.services ?? {}, host) ? this.#options.services?.[host] : undefined;
+    if (service === undefined && (port !== TLS || !this.#reaches(host))) {
+      socket.end("HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\nconnection: close\r\n\r\nJUNO opens no such address to an AI's program\n");
+      return;
+    }
+    const other = service?.() ?? connect({ host, port: Number(port) });
+    this.#keep(other);
+    const join = (): void => {
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length > 0) other.write(head);
+      socket.pipe(other).pipe(socket);
+    };
+    if (service === undefined) other.once("connect", join);
+    else join();
+    other.on("close", () => socket.destroy());
+    socket.on("close", () => other.destroy());
+  }
+}

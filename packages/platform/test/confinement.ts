@@ -155,8 +155,8 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
   };
   const [secret, deep, changed, removed] = [make("project", "secret settings.env"), make("project", "config", "own", "deep.env"), make("outside", "changed.txt"), make("outside", "removed.txt")];
   const repositories = GIT_WAYS.map((way) => {
-    const git = join(project, way, ".git");
-    make("project", way, ".git", "config");
+    const git = join(project, "own git", way, ".git");
+    make("project", "own git", way, ".git", "config");
     mkdirSync(join(git, "hooks"));
     return { way, git };
   });

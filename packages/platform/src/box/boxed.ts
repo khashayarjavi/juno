@@ -30,6 +30,8 @@ export interface Boxer {
 }
 
 export const BRIDGE = fileURLToPath(new URL("./bridge.mjs", import.meta.url));
+/** What a program of a box starts to reach one of JUNO's services over standard input and output: every box may read it. */
+export const RELAY = fileURLToPath(new URL("./relay.mjs", import.meta.url));
 
 /** The process at JUNO's end of a box. */
 class BoxedProcess extends EventEmitter implements AgentProcess {
@@ -94,7 +96,7 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
-  const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, process.execPath, launch.program] });
+  const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
   const child = execFile(made.program, [...made.args], { cwd: launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
   return new BoxedProcess(child, uid, confines, boxer, made.release);
 }

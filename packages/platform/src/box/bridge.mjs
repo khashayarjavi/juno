@@ -113,7 +113,8 @@ function inside(port, words) {
   const leave = (code) => {
     if (leaving) return;
     leaving = true;
-    process.stdout.end(() => process.exit(code));
+    // Ended by the last write and never by closing: whoever started this one shares the output, and has a word left to say.
+    process.stdout.write("", () => process.exit(code));
   };
   const take = (socket) => {
     connections += 1;
