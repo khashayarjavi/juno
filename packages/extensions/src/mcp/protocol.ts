@@ -40,8 +40,8 @@ export type CallAnswer = { readonly content: readonly unknown[]; readonly isErro
 const plainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** What a server said about why, on one short line: its words are untrusted, so they are cut and never read as JUNO's. */
-export function said(text: unknown): string {
-  return JSON.stringify(String(text).replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 300));
+export function said(text: string): string {
+  return JSON.stringify(text.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 300));
 }
 
 export class McpClient {

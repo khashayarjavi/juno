@@ -605,6 +605,12 @@ export class SessionManager {
     return this.#tools === null ? "this service has no tool servers" : this.#tools.refusal(run, tool);
   }
 
+  /** Stops, in every run, what the operator just turned off: its program ends now, not at the run's end (D-696). */
+  stopOff(): void {
+    this.#tools?.stopOff();
+    this.#plugins?.stopOff();
+  }
+
   /** Stops every tool server; the service's own stop. */
   closeTools(): void {
     this.#tools?.closeAll();
