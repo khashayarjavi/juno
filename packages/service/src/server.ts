@@ -67,6 +67,11 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.12 (Phase 2 Increment 2.8), additive: a package's view says whether the version before was ever on
  * (`before_was_on`); `extensions.back` to one that never was leaves the package off.
  *
+ * Version 1.13 (Phase 2 Increment 2.9), additive: a failed turn's outcome says whether the session goes on (`goes_on`); a
+ * provider's and `models.list`'s models say which are known to need payment (`paid`); `sessions.next` says what a new
+ * session would start on; a tool call's view has its `target` (its file or command), and a call blocked by any guard
+ * shows as a denied `decision`; a package's view has `asks_grouped`.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
@@ -94,6 +99,7 @@ const OPERATIONS = {
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(GRANT_SIGNATURE_MAX) }),
   "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional() }),
+  "sessions.next": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional() }),
   "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id }),
@@ -330,6 +336,12 @@ export class ServiceApiServer {
     /** The project a request names (one the service has), or null for every project. */
     const project = (): string | null => (args["project"] === undefined ? null : manager.project(text("project")).id);
     const grants = (): string[] => (args["grants"] as string[] | undefined) ?? [];
+    const start = () => ({
+      ...(args["engine"] === undefined ? {} : { engine: text("engine") }),
+      ...(args["model"] === undefined ? {} : { model: text("model") }),
+      ...(args["profile"] === undefined ? {} : { profile: text("profile") }),
+      ...(args["agent"] === undefined ? {} : { agent: text("agent") }),
+    });
     switch (op) {
       case "projects.add":
         return manager.addProject(text("name"), text("path"));
@@ -357,12 +369,11 @@ export class ServiceApiServer {
       case "sessions.create":
         return manager.create({
           project: text("project"),
-          ...(args["engine"] === undefined ? {} : { engine: text("engine") }),
-          ...(args["model"] === undefined ? {} : { model: text("model") }),
-          ...(args["profile"] === undefined ? {} : { profile: text("profile") }),
-          ...(args["agent"] === undefined ? {} : { agent: text("agent") }),
+          ...start(),
           ...(args["attended"] === undefined ? {} : { attended: args["attended"] as boolean }),
         });
+      case "sessions.next":
+        return manager.next({ project: text("project"), ...start() });
       case "sessions.switch":
         return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }) });
       case "sessions.list":

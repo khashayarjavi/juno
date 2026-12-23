@@ -146,7 +146,7 @@ export function readManifest(text: string): Manifest {
  * and what an upgrade is compared by. A system asks for what each of its parts does, under the part's title.
  */
 /** A part as its asks name it: two parts may have one title, never one name. */
-function asked({ name, title }: Manifest): string {
+function asked({ name, title }: Pick<Manifest, "name" | "title">): string {
   return title === undefined || title === name ? name : `${title} (${name})`;
 }
 
@@ -154,6 +154,27 @@ export function asksOf(manifest: Manifest, definition: Definition | null = null,
   const points = manifest.extension_points.map(({ point, hook }) => EXTENSION_POINTS[point]?.[hook as HookKind] ?? `${hook} at ${point}`);
   const wants = manifest.capabilities.map(({ name, why }) => (why === "" ? `use ${name}` : `use ${name} (${why})`));
   return [...new Set([...points, ...(definition === null ? [] : definitionAsks(definition)), ...wants, ...parts.flatMap((part) => asksOf(part.manifest, part.definition).map((ask) => `${asked(part.manifest)}: ${ask}`))])];
+}
+
+/** How the asks begin that reach furthest: what runs, what leaves the machine, what is given a key. They are said first. */
+const FURTHEST = ["run ", "use the tool server at ", "be given a key", "use every tool", "look at a tool call"];
+
+/**
+ * A package's asks as few lines (D-666): what several of its parts ask for is one line that counts them, and what reaches
+ * furthest comes first. `asks` (`asksOf`) stays the whole list, which turning it on records.
+ */
+export function groupedAsks(asks: readonly string[], parts: readonly { readonly name: string; readonly title: string }[]): string[] {
+  const starts = parts.map((part) => `${asked(part)}: `);
+  const groups = new Map<string, number>();
+  for (const ask of asks) {
+    const plain = ask.slice(starts.find((start) => ask.startsWith(start))?.length ?? 0);
+    groups.set(plain, (groups.get(plain) ?? 0) + 1);
+  }
+  const rank = (ask: string): number => {
+    const at = FURTHEST.findIndex((start) => ask.startsWith(start));
+    return at === -1 ? FURTHEST.length : at;
+  };
+  return [...groups].sort(([a], [b]) => rank(a) - rank(b)).map(([ask, count]) => (count === 1 ? ask : `${ask} (${String(count)} times: once for each part that does)`));
 }
 
 /** What JUNO does not do with a kind yet; an increment that brings a kind takes its line out. */

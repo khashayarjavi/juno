@@ -130,6 +130,22 @@ describe("Increment 0.5 item 1: what the engine starts OpenCode with", () => {
     expect(launcher.processes[0]?.signals).toEqual(["SIGTERM"]);
   });
 
+  // proves Increment 2.9 item 7 (D-664): a call OpenCode refuses before JUNO is asked is reported, with its reason
+  it("reports a call OpenCode refused by itself", async () => {
+    const world = await OpenWorld.open({ granted: true, turns: [] }, { host: (_turns, run) => new FakeOpenCode([
+      { calls: [{ id: "c1", tool: "nope", input: { file: "a" }, refused: "there is no tool nope" }], tokens: { input: 1, output: 1, cache: { read: 0, write: 0 } } },
+      { calls: [], tokens: { input: 1, output: 1, cache: { read: 0, write: 0 } } },
+    ], run) });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
+      const events = world.session.events();
+      expect(events).toContainEqual(expect.objectContaining({ type: "tool_call", call: "c1", tool: "nope" }));
+      expect(events.filter((event) => event.type === "tool_blocked")).toEqual([{ type: "tool_blocked", call: "c1", tool: "nope", reason: "there is no tool nope" }]);
+    } finally {
+      world.close();
+    }
+  });
+
   // proves the contract: a session stopped before any input never starts OpenCode
   it("stops a session before any input without starting OpenCode", async () => {
     const world = await OpenWorld.open({ granted: true, turns: [{ calls: [], usage }] });

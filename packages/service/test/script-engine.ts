@@ -84,6 +84,13 @@ class ScriptSession implements EngineSession {
       this.#emit({ type: "text", text: "The command was denied." });
       return Promise.resolve(this.#done("ended", null));
     }
+    // `blocked`: another guard on the machine blocks a call before the kernel is asked (contract 1.5, D-664).
+    if (input === "blocked") {
+      this.#emit({ type: "tool_call", call: "g1", tool: "Bash", input: { tool: "Bash", fields: { command: "make test" } } });
+      this.#emit({ type: "tool_blocked", call: "g1", tool: "Bash", reason: "a company rule blocks it" });
+      this.#emit({ type: "text", text: "It was blocked." });
+      return Promise.resolve(this.#done("ended", null));
+    }
     return this.#loop();
   }
 
@@ -302,9 +309,9 @@ export async function scriptRegistry(...engines: readonly ScriptEngine[]): Promi
 
 /**
  * The model catalogue a test's service routes with (Phase 1 Increment 1.6; D-540): the scripted engine's one model,
- * listed with the ceiling `ceiling`, so a session on a project whose grant admits data up to that level may run on it.
+ * listed with the ceiling `ceiling`, so a session on a project whose grant admits data up to that level may run on it; and `more` of its models.
  */
-export function scriptModels(ceiling: Sensitivity = "confidential"): () => ModelCatalogue {
-  const catalogue = readModelCatalogue([{ source: "the test's model catalogue", text: JSON.stringify({ schema: 1, models: { "script/script-model": { says: "The scripted model.", ceiling } } }) }]);
+export function scriptModels(ceiling: Sensitivity = "confidential", more: readonly string[] = []): () => ModelCatalogue {
+  const catalogue = readModelCatalogue([{ source: "the test's model catalogue", text: JSON.stringify({ schema: 1, models: Object.fromEntries(["script-model", ...more].map((model) => [`script/${model}`, { says: "The scripted model.", ceiling }])) }) }]);
   return () => catalogue;
 }

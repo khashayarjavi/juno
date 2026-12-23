@@ -1,5 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
-Session s1 started: engine script, model script-model, profile -.
+Session s1 started: engine script, model script-model, profile none.
 The engine started a run (created).
 > one
   Plugin broken failed: its program ended (exit 1)
@@ -26,8 +26,6 @@ done
 [ended]
 Installed packages:
   1. Style (style) 1.0.0 (plugin): off
-  It wants to: add to the model's standing instructions
-     JUNO asks it as number 1 of 2 plugins (the parameter extensions.plugin_order).
 Type a number, or press Enter to go back.
 Style (style) 1.0.0 (plugin): off
   Keeps notes in order.
@@ -41,8 +39,6 @@ Style (style) 1.0.0 (plugin): off
 Type a number, or press Enter to go back.
 Installed packages:
   1. Style (style) 1.0.0 (plugin): off
-  It wants to: add to the model's standing instructions
-     JUNO asks it as number 1 of 2 plugins (the parameter extensions.plugin_order).
 Type a number, or press Enter to go back.
 Type a number from 1 to 1, or press Enter to go back.
 The session goes on in the service; `juno` comes back to it.

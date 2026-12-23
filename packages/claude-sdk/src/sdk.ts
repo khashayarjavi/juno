@@ -83,6 +83,8 @@ export type SdkMessage =
   | { readonly type: "assistant"; readonly session_id: string; readonly parent_tool_use_id: string | null; /** `SDKAssistantMessageError`: the message is not the model's, but says why its turn failed. */ readonly error?: string; readonly message: { readonly id: string; readonly content: readonly SdkContentBlock[]; readonly usage: SdkUsage } }
   /** `SDKPartialAssistantMessage`: one event of the model's stream; `message_delta` holds the turn's final counts. */
   | { readonly type: "stream_event"; readonly session_id: string; readonly parent_tool_use_id: string | null; readonly event: { readonly type: string; readonly usage?: { readonly [field in keyof SdkUsage]?: number | null } } }
+  /** `SDKUserMessage`: the results of the model's calls, as the model gets them. */
+  | { readonly type: "user"; readonly session_id: string; readonly parent_tool_use_id: string | null; readonly message: { readonly content: string | readonly { readonly type: string; readonly tool_use_id?: string; readonly is_error?: boolean; readonly content?: unknown }[] } }
   | { readonly type: "result"; readonly subtype: string; readonly session_id: string; readonly is_error: boolean; readonly total_cost_usd?: number; readonly result?: string; readonly api_error_status?: number | null }
   | { readonly type: string };
 

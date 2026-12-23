@@ -8,14 +8,14 @@ Agents:
   Editor (editor): cannot start here now: the agent editor works with skills that are not on in this project (tidy-notes); turn them on first
 Type a number, or press Enter to go back.
 Type a number from 1 to 2, or press Enter to go back.
-Session s1 started: engine script, model script-model, profile -.
+Session s1 started: engine script, model script-model, profile none.
   It works as the agent Notes reader (reader) 1.0.0.
 The engine started a run (created).
 > hello
 (10 in, 5 out, 0 cached)
 done
 [ended]
-Session s2 started: engine script, model script-model, profile -.
+Session s2 started: engine script, model script-model, profile none.
   It works as the agent Notes reader (reader) 1.0.0.
 The engine started a run (created).
 Agents:
@@ -27,7 +27,7 @@ Agents:
   Editor (editor): cannot start here now: the agent editor works with skills that are not on in this project (tidy-notes); turn them on first
   3. No agent: work with the model alone
 Type a number, or press Enter to go back.
-Session s3 started: engine script, model script-model, profile -.
+Session s3 started: engine script, model script-model, profile none.
 The engine started a run (created).
 Agents:
   1. Notes reader (reader): Reads your notes

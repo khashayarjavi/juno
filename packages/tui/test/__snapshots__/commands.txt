@@ -1,7 +1,7 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /help  show the commands
-  /model  list the AI models; /model <number> works on that one from now on
-  /profile  list profiles; /profile <number> starts a session with one
+  /model  list the AI models; type the number of the one to work on from now on
+  /profile  list profiles; type a number to start a session with one
   /params  show the effective parameters; /params set <id> <value> sets one for this session
   /sessions  list this project's sessions
   /resume  /resume <session>: go back to a session (a stopped one starts a new run)
@@ -31,12 +31,16 @@ Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
 Approved with JUNO's approval window and Windows' own confirmation (a key Windows keeps for you).
 You approve now with JUNO's approval window and Windows' own confirmation (a key Windows keeps for you). JUNO Setup changes it.
   1. careful
-The next session: engine -, model -, profile -.
+Type the number of the profile to start a session with, or press Enter to go back.
+No model is chosen yet: the one set, claude-sdk / claude, cannot be used here (claude-sdk/claude: no engine named claude-sdk is registered).
   1. script script-model: data up to confidential
-Type /model and a number to work on that model from now on.
-Usage: /model <number>
-Session s1 started: engine script, model script-model, profile -.
+Type the number of the model to work on from now on, or press Enter to go back.
+Type a number from 1 to 1, or press Enter to go back.
+Session s1 started: engine script, model script-model, profile none.
 The engine started a run (created).
+This session: engine script, model script-model, profile none.
+  1. script script-model: data up to confidential
+Type the number of the model to work on from now on, or press Enter to go back.
 Session s2 started: engine script, model script-model, profile careful.
 The engine started a run (created).
   approval.method = "auto"  (defaults)
@@ -80,8 +84,7 @@ Set for this session: service.view.diff_lines=2
 service.view.diff_lines is now 2 for this session.
 > edit /work/app/a.txt
 I will change the colour.
-Edit
-  /work/app/a.txt
+Edit: /work/app/a.txt
   - colour = red
   - size = 1
   ... 2 more line(s)

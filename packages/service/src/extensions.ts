@@ -52,6 +52,8 @@ export type PackageView = {
   readonly source: PackageSource;
   /** What it asks for, in plain words. Shown, never granted. */
   readonly asks: readonly string[];
+  /** The same in few lines: what several parts ask for is one line, and what reaches furthest comes first. */
+  readonly asks_grouped: readonly string[];
   /**
    * Where it is on: in every project, and the projects set otherwise; `here`, in the project asked about (null with
    * none); `anywhere`, in at least one place.

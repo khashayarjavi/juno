@@ -21,7 +21,7 @@ import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSp
  * late answer would be: the engine, not the fake, must refuse its calls.
  */
 
-export type FakeCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>> };
+export type FakeCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>>; /** Claude Code, or another guard on the machine, refuses it before JUNO is asked, with these words. */ readonly refused?: string };
 export type FakeTurn = { readonly calls: readonly FakeCall[]; readonly usage: SdkUsage; readonly text?: string; readonly held?: () => Promise<void> };
 
 export class FakeClaudeSdk implements ClaudeSdk {
@@ -96,7 +96,10 @@ export class FakeClaudeSdk implements ClaudeSdk {
         yield { type: "result", subtype: "success", session_id: sessionId, is_error: false, total_cost_usd: 0 };
         return;
       }
-      for (const call of turn.calls) await this.#call(options, sessionId, call, clients);
+      for (const call of turn.calls) {
+        if (call.refused === undefined) await this.#call(options, sessionId, call, clients);
+        else yield { type: "user", session_id: sessionId, parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: call.id, is_error: true, content: `<tool_use_error>${call.refused}</tool_use_error>` }] } };
+      }
     }
   }
 

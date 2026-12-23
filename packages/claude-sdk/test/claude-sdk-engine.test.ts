@@ -3,6 +3,7 @@ import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLa
 import { RecordingLauncher } from "../../engine/test/index.js";
 import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
 import { CLAUDE_CODE_TOOLS, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { type FakeCall, FakeClaudeSdk } from "../src/scripted-sdk.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
 
 /**
@@ -144,6 +145,29 @@ describe("R2 (Phase 1 Increment 1.1; D-511): Claude Code runs as the agent accou
       await world.session.send("hello");
       expect(world.session.events()).toContainEqual({ type: "usage", tokens_in: 3, tokens_out: 812, tokens_cached: 5 });
       expect(world.session.usage()).toMatchObject({ tokens: 820, turns: 1 });
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves Increment 2.9 item 7 (D-664): a call Claude Code or another guard refuses before JUNO is asked, and one JUNO
+  // itself refuses without the kernel, are each reported once with the reason; a kernel's denial only as its decision
+  it("reports every call that did not run, whichever guard refused it", async () => {
+    const turn = (...calls: FakeCall[]) => ({ calls, usage: { input_tokens: 1, output_tokens: 1 } });
+    const sdk = new FakeClaudeSdk([turn({ id: "t1", name: "Nope", input: {}, refused: "No such tool available: Nope" }, { id: "t2", name: "Nope", input: {} }, { id: "t3", name: "Read", input: { file_path: "a" } }), turn()], () => undefined);
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [] }, { sdk: () => ({ query: ({ prompt, options }) => {
+      // The third call arrives as from another conversation, which JUNO refuses by itself.
+      const PreToolUse = options.hooks.PreToolUse.map((matcher) => ({ ...matcher, hooks: matcher.hooks.map((judge): typeof judge => (input, ...rest) => judge(input["tool_use_id"] === "t3" ? { ...input, session_id: "another" } : input, ...rest)) }));
+      return sdk.query({ prompt, options: { ...options, hooks: { ...options.hooks, PreToolUse } } });
+    } }) });
+    try {
+      await world.session.send("hello");
+      const events = world.session.events();
+      expect(events.filter((event) => event.type === "tool_blocked")).toEqual([
+        { type: "tool_blocked", call: "t1", tool: "Nope", reason: "No such tool available: Nope" },
+        { type: "tool_blocked", call: "t3", tool: "Read", reason: expect.stringContaining("does not come from this session's conversation") as string },
+      ]);
+      expect(events.filter((event) => event.type === "tool_decision")).toEqual([expect.objectContaining({ tool: "Nope", decision: "deny" })]);
     } finally {
       world.close();
     }

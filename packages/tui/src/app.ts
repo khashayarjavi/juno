@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
 import type { DraftAnswer, EntryView, ServiceClient } from "../../service/src/index.js";
 import { type TuiAction, type TuiConfig, TuiConfigError, commandFor, fill, loadTuiConfig } from "./config.js";
-import { type At, installPackage, manageExtensions, pickAgent, pickSkill, sayPackages } from "./extensions.js";
+import { type At, installPackage, manageExtensions, pickAgent, pickSkill, pick as pickNumber, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
 import { Lines, type TerminalOutput } from "./lines.js";
 import { Painter, shown } from "./render.js";
@@ -46,7 +46,7 @@ export type TuiIo = {
 /** The operations each action asks of the service: an action the service does not offer is said so, never faked. */
 const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   help: [],
-  model: ["models.list", "sessions.create", "sessions.switch"],
+  model: ["models.list", "sessions.next", "sessions.create", "sessions.switch"],
   profile: ["profiles.list", "sessions.create"],
   params: ["parameters.effective", "parameters.set"],
   sessions: ["sessions.list"],
@@ -97,6 +97,9 @@ export class TerminalApp {
   /** The models `/model` listed last, as it numbered them. */
   #offered: readonly { readonly engine: string; readonly model: string }[] = [];
   #busy = false;
+  /** This window is switching its session; `#left`: that one has handed over to the next. */
+  #switching = false;
+  #left = false;
 
   /** On a terminal the operator's line is already on the screen as he typed it, so its streamed echo is not printed again. */
   readonly #typed: boolean;
@@ -113,7 +116,10 @@ export class TerminalApp {
     this.#typed = typed;
     client.onStream((watch, _entry, view) => {
       if (watch !== this.#watch || view === null || this.#session === null) return;
+      if (this.#left) return;
       const shown = view as EntryView;
+      // A switch goes on in another session: what the one before still says as it ends is not said here (D-665).
+      if (this.#switching && shown.kind === "handoff" && shown.to !== null) this.#left = true;
       if (!(this.#typed && shown.kind === "input")) this.#print(this.#p.entry(shown, this.#session));
     });
   }
@@ -209,8 +215,7 @@ export class TerminalApp {
 
   /** A new session: on the engine and model the operator picked, else on the project's defaults (the service's). */
   async #newSession(): Promise<boolean> {
-    const { engine, model, profile, agent, agents_model } = this.#next;
-    const created = await this.#call<{ id: string }>("sessions.create", { project: this.#project.id, ...(engine === null || model === null || agents_model ? {} : { engine, model }), ...(profile === null ? {} : { profile }), ...(agent === null ? {} : { agent }) });
+    const created = await this.#call<{ id: string }>("sessions.create", this.#start());
     await this.#open(created.id);
     return true;
   }
@@ -231,13 +236,14 @@ export class TerminalApp {
     this.#watch = (await this.#call<{ watch: string }>("sessions.watch", { session })).watch;
   }
 
-  /** Every model, with its ceiling and, for this project, the router's answer (the service's); the usable ones numbered. */
-  async #models(): Promise<void> {
-    const models = await this.#call<{ engine: string; model: string; ceiling: string; refusal: string | null }[]>("models.list", { project: this.#project.id });
+  /** Every model, with its ceiling and, for this project, the router's answer (the service's); the usable ones numbered. True when there is one. */
+  async #models(): Promise<boolean> {
+    const models = await this.#call<{ engine: string; model: string; ceiling: string; paid: boolean; refusal: string | null }[]>("models.list", { project: this.#project.id });
     this.#offered = models.filter((listed) => listed.refusal === null).map(({ engine, model }) => ({ engine, model }));
     let number = 0;
-    this.#print(models.map((listed) => (listed.refusal === null ? this.#p.say("text", "model_line", { number: (number += 1), engine: listed.engine, model: listed.model, ceiling: listed.ceiling }) : this.#p.say("dim", "model_refused", { engine: listed.engine, model: listed.model, why: listed.refusal }))));
+    this.#print(models.flatMap((listed) => (listed.refusal === null ? [this.#p.say("text", "model_line", { number: (number += 1), engine: listed.engine, model: listed.model, ceiling: listed.ceiling }), ...(listed.paid ? [this.#p.say("park", "model_paid")] : [])] : [this.#p.say("dim", "model_refused", { engine: listed.engine, model: listed.model, why: listed.refusal })])));
     this.#print([number === 0 ? this.#p.say("park", "no_model") : this.#p.say("text", "model_pick")]);
+    return number > 0;
   }
 
   async #command(text: string): Promise<Going> {
@@ -365,10 +371,9 @@ export class TerminalApp {
 
   async #model(args: readonly string[]): Promise<Going> {
     if (args.length === 0) {
-      const { engine, model, profile, agents_model } = this.#next;
-      this.#print([this.#p.say("text", "next_model", { engine: agents_model ? "-" : (engine ?? "-"), model: agents_model ? "-" : (model ?? "-"), profile: profile ?? "-" })]);
-      await this.#models();
-      return "on";
+      await this.#sayModel();
+      const chosen = (await this.#models()) ? await pickNumber(this.#at(), this.#offered.length) : null;
+      return chosen === null ? "on" : this.#model([String(chosen + 1)]);
     }
     // A number of the list shown last: no model's name need be typed.
     const picked = args.length === 1 && /^[1-9][0-9]{0,5}$/.test(args[0] ?? "") ? this.#offered[Number(args[0]) - 1] : undefined;
@@ -380,9 +385,30 @@ export class TerminalApp {
       return "on";
     }
     // Increment 1.6 item 2: the service switches the session in place, or continues it in a new one on another engine.
-    const went = await this.#call<{ id: string }>("sessions.switch", { session: this.#session, engine, model });
-    if (went.id !== this.#session) await this.#open(went.id);
+    this.#switching = true;
+    try {
+      const went = await this.#call<{ id: string }>("sessions.switch", { session: this.#session, engine, model });
+      if (went.id !== this.#session) await this.#open(went.id);
+    } finally {
+      this.#switching = false;
+      this.#left = false;
+    }
     return "on";
+  }
+
+  /** What this session runs on, or what a new one would (the service's answer; D-665). */
+  async #sayModel(): Promise<void> {
+    const next = this.#session === null ? await this.#call<{ engine: string | null; model: string | null; profile: string | null; refusal: string | null }>("sessions.next", this.#start()) : null;
+    const on = next ?? (await this.#detail(this.#session ?? ""));
+    if (on.engine === null || on.model === null) return this.#print([this.#p.say("text", "next_model_none")]);
+    const names = { engine: on.engine, model: on.model, profile: on.profile ?? this.#config.words.no_profile };
+    this.#print([next === null ? this.#p.say("text", "current_model", names) : next.refusal === null ? this.#p.say("text", "next_model", names) : this.#p.say("park", "next_model_refused", { ...names, why: next.refusal })]);
+  }
+
+  /** What a new session of this window asks the service for. */
+  #start(): Record<string, unknown> {
+    const { engine, model, profile, agent, agents_model } = this.#next;
+    return { project: this.#project.id, ...(engine === null || model === null || agents_model ? {} : { engine, model }), ...(profile === null ? {} : { profile }), ...(agent === null ? {} : { agent }) };
   }
 
   /**
@@ -421,7 +447,10 @@ export class TerminalApp {
       const profiles = await this.#call<{ name: string; title: string }[]>("profiles.list", { project: this.#project.id });
       this.#profiles = profiles.map(({ name }) => name);
       this.#print(profiles.length === 0 ? [this.#p.say("text", "profiles_none")] : profiles.map((profile, index) => this.#p.say("text", "profile_line", { number: index + 1, profile: shown(profile) })));
-      return "on";
+      if (profiles.length === 0) return "on";
+      this.#print([this.#p.say("text", "profile_pick")]);
+      const chosen = await pickNumber(this.#at(), profiles.length);
+      return chosen === null ? "on" : this.#profile([String(chosen + 1)]);
     }
     if (args.length !== 1 || args[0] === undefined) return this.#usage("/profile", "<number>");
     // A number of the list shown last, or a name.

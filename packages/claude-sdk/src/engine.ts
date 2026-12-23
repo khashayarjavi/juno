@@ -140,6 +140,12 @@ function thinkingOf(value: string): Pick<SdkOptions, "thinking"> {
 
 const deny = (reason: string): PreToolUseOutput => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
 
+/** The words of a call's result: Claude Code marks its own refusals as a tool-use error. */
+function saidIn(content: unknown): string {
+  const blocks = typeof content === "string" ? [content] : Array.isArray(content) ? (content as unknown[]).map((block) => (typeof block === "object" && block !== null && "text" in block && typeof block.text === "string" ? block.text : "")) : [];
+  return blocks.join(" ").replace(/<\/?tool_use_error>/g, "").trim() || "no reason given";
+}
+
 class ClaudeSdkSession implements EngineSession {
   readonly id: string;
   readonly #options: ClaudeSdkEngineOptions;
@@ -161,6 +167,11 @@ class ClaudeSdkSession implements EngineSession {
   #parked: string | null = null;
   /** The tool uses the kernel allowed: the only ones `canUseTool` allows. */
   readonly #allowed = new Set<string>();
+  /** The model's calls by id, with each one's tool, and those a decision, a block or a result already accounts for (D-664). */
+  readonly #asked = new Map<string, string>();
+  readonly #accounted = new Set<string>();
+  /** The kernel's journal said no to the call being judged. */
+  #kernelDenied = false;
   /** Hooks are answered one at a time, in the order they arrive, so the kernel judges and journals calls in order. */
   #queue: Promise<unknown> = Promise.resolve();
   /** Each model turn's usage, by message id, and the turn whose usage is not yet reported. */
@@ -381,9 +392,25 @@ class ClaudeSdkSession implements EngineSession {
     const made = this.#judgements.get(id);
     if (made !== undefined) return sameCall(made.input, { tool_name, tool_input: settledInput(tool_input, cwd) }, cwd) ? made.output : Promise.resolve(deny("Claude Code changed this call after JUNO judged it, so JUNO blocks it"));
     const settled = settledInput(tool_input, cwd);
-    const output = this.#serial(() => this.#preToolUse({ ...input, tool_input: settled }));
+    const output = this.#serial(async () => {
+      this.#kernelDenied = false;
+      const answer = await this.#preToolUse({ ...input, tool_input: settled });
+      const said = answer.hookSpecificOutput;
+      if (said?.permissionDecision === "deny") {
+        if (this.#kernelDenied) this.#accounted.add(id);
+        else this.#blocked(id, typeof tool_name === "string" ? tool_name : "unknown", said.permissionDecisionReason ?? "JUNO blocks this call");
+      }
+      return answer;
+    });
     this.#judgements.set(id, { input: { tool_name, tool_input: settled }, output });
     return output;
+  }
+
+  /** A call that did not run, and no journal entry says so: reported once, whichever guard blocked it (D-664). */
+  #blocked(call: string, tool: string, reason: string): void {
+    if (this.#accounted.has(call)) return;
+    this.#accounted.add(call);
+    this.#report({ type: "tool_blocked", call, tool, reason });
   }
 
   /** The kernel judges one call; the engine obeys. Never throws: a call it cannot judge is denied. */
@@ -417,6 +444,7 @@ class ClaudeSdkSession implements EngineSession {
   }
 
   async #result(input: Readonly<Record<string, unknown>>): Promise<Record<string, never>> {
+    if (typeof input["tool_use_id"] === "string") this.#accounted.add(input["tool_use_id"]);
     if (input["session_id"] === this.#conversation) await this.#options.kernel.postToolUse({ ...input, session_id: this.id });
     return {};
   }
@@ -434,6 +462,14 @@ class ClaudeSdkSession implements EngineSession {
       const { event, parent_tool_use_id: parent } = message;
       // The final counts of the turn (D-662): an assistant message holds only what was counted when its stream began.
       if (parent === null && event.type === "message_delta" && event.usage !== undefined && this.#turn !== null) this.#turn.usage = { ...this.#turn.usage, ...Object.fromEntries(Object.entries(event.usage).filter(([, count]) => typeof count === "number")) };
+      return;
+    }
+    if (message.type === "user" && "message" in message) {
+      // An error for a call nobody accounted for: Claude Code or another guard on this machine blocked it (D-664).
+      if (message.parent_tool_use_id !== null || typeof message.message.content === "string") return;
+      for (const { type, tool_use_id: call, is_error, content } of message.message.content) {
+        if (type === "tool_result" && is_error === true && call !== undefined && this.#asked.has(call)) this.#blocked(call, this.#asked.get(call) ?? "", saidIn(content));
+      }
       return;
     }
     if (message.type !== "assistant" || !("message" in message) || message.parent_tool_use_id !== null) return;
@@ -460,6 +496,7 @@ class ClaudeSdkSession implements EngineSession {
         // Claude Code's tool names and fields are the kernel's tool table's own (D-533): the input is reported as proposed.
         const fields = typeof block.input === "object" && block.input !== null && !Array.isArray(block.input) ? (block.input as Record<string, unknown>) : null;
         this.#hosted?.seen({ id: block.id, tool: block.name, input: block.input });
+        this.#asked.set(block.id, block.name);
         this.#report({ type: "tool_call", call: block.id, tool: block.name, ...(fields === null ? {} : { input: { tool: block.name, fields } }) });
       }
     }
@@ -478,6 +515,7 @@ class ClaudeSdkSession implements EngineSession {
   /** One entry of the session's journal record, as the contract's events, read by mode C's one reading (`hookEngineEvents`). */
   #observe(entry: TrajectoryEntry, bytes: Uint8Array): void {
     const { events, parked } = hookEngineEvents(entry, bytes);
+    if (events.some((event) => event.type === "tool_decision" && event.decision !== "allow")) this.#kernelDenied = true;
     this.#report(...events);
     if (parked !== null) this.#parked = parked;
   }

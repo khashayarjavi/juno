@@ -5,7 +5,7 @@ import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, 
 import { type Definition, documentText, readDefinition } from "./definition.js";
 import { type GitPrograms, fetchPackage } from "./git.js";
 import { type PluginHost, connectPlugin } from "./plugin.js";
-import { type Manifest, asksOf, notYet, pluginPoints } from "./manifest.js";
+import { type Manifest, asksOf, groupedAsks, notYet, pluginPoints } from "./manifest.js";
 import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, membersOf, packageFolders, sha256 } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
 import { inProject, projectPlace, readingTree } from "./project.js";
@@ -614,6 +614,7 @@ export class Extensions implements ExtensionControl {
     const { name, current, waiting, before } = installed;
     const damaged = this.#damage(installed);
     const checked = this.#store.check(current.hash);
+    const brings = this.#brings(installed, project);
     const named = (on: boolean): string[] => [...installed.projects].filter(([, set]) => set === on).map(([project]) => project).sort();
     return {
       name,
@@ -624,11 +625,12 @@ export class Extensions implements ExtensionControl {
       hash: current.hash,
       source: current.source,
       asks: current.asks,
+      asks_grouped: groupedAsks(current.asks, brings.parts),
       on: { here: project === null ? null : isOn(installed, project), anywhere: isOnAnywhere(installed), everywhere: installed.everywhere, projects: named(true), except: installed.everywhere ? named(false) : [] },
       damaged,
       not_yet: notYet(current.kind),
       order: this.#place(name, project),
-      ...this.#brings(installed, project),
+      ...brings,
       waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting) },
       before: before?.version ?? null,
       before_was_on: before === null ? null : wasOn(installed, before),

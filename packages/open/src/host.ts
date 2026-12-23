@@ -54,6 +54,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     providers: live.providers,
     exchangeFolder: context.exchange,
     environment: live.key,
+    paid: live.paid,
   });
   return Promise.resolve({ engine, subject: openSubject({ layers: context.layers }), ...(models === undefined ? {} : { providers: live }) });
 }

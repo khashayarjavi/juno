@@ -23,7 +23,7 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "run"; readonly run: string; readonly cause: "created" | "resumed"; readonly refused: readonly string[] | null }
   | { readonly seq: number; readonly kind: "input"; readonly lines: readonly string[]; readonly skill?: string }
   | { readonly seq: number; readonly kind: "text"; readonly lines: readonly string[] }
-  | { readonly seq: number; readonly kind: "tool_call"; readonly call: string; readonly tool: string; readonly diff: DiffView | null; readonly input_omitted: boolean }
+  | { readonly seq: number; readonly kind: "tool_call"; readonly call: string; readonly tool: string; /** What it is about: its file, command, pattern or address. */ readonly target: string | null; readonly diff: DiffView | null; readonly input_omitted: boolean }
   | { readonly seq: number; readonly kind: "decision"; readonly tool: string; readonly decision: string; readonly reason: string | null }
   | { readonly seq: number; readonly kind: "tool_result"; readonly tool: string }
   | { readonly seq: number; readonly kind: "usage"; readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number }
@@ -108,6 +108,21 @@ export function toolDiff(input: unknown, maxLines: number): DiffView | null {
   return { file: file === null ? null : one(file), lines: shown, hidden: lines.length - shown.length };
 }
 
+/** The input fields that say what a call is about, for each tool of the kernel's table (D-534), in the order shown. */
+const TARGET_FIELDS: Readonly<Record<string, readonly string[]>> = { Read: ["file_path"], Write: ["file_path"], Edit: ["file_path"], Glob: ["pattern", "path"], Grep: ["pattern", "path"], Bash: ["command"], WebFetch: ["url"], WebSearch: ["query"] };
+
+/** THE target of a proposed call (D-664): its file or command, a patch's files, or, for a tool server's tool, what it is given. */
+export function toolTarget(input: unknown): string | null {
+  if (typeof input !== "object" || input === null) return null;
+  const { tool, fields } = input as { tool?: unknown; fields?: unknown };
+  if (typeof tool !== "string" || typeof fields !== "object" || fields === null) return null;
+  const given = fields as Record<string, unknown>;
+  if (tool === "Patch") return one([...(str(given["patch_text"]) ?? "").matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(([, file]) => file ?? "").join(", ")) || null;
+  if (tool.startsWith("mcp__")) return Object.keys(given).length === 0 ? null : one(JSON.stringify(given));
+  const named = (Object.hasOwn(TARGET_FIELDS, tool) ? (TARGET_FIELDS[tool] ?? []) : []).flatMap((field) => str(given[field]) ?? []).filter((value) => value !== "");
+  return named.length === 0 ? null : one(named.join("  "));
+}
+
 type EventNote = Readonly<Record<string, unknown>>;
 
 /**
@@ -116,8 +131,10 @@ type EventNote = Readonly<Record<string, unknown>>;
  */
 const EVENT_VIEWS: Readonly<Record<string, (seq: number, event: EventNote, maxDiffLines: number) => EntryView>> = {
   text: (seq, event) => ({ seq, kind: "text", lines: screenLines(str(event["text"]) ?? "") }),
-  tool_call: (seq, event, maxDiffLines) => ({ seq, kind: "tool_call", call: one(str(event["call"]) ?? ""), tool: toolOf(event), diff: toolDiff(event["input"], maxDiffLines), input_omitted: event["input_omitted"] === true }),
+  tool_call: (seq, event, maxDiffLines) => ({ seq, kind: "tool_call", call: one(str(event["call"]) ?? ""), tool: toolOf(event), target: str(event["target"]) ?? toolTarget(event["input"]), diff: toolDiff(event["input"], maxDiffLines), input_omitted: event["input_omitted"] === true }),
   tool_decision: (seq, event) => ({ seq, kind: "decision", tool: toolOf(event), decision: one(str(event["decision"]) ?? "deny"), reason: reasonOf(event) }),
+  // Whichever guard decided, he sees one thing: the call was denied, and why (D-664).
+  tool_blocked: (seq, event) => ({ seq, kind: "decision", tool: toolOf(event), decision: "deny", reason: reasonOf(event) }),
   skill: (seq, event) => ({ seq, kind: "skill", skill: one(str(event["skill"]) ?? "?"), version: one(str(event["version"]) ?? "?"), file: one(str(event["file"]) ?? "?") }),
   tool_result: (seq, event) => ({ seq, kind: "tool_result", tool: toolOf(event) }),
   usage: (seq, event) => ({ seq, kind: "usage", tokens_in: num(event["tokens_in"]), tokens_out: num(event["tokens_out"]), tokens_cached: num(event["tokens_cached"]) }),

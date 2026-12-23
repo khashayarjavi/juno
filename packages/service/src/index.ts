@@ -11,7 +11,7 @@ export { APPROVAL_METHOD, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_A
 export { type Continuation, EXTENSIONS_RECORD, type GrantStatus, ID, PACKAGE_HASH, type ProjectAccess, type ProjectGrant, grantStatus, INDEX_RECORD, LIVE_STATES, holdsRun, type NoteEntry, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, SESSION_STATES, ServiceNote, type SessionState, type SessionView, continuation, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, windowsGrantCommand } from "./records.js";
 export { API_PRINCIPAL, type Operation, SERVICE_API_VERSION, SERVICE_OPERATIONS, ServiceApiServer, type ServiceApiOptions, type ServiceClient, connectService } from "./server.js";
 export { GRANT_PRINCIPAL, SHIPPED_TRUST_LEVELS, TRUST_SCHEMA_VERSION, type TrustAccess, type TrustLevel, TrustLevelError, accessHash, accessMatches, accessOf, draftGrant, grantPlainWords, loadTrustLevels, parkRemedy, readTrustLevels, type RunValues, runRequest, sessionAccess, workPathOf } from "./trust.js";
-export { type DiffLine, type DiffView, type EntryView, entryView, screenLines, toolDiff } from "./view.js";
+export { type DiffLine, type DiffView, type EntryView, entryView, screenLines, toolDiff, toolTarget } from "./view.js";
 export type { ProviderControl, ProviderOffer, ProviderView } from "./providers.js";
 export { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 export { type ExtensionControl, type FolderReading, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedDocument, type LoadedPackage, PACKAGE_KINDS, PACKAGE_SOURCES, type ProjectFolder, type PackageChanges, type PackageKind, type PackageSource, type PackageView } from "./extensions.js";

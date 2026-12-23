@@ -91,6 +91,9 @@ export class LiveProviders implements ProviderControl {
   /** A key now, by its name, for the engine's gateways only. */
   readonly key = (name: string): string | undefined => (Object.hasOwn(this.#keys, name) ? this.#keys[name] : undefined);
 
+  /** Whether a model of a provider is known to need payment, for the engine's description. */
+  readonly paid = (name: string, model: string): boolean => Object.hasOwn(this.#options.presets, name) && needsPayment(this.#preset(name), model);
+
   #preset(name: string): ProviderPreset {
     const preset = Object.hasOwn(this.#options.presets, name) ? this.#options.presets[name] : undefined;
     if (preset === undefined) throw new Error(`JUNO does not know the provider ${JSON.stringify(name)}`);

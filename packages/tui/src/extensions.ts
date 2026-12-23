@@ -51,13 +51,19 @@ export async function pick(at: At, count: number): Promise<number | null> {
 }
 
 /** The things he may do, numbered; does the one he picks. False when he goes back. */
-async function choose(at: At, view: PackageView, choices: readonly Choice[]): Promise<boolean> {
+async function choose(at: At, view: PackageView, offered: readonly Choice[]): Promise<boolean> {
   const say = saying(at);
+  const choices: readonly Choice[] = saidShort(at, view) ? [...offered, { word: "ext_do_show", op: "", args: {}, done: "ext_do_show" }] : offered;
   choices.forEach(({ word, values = {} }, index) => say("text", word, { number: index + 1, ...values }));
   say("text", "ext_number");
   const chosen = await pick(at, choices.length);
   const choice = chosen === null ? undefined : choices[chosen];
   if (choice === undefined) return false;
+  if (choice.word === "ext_do_show") {
+    showParts(at, view, true);
+    showAsks(at, view, true);
+    return choose(at, view, offered);
+  }
   if (choice.op === "tools.look") {
     await approveTools(at, typeof choice.args["package"] === "string" ? choice.args["package"] : view.name);
     return true;
@@ -110,22 +116,34 @@ function where(at: At, view: PackageView): string {
 }
 
 /** What a system brings, and what of it waits for a later JUNO (Phase 2 Increment 2.6). */
-function showParts(at: At, view: PackageView): void {
+function showParts(at: At, view: PackageView, all = false): void {
   const say = saying(at);
-  for (const part of view.parts) {
+  const parts = all ? view.parts : view.parts.slice(0, at.config.page);
+  for (const part of parts) {
     say("text", "ext_part", { part: shown(part), version: part.version, kind: part.kind, description: part.description });
     if (part.order !== null) say("dim", "ext_order", part.order);
     if (part.off_in.length > 0) say("park", "ext_part_off", { part: shown(part), projects: part.off_in.join(", "), package: shown(view) });
   }
+  if (parts.length < view.parts.length) say("dim", "diff_hidden", { count: view.parts.length - parts.length });
   for (const document of view.documents) say("text", "ext_document", { document: document.title, version: document.version, description: document.description });
   for (const later of view.later) say("dim", "ext_later", later);
 }
 
+/** Its asks in at most `asks_lines` lines, the last of them for how many more there are. */
+function askLines(at: At, { asks_grouped: asks }: PackageView): readonly string[] {
+  return asks.length <= at.config.asks_lines ? asks : asks.slice(0, at.config.asks_lines - 1);
+}
+
+/** Whether the screen says less than all of what it brings and wants. */
+const saidShort = (at: At, view: PackageView): boolean => view.asks_grouped.length > at.config.asks_lines || view.asks_grouped.length < view.asks.length || view.parts.length > at.config.page;
+
 /** What it wants, what that means, and what JUNO does not do with it yet. */
-function showAsks(at: At, view: PackageView): void {
+function showAsks(at: At, view: PackageView, all = false): void {
   const say = saying(at);
+  const asks = all ? view.asks : askLines(at, view);
   if (view.asks.length === 0) say("dim", "ext_asks_nothing");
-  for (const ask of view.asks) say("text", "ext_asks", { ask });
+  for (const ask of asks) say("text", "ext_asks", { ask });
+  if (!all && asks.length < view.asks_grouped.length) say("text", "ext_asks_left", { count: view.asks_grouped.length - asks.length });
   if (view.asks.length > 0) say("dim", "ext_asks_only");
   if (view.not_yet !== null) say("park", "ext_not_yet", { why: view.not_yet });
 }
@@ -255,7 +273,7 @@ export async function pickAgent(at: At, project: string, current: string | null)
   }
 }
 
-/** `/extensions`: every installed package, where it is on and what it wants; then one of them, and what to do with it. */
+/** `/extensions`: every installed package on one line, with where it is on; then one of them, and what to do with it. */
 export async function manageExtensions(at: At): Promise<void> {
   const say = saying(at);
   try {
@@ -265,10 +283,8 @@ export async function manageExtensions(at: At): Promise<void> {
       if (packages.length === 0) return say("text", "ext_empty", { command: commandFor(at.config, "install") });
       say("heading", "ext_heading");
       packages.forEach((view, index) => {
-        say("text", "ext_line", { number: index + 1, package: shown(view), version: view.version, kind: view.kind, where: where(at, view) });
-        for (const ask of view.asks) say("dim", "ext_asks", { ask });
-        if (view.order !== null) say("dim", "ext_order", view.order);
-        sayTrouble(at.painter, at.write, view);
+        const [role, word] = view.damaged !== null ? (["error", "ext_line_damaged"] as const) : view.waiting !== null ? (["park", "ext_line_waiting"] as const) : (["text", "ext_line"] as const);
+        say(role, word, { number: index + 1, package: shown(view), version: view.version, kind: view.kind, where: where(at, view), waiting: view.waiting?.version ?? "" });
       });
       say("text", "ext_number");
       const chosen = await pick(at, packages.length);

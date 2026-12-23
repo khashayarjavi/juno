@@ -22,7 +22,6 @@ Your projects:
 Type a project's number or name to open it, /add to add a project, /keys for your AI providers and their keys, /extensions for your installed packages, or /quit.
 Installed packages:
   1. Tidy notes (tidy-notes) 2.0.0 (skill): on in every project
-  It wants to: read files
 Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) 2.0.0 (skill): on in every project
   Keeps notes in order.
@@ -36,7 +35,6 @@ Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) is back at version 1.0.0.
 Installed packages:
   1. Tidy notes (tidy-notes) 1.0.0 (skill): on in every project
-  It wants to: read files
 Type a number, or press Enter to go back.
 Your projects:
   1. app (edit) at <tmp>/work/app

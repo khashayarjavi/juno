@@ -1,9 +1,7 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   Studio (studio): version 2.0.0 waits for your decision.
 Installed packages:
-  1. Studio (studio) 1.0.0 (system): on in app
-  It wants to: bring the reference document Rules, which a session is given whole when it uses it
-  Studio (studio): version 2.0.0 waits for your decision.
+  1. Studio (studio) 1.0.0 (system): on in app. Version 2.0.0 waits for your decision.
 Type a number, or press Enter to go back.
 Studio (studio) 1.0.0 (system): on in app
   Writes and reviews.
@@ -32,7 +30,5 @@ Studio (studio) 1.0.0 (system): on in app
 Type a number, or press Enter to go back.
 Studio (studio) is on in this project.
 Installed packages:
-  1. Studio (studio) 1.0.0 (system): on in app
-  It wants to: bring the reference document Rules, which a session is given whole when it uses it
-  Studio (studio): version 2.0.0 waits for your decision.
+  1. Studio (studio) 1.0.0 (system): on in app. Version 2.0.0 waits for your decision.
 Type a number, or press Enter to go back.

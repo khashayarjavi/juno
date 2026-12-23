@@ -50,7 +50,7 @@ export class Painter {
   entry(view: EntryView, session: string): string[] {
     switch (view.kind) {
       case "created":
-        return [this.say("dim", "created", { session, engine: view.engine, model: view.model, profile: view.profile ?? "-" }), ...(view.agent === null ? [] : [this.say("dim", "created_agent", { agent: shown(view.agent), version: view.agent.version })])];
+        return [this.say("dim", "created", { session, engine: view.engine, model: view.model, profile: view.profile ?? this.#config.words.no_profile }), ...(view.agent === null ? [] : [this.say("dim", "created_agent", { agent: shown(view.agent), version: view.agent.version })])];
       case "run":
         return view.refused === null ? [this.say("dim", "run", { cause: view.cause })] : [this.say("error", "run_refused"), ...view.refused.map((line) => this.paint("error", `  ${line}`))];
       case "input":
@@ -58,7 +58,7 @@ export class Painter {
       case "text":
         return view.lines.map((line) => this.paint("text", line));
       case "tool_call":
-        return [this.say("tool", "tool_call", { tool: view.tool, call: view.call }), ...(view.input_omitted ? [this.say("dim", "input_omitted")] : []), ...(view.diff === null ? [] : this.diff(view.diff.file, view.diff.lines, view.diff.hidden))];
+        return [view.target === null ? this.say("tool", "tool_call", { tool: view.tool, call: view.call }) : this.say("tool", "tool_call_target", { tool: view.tool, target: this.#cut(view.target) }), ...(view.input_omitted ? [this.say("dim", "input_omitted")] : []), ...(view.diff === null ? [] : this.diff(view.diff.file === view.target ? null : view.diff.file, view.diff.lines, view.diff.hidden))];
       case "decision": {
         const role: Role = Object.hasOwn(DECISION_ROLES, view.decision) ? (DECISION_ROLES[view.decision] ?? "dim") : "dim";
         return [view.reason === null ? this.say(role, "decision", { decision: this.decisionWord(view.decision), tool: view.tool }) : this.say(role, "decision_reason", { decision: this.decisionWord(view.decision), tool: view.tool, reason: view.reason })];
@@ -107,6 +107,11 @@ export class Painter {
         return [this.say(role, word, { reason: view.reason ?? "-" }), ...view.files.map((file) => this.say("text", file.removed ? "undo_removed" : "undo_file", { path: file.path }))];
       }
     }
+  }
+
+  /** A long target, cut to what the configuration shows. */
+  #cut(target: string): string {
+    return target.length <= this.#config.tool_target ? target : `${target.slice(0, this.#config.tool_target)}...`;
   }
 
   /** A diff's lines (already escaped by the service), each painted by what it does. */

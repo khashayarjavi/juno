@@ -26,7 +26,8 @@ export type OpenCodeLaunch = {
 /** One part of an assistant message the engine reads; every other kind is ignored. */
 export const OpenPart = z.union([
   z.object({ type: z.literal("text"), text: z.string() }),
-  z.object({ type: z.literal("tool"), id: z.string(), name: z.string() }),
+  // A call, and once it has ended without a result, why (OpenCode 2.5.1, observed 2026-12-23).
+  z.object({ type: z.literal("tool"), id: z.string(), name: z.string(), state: z.object({ status: z.string(), input: z.record(z.string(), z.unknown()).optional().catch(undefined), error: z.object({ message: z.string() }).optional() }).optional() }),
   z.object({ type: z.string() }),
 ]);
 export const OpenTokens = z.object({ input: z.number(), output: z.number(), reasoning: z.number().optional(), cache: z.object({ read: z.number(), write: z.number() }).optional() });

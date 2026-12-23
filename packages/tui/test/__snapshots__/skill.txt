@@ -1,5 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
-Session s1 started: engine script, model script-model, profile -.
+Session s1 started: engine script, model script-model, profile none.
 The engine started a run (created).
 Skills:
   1. Tidy notes (tidy-notes): Keeps notes in order.
