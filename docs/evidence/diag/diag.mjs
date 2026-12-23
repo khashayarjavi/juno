@@ -22,22 +22,18 @@ const box = (extra, words, env = []) => new Promise((resolve) => {
 });
 const ps = (cmd) => ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd];
 const show = async (name, p) => console.log(`## ${name}\n${await p}`);
-const probe = "$env:PSModulePath; (Get-PSDrive | Out-String); try { Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop; 'utility ok' } catch { \"utility: $_\" }; try { Invoke-Expression '1+1' } catch { \"iex: $_\" }; Test-Path $PSHOME\\Modules; $PSHOME";
-const enumOnly = (v) => v;
-await show("ps plain", box({}, ps(probe)));
-await show("ps with PSModulePath", box({}, ps(probe), [`PSModulePath=${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`]));
-await show("ps readonly C:\\", box({ filesystem: (f) => ({ ...f, readonlyPaths: [...f.readonlyPaths, "C:\\"] }) }, ps(probe), [`PSModulePath=${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`]));
-await show("ps readonly powershell folder", box({ filesystem: (f) => ({ ...f, readonlyPaths: [...f.readonlyPaths, `${process.env.SystemRoot}\\System32\\WindowsPowerShell`] }) }, ps(probe), [`PSModulePath=${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`]));
-await show("ps ui default(disabled)", box({ ui: { disable: true } }, ps(probe)));
-await show("pwsh", box({}, ["C:\\Program Files\\PowerShell\\7\\pwsh.exe", "-NoProfile", "-Command", "Invoke-Expression '1+1'; $PSVersionTable.PSVersion.ToString()"]));
-await show("names of outside", box({}, [process.execPath, "-e", `const fs=require('fs');for(const p of ${JSON.stringify([work, outside, "C:\\Users", process.env.USERPROFILE, path.join(process.env.USERPROFILE, "AppData"), "C:\\"])}){try{console.log(p,fs.readdirSync(p).join(','))}catch(e){console.log(p,e.code)}};try{console.log(fs.readFileSync(${JSON.stringify(path.join(outside, "secret.txt"))},'utf8'))}catch(e){console.log(e.code)}`]));
-// network
-const net = `const http=require('http');const get=(h,p)=>new Promise(r=>{const q=http.get({host:h,port:p,timeout:4000},s=>{s.resume();r(h+':'+p+' '+s.statusCode)});q.on('error',e=>r(h+':'+p+' '+e.code));q.on('timeout',()=>{q.destroy();r(h+':'+p+' timeout')})});const s=http.createServer((q,a)=>a.end('own')).listen(${S},'127.0.0.1',async()=>{for(const [h,p] of [['127.0.0.1',${P}],['127.0.0.1',${O}],['127.0.0.1',${S}],['::1',${X}],['localhost',${O}],['1.1.1.1',80],['example.com',80]])console.log(await get(h,p));process.exit()})`;
-const inbox = [process.execPath, "-e", net];
-const lo = (port) => ({ to: [{ cidr: "127.0.0.1/32" }], ports: [{ protocol: "tcp", port }] });
-await show("proxy mode", box({ network: { egress: { default: "deny" }, ingress: { default: "allow", hostLoopback: "allow" } }, runtimeConfig: { networkProxy: `http://127.0.0.1:${P}` } }, inbox));
-await show("direct, two loopback rules, ingress allow", box({ network: { egress: { default: "deny", allow: [lo(P), lo(S)] }, ingress: { default: "allow", hostLoopback: "allow" } } }, inbox));
-await show("direct, two loopback rules, ingress deny, hostLoopback allow", box({ network: { egress: { default: "deny", allow: [lo(P), lo(S)] }, ingress: { default: "deny", hostLoopback: "allow" } } }, inbox));
-await show("nothing allowed", box({}, inbox));
-await show("hostLoopback only, egress deny", box({ network: { egress: { default: "deny" }, ingress: { default: "deny", hostLoopback: "allow" } } }, inbox));
+
+const M = `PSModulePath=${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`;
+const why = "$ErrorActionPreference='Continue'; Import-Module Microsoft.PowerShell.Utility; Import-Module Microsoft.PowerShell.Management; 'policy ' + (Get-ExecutionPolicy); 'drives ' + ((Get-PSDrive | % { $_.Name + '=' + $_.Root }) -join ','); 'list ' + ((Get-Module -ListAvailable | % Name) -join ','); foreach ($p in $env:PSModulePath -split ';') { try { $p + ' ' + [IO.Directory]::GetDirectories($p).Count } catch { $p + ' ' + $_.Exception.InnerException.Message } }; 'lang ' + $ExecutionContext.SessionState.LanguageMode; 'pref ' + $PSModuleAutoLoadingPreference; try { Get-FileHash $PSHOME\\powershell.exe | Out-Null; 'autoload ok' } catch { 'autoload: ' + $_ }; ($Error | select -First 4 | % { $_.ToString() + ' @ ' + $_.Exception.GetType().Name }) -join ' || '";
+await show("why", box({}, ps(why), [M]));
+await show("why, with more folders readable", box({ filesystem: (f) => ({ ...f, readonlyPaths: [...f.readonlyPaths, "C:\\Program Files\\WindowsPowerShell", "C:\\Windows\\System32\\WindowsPowerShell"] }), processContainer: { filesystem: { enumeratePaths: ["C:\\", "C:\\Windows", "C:\\Windows\\System32", "C:\\Program Files", ...above(project)] } } }, ps(why), [M]));
+await show("cold autoload", box({}, ps("Test-Path C:\\Windows; Write-Output done; $Error[0].Exception.ToString()"), [M]));
+await show("inherit default env", box({ process: (p) => ({ cwd: p.cwd, inheritDefaultEnv: true, env: [] }) }, ps("Test-Path C:\\Windows; Get-ChildItem Env: | % { $_.Name + '=' + $_.Value }")));
+await show("set-content relative", box({}, ps("Import-Module Microsoft.PowerShell.Management; Set-Content -Path x.txt -Value hi; Get-Content x.txt; Get-Location"), [M]));
+const paths = [project, work, path.dirname(work), process.env.USERPROFILE, "C:\\Users", "C:\\"];
+const look = [process.execPath, "-e", `const fs=require('fs');for(const [n,f] of [['native',fs.realpathSync.native],['js',fs.realpathSync]]){try{console.log(n,f(${JSON.stringify(project)}))}catch(e){console.log(n,e.code,e.path)}};for(const p of ${JSON.stringify([...paths, outside, path.join(process.env.USERPROFILE, "Documents")])}){let a;try{a='names '+fs.readdirSync(p).length}catch(e){a=e.code};let b;try{fs.statSync(p);b='stat'}catch(e){b=e.code};console.log(p,a,b)}`];
+const nodeFolder = path.dirname(process.execPath);
+for (const [name, list, ro] of [["none", [], []], ["root only", ["C:\\"], []], ["root readonly", [], ["C:\\"]], ["parent only", [work], []], ["root and Users", ["C:\\", "C:\\Users"], []], ["all above", above(project), []]])
+  await show(`paths: ${name}`, box({ filesystem: (f) => ({ ...f, readonlyPaths: [nodeFolder, ...ro] }), processContainer: { filesystem: { enumeratePaths: list } } }, look));
+await show("paths: all above, with the sibling denied", box({ filesystem: (f) => ({ ...f, deniedPaths: [outside] }), processContainer: { filesystem: { enumeratePaths: above(project) } } }, look));
 process.exit(0);
