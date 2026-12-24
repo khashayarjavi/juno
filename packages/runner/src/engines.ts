@@ -83,7 +83,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
   for (const name of Object.keys(file.engines).sort()) loaded.push({ name, module: await load(name) });
   return {
     parameters: loaded.flatMap(({ module }) => module?.ENGINE_PARAMETERS ?? []),
-    engines: async (layer, parameters, kernel, _file, workspace, { by: protection, read }, models): Promise<HostedEngines> => {
+    engines: async (layer, parameters, kernel, _file, folders, { by: protection, read }, models): Promise<HostedEngines> => {
       const registry = new EngineRegistry();
       const notes: string[] = [];
       const on = new Map<string, HostedEngine["on"]>();
@@ -112,7 +112,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null ? {} : { servers: new BoxedProjectServers({ launcher, boxes: engineBoxes(file.exchange, parameters), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null ? {} : { servers: new BoxedProjectServers({ launcher, boxes: engineBoxes(file.exchange, parameters), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools), exchange: file.exchange };
     },
   };
 }

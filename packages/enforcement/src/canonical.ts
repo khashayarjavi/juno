@@ -1,7 +1,7 @@
 import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { type WorkloadTarget, WorkloadTarget as WorkloadTargetSchema, executeOutbound } from "../../registry/src/index.js";
-import { parseAtBoundary } from "../../contracts/src/index.js";
+import { WorkFolders, type WorkRoot, parseAtBoundary } from "../../contracts/src/index.js";
 
 /**
  * Canonical scope (spec §2.7.1 "Data fields and scope", v0.6 C4; "Paths that do not exist yet", v0.6.1 V6-2;
@@ -263,22 +263,34 @@ export class WorkloadPathResolver implements PathResolver {
  * resolved where it acts. (Unit tests of mode A use it too, over a directory standing for the work volume.)
  */
 export class HostPathResolver implements PathResolver {
-  readonly #root: string;
+  readonly #folders: WorkFolders;
   readonly #node: string;
 
-  constructor(root: string, node: string = process.execPath) {
-    this.#root = root;
+  constructor(root: string | WorkFolders, node: string = process.execPath) {
+    this.#folders = WorkFolders.of(root);
     this.#node = node;
   }
 
   get hostRoot(): string {
-    return this.#root;
+    return this.#folders.base;
   }
 
   async resolve(paths: readonly string[]): Promise<CanonicalPaths> {
-    if (paths.length === 0) return new Map();
+    // Each folder with a place in the namespace is a view of its own (P3A-R3): a link from one into another leads nowhere.
+    const views = new Map<WorkRoot["work"], { readonly root: WorkRoot; readonly paths: string[] }>();
+    for (const path of paths) {
+      const root = this.#folders.rootOf(path);
+      const view = views.get(root.work) ?? { root, paths: [] };
+      view.paths.push(path);
+      views.set(root.work, view);
+    }
+    const answers = await Promise.all([...views.values()].map(({ root, paths: asked }) => this.#resolve(root, asked)));
+    return new Map(answers.flatMap((answer) => [...answer]));
+  }
+
+  async #resolve(root: WorkRoot, paths: readonly string[]): Promise<CanonicalPaths> {
     try {
-      const result = await executeOutbound({ file: this.#node, args: resolverArgs("/work", this.#root, paths) });
+      const result = await executeOutbound({ file: this.#node, args: resolverArgs(root.work, root.host, paths) });
       return readResolverOutput(paths, result.exitCode === 0 ? result.stdout.toString("utf8") : "");
     } catch (error: unknown) {
       const reason = `the resolver did not run: ${error instanceof Error ? error.message : String(error)}`;

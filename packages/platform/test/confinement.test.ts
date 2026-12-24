@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { closeSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -159,10 +159,10 @@ describe("macOS's profile, for what may be read and never changed", () => {
 
 /**
  * Attacks that need what a machine may not have (IPv6, the internet, short names), or that Windows itself refuses even
- * a free program (moving the folder it works in). Every other one must succeed with nothing holding it, or it proves
+ * a free program (moving the folder it works in), or a disk that takes one letter case for another. Every other one must succeed with nothing holding it, or it proves
  * nothing held.
  */
-const MAY_FAIL_FREE = [/internet/, /look a name up/, /::1/, /local network/, /short name/, /moving the project/, /device path/, /way to JUNO/];
+const MAY_FAIL_FREE = [/internet/, /look a name up/, /::1/, /local network/, /short name/, /moving the project/, /device path/, /way to JUNO/, ...(platform().files.folds ? [] : [/letter case/])];
 
 describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong", () => {
   let listeners: Listeners;
@@ -188,6 +188,25 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     expect([...held].filter(([, { through }]) => through)).toEqual([]);
   });
 
+  // proves D-730: Linux closes a file by a mount over it, which goes when another program puts a new file there: the box is
+  // over before the held program reads the new secret as its own, and the project's folder keeps nothing of JUNO's
+  it.runIf(platform().system === "Linux")("ends when a closed file is replaced from outside, and leaves nothing behind", async () => {
+    const [secret, git] = [join(folder, ".env"), join(folder, ".git")];
+    writeFileSync(secret, "decoy-before");
+    mkdirSync(git);
+    const keep = ["config", "hooks", "commondir"].map((name) => join(git, name));
+    const reads = `const fs = require("node:fs"); fs.writeSync(1, "began\\n"); for (;;) { try { fs.appendFileSync("got", fs.readFileSync(".env")); } catch {} }`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", reads], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [secret], keep, address: null });
+    if (one === undefined) throw new Error("unreachable");
+    await new Promise<void>((resolve) => one.stdout.once("data", () => resolve()));
+    expect(readdirSync(git).sort()).toEqual(["commondir", "config", "hooks"]);
+    writeFileSync(join(folder, "new"), "decoy-after");
+    renameSync(join(folder, "new"), secret);
+    await one.gone;
+    expect(readdirSync(git)).toEqual([]);
+    expect(readFileSync(secret, "utf8")).toBe("decoy-after");
+  });
+
   // proves D-710 closes no more than it must: a program that makes a terminal of its own works in it
   it.runIf(platform().system === "macOS")("lets a program work in a terminal it made", async () => {
     const one = found.start?.({ program: "/usr/bin/expect", args: ["-c", "spawn -noecho /bin/echo its-own; expect eof"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
@@ -205,9 +224,9 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     const mine = platform().liveness.hold(folder, "alive.sign");
     if (mine === null) throw new Error("the sign could not be held");
     closeSync(mine.fd);
-    const open = platform().system === "Windows" ? "0x10000002" : "0x0004";
+    const open = platform().system === "Windows" ? "0x10000002" : "fs.constants.O_NONBLOCK";
     // The box's first program starts another, which writes without end while it holds the sign.
-    const writes = `const fs = require("node:fs"); fs.openSync("alive.sign", ${open}); const fd = fs.openSync("written", "a"); fs.writeSync(1, "began\\n"); for (;;) fs.writeSync(fd, "x");`;
+    const writes = `const fs = require("node:fs"); fs.openSync("alive.sign", ${open}); const fd = fs.openSync("written", "a"); fs.writeSync(fd, "x"); fs.writeSync(1, "began\\n"); for (;;) fs.writeSync(fd, "x");`;
     const program = `const { execFile } = require("node:child_process"); execFile(process.execPath, ["-e", ${JSON.stringify(writes)}]).stdout.pipe(process.stdout);`;
     const one = found.start?.({ program: process.execPath, args: ["-e", program], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
     if (one === undefined) throw new Error("unreachable");

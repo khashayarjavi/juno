@@ -139,7 +139,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
       commandShell: null,
       layer,
       grants,
-      paths: new PathMap([work]),
+      paths: new PathMap(work),
       resolver: new HostPathResolver(work),
       view: new HostReadView(work),
       filesystem: systemFilesystemIo(),
@@ -198,7 +198,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
         commandShell: null,
         layer,
         grants: freshGrants(),
-        paths: new PathMap([work]),
+        paths: new PathMap(work),
         resolver: new HostPathResolver(work),
         view: new HostReadView(work),
         filesystem: systemFilesystemIo(),
@@ -262,7 +262,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
       commandShell: null,
       layer,
       grants,
-      paths: new PathMap([work]),
+      paths: new PathMap(work),
       resolver: new HostPathResolver(work),
       view: new HostReadView(work),
       filesystem: systemFilesystemIo(),
@@ -444,7 +444,7 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
     const watch = new JournalWatch(layer);
-    const sessions = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-4")) }, locks: new LockStore(lockDir, "hook"), lockSweepMs: 5 });
+    const sessions = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-4")) }, locks: new LockStore(lockDir, "hook"), lockSweepMs: 5 });
     expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
     const asked = { session_id: SESSION, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm other.txt" }, tool_use_id: "toolu_bg", cwd: join(work, "project") };
     expect(await sessions.preToolUse(asked)).toMatchObject({ decision: "allow" });
@@ -469,7 +469,7 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "hook-journal-stopped"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "hook-checkpoints-stopped"), kind: "dir" }, lockState()], clock: () => h.now.value });
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
-    const sessions = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-stopped")) }, locks: new LockStore(lockDir, "hook") });
+    const sessions = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-stopped")) }, locks: new LockStore(lockDir, "hook") });
     expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
     const asked = { session_id: SESSION, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm other.txt" }, tool_use_id: "toolu_stopped", cwd: join(work, "project") };
     expect(await sessions.preToolUse(asked)).toMatchObject({ decision: "allow" });
@@ -529,7 +529,7 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     const service = (layer: SessionLayer): MediatedSessions => {
       const grants = new GrantStore(TEST_ANCHOR);
       grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
-      return new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-6")) }, locks: new LockStore(lockDir, "hook") });
+      return new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-6")) }, locks: new LockStore(lockDir, "hook") });
     };
     let sessions = service(await hookLayer());
     expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });

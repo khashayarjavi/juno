@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type FoundConfinement, endBoxes, platform } from "../../platform/src/index.js";
 import { z } from "zod";
-import { SIDE_EFFECTS, type SideEffect, isHostPath } from "../../contracts/src/index.js";
+import { SIDE_EFFECTS, type SideEffect, WorkFolders, isHostPath } from "../../contracts/src/index.js";
 import {
   type AnchorReadRetry,
   type Anchoring,
@@ -58,7 +58,7 @@ import { EngineRegistry } from "../../engine/src/index.js";
 import { type ModelCatalogue, ROUTER_PARAMETERS, loadModelCatalogue } from "../../router/src/index.js";
 import type { HostedEngine, ModelsFile } from "./engine-host.js";
 import { runRealTask } from "./real-task.js";
-import { type EngineTasks, type ExtensionControl, type ProjectServers, type ProviderControl, type ServiceJournal, SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels } from "../../service/src/index.js";
+import { type EngineTasks, INDEX_RECORD, type ExtensionControl, type ProjectServers, type ProviderControl, type ServiceJournal, SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels, projectsOf } from "../../service/src/index.js";
 import { MediatedSessions, PathMap, claudeCodeSideEffects, fixedCommandRefusal } from "./session.js";
 
 /**
@@ -117,7 +117,7 @@ export type HookServeIo = {
    * Phase 1 Increment 1.2 (D-518): the engines the Service API's sessions run on, registered with their conformance
    * reports, and the settings each engine's run takes. Unset: the API serves with no engine registered.
    */
-  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, held: { readonly by: FoundConfinement; /** What a box at work in the project at `path` may read beside it: the packages on there, whose every use the kernel judges. */ readonly read: (path: string) => readonly string[] }, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
+  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, folders: WorkFolders, held: { readonly by: FoundConfinement; /** What a box at work in the project at `path` may read beside it: the packages on there, whose every use the kernel judges. */ readonly read: (path: string) => readonly string[] }, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
   /** How the machine holds an AI's program, where a caller looks for it itself (the parts of a test's sandbox lie elsewhere). */
   readonly confinement?: () => Promise<FoundConfinement>;
   /**
@@ -384,11 +384,15 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // whether one could be restored runs in the sealed context, which reaches the workspace and nothing else.
   // D-559: the checkpoint's bounds as each listing starts: the service's effective parameters.
   const limits = (): ReturnType<typeof checkpointLimits> => checkpointLimits(parameterStore.current);
-  const view = new HostReadView(workspace, limits);
+  // P3A-R3: where JUNO runs as the person it works for, a project stays in the folder they keep it in. Each has its place
+  // in the namespace again before anything reads the journal's sessions; one whose folder JUNO no longer takes has none.
+  const folders = new WorkFolders(workspace, platform().accounts.separate ? undefined : { refusals: (path) => layer.workspaceRefusals(path), taken: (path) => layer.addWorkspace(path) });
+  for (const { id, path } of projectsOf(layerJournal(layer).read(INDEX_RECORD))) if (folders.refusals(id, path).length === 0) folders.place(id, path);
+  const view = new HostReadView(folders, limits);
   const gateway = options.get("--gateway");
   let sessions: MediatedSessions;
   let locks: LockStore;
-  const sealed = new SealedWorkspace(workspace, launcher, limits);
+  const sealed = new SealedWorkspace(folders, launcher, limits);
   // Phase 2 Increment 2.2: the session manager, once it is open, says which skills a session has; until then it has none.
   let manager: SessionManager | null = null;
   try {
@@ -397,8 +401,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     sessions = new MediatedSessions({
       layer,
       grants,
-      paths: new PathMap([workspace]),
-      resolver: new HostPathResolver(workspace),
+      paths: new PathMap(folders),
+      resolver: new HostPathResolver(folders),
       view,
       filesystem: io.filesystem,
       checkpoints: { workspace: sealed, store: new CheckpointStore(checkpoints) },
@@ -468,7 +472,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     // Phase 3A Increment 3A.4: how strongly this machine holds an AI's program, tried at every start; the programs JUNO brings for it lie with its code.
     const protection = await (io.confinement?.() ?? platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()));
     try {
-      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace, { by: protection, read: packagesIn }, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
+      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, folders, { by: protection, read: packagesIn }, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -496,7 +500,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         base,
         // Phase 1 Increment 1.3 (D-519, D-520): projects' grants, drafted from the trust levels over this service's
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
-        trust: { levels: () => trustLevels, grants, workspace, checkCommand: fixedCommandRefusal, anchorText },
+        trust: { levels: () => trustLevels, grants, workspace: folders, checkCommand: fixedCommandRefusal, anchorText },
         protection,
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).
         models: () => models,

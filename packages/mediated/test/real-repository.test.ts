@@ -136,7 +136,7 @@ function open(): MediatedSessions {
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(grant("grant-build", ["cc.read", "cc.write", "cc.edit", "cc.patch"]));
   grants.add(grant("grant-npm", ["cc.bash.fixed"], { enumerated_targets: [{ field: "command", value: "npm run build" }, { field: "cwd", value: "/work/project" }] }));
-  return new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store } });
+  return new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store } });
 }
 
 /** Asks; when JUNO did not deny, does what the harness would (`effect`), then reports the result. */

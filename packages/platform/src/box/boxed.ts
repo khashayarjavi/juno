@@ -18,13 +18,23 @@ import { loopback, outside } from "./bridge.mjs";
  * program's one way out is its own input and output (bridge.mjs), and nothing of it is alive once the box has ended.
  */
 
+/** What looks after one box from outside, where the program JUNO started is not the whole of it (Linux). */
+export interface BoxKeeper {
+  /** The box is open, made by the program with the number `pid`: `end` must be called when it may stay open no longer. */
+  readonly opened: (pid: number, end: () => void) => void;
+  /** Ends everything in it, also before it was said to be open; false: it could not be told. */
+  readonly end: (pid: number) => boolean;
+  /** Once the program that made it has ended: when nothing of it is alive any more. */
+  readonly ended: () => Promise<void>;
+}
+
 /** How one system starts a box around `words`. */
 export interface Boxer {
   readonly how: string;
   /** Whether a box shares this machine's own loopback, and so may use one port of it alone. */
   readonly sharesLoopback: boolean;
   /** The program that makes the box and the words it takes; `release` is called once the box has ended. */
-  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly release: () => void };
+  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly release: () => void; readonly keeper?: BoxKeeper };
   /** What tries, in the box, to read what another program was started with: it takes that program's number and a word, and says "closed" (macOS). */
   readonly peek?: readonly string[];
   /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
@@ -50,9 +60,11 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   readonly stderr?: Readable;
   readonly #endsWhole: boolean;
   readonly reach: (port: number) => Duplex;
+  readonly #keeper: BoxKeeper | undefined;
 
-  constructor(child: ChildProcess, uid: number, confines: Confines, { endsWhole, sharesLoopback }: Boxer, release: () => void) {
+  constructor(child: ChildProcess, uid: number, confines: Confines, { endsWhole, sharesLoopback }: Boxer, { release, keeper }: Pick<ReturnType<Boxer["box"]>, "release" | "keeper">) {
     super();
+    this.#keeper = keeper;
     this.#child = child;
     this.#endsWhole = endsWhole;
     const { address } = confines;
@@ -69,7 +81,8 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
       if (said.length < 2_000) said += chunk.toString("utf8");
     });
     const ended = new Promise<void>((resolve) => {
-      child.once("close", (code, signal) => {
+      child.once("close", async (code, signal) => {
+        await keeper?.ended();
         try {
           release();
         } catch {
@@ -97,7 +110,7 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   kill(signal: NodeJS.Signals): boolean {
     // The bridge ends, and the box's first program ends everything held with it and says so; a second call ends that one.
     if (!this.#endsWhole && !this.killed) this.#child.stdin?.end();
-    else if (!this.#child.kill(signal)) return this.killed;
+    else if (this.#keeper?.end(this.#child.pid ?? 0) !== true && !this.#child.kill(signal)) return this.killed;
     this.killed = true;
     return true;
   }
@@ -119,9 +132,10 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
   const child = execFile(made.program, [...made.args], { cwd: launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
-  const box = new BoxedProcess(child, uid, confines, boxer, made.release);
+  const box = new BoxedProcess(child, uid, confines, boxer, made);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));
+  box.started.then(({ pid }) => made.keeper?.opened(pid, () => void box.kill("SIGKILL")), () => undefined);
   return box;
 }
 

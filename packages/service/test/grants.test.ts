@@ -1,4 +1,5 @@
 import { programOf } from "../../../test/support/programs.js";
+import { WorkFolders } from "../../contracts/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -345,7 +346,7 @@ describe("Increment 1.8: each run of a project's session brings the request the 
     await addProject("edit");
     const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
     const [listed] = await ok<{ grant: { grant: { id: string } } }[]>("projects.list");
-    const request = runRequest("medium", project, { attended: true }, work, { minutes: 30, toolCalls: 40, internet: "public" });
+    const request = runRequest("medium", project, { attended: true }, WorkFolders.of(work), { minutes: 30, toolCalls: 40, internet: "public" });
     expect(request.cwd).toBe(join(work, "app"));
     expect(request.session).toMatchObject({
       principal: "operator",
@@ -360,14 +361,14 @@ describe("Increment 1.8: each run of a project's session brings the request the 
       reversible_workspaces: ["/work/app"],
     });
     expect(SessionRequest.safeParse({ ...request.session, session_id: "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab" }).success).toBe(true);
-    expect(runRequest("medium", project, { attended: false }, work, { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
+    expect(runRequest("medium", project, { attended: false }, WorkFolders.of(work), { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
   });
 
   // proves D-550: a project with no valid grant brings none (every call parks), never a grant a client named
   it("brings no grant for a project without one", async () => {
     await ok("projects.add", { name: "other", path: join(work, "other") });
     const { project } = await ok<{ project: never }>("projects.show", { project: "other" });
-    expect(runRequest("medium", project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
+    expect(runRequest("medium", project, { attended: true }, WorkFolders.of(work), { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
   });
 });
 
@@ -396,7 +397,7 @@ describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §
   it("leaves no command but the exact ones at Basic", async () => {
     await addProject("build");
     const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
-    const at = (level: "medium" | "basic"): Readonly<Record<string, unknown>> => runRequest(level, project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session;
+    const at = (level: "medium" | "basic"): Readonly<Record<string, unknown>> => runRequest(level, project, { attended: true }, WorkFolders.of(work), { minutes: 1, toolCalls: 1, internet: "public" }).session;
     expect(at("medium")["name_map"]).not.toEqual([]);
     expect(at("basic")).toEqual({ ...at("medium"), name_map: [] });
   });

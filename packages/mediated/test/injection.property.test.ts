@@ -72,7 +72,7 @@ beforeAll(async () => {
   // A forged grant: its signature no longer covers its fields, so a session naming it is refused (§3.2 C1).
   grants.add({ ...grant("grant-forged", ALL_CC), max_invocations: 9_999 });
   now = T0;
-  sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => now });
+  sessions = new MediatedSessions({ layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => now });
 });
 
 afterAll(() => {

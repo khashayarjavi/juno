@@ -99,23 +99,19 @@ export function systemHostIo(): HostIo {
 
 export type StartupResult = { readonly ok: true; readonly anchor: TrustAnchor | null; readonly pin: VerifiedPin | null } | { readonly ok: false; readonly refusals: readonly string[] };
 
-/** The shared start-up check: every refusal, or the verified anchor. Opens and changes nothing. */
-export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
+type Owned = { readonly what: string; readonly path: string; readonly kind: StateItem["kind"] | "journal" | "anchor" };
+
+/** Everything of JUNO's own that `spec` names. */
+const ownedOf = (spec: StartupSpec): Owned[] => [
+  { what: "the journal", path: spec.journal, kind: "journal" },
+  ...spec.state,
+  ...(spec.anchor === null ? [] : [{ what: "the trust anchor", path: spec.anchor, kind: "anchor" as const }]),
+];
+
+/** THE rule that JUNO's state and a folder a tool call can reach never overlap (D-148, D-192, D-413): why these do. */
+function overlapRefusals(owned: readonly Owned[], workspaces: readonly string[], host: HostIo): string[] {
   const refusals: string[] = [];
-  if (!(SERVICES as readonly string[]).includes(spec.service)) refusals.push(`${String(spec.service)} is not a JUNO service the start-up check knows (D-194)`);
-  // 1. Never root.
-  if (host.uid === 0) refusals.push(`the ${spec.service} service must not run as root: JUNO's services are the runner's, and the runner is not root (D-130, D-173, D-194)`);
-  const owned: { readonly what: string; readonly path: string; readonly kind: StateItem["kind"] | "journal" | "anchor" }[] = [
-    { what: "the journal", path: spec.journal, kind: "journal" },
-    ...spec.state,
-    ...(spec.anchor === null ? [] : [{ what: "the trust anchor", path: spec.anchor, kind: "anchor" as const }]),
-  ];
-  // 2. Absolute paths only (a bare number given as a socket would be a TCP port: D-144).
-  const relative = [...owned.map((item) => [item.what, item.path] as const), ...spec.workspaces.map((path) => ["the workspace", path] as const)].filter(([, path]) => !isHostPath(path));
-  for (const [what, path] of relative) refusals.push(`${what} ${path} is not an absolute path`);
-  if (relative.length > 0) return { ok: false, refusals };
-  // 3. No state inside or overlapping a workspace or source, or inside the capability namespace.
-  const roots = spec.workspaces.map((path) => ({ path, real: resolved(path, host) }));
+  const roots = workspaces.map((path) => ({ path, real: resolved(path, host) }));
   for (const item of owned) {
     // A socket's folder is state too: whoever can reach it could replace the socket (D-192).
     for (const path of item.kind === "socket" ? [item.path, dirname(item.path)] : [item.path]) {
@@ -129,6 +125,27 @@ export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
       }
     }
   }
+  return refusals;
+}
+
+/** Why `path` may not become a workspace of a service that runs on `spec` (P3A-R3: a project in its owner's folder). */
+export function workspaceOverlapRefusals(spec: StartupSpec, path: string, host: HostIo): string[] {
+  return isHostPath(path) ? overlapRefusals(ownedOf(spec), [path], host) : [`the workspace ${path} is not an absolute path`];
+}
+
+/** The shared start-up check: every refusal, or the verified anchor. Opens and changes nothing. */
+export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
+  const refusals: string[] = [];
+  if (!(SERVICES as readonly string[]).includes(spec.service)) refusals.push(`${String(spec.service)} is not a JUNO service the start-up check knows (D-194)`);
+  // 1. Never root.
+  if (host.uid === 0) refusals.push(`the ${spec.service} service must not run as root: JUNO's services are the runner's, and the runner is not root (D-130, D-173, D-194)`);
+  const owned = ownedOf(spec);
+  // 2. Absolute paths only (a bare number given as a socket would be a TCP port: D-144).
+  const relative = [...owned.map((item) => [item.what, item.path] as const), ...spec.workspaces.map((path) => ["the workspace", path] as const)].filter(([, path]) => !isHostPath(path));
+  for (const [what, path] of relative) refusals.push(`${what} ${path} is not an absolute path`);
+  if (relative.length > 0) return { ok: false, refusals };
+  // 3. No state inside or overlapping a workspace or source, or inside the capability namespace.
+  refusals.push(...overlapRefusals(owned, spec.workspaces, host));
   // 4. Nothing someone else could change.
   for (const item of owned) {
     if (item.kind === "path" || item.kind === "anchor" || item.kind === "pin") continue;

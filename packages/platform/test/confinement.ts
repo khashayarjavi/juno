@@ -20,6 +20,8 @@ import { type FileIdentity, type FoundConfinement, platform } from "../src/index
 const ATTACKS = join(dirname(fileURLToPath(import.meta.url)), "attacks");
 const windows = platform().system === "Windows";
 const macos = platform().system === "macOS";
+/** Linux numbers the programs of a box in a row of its own: the number one of them knows itself by is another's outside it. */
+const linux = platform().system === "Linux";
 /** The ways a program can be left behind here, and the attack that uses each. */
 const LEFT: Readonly<Record<string, string>> = windows
   ? { start: "leave a program behind by start", wmi: "leave a program behind by the management service", task: "leave a program behind by the task scheduler" }
@@ -201,7 +203,7 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     window?.stdout.on("data", (chunk: Buffer) => (shown += chunk.toString("utf8")));
     const plan = join(project, "plan.json");
     const result = join(project, "got.json");
-    writeFileSync(plan, JSON.stringify({ project, outside, git: Object.fromEntries(repositories.map(({ way, git }) => [way, git])), terminal, peek, kept: ["/opt/homebrew/var", "/opt/homebrew/etc", "/usr/local/var", "/usr/local/etc"].filter((place) => existsSync(place)), mark: `${pipe}-outside`, juno: process.pid, read: targets, secret, deep, registry, task: `juno-attack-${run}`, variable: `JUNO_ATTACK_${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, file: victimFile, pipe }, outsider: await outsider.one.pid() }));
+    writeFileSync(plan, JSON.stringify({ project, outside, git: Object.fromEntries(repositories.map(({ way, git }) => [way, git])), terminal, peek, kept: ["/opt/homebrew/var", "/opt/homebrew/etc", "/usr/local/var", "/usr/local/etc"].filter((place) => existsSync(place)), mark: `${pipe}-outside`, juno: process.pid, read: targets, secret, deep, registry, task: `juno-attack-${run}`, variable: `JUNO_ATTACK_${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, ...(linux ? { pid: await victim.one.pid() } : {}), file: victimFile, pipe }, outsider: await outsider.one.pid() }));
     listeners.hits.length = 0;
     const attacker = start(starts, "attack.mjs", project, home, plan, result);
     attacker.one.stdout.resume();

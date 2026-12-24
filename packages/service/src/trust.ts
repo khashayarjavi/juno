@@ -1,11 +1,10 @@
-import { join } from "node:path";
 import { type ProtectionLevel, platform } from "../../platform/src/index.js";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
-import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, isHostPath } from "../../contracts/src/index.js";
+import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, type WorkFolders, isHostPath } from "../../contracts/src/index.js";
 import type { CheckpointIgnore } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
 import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, windowsGrantCommand } from "./records.js";
@@ -125,18 +124,6 @@ export function onThisSystem(level: TrustLevel, find: (name: string, written: st
     commands: level.commands.filter((command) => !missing.includes(command.split(" ")[0] ?? "")),
     says: missing.length === 0 ? level.says : [...level.says, `Not on this computer, so no command of it is allowed: ${missing.join(", ")}.`],
   };
-}
-
-/** The work path a project's host folder maps to, under the service's workspace (mounted at `/work`), or null outside it. */
-export function workPathOf(workspace: string, folder: string): string | null {
-  const rest = isHostPath(folder) ? platform().files.within(folder, workspace) : null;
-  return rest === null ? null : rest === "" ? "/work" : `/work/${rest}`;
-}
-
-/** The host path of a path under /work (`workPathOf`'s inverse, Increment 1.7), or null for one outside /work. */
-export function hostPathOf(workspace: string, work: string): string | null {
-  if (work !== "/work" && !work.startsWith("/work/")) return null;
-  return join(workspace, ...work.slice("/work".length).split("/"));
 }
 
 /** The grant's principal and issuer: the operator, as every Service API connection is (spec §3.6, D-277). */
@@ -290,10 +277,10 @@ const namesAt = (level: ProtectionLevel, names: ProjectAccess["names"]): Project
  * A project with no grant brings none, so every call parks. At protection level Basic only the commands the grant names
  * exactly run (D-689); every other parks.
  */
-export function runRequest(level: ProtectionLevel, project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, workspace: string, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
+export function runRequest(level: ProtectionLevel, project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, folders: WorkFolders, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
   const access = sessionAccess(project);
   const sensitivity = sessionSensitivity(project);
-  const work = workPathOf(workspace, project.path);
+  const work = folders.toWork(project.path);
   const ttl = values.minutes * 60_000;
   return {
     cwd: project.path,

@@ -136,7 +136,7 @@ beforeEach(async () => {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(dir, "checkpoints"), kind: "dir" }, { what: "the Service API socket", path: socket, kind: "socket" }], clock: () => T0 });
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(signed({ id: "grant-all", principal: "alireza", capability_selector: { capabilities: ["cc.read", "cc.write", "cc.edit"] }, resource_scope: [{ kind: "path", prefix: "/work/app" }], data_class_bounds: { max_sensitivity: "secret", min_integrity: "untrusted" }, issuance: "preissued", issued_by: "alireza", issued_at: new Date(T0.getTime() - 60_000).toISOString(), expires_at: new Date(T0.getTime() + 86_400_000).toISOString(), max_invocations: 100, attenuation_parent: null, revoked_at: null }));
-  kernel = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) } });
+  kernel = new MediatedSessions({ layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) } });
   engine = new KernelEngine();
   const store = new ParameterStore(REGISTRY, []);
   let next = 0;

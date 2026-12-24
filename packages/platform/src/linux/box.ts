@@ -1,0 +1,203 @@
+import { type FSWatcher, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, unlinkSync, watch, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import process from "node:process";
+import type { BoxKeeper, Boxer } from "../box/boxed.js";
+
+/**
+ * Linux's own namespaces, through bubblewrap, which every distribution brings (Phase 3A Increment 3A.7; D-730): a program
+ * in a box sees a disk that holds only what it was given, a network that holds only itself, and no process but its own.
+ */
+
+/** The system's own program for it, as its distribution installs it: never one found through a search path. */
+export const BUBBLEWRAP = "/usr/bin/bwrap";
+
+/** What every program of Linux reads to run at all: the system's own programs, and what they are told of this machine. */
+const SYSTEM = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"];
+const SETTINGS = ["alternatives", "ca-certificates", "ca-certificates.conf", "debian_version", "fonts", "group", "hosts", "ld.so.cache", "ld.so.conf", "ld.so.conf.d", "locale.alias", "localtime", "nsswitch.conf", "os-release", "passwd", "pki", "protocols", "services", "shells", "ssl", "terminfo", "timezone"].map((name) => `/etc/${name}`);
+
+/**
+ * What stands in the place of a kept path that is not there: something of JUNO's that the program may not change, and that
+ * git, the operator's own beside it too, reads as if nothing were there. Every other one is an empty folder.
+ */
+const STAND_INS: Readonly<Record<string, string>> = { config: "", "config.worktree": "", commondir: ".\n" };
+
+/** The stand-ins on the disk, and how many boxes use each: the last one to end takes it away. */
+const standing = new Map<string, number>();
+
+const isFolder = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+function standIn(path: string): void {
+  const text = STAND_INS[basename(path)];
+  if (text === undefined) mkdirSync(path, { mode: 0o755 });
+  else writeFileSync(path, text, { flag: "wx", mode: 0o644 });
+}
+
+/** Whether what lies at `path` is only a stand-in, one a JUNO that ended without a word left there among them. */
+function isStandIn(path: string): boolean {
+  const text = STAND_INS[basename(path)];
+  const facts = lstatSync(path, { throwIfNoEntry: false });
+  // An empty folder or file could be the operator's own, and one that was left is one git makes too.
+  return facts?.isFile() === true && text !== undefined && text !== "" && readFileSync(path, "utf8") === text;
+}
+
+function letGo(path: string): void {
+  const left = (standing.get(path) ?? 1) - 1;
+  if (left > 0) {
+    standing.set(path, left);
+    return;
+  }
+  standing.delete(path);
+  try {
+    if (isFolder(path)) rmdirSync(path);
+    else if (readFileSync(path, "utf8") === STAND_INS[basename(path)]) unlinkSync(path);
+  } catch {
+    // The operator put something of theirs there: it is theirs, and stays.
+  }
+}
+
+/** Every folder above `path` that is one of `roots` or in one. */
+const above = (path: string, roots: readonly string[]): string[] => {
+  const folder = dirname(path);
+  return folder !== path && roots.some((root) => folder === root || folder.startsWith(`${root}/`)) ? [...above(folder, roots), folder] : [];
+};
+
+/** A path as the system itself writes it; one that is not there yet, by its folder. */
+const real = (path: string): string => (existsSync(path) || dirname(path) === path ? realpathSync.native(path) : join(real(dirname(path)), basename(path)));
+
+const identity = (path: string): string => {
+  const facts = lstatSync(path, { throwIfNoEntry: false });
+  return facts === undefined ? "nothing" : `${String(facts.dev)}:${String(facts.ino)}`;
+};
+
+/** Of the program JUNO started, the one that is the box's first: with it everything in the box ends, says Linux. */
+function firstOf(outer: number): number | null {
+  try {
+    const [first] = readFileSync(`/proc/${String(outer)}/task/${String(outer)}/children`, "utf8").split(" ");
+    return first === undefined || first === "" ? null : Number(first);
+  } catch {
+    return null;
+  }
+}
+
+/** When a process started; null when it is over: Linux lets go of a box's first program once all the others are gone. */
+function startOf(pid: number): number | null {
+  try {
+    const { state, start } = statOf(readFileSync(`/proc/${String(pid)}/stat`, "utf8"));
+    return state === "Z" ? null : start;
+  } catch {
+    return null;
+  }
+}
+const statOf = (text: string): { readonly state: string; readonly start: number } => {
+  const fields = text.slice(text.lastIndexOf(")") + 2).split(" ");
+  return { state: fields[0] ?? "", start: Number(fields[19]) };
+};
+
+/**
+ * Bubblewrap ends a moment before the last program of its box does, so a box is over when its first program is; and a box
+ * whose closed files (`paths`) were replaced from outside is ended.
+ */
+function keeperOf(paths: readonly string[]): BoxKeeper {
+  let first: number | null = null;
+  let start: number | null = null;
+  let unwatch: () => void = () => undefined;
+  const know = (pid: number): void => {
+    first ??= firstOf(pid);
+    start ??= first === null ? null : startOf(first);
+  };
+  const lives = (): boolean => first !== null && start !== null && startOf(first) === start;
+  const was = new Map(paths.map((path) => [path, identity(path)]));
+  return {
+    opened: (pid, end) => {
+      know(pid);
+      unwatch = watched(was, end);
+    },
+    end: (pid) => {
+      know(pid);
+      return lives() && process.kill(first ?? 0, "SIGKILL");
+    },
+    ended: async () => {
+      unwatch();
+      while (lives()) await new Promise((resolve) => setTimeout(resolve, 1));
+    },
+  };
+}
+
+export const linuxBoxer: Boxer = {
+  how: "Linux's own sandbox can hold a program an AI starts: of your files it reaches the project's folder and its own, and beside them only the system's and your installed programs",
+  endsWhole: true,
+  sharesLoopback: false,
+  box: (words, _port, cwd, given, { home, write, read, refuse, keep }) => {
+    const bin = dirname(process.execPath);
+    const writable = [home, ...write].map(real);
+    const inPlace = keep.map(real);
+    const own: string[] = [];
+    // One folder is asked for once: its stand-in is made before the box is, so that nothing is ever open for a moment.
+    for (const path of new Set(inPlace)) {
+      if (lstatSync(path, { throwIfNoEntry: false }) === undefined) standIn(path);
+      else if (!standing.has(path) && !isStandIn(path)) continue;
+      standing.set(path, (standing.get(path) ?? 0) + 1);
+      own.push(path);
+    }
+    const asked = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-ask-")));
+    const [closed, closedFolder] = [join(asked, "closed"), join(asked, "closed-folder")];
+    writeFileSync(closed, "");
+    mkdirSync(closedFolder);
+    for (const path of [closed, closedFolder]) chmodSync(path, 0);
+    const refused = refuse.map(real).filter((path) => existsSync(path));
+    // The later word on a path is the stronger one. A folder above a refused or kept path is held in its place by being a
+    // mount itself, which nothing in the box can rename (3A.0's attack).
+    const mounts = new Map<string, readonly [string, string]>();
+    for (const path of [bin, join(dirname(bin), "lib"), ...read].filter((each) => existsSync(each)).map(real)) mounts.set(path, ["--ro-bind", path]);
+    for (const path of [...writable, ...[...refused, ...inPlace].flatMap((each) => above(each, writable))]) mounts.set(path, ["--bind", path]);
+    for (const path of inPlace) mounts.set(path, ["--ro-bind", path]);
+    for (const path of refused) mounts.set(path, ["--ro-bind", isFolder(path) ? closedFolder : closed]);
+    const system = SYSTEM.flatMap((path) => {
+      const facts = lstatSync(path, { throwIfNoEntry: false });
+      return facts === undefined ? [] : facts.isSymbolicLink() ? ["--symlink", readlinkSync(path), path] : ["--ro-bind", path, path];
+    });
+    const temporary = join(home, "tmp");
+    mkdirSync(temporary, { recursive: true });
+    return {
+      program: BUBBLEWRAP,
+      args: [
+        ...["--unshare-all", "--new-session", "--die-with-parent", "--cap-drop", "ALL"],
+        ...system,
+        ...SETTINGS.flatMap((path) => ["--ro-bind-try", path, path]),
+        ...["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"],
+        ...[...mounts].sort(([a], [b]) => a.length - b.length).flatMap(([path, [how, from]]) => [how, from, path]),
+        ...["--chdir", real(cwd), "--", ...words],
+      ],
+      env: { PATH: [bin, "/usr/local/bin", "/usr/bin", "/bin"].join(":"), HOME: home, TMPDIR: temporary, LANG: "C.UTF-8", ...given },
+      keeper: keeperOf([...refused, ...inPlace]),
+      release: () => {
+        for (const path of own) letGo(path);
+        rmSync(asked, { recursive: true, force: true });
+      },
+    };
+  },
+};
+
+/**
+ * Linux closes a file in the box, not its name: when a program outside puts another file in the place of one that is
+ * closed there (an editor that saves a secret file), the new one would be open. So the box ends then, at once, and the next
+ * is made as the project is by then. Lets go of its watches when called.
+ */
+function watched(was: ReadonlyMap<string, string>, end: () => void): () => void {
+  const paths = [...was.keys()];
+  const watches: FSWatcher[] = [];
+  for (const folder of new Set(paths.map((path) => dirname(path)))) {
+    const inIt = paths.filter((path) => dirname(path) === folder);
+    const look = (): void => {
+      if (inIt.some((path) => identity(path) !== was.get(path))) end();
+    };
+    const one = watch(folder, { persistent: false }, look);
+    one.on("error", end);
+    watches.push(one);
+    look();
+  }
+  return () => {
+    for (const one of watches) one.close();
+  };
+}
