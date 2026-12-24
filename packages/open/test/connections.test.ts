@@ -48,6 +48,14 @@ describe("engine open's local connections (D-503)", () => {
     expect(model).not.toMatch(/\bfetch\(|https:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|WebSocket/);
   });
 
+  // proves D-549 (3A.5): the scripted OpenCode, which plays one in a box, listens on the loopback address only, at a port
+  // the system picks, and carries what it takes to JUNO's one address, given to it; it reaches nothing itself
+  it("holds the scripted OpenCode to the loopback address", () => {
+    const played = sharedSources().get("packages/open/src/scripted-opencode.ts") ?? "";
+    expect(played.match(/\.listen\([^,)]*,[^,)]*/g)).toEqual(['.listen(0, "127.0.0.1"']);
+    expect(played).not.toMatch(/\bfetch\(|https:\/\/|node:https?\b|node:tls\b|node:dgram\b|WebSocket|createConnection|\bconnect\(/);
+  });
+
   // proves D-511: the provider gateway listens on the loopback address only, at a port the system picks, and sends a
   // request only to the address of the route the request names (the operator's provider configuration); it fetches
   // nothing and opens no other kind of connection
