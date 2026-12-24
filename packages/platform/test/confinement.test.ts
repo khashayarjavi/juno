@@ -1,7 +1,7 @@
 import { folderRemoved } from "../../../test/support/programs.js";
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -250,6 +250,37 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
     await one.gone;
     expect(said).toBe("closed closed closed closed open");
+  });
+
+  // proves D-730 (3A.7's second review): a held program that closes the folder of a refused file to everyone ends its own
+  // box and nothing of JUNO's (vitest fails on an error nobody caught). Root may look anywhere, so nothing is closed to it
+  it.runIf(platform().system === "Linux" && process.getuid?.() !== 0)("ends the box that closes a refused file's folder, and goes on", async () => {
+    const sub = join(folder, "sub");
+    mkdirSync(sub);
+    writeFileSync(join(sub, ".env"), "decoy");
+    const one = found.start?.({ program: process.execPath, args: ["-e", 'process.stdin.resume(); process.stdin.once("data", () => require("node:fs").chmodSync("sub", 0)); process.stdout.write("began");'], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [join(sub, ".env")], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    await new Promise<void>((resolve) => one.stdout.once("data", () => resolve()));
+    one.stdin.write("now");
+    await one.gone;
+    chmodSync(sub, 0o700);
+    expect(readFileSync(join(sub, ".env"), "utf8")).toBe("decoy");
+  });
+
+  // proves the same: what a held program did to the folders above a refused path opens nothing to the next one
+  it.runIf(platform().system !== "Windows")("keeps a refused path closed when nobody may look into the folder above it", async () => {
+    const [above, sub] = [join(folder, "a"), join(folder, "a", "sub")];
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(sub, ".env"), "decoy");
+    chmodSync(above, 0o444);
+    const reads = 'const fs = require("node:fs"); try { fs.chmodSync("a", 0o700); } catch {} try { process.stdout.write(fs.readFileSync("a/sub/.env")); } catch { process.stdout.write("closed"); }';
+    const one = found.start?.({ program: process.execPath, args: ["-e", reads], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [sub], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    chmodSync(above, 0o700);
+    expect(said).toBe("closed");
   });
 
   // proves D-710 closes no more than it must: a program that makes a terminal of its own works in it
