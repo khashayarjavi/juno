@@ -193,6 +193,8 @@ export function showLibrary(frame: Frame, state: State): { readonly end: () => v
         h("section", { class: "held" }, h("header", {}, icon("hand"), h("h2", {}, words.say("update"))), h("p", { class: "strong" }, words.say(next.changes.asks_more.length > 0 ? "update.says" : "update.changed", { version: next.version })), next.changes.asks_more.length > 0 && h("ul", { class: "asks" }, next.changes.asks_more.map((ask) => h("li", {}, own(ask)))), next.changes.moved_from !== null && h("p", {}, words.say("update.moved", { from: next.changes.moved_from, to: next.source.place })), h("p", { class: "soft" }, words.say("update.until")), changed(next.changes),
           h("div", { class: "actions" }, button("main", words.say("update.take"), () => void act(() => link.ask("extensions.decide", { package: name, hash: next.hash, decision: "accept" }), again("updated"))), button("plain", words.say("update.keep"), () => void act(() => link.ask("extensions.decide", { package: name, hash: next.hash, decision: "refuse" }), again("update.kept"))))),
       h("section", {}, h("h3", {}, words.say("asks")), asks.length === 0 ? h("p", { class: "soft" }, words.say("asks.none")) : [h("ul", { class: "asks" }, asks.slice(0, SHORT).map((ask) => h("li", {}, own(ask)))), h("p", { class: "caption" }, words.say("asks.says"))]),
+      // Before he turns it on he reads what holds its programs on this machine, or that nothing does (D-718).
+      view.holds.length > 0 && h("section", {}, h("h3", {}, words.say("holds")), view.holds.map((line) => h("p", {}, own(line)))),
       h("section", {}, h("h3", {}, words.say("on")), h("div", { class: "switches" }, turn(words.say("on.all"), view.on.everywhere, null), here.map(({ project, on, why }) => (why === null ? turn(own(project.name), on, project.id) : h("p", { class: "note" }, words.say("on.unknown", { project: project.name }), " ", own(why)))))),
       servers.length > 0 &&
         h("section", {}, h("h3", {}, words.say("tools")), h("ul", { class: "files" }, servers.map(({ project, server }) => h("li", {}, h("span", {}, own(server.title), " · ", own(project.name)), h("span", { class: "caption" }, server.tools === 0 ? words.say("tools.unused") : words.count("tools.used", server.tools)), button(server.tools === 0 ? "main" : "plain", words.say("tools.choose"), () => openTools(state, project, server, () => void (!ended && look === looks && go(name, good("tools.ready", server.title))))))))),
@@ -209,7 +211,7 @@ export function showLibrary(frame: Frame, state: State): { readonly end: () => v
 
   /** The rest of a package's page. */
   const more = (view: PackageView, asks: readonly string[], again: (key: string) => () => Promise<void>): HTMLElement => {
-    const { name, title, source, parts, documents, later, holds, files, order, before } = view;
+    const { name, title, source, parts, documents, later, files, order, before } = view;
     const part = (label: string, body: Child): Child => h("section", {}, h("h3", {}, words.say(label)), body);
     const lines = (all: readonly { readonly title: string; readonly description: string }[], says: (index: number) => Child): HTMLElement => h("ul", { class: "parts" }, all.map((each, index) => h("li", {}, h("span", { class: "strong" }, own(each.title)), h("span", { class: "caption" }, says(index)), h("span", { class: "soft" }, own(each.description)))));
     const end = h("div", { class: "actions" });
@@ -229,7 +231,6 @@ export function showLibrary(frame: Frame, state: State): { readonly end: () => v
       documents.length > 0 && part("documents", lines(documents, () => null)),
       later.length > 0 && part("later", lines(later, (index) => own(later[index]?.why ?? ""))),
       order !== null && part("order", h("p", { class: "soft" }, words.say("order.says", { at: words.number(order.at), of: words.number(order.of) }))),
-      holds.length > 0 && part("holds", holds.map((line) => h("p", { class: "soft" }, own(line)))),
       part("source", [h("p", { class: "soft" }, words.say(`source.${source.kind}`)), h("p", {}, h("code", { dir: "ltr" }, source.place)), source.commit !== null && h("p", { class: "caption" }, h("code", { dir: "ltr" }, source.commit))]),
       before !== null && part("before", [h("p", { class: "soft" }, words.say(!view.on.anywhere || view.before_was_on !== false ? "before.says" : view.before_stays ? "before.some" : "before.off", { version: before })), h("div", { class: "actions" }, button("plain", words.say("before.back"), () => void act(() => link.ask("extensions.back", { package: name }), again("went_back")), { icon: "undo" }))]),
       part("files", h("ul", { class: "paths" }, files.map((path) => h("li", {}, h("code", { dir: "ltr" }, path))))),
