@@ -1,0 +1,70 @@
+name: window-try
+# Temporary: removed before the pull request.
+on: { push: { branches: ["claude/phase-3b-6-try"] } }
+permissions: { contents: read }
+concurrency: { group: window-try, cancel-in-progress: true }
+jobs:
+  verify-app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, windows-11-arm, macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund && npm ci --prefix packages/app/browser --ignore-scripts --no-audit --no-fund
+
+      # The same two rooms the core's suites have on these systems (verify-native). Windows finds a program's own folder
+      # through the profile, and Chrome does not start for a test when that folder is not there.
+      - name: The user's profile on the machine's fast disk
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p /d/person/t /d/person/AppData/Local
+          for each in 'USERPROFILE=D:\person' 'TEMP=D:\person\t' 'TMP=D:\person\t'; do echo "$each" >> "$GITHUB_ENV"; done
+
+      - name: A temporary folder with no symbolic link on its path
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -m 700 "$HOME/t"
+          echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
+
+      - run: npx tsc -p packages/app/browser --noEmit
+
+      # The app's own window (D-1015), on the web view this system has. Rust is on every hosted machine.
+      - name: What the window is compiled with, and a screen for it
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev xvfb imagemagick dbus fonts-noto-core
+
+      - name: The window, compiled
+        working-directory: packages/app/shell
+        run: cargo build --release --locked
+
+      - name: The window on this system's web view
+        env:
+          JUNO_APP_PICTURES: ${{ github.workspace }}/build/pictures
+        run: |
+          npx tsc -p packages/app/shell --noEmit
+          export JUNO_WINDOW="$PWD/packages/app/shell/target/release/juno-window"
+          if [ "$RUNNER_OS" = Windows ]; then JUNO_WINDOW="$(cygpath -w "$JUNO_WINDOW.exe")"; fi
+          run=(npx vitest run --config packages/app/shell/vitest.config.ts --reporter=verbose)
+          if [ "$RUNNER_OS" = Linux ]; then run=(dbus-run-session -- xvfb-run -a -s "-screen 0 1100x800x24" "${run[@]}"); fi
+          "${run[@]}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: build/pictures
+
