@@ -32,11 +32,8 @@ const COMMAND = lines(
   'set "OPENS="',
   'if "%~1"=="" set "OPENS=1"',
   'if "%~1"=="app" set "OPENS=1"',
-  'if defined OPENS if exist "%JUNO%\\next\\ready" (',
-  '  "%JUNO%\\next\\node\\node.exe" "%JUNO%\\next\\app\\dist\\runner\\src\\juno.js" setup --update',
-  '  rmdir /s /q "%JUNO%\\next"',
-  '  "%~f0" %*',
-  ")",
+  // One line, because this file is replaced while it runs; and no brackets, because a bracket in his own words would close them.
+  'if defined OPENS if exist "%JUNO%\\next\\ready" "%JUNO%\\next\\node\\node.exe" "%JUNO%\\next\\app\\dist\\runner\\src\\juno.js" setup --update & rmdir /s /q "%JUNO%\\next" & "%~f0" %*',
   '"%JUNO%\\node\\node.exe" "%JUNO%\\app\\dist\\runner\\src\\juno.js" %*',
   "set JUNO_CODE=%ERRORLEVEL%",
   // A window opened for JUNO alone would close on the words that say what went wrong.

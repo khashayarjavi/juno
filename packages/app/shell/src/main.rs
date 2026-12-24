@@ -6,6 +6,7 @@
 //!
 //! What it does is said by its one argument (D-1021):
 //!   juno-window                opens JUNO: the `juno app` of the JUNO it belongs to, which starts it again with `--page`;
+//!                              where no screen is, as over a line from afar, it opens nothing and exits 1;
 //!   juno-window --page         the window, for its starter;
 //!   juno-window --check        whether this system can show the window: exit 0, or why not;
 //!   juno-window --say <text>   shows a text in the system's own message window.
@@ -272,7 +273,11 @@ fn show(page: Page, target: &EventLoopWindowTarget<Happened>, over: bool, dress:
 
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+    let words = words.iter().map(String::as_str).collect::<Vec<_>>();
+    if !matches!(words[..], ["--check"]) && !screen() {
+        fail(&"there is no screen here");
+    }
+    match words[..] {
         [] => open_juno().unwrap_or_else(|why| tell_him(&format!("JUNO did not open: {why}. Run JUNO Setup again."))),
         ["--page"] => page(),
         ["--check"] => drop(wry::webview_version().unwrap_or_else(|error| fail(&error))),
@@ -478,6 +483,17 @@ fn marked(making: WindowBuilder) -> WindowBuilder {
 #[cfg(not(windows))]
 fn marked(making: WindowBuilder) -> WindowBuilder {
     making
+}
+
+/// Whether a window can be shown from where this program was started. On Windows and a Mac the system says so itself, as the window is made.
+#[cfg(any(windows, target_os = "macos"))]
+fn screen() -> bool {
+    true
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn screen() -> bool {
+    gtk::init().is_ok()
 }
 
 #[cfg(any(windows, target_os = "macos"))]

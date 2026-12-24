@@ -35,6 +35,6 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 | 163 (phase-3a taken in) | `aae249e` | `c4abdb7` | green (run 51589531739) | run 51631741738: the Linux app job failed on a race in a test, mended in 164; no machine took macOS | MERGE, round 3 |
 | 164 (3B.6, the window) | `b8332e0` | `e1a9f7f` | green (run 51607416937, its macOS app job on a re-run) | run 51631776179, green | MERGE, round 3 |
 | 165 (3B.6, last mends) | `82ef0a6` | `cda7c93` | green (run 51632870355, its macOS app job on a re-run) | run 51644233384, green but for macOS, which no machine took | MERGE, round 2 |
-| 167 (phase-3a taken in: 3A.7, 3A.8) | `c571344` | `38bcdeb` | green (run 51656193479) | see the next record | MERGE, round 1 |
+| 167 (phase-3a taken in: 3A.7, 3A.8) | `c571344` | `38bcdeb` | green (run 51656193479) | run 51662399105, green | MERGE, round 1 |
 
 On a pull request into `phase-3b` six jobs stand aside by D-1001 and D-1017 (`verify-windows`, `verify-windows-app`, `verify-confinement`, `verify-engines-native`, `verify-native`, `verify-clean-machine`); they run before `phase-3b` goes into `phase-3a`.

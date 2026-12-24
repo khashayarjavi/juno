@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { dirname, join } from "node:path";
 import type { PlatformSetup } from "../contract.js";
@@ -13,6 +14,10 @@ const OLDEST = 22;
 const APP = "JUNO.app";
 const program = (app: string): string => join(app, "Contents", "MacOS", "juno-window");
 const applications = (name: string): string => join(homedir(), "Applications", name);
+/** What only JUNO's own copy holds: where the `juno` command is. */
+const names = (app: string): string => join(app, "Contents", "Resources", "command");
+/** Where that copy may lie: under the second name where a program of someone else's has the first. */
+const copies = (): readonly string[] => [APP, "JUNO Mothership.app"].map(applications).filter((app) => !existsSync(app) || existsSync(names(app)));
 
 export const macosSetup: PlatformSetup = {
   target: targetOf("macos"),
@@ -21,19 +26,22 @@ export const macosSetup: PlatformSetup = {
   // macOS has its sandbox: nothing an administrator could add.
   administrator: () => null,
   window: (code) => program(windowIn(code, APP)),
-  files: (at, opens) => [
-    junoCommand(at, dirname(at.code)),
-    ...(opens === "window"
-      ? [
-          // A copy that opens JUNO where it is installed: `command` says where. JUNO's own files stay in JUNO's folder.
-          { path: program(applications(APP)), mode: 0o755, from: macosSetup.window(at.code) },
-          ...["Info.plist", join("Resources", "juno.icns")].map((file) => ({ path: join(applications(APP), "Contents", file), mode: 0o644, from: windowIn(at.code, APP, "Contents", file) })),
-          { path: join(applications(APP), "Contents", "Resources", "command"), mode: 0o644, text: `${at.command}\n` },
-        ]
-      : // The Terminal opens a file with this ending when it is opened.
-        [{ path: applications("JUNO.command"), mode: 0o755, text: `#!/bin/sh\n# JUNO. JUNO Setup writes this file.\ncd "$HOME" && exec ${quoteArgument(at.command)} "$@"\n` }]),
-  ],
-  outside: () => [applications(APP), applications("JUNO.command")],
+  files: (at, opens) => {
+    const [app] = opens === "window" ? copies() : [];
+    return [
+      junoCommand(at, dirname(at.code)),
+      ...(app !== undefined
+        ? [
+            // A copy that opens JUNO where it is installed: `command` says where, and comes first, so that a copy cut short is known as JUNO's. JUNO's own files stay in JUNO's folder.
+            { path: names(app), mode: 0o644, text: `${at.command}\n` },
+            { path: program(app), mode: 0o755, from: macosSetup.window(at.code) },
+            ...["Info.plist", join("Resources", "juno.icns")].map((file) => ({ path: join(app, "Contents", file), mode: 0o644, from: windowIn(at.code, APP, "Contents", file) })),
+          ]
+        : // The Terminal opens a file with this ending when it is opened.
+          [{ path: applications("JUNO.command"), mode: 0o755, text: `#!/bin/sh\n# JUNO. JUNO Setup writes this file.\ncd "$HOME" && exec ${quoteArgument(at.command)} "$@"\n` }]),
+    ];
+  },
+  outside: () => [...copies(), applications("JUNO.command")],
   menu: () => null,
   approver: () => null,
   earlier: () => null,

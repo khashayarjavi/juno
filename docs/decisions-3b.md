@@ -177,5 +177,8 @@ R4 says that the app never approves by itself: a click opens the platform's own 
 8. **What goes wrong when no terminal is there** is said in the system's own message window (`--say`), with the way that still works.
 9. **Compiled on each system:** `verify-app` compiles the window for both kinds of Windows and of Mac, a new job `window-linux` for both kinds of Linux, on the oldest Ubuntu GitHub has a machine of, and `pack` waits for them. A draft has no Mac, so its downloads for one open in a terminal.
 10. **It lies in the platform's, the setup's and the scripts' code**, which the plan of 3B keeps to 3A, because the plan's own 3B.6 is "shell, setup, first start" and waited for 3A.7 for this. The changes only add the second way.
+11. **Where the window cannot be there, the terminal app opens** (review round 1): setup run over SSH goes on in the terminal, and the program says so and ends where a Linux has no screen. The menu still gets the window, for when he sits at the computer. The Windows program carries its own Visual C++ runtime, which Windows does not bring (NS-9).
+12. **A program of someone else's named JUNO in a Mac's Applications** is neither written into nor removed; JUNO's copy then takes the name "JUNO Mothership".
+13. **Lines of an approval's text** cannot be faked by a line break within one (`app.css`, no `pre-wrap`; #168's second review).
 
 Measured on Linux with a real installation, the service running: the window is there 0.4 to 0.5 s after the click; with a newer JUNO to put in place first, 6.6 s.

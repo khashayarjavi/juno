@@ -201,4 +201,18 @@ describe("the app's window (D-1015)", () => {
     }
     expect([await ran(program, ["--check"]), await ran(program, ["--other"])]).toEqual([0, 1]);
   });
+
+  // proves D-1021: from where no screen is, the program opens nothing, says so and ends, so that setup goes on in the terminal
+  it.runIf(process.platform === "linux")("ends at once where no screen is", async () => {
+    const env = { ...process.env, DISPLAY: "", WAYLAND_DISPLAY: "" };
+    for (const words of [[], ["--page"], ["--say", "a"]]) {
+      const ran = await new Promise<{ code: number; said: string }>((resolve) => execFile(program, words, { shell: false, env }, (error, _out, said) => resolve({ code: error === null ? 0 : Number(error.code), said })));
+      expect(ran, words.join(" ")).toMatchObject({ code: 1, said: "juno-window: there is no screen here\n" });
+    }
+  });
+
+  // proves NS-9: Windows brings no Visual C++ runtime, so the program must not ask for one
+  it.runIf(process.platform === "win32")("asks for nothing Windows does not bring", () => {
+    expect(readFileSync(program, "latin1").match(/(?:vcruntime|msvcp)\w*\.dll/gi) ?? []).toEqual([]);
+  });
 });
