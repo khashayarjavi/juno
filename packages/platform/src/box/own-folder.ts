@@ -9,21 +9,19 @@ function opened(folder: string): void {
 
 /**
  * A folder in the one that a box's program has of its own, made where it is not there. A program held there before may have
- * closed it, or put a link or a file in its place: that is taken away, and never followed (3A.7's fourth review).
+ * closed it, or put a link or a file in its place: that is taken away, and never followed (3A.7's fourth review). One name
+ * and no path: a program held there now could else swap a folder on the way for a link (3A.7's sixth review).
  */
-export function ownFolder(home: string, ...parts: readonly string[]): string {
+export function ownFolder(home: string, name: string): string {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   opened(home);
-  let at = home;
-  for (const part of parts) {
-    at = join(at, part);
-    const there = lstatSync(at, { throwIfNoEntry: false });
-    if (there?.isDirectory() === true) {
-      opened(at);
-      continue;
-    }
-    if (there !== undefined) unlinkSync(at);
-    mkdirSync(at, { mode: 0o700 });
+  const at = join(home, name);
+  const there = lstatSync(at, { throwIfNoEntry: false });
+  if (there?.isDirectory() === true) {
+    opened(at);
+    return at;
   }
+  if (there !== undefined) unlinkSync(at);
+  mkdirSync(at, { mode: 0o700 });
   return at;
 }

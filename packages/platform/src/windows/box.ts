@@ -1,5 +1,4 @@
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { closeSync, existsSync, mkdtempSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { win32 } from "node:path";
 import process from "node:process";
@@ -55,23 +54,6 @@ export function keptOnWindows(path: string, write: readonly string[], others: It
   return [...refused.map((each): Said => ({ how: "refuse", path: each })), ...(inRoot(end) && !refused.some((each) => within(end, each)) ? [itself(end)] : [])];
 }
 
-/**
- * Windows names a folder in `packages` for each box, and nobody takes it away. Those of boxes that are gone leave the
- * box's own folder in one step, before its program starts, and are deleted where no box may look: a held program could
- * else put a link in a folder's place, and JUNO would delete what it leads to (3A.7's fifth review).
- */
-function cleared(packages: string, home: string): void {
-  if (readdirSync(packages).length === 0) return;
-  const away = mkdtempSync(win32.join(win32.dirname(home), "juno-gone-"));
-  try {
-    renameSync(packages, win32.join(away, "Packages"));
-    mkdirSync(packages, { mode: 0o700 });
-  } catch {
-    // Windows may still hold a file there open: the next box finds it closed.
-  }
-  void rm(away, { recursive: true, force: true }).catch(() => undefined);
-}
-
 export function windowsBoxer(program: string): Boxer {
   const root = env("SystemRoot") ?? "C:\\Windows";
   const shell = win32.join(root, "System32", "WindowsPowerShell", "v1.0");
@@ -85,9 +67,9 @@ export function windowsBoxer(program: string): Boxer {
     box: (words, _port, cwd, given, { home, write, read, refuse: named, keep }) => {
       const roots = [home, ...write].filter((each) => existsSync(each)).map((each) => realpathSync.native(each));
       const refuse = named.filter((path) => !existsSync(path) || !holdsRoot(realpathSync.native(path), roots));
-      const folders = { TEMP: ownFolder(home, "tmp"), APPDATA: ownFolder(home, "AppData", "Roaming"), LOCALAPPDATA: ownFolder(home, "AppData", "Local") };
-      const packages = ownFolder(home, "AppData", "Local", "Packages");
-      if (![...alive].some(({ write: [other] }) => other === home)) cleared(packages, home);
+      // Each lies right in the box's own folder: a program of another box could lead JUNO elsewhere through one between
+      // (3A.7's sixth review). What lies deeper the bridge makes and takes away, with no more rights than the program has.
+      const folders = { TEMP: ownFolder(home, "tmp"), APPDATA: ownFolder(home, "Roaming"), LOCALAPPDATA: ownFolder(home, "Local") };
       const variables = {
         ...{ SystemRoot: root, windir: root, SystemDrive: root.slice(0, 2), COMSPEC: win32.join(root, "System32", "cmd.exe"), PATHEXT: ".COM;.EXE;.BAT;.CMD" },
         ...{ PATH: [win32.dirname(process.execPath), win32.join(root, "System32"), root, shell].join(";"), PSModulePath: win32.join(shell, "Modules"), PSModuleAnalysisCachePath: win32.join(folders.LOCALAPPDATA, "ModuleAnalysisCache") },
