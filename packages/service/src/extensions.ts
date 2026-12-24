@@ -69,8 +69,11 @@ export type PackageView = {
   readonly parts: readonly PartView[];
   readonly documents: readonly DocumentView[];
   readonly later: readonly { readonly title: string; readonly description: string; readonly why: string }[];
-  /** An upgrade that asks for more than he turned on; the version in use keeps working until he decides. */
-  readonly waiting: { readonly version: string; readonly hash: string; readonly source: PackageSource; readonly changes: PackageChanges } | null;
+  /**
+   * An upgrade that asks for more than he turned on; the version in use keeps working until he decides. It has its own
+   * `holds`: he accepts a program it adds without another switch.
+   */
+  readonly waiting: { readonly version: string; readonly hash: string; readonly source: PackageSource; readonly changes: PackageChanges; readonly holds: readonly string[] } | null;
   /** The version before, which `extensions.back` returns to, or null. */
   readonly before: string | null;
   /**

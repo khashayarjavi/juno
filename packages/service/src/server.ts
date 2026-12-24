@@ -103,7 +103,8 @@ import { SCREENS, type Screen } from "./view.js";
  * `sessions.changes` and `sessions.undo` answer with a mark of what they showed (`seen`), which an undo may name, and is
  * then refused when it is another by then; `projects.list`, `projects.show`, `projects.find`, `sessions.changes`,
  * `sessions.undo` and `sessions.show` take `screen` as `sessions.history` does: each path then has its words for that
- * screen beside it (`shown`). A tool whose name no request can carry is refused.
+ * screen beside it (`shown`). A tool whose name no request can carry is refused. A package's waiting
+ * version says what would hold its own programs (`holds`).
  *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
