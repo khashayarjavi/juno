@@ -16,8 +16,9 @@
  */
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
+import { dirname } from "node:path";
 import process from "node:process";
 import { PassThrough, duplexPair } from "node:stream";
 
@@ -137,6 +138,12 @@ function tried(work) {
   }
 }
 
+/** Makes a folder, in the place of what an earlier program of the box put there instead. */
+function ownedFolder(folder) {
+  if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === false) unlinkSync(folder);
+  mkdirSync(folder, { recursive: true });
+}
+
 /** Whether each place of the box that JUNO names in the file `list` is the one it meant; no list, nothing to look at. */
 function asMeant(list) {
   if (list === undefined) return true;
@@ -159,7 +166,7 @@ function inside(port, words) {
   const { JUNO_TEMP, TEMP } = process.env;
   const named = JUNO_TEMP === undefined ? undefined : /^.*[\\/]Packages[\\/]sandbox\.[^\\/]+(?=[\\/])/iu.exec(TEMP)?.[0];
   if (JUNO_TEMP !== undefined) {
-    tried(() => mkdirSync(TEMP, { recursive: true }));
+    for (const folder of [process.env.APPDATA, ...(named === undefined ? [] : [dirname(dirname(named)), dirname(named)]), TEMP]) tried(() => ownedFolder(folder));
     Object.assign(process.env, { TEMP: JUNO_TEMP, TMP: JUNO_TEMP });
   }
   delete process.env.JUNO_TEMP;

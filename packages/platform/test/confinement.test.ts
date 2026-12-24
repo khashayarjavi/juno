@@ -1,7 +1,7 @@
 import { folderRemoved } from "../../../test/support/programs.js";
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -386,7 +386,6 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     for (const each of [shop, home, join(other, "Packages")]) mkdirSync(each, { recursive: true });
     writeFileSync(join(other, "Packages", "own"), "the person's");
     if (led) {
-      symlinkSync(other, join(home, "Local"), "junction");
       mkdirSync(join(home, "AppData"));
       symlinkSync(other, join(home, "AppData", "Local"), "junction");
     }
@@ -398,10 +397,9 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
     await one.gone;
     const [own = "", cache = ""] = said.trim().split("|");
-    if (!led) expect(own.startsWith(home), said).toBe(true);
-    expect(cache.startsWith(home), said).toBe(true);
-    const packages = [join(home, "Local", "Packages"), join(home, "AppData", "Local", "Packages")];
-    if (!led) expect(packages.flatMap((each) => (existsSync(each) ? readdirSync(each) : []))).toEqual([]);
+    const packages = join(home, "AppData", "Local", "Packages");
+    expect([own.startsWith(packages), cache.startsWith(home)], said).toEqual([true, true]);
+    expect(readdirSync(packages)).toEqual([]);
     expect([readdirSync(other), readdirSync(join(other, "Packages")), readdirSync(shop)]).toEqual([["Packages"], ["own"], []]);
   });
 
