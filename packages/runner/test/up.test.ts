@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { commandText, serviceLogCommand } from "../../journal/src/index.js";
+<<<<<<< HEAD
 import { type UpIo, runUp, startingLine } from "../src/up.js";
+=======
+import { type KeepUpRecord, type UpIo, runUp, startingLine } from "../src/up.js";
+>>>>>>> claude/phase-3a-7-setup
 
 /**
  * Phase 1 Increment 1.11 item 2 (D-569): `juno up`, starts the service when

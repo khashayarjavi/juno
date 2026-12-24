@@ -13,7 +13,7 @@ import { type Talk, ownDesk, systemDeskIo } from "./own-desk.js";
 import { inBackground, runOwnService, systemOwnServiceIo } from "./own-service.js";
 import { type MoveIo, runMove } from "./own-move.js";
 import { type SetupIo, runSetup, runUninstall, started, tried } from "./own-setup.js";
-import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, runUpdate, updateDue } from "./own-update.js";
+import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, fromNetwork, runUpdate, updateDue } from "./own-update.js";
 import { operatorSettings } from "./settings.js";
 
 /** `juno setup`, `juno update` and `juno uninstall` on this machine (Phase 3A Increment 3A.7; D-733, D-734). */
@@ -142,7 +142,7 @@ export const runMoveCommand = (args: readonly string[]): Promise<number> => own(
   }
 });
 
-const systemUpdateIo = (): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, fetch: (url) => fetch(url), run: runMachineProgram, now: () => Date.now(), pid: process.pid });
+const systemUpdateIo = (): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, get: fromNetwork, run: runMachineProgram, now: () => Date.now(), pid: process.pid });
 export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(), say));
 
 /** Has a program of its own look for a newer JUNO, when it is time to. JUNO's window never waits for it (P3A-R7). */

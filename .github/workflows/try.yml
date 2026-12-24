@@ -1,103 +1,22 @@
-name: try-clean-machine
-
-# Runs `make verify` on every pull request into main (DECISIONS.md D-007).
-# A missing Makefile fails loudly: there is no "green by absence".
-
-on:
-  push:
-    branches: [claude/try-clean-machine]
-
-# The repository is public (the operator's choice, D-251; D-260). Every job runs with a read-only token: no step can
-# write to the repository, whoever opened the pull request, a fork included. No secret is used anywhere, and the
-# workflow never runs on `pull_request_target` (which would give a fork's code the base repository's token).
-permissions:
-  contents: read
-
-# A new push to a pull request's branch cancels that branch's run still in progress: the superseded head is never
-# merged, and the merge gate reads the run on the head it merges (CLAUDE.md §7 step 6b), which no later push cancels
-# without moving the head, so the gate refuses it. Every other run (a push to main for each merge commit, a manual run)
-# is in a group of its own, named by its own run id, so none is ever cancelled or replaced by another: §7 step 6d reads
-# each merge's run (D-260, D-261).
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+name: try
+on: { push: { branches: ["claude/try-clean-machine"] } }
+permissions: { contents: read }
 jobs:
-  # Phase 3A Increments 3A.7 and 3A.8 (D-735): JUNO's download for every kind of machine, packed as it is published, with a
-  # certificate made for this run alone that the scripted Claude model of the next job answers with. The archives stay
-  # three days, for whoever may read this run; nothing is published.
-  pack:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
-
-      - run: npm ci --no-audit --no-fund
-
-      - run: make build
-
-      - run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"
-
-      - name: A certificate in the name of Anthropic's address, by an authority of this run's own
-        run: |
-          mkdir build/pack/certificate
-          cd build/pack/certificate
-          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=JUNO test authority" -keyout authority.key -out authority.pem
-          openssl req -newkey rsa:2048 -nodes -subj "/CN=api.anthropic.com" -keyout key.pem -out request.pem
-          echo "subjectAltName=DNS:api.anthropic.com" > names
-          openssl x509 -req -in request.pem -CA authority.pem -CAkey authority.key -days 2 -extfile names -out certificate.pem
-          rm authority.key request.pem names
-
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: juno
-          path: build/pack
-          retention-days: 3
-          compression-level: 0
-          if-no-files-found: error
-
-  verify-windows:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Approvals without Windows Hello, under Windows PowerShell 5.1 (D-581, D-587, D-733)
-        shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\runner\test\windows-native\run.ps1
-
-  verify-windows-app:
-    needs: pack
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-11-arm]
-    runs-on: ${{ matrix.os }}
+  box:
+    runs-on: windows-11-arm
     timeout-minutes: 15
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          name: juno
-          path: juno-download
-
-      - name: JUNO set up and used by a person at the keyboard
-        # Inside the job's limit, so that a run that hangs is stopped with its log kept (B-463).
-        timeout-minutes: 12
-        shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\clean-machine\window.ps1 "%CD%\juno-download"
-
+        with: { fetch-depth: 1, persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: "22" }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts"
+          cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$USERPROFILE/parts/"
+          npm ci --prefix "$USERPROFILE/parts" --ignore-scripts --no-audit --no-fund
+          echo "TEMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+          echo "TMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+          echo "JUNO_TEST_PARTS=$USERPROFILE\\parts" >> "$GITHUB_ENV"
+      - run: npx vitest run packages/platform/test/confinement.test.ts -t "spoiled" --reporter=verbose

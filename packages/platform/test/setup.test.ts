@@ -5,6 +5,7 @@ import process from "node:process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runMachineProgram } from "../../mediated/src/index.js";
 import { type PlatformPlaces, placesUnder, platform } from "../src/index.js";
+import { withAccounts } from "../src/linux/index.js";
 
 // Phase 3A Increment 3A.7 (D-733): what this system's driver tells JUNO Setup. Its `juno` command is run for real, on a
 // JUNO that only writes down what it was asked.
@@ -85,5 +86,20 @@ describe("D-733: what each system tells JUNO Setup", () => {
     expect((await runMachineProgram(tar, ["-czf", join(dir, "a.tar.gz"), "-C", join(dir, "in"), "file"])).code).toBe(0);
     expect((await runMachineProgram(tar, argv)).code).toBe(0);
     expect(readFileSync(join(dir, "out", "file"), "utf8")).toBe("whole");
+  });
+});
+
+describe.runIf(platform().system !== "Windows")("which installation of Linux this JUNO is (D-729)", () => {
+  // proves D-729 (3A.7's first review): the installation an administrator made is known where its installer runs from too,
+  // before it is put in place and after it was replaced; one person's own is not taken for it
+  it("knows the installation with accounts by where its code lies", () => {
+    const named = process.env["JUNO_TEST_ACCOUNTS"];
+    delete process.env["JUNO_TEST_ACCOUNTS"];
+    try {
+      for (const place of ["/opt/juno", "/opt/juno.next", "/opt/juno.previous"]) expect(withAccounts(`file://${place}/dist/platform/src/linux/index.js`), place).toBe(true);
+      for (const place of ["/opt/junk", "/opt/juno.other", "/home/me/.local/share/juno/app"]) expect(withAccounts(`file://${place}/dist/platform/src/linux/index.js`), place).toBe(false);
+    } finally {
+      if (named !== undefined) process.env["JUNO_TEST_ACCOUNTS"] = named;
+    }
   });
 });

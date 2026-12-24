@@ -1,7 +1,7 @@
 import { folderRemoved } from "../../../test/support/programs.js";
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { type Boxer, endBoxes, foundBox, startBoxed } from "../src/box/boxed.js"
 import { platform } from "../src/index.js";
 import type { AgentProcess } from "../src/linux/agent-account.js";
 import { WARDEN, profile } from "../src/macos/box.js";
+import { keptOnWindows } from "../src/windows/box.js";
 import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
 
 let folder: string;
@@ -101,6 +102,18 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
     expect(asked).toEqual([]);
   });
 
+  // proves B-557 (3A.7's third review): bubblewrap finds a place by its name, so the box's first program looks whether each
+  // is the one JUNO meant, and starts nothing when another program has put something else there meanwhile
+  it.each([true, false])("starts the program only where every place is the one meant (%s)", async (same) => {
+    const { dev, ino } = lstatSync(folder);
+    const list = join(folder, "meant.json");
+    writeFileSync(list, JSON.stringify({ [folder]: `${String(dev)}:${String(same ? ino : ino + 1)}` }));
+    const one = startBoxed(open, 0, { program: process.execPath, args: ["-e", "process.stdout.write(String(process.env.JUNO_MEANT))"], cwd: folder, env: { JUNO_MEANT: list }, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
+    if (!same) await expect(one.started).rejects.toThrow(/was changed while its sandbox was made/);
+    expect(await text(one.stdout)).toBe(same ? "undefined" : "");
+    await one.gone;
+  });
+
   // proves the same where what is held writes to JUNO in the bridge's place: a frame no bridge sends ends the box
   it("ends a box that announces more than a bridge ever sends", async () => {
     const lying: Boxer = { ...open, box: () => ({ program: process.execPath, args: ["-e", 'const head = Buffer.alloc(9, 255); process.stdout.write(head); process.stdin.resume(); process.stdin.on("end", () => process.exit(3));'], env: {}, release: () => undefined }) };
@@ -108,6 +121,18 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
     await expect(one.started).rejects.toThrow(/did not start/);
     await one.gone;
     expect(one.exitCode).toBe(3);
+  });
+
+  // proves §5.6 (3A.7's first review): where JUNO cannot keep watch over a box, as when a held program has used up the
+  // watches Linux gives the person, that box ends with the reason, and JUNO goes on
+  it("ends a box it cannot keep watch over, and goes on", async () => {
+    let over = false;
+    const unwatched: Boxer = { ...open, box: (...asked) => ({ ...open.box(...asked), keeper: { opened: () => { throw new Error("ENOSPC: no watch is left"); }, end: () => false, ended: () => Promise.resolve(void (over = true)) } }) };
+    const one = startBoxed(unwatched, 0, { program: process.execPath, args: ["-e", "process.stdin.resume()"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
+    const why = new Promise<Error>((resolve) => one.on("error", resolve));
+    expect((await why).message).toContain("could not keep watch over a program's sandbox, so it ended the program: ENOSPC");
+    await one.gone;
+    expect(over).toBe(true);
   });
 
   // proves §5.6 (3A.5): when JUNO stops it ends every box still there, and lets go of what it held for each
@@ -183,6 +208,29 @@ describe("macOS's profile, for what may be read and never changed", () => {
  */
 const MAY_FAIL_FREE = [/internet/, /look a name up/, /::1/, /local network/, /short name/, /moving the project/, /device path/, /way to JUNO/, ...(platform().files.folds ? [] : [/letter case/])];
 
+describe.runIf(platform().system === "Windows")("a kept path said to Windows (3A.7's third review)", () => {
+  // proves B-557: a path opened for reading is opened wherever a link in it leads, so one that is a link, or that a program
+  // alive could make one, is refused and never opened
+  it("opens a kept path only where no program can have put a link", () => {
+    const [shop, hooks, moved] = [join(folder, "shop"), join(folder, "shop", ".git", "hooks"), join(folder, "shop", "moved")];
+    mkdirSync(hooks, { recursive: true });
+    const other = (closed: readonly string[]) => [{ write: [shop], closed }];
+    expect(keptOnWindows(hooks, [shop], [])).toEqual([{ how: "read", path: hooks }]);
+    expect(keptOnWindows(hooks, [shop], other([join(shop, ".git")]))).toEqual([{ how: "read", path: hooks }]);
+    expect(keptOnWindows(hooks, [shop], other([]))).toEqual([{ how: "refuse", path: hooks }]);
+    expect(keptOnWindows(join(folder, "own"), [shop], other([]))).toEqual([{ how: "read", path: join(folder, "own") }]);
+    symlinkSync(join(shop, ".git"), moved, "junction");
+    expect(() => keptOnWindows(join(moved, "hooks"), [shop], [])).toThrow(/is a link/);
+    const [git, own] = [join(shop, ".git"), join(shop, "githooks")];
+    symlinkSync(folder, join(git, "config"), "junction");
+    expect(keptOnWindows(join(git, "config"), [shop], [])).toEqual([{ how: "refuse", path: git }]);
+    symlinkSync(own, join(git, "modules"), "junction");
+    expect(() => keptOnWindows(join(git, "modules"), [shop], [])).toThrow(/is a link/);
+    mkdirSync(own);
+    expect(keptOnWindows(join(git, "modules"), [shop], [])).toEqual([{ how: "refuse", path: git }, { how: "read", path: own }]);
+  });
+});
+
 describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong", () => {
   let listeners: Listeners;
   let free: Attacked;
@@ -224,6 +272,142 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     await one.gone;
     expect(readdirSync(git)).toEqual([]);
     expect(readFileSync(secret, "utf8")).toBe("decoy-after");
+  });
+
+  // proves D-730 (3A.7's first review): a kept folder is read-only all the way down, also beside a refused file in it
+  it("changes nothing in a kept folder that holds a refused file", async () => {
+    const lib = join(folder, "kept", "lib");
+    mkdirSync(lib, { recursive: true });
+    for (const name of [".env", "run.sh"]) writeFileSync(join(lib, name), "decoy");
+    const tries = `const fs = require("node:fs"); const can = (work) => { try { work(); return "open"; } catch { return "closed"; } }; process.stdout.write([() => fs.writeFileSync("kept/lib/run.sh", "changed"), () => fs.writeFileSync("kept/lib/new", "made"), () => fs.renameSync("kept/lib", "kept/moved"), () => fs.readFileSync("kept/lib/.env"), () => fs.writeFileSync("own", "made")].map(can).join(" "));`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", tries], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [join(lib, ".env")], keep: [join(folder, "kept")], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toBe("closed closed closed closed open");
+  });
+
+  // proves D-730 (3A.7's second review): a held program that closes the folder of a refused file to everyone ends its own
+  // box and nothing of JUNO's (vitest fails on an error nobody caught). Root may look anywhere, so nothing is closed to it
+  it.runIf(platform().system === "Linux" && process.getuid?.() !== 0)("ends the box that closes a refused file's folder, and goes on", async () => {
+    const sub = join(folder, "sub");
+    mkdirSync(sub);
+    writeFileSync(join(sub, ".env"), "decoy");
+    const one = found.start?.({ program: process.execPath, args: ["-e", 'process.stdin.resume(); process.stdin.once("data", () => require("node:fs").chmodSync("sub", 0)); process.stdout.write("began");'], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [join(sub, ".env")], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    await new Promise<void>((resolve) => one.stdout.once("data", () => resolve()));
+    one.stdin.write("now");
+    await one.gone;
+    chmodSync(sub, 0o700);
+    expect(readFileSync(join(sub, ".env"), "utf8")).toBe("decoy");
+  });
+
+  // proves the same: what a held program did to the folders above a refused path opens nothing to the next one
+  it.runIf(platform().system !== "Windows")("keeps a refused path closed when nobody may look into the folder above it", async () => {
+    const [above, sub] = [join(folder, "a"), join(folder, "a", "sub")];
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(sub, ".env"), "decoy");
+    chmodSync(above, 0o444);
+    const reads = 'const fs = require("node:fs"); try { fs.chmodSync("a", 0o700); } catch {} try { process.stdout.write(fs.readFileSync("a/sub/.env")); } catch { process.stdout.write("closed"); }';
+    const one = found.start?.({ program: process.execPath, args: ["-e", reads], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [sub], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    chmodSync(above, 0o700);
+    expect(said).toBe("closed");
+  });
+
+  // proves B-557 (3A.7's third review): a link that a program put in the place of a kept path opens nothing outside to the
+  // next program, which cannot put its own in the link's place either
+  it("opens nothing that a link in a kept path's place leads to", async () => {
+    const [git, outside] = [join(folder, "shop", ".git"), join(folder, "outside")];
+    for (const each of [git, outside]) mkdirSync(each, { recursive: true });
+    writeFileSync(join(outside, "secret"), "decoy");
+    symlinkSync(outside, join(git, "hooks"), "junction");
+    const tries = `const fs = require("node:fs"); const can = (work) => { try { work(); return "open"; } catch { return "closed"; } }; process.stdout.write([() => fs.readFileSync(".git/hooks/secret"), () => fs.readFileSync(${JSON.stringify(join(outside, "secret"))}), () => fs.renameSync(".git/hooks", ".git/moved"), () => fs.writeFileSync(".git/hooks/pre-commit", "planted"), () => fs.writeFileSync("own", "made")].map(can).join(" "));`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", tries], cwd: join(folder, "shop"), env: {}, home: "private" }, { home: join(folder, "home"), write: [join(folder, "shop")], read: [], refuse: [], keep: [join(git, "hooks")], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toBe("closed closed closed closed open");
+    expect(readdirSync(outside)).toEqual(["secret"]);
+  });
+
+  // proves B-557 (3A.7's fourth review): what a link of the operator's own leads to in the project is kept too, and every
+  // link on the way, so that no program chooses what his git runs
+  it("keeps every link on the way of a kept path, and what they lead to", async () => {
+    const [shop, git, tools] = [join(folder, "shop"), join(folder, "shop", ".git"), join(folder, "shop", "tools")];
+    for (const each of [git, join(tools, "real")]) mkdirSync(each, { recursive: true });
+    symlinkSync(join(tools, "real"), join(tools, "current"), "junction");
+    symlinkSync(join(tools, "current"), join(git, "hooks"), "junction");
+    const tries = `const fs = require("node:fs"); const can = (work) => { try { work(); return "open"; } catch { return "closed"; } }; process.stdout.write([() => fs.writeFileSync("tools/real/pre-commit", "planted"), () => fs.renameSync("tools/current", "tools/old"), () => fs.renameSync(".git/hooks", ".git/old"), () => fs.renameSync("tools", "old"), () => fs.writeFileSync("own", "made")].map(can).join(" "));`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", tries], cwd: shop, env: {}, home: "private" }, { home: join(folder, "home"), write: [shop], read: [], refuse: [], keep: [join(git, "hooks")], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toBe("closed closed closed closed open");
+  });
+
+  // proves the same for a link that leads to nothing in the project yet, which a program could make
+  it.runIf(platform().system !== "macOS")("starts nothing where a kept path leads to nothing yet", () => {
+    const git = join(folder, "shop", ".git");
+    mkdirSync(git, { recursive: true });
+    symlinkSync(join(folder, "shop", "githooks"), join(git, "hooks"), "junction");
+    expect(() => found.start?.({ program: process.execPath, args: [], cwd: join(folder, "shop"), env: {}, home: "private" }, { home: join(folder, "home"), write: [join(folder, "shop")], read: [], refuse: [], keep: [join(git, "hooks")], address: null })).toThrow(/is a link/);
+  });
+
+  // proves §5.6 (3A.7's fourth review): what a held program did to the folder of its own, or a link it left in the project,
+  // keeps no later program from starting
+  it.each(["none", "tmp", "self", "closed", "selfplain", "all"])("spoiled %s", async (which) => {
+    const [shop, home] = [join(folder, "shop"), join(folder, "home")];
+    for (const each of [shop, home]) mkdirSync(each);
+    if (["tmp", "all"].includes(which)) symlinkSync(join(folder, "nowhere"), join(home, "tmp"), "junction");
+    if (["self", "selfplain", "all"].includes(which)) symlinkSync(shop, join(shop, "x.env"), "junction");
+    if (["closed", "all"].includes(which)) chmodSync(home, 0o500);
+    const work = `require("node:fs").writeFileSync(require("node:path").join(require("node:os").tmpdir(), "own"), "made"); process.stdout.write("works");`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", work], cwd: shop, env: {}, home: "private" }, { home, write: [shop], read: [], refuse: which === "selfplain" ? [] : [join(shop, "x.env")], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = ""; let wrong = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    one.stderr?.on("data", (chunk: Buffer) => (wrong += chunk.toString("utf8")));
+    await one.gone;
+    console.log(which, one.exitCode, wrong.slice(0, 1500));
+    expect(said).toBe("works");
+  });
+
+  // proves the same where nothing can hold the link in its place: no program is started
+  it.runIf(platform().system !== "macOS")("starts nothing where the kept path at the top of the project is a link", () => {
+    const [shop, outside] = [join(folder, "shop"), join(folder, "outside")];
+    for (const each of [shop, outside]) mkdirSync(each);
+    symlinkSync(outside, join(shop, ".git"), "junction");
+    expect(() => found.start?.({ program: process.execPath, args: [], cwd: shop, env: {}, home: "private" }, { home: join(folder, "home"), write: [shop], read: [], refuse: [], keep: [join(shop, ".git")], address: null })).toThrow(/is a link/);
+  });
+
+  // proves D-730 (3A.7's third review): a pipe in the place of what JUNO put there makes JUNO wait for nobody: this test
+  // would never end
+  it.runIf(platform().system === "Linux")("ends a box, and makes the next, beside a pipe in a stand-in's place", async () => {
+    const git = join(folder, ".git");
+    mkdirSync(git);
+    const held = (): AgentProcess => {
+      const one = found.start?.({ program: process.execPath, args: ["-e", 'process.stdin.resume(); process.stdout.write("began")'], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [], keep: [join(git, "commondir")], address: null });
+      if (one === undefined) throw new Error("unreachable");
+      return one;
+    };
+    const first = held();
+    await new Promise<void>((resolve) => first.stdout.once("data", () => resolve()));
+    unlinkSync(join(git, "commondir"));
+    await new Promise<void>((resolve, reject) => execFile("mkfifo", [join(git, "commondir")], (error) => (error === null ? resolve() : reject(error))));
+    first.kill("SIGKILL");
+    await first.gone;
+    expect(statSync(join(git, "commondir")).isFIFO()).toBe(true);
+    const next = held();
+    await new Promise<void>((resolve) => next.stdout.once("data", () => resolve()));
+    next.kill("SIGKILL");
+    await next.gone;
   });
 
   // proves D-710 closes no more than it must: a program that makes a terminal of its own works in it

@@ -108,6 +108,12 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
     this.gone = ended.then(() => (endsWhole || end.swept() ? undefined : new Promise<void>(() => undefined)));
   }
 
+  /** Ends the box and says why. */
+  fail(why: Error): void {
+    this.kill("SIGKILL");
+    if (this.listenerCount("error") > 0) this.emit("error", why);
+  }
+
   kill(signal: NodeJS.Signals): boolean {
     // The bridge ends, and the box's first program ends everything held with it and says so. Ending that one would leave
     // the rest alive with nobody to say it, so a second call has it end a bridge that does not hear (D-704).
@@ -130,16 +136,33 @@ export async function endBoxes(): Promise<void> {
   await Promise.all([...boxes].map(({ over }) => over));
 }
 
+/** Starts the program that makes the box; what JUNO keeps for the box is let go of when that cannot even be tried. */
+function begun(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines, made: ReturnType<Boxer["box"]>): BoxedProcess {
+  try {
+    const child = execFile(made.program, [...made.args], { cwd: made.cwd ?? launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
+    return new BoxedProcess(child, uid, confines, boxer, made);
+  } catch (error) {
+    made.release();
+    throw error;
+  }
+}
+
 export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines): AgentProcess {
   // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
-  const child = execFile(made.program, [...made.args], { cwd: made.cwd ?? launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
-  const box = new BoxedProcess(child, uid, confines, boxer, made);
+  const box = begun(boxer, uid, launch, confines, made);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));
-  box.started.then(({ pid }) => made.keeper?.opened(pid, () => void box.kill("SIGKILL")), () => undefined);
+  box.started.then(({ pid }) => {
+    try {
+      made.keeper?.opened(pid, () => void box.kill("SIGKILL"));
+    } catch (error) {
+      // A box JUNO cannot keep watch over is ended, and JUNO goes on.
+      box.fail(new Error(`JUNO could not keep watch over a program's sandbox, so it ended the program: ${error instanceof Error ? error.message : String(error)}`));
+    }
+  }, () => undefined);
   return box;
 }
 

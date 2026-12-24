@@ -1,10 +1,40 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { ContentScanner, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { EngineBox, EngineBoxes } from "../../mediated/src/index.js";
-import { folderRemoved } from "../../platform/src/index.js";
+import { folderRemoved, ledTo } from "../../platform/src/index.js";
+
+/** By project: what in it a secret file that is a link led to, and whether that was there when a box was last made. */
+const BehindLinks = z.record(z.string(), z.record(z.string(), z.boolean()));
+
+/**
+ * What a secret file that is a link leads to in the project stays closed after the link is gone: a program held there may
+ * take its link away, and no name says any more that the file is a secret (3A.7's fourth review; D-741). It is remembered
+ * in `file`, where no box looks, until the operator has moved it to another place.
+ */
+function behindLinks(file: string, cwd: string, secrets: readonly string[]): readonly string[] {
+  const all = existsSync(file) ? BehindLinks.parse(JSON.parse(readFileSync(file, "utf8"))) : {};
+  const project = realpathSync.native(cwd);
+  const now = new Map(Object.entries(all[project] ?? {}));
+  for (const link of secrets.map((path) => join(project, path)).filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true)) {
+    const path = relative(project, ledTo(link).end);
+    if (path !== "" && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) && basename(path).toLowerCase() !== ".git" && !now.has(path)) now.set(path, false);
+  }
+  for (const [path, was] of now) {
+    const there = existsSync(join(project, path));
+    if (was && !there) now.delete(path);
+    else now.set(path, there);
+  }
+  const next = { ...all, [project]: Object.fromEntries(now) };
+  if (!isDeepStrictEqual(next, { [project]: {}, ...all })) {
+    writeFileSync(`${file}.new`, JSON.stringify(next), { mode: 0o600 });
+    renameSync(`${file}.new`, file);
+  }
+  return [...now].filter(([, there]) => there).map(([path]) => join(project, path));
+}
 
 /**
  * The box of an engine's program at work in a project (level Strong; spec/architecture.md §5.6; Phase 3A Increment 3A.5):
@@ -16,10 +46,11 @@ export function engineBoxes(exchange: string, parameters: EffectiveParameters, r
   const scanner = new ContentScanner(loadSecretPatterns(), { parameters });
   const box = async (cwd: string, home: string, remove: () => void): Promise<EngineBox> => {
     const { secrets, repositories } = await lookedThrough(cwd, scanner, parameters);
+    const refuse = [...new Set([...secrets.map((path) => join(cwd, path)), ...behindLinks(join(exchange, "behind-links.json"), cwd, secrets)])];
     const also = readable(cwd);
     return {
       home,
-      confines: ({ read, keep, address }) => ({ home, write: [cwd], read: [...also, ...read], refuse: secrets.map((path) => join(cwd, path)), keep: [...keptIn(cwd, repositories, parameters), ...keep], address }),
+      confines: ({ read, keep, address }) => ({ home, write: [cwd], read: [...also, ...read], refuse, keep: [...keptIn(cwd, repositories, parameters), ...keep], address }),
       renewed: () => (isDeepStrictEqual(readable(cwd), also) ? Promise.resolve(null) : box(cwd, home, remove)),
       remove,
     };

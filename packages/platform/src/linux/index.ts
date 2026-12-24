@@ -25,9 +25,12 @@ import { BUBBLEWRAP, linuxBoxer } from "./box.js";
  * until it is moved (D-729).
  */
 
-/** Whether this is that installation: its code lies where only an administrator puts it; the tests of its accounts name it. */
-const withAccounts = (): boolean => import.meta.url.startsWith(pathToFileURL(`${INSTALL_LAYOUT.code}/`).href) || process.env["JUNO_TEST_ACCOUNTS"] === "1";
-const accountsOfItsOwn = withAccounts();
+/**
+ * Whether this is that installation: its code lies where only an administrator puts it (there, or beside it while it is put
+ * in place or was the one before); the tests of its accounts name it.
+ */
+export const withAccounts = (program: string): boolean => ["", ".next", ".previous"].some((which) => program.startsWith(pathToFileURL(`${INSTALL_LAYOUT.code}${which}/`).href)) || process.env["JUNO_TEST_ACCOUNTS"] === "1";
+const accountsOfItsOwn = withAccounts(import.meta.url);
 
 const programs: PlatformPrograms = Object.freeze({
   git: "/usr/bin/git",

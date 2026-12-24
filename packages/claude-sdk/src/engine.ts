@@ -1,14 +1,14 @@
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import process from "node:process";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
 import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
 import { ASKER_GONE, CLAUDE_CODE_TOOLS, type EngineBox, type EngineBoxes, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
-import { RELAY, platform } from "../../platform/src/index.js";
+import { RELAY, ownFolder, platform } from "../../platform/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_HOSTS, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
 import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
 
@@ -407,7 +407,7 @@ class ClaudeSdkSession implements EngineSession {
     const connect = this.#tools?.connect;
     const door = new Door({ hosts: parameters.read(CLAUDE_SDK_HOSTS).split(" "), ...(connect === undefined ? {} : { services: { [TOOLS_SERVICE]: connect } }) });
     const made = await box.made(this.#settings.cwd, box.home);
-    for (const folder of claudeFolders(made.home)) mkdirSync(folder, { recursive: true });
+    for (const folder of claudeFolders(made.home)) ownFolder(made.home, basename(folder));
     return { door, made };
   }
 

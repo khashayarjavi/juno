@@ -6,6 +6,7 @@
  *            at a free port when `port` is 0 (a confinement with a loopback of its own), else at that one alone.
  *            Each connection to it is carried out to JUNO. `JUNO_ADDRESS` in the words and in the environment becomes
  *            the address to use. It ends, and everything confined with it, when JUNO goes away.
+ *            Where `JUNO_MEANT` names a list of places, it starts nothing unless each is the one JUNO meant (linux/box.ts).
  *            JUNO may also ask for a connection to a port a program inside listens on (`reach`): inside connects to it.
  *   outside  `outside(child, open)`: JUNO's end. The program's own input and output, and each connection carried to the
  *            one JUNO opens for it.
@@ -15,6 +16,7 @@
  */
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
+import { lstatSync, readFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import process from "node:process";
 import { PassThrough, duplexPair } from "node:stream";
@@ -126,7 +128,22 @@ export function outside(child, open) {
   return { stdin, stdout, started, reach, code: () => code, swept: () => swept };
 }
 
+/** Whether each place of the box that JUNO names in the file `list` is the one it meant; no list, nothing to look at. */
+function asMeant(list) {
+  if (list === undefined) return true;
+  return Object.entries(JSON.parse(readFileSync(list, "utf8"))).every(([path, identity]) => {
+    const { dev, ino } = lstatSync(path);
+    return `${String(dev)}:${String(ino)}` === identity;
+  });
+}
+
 function inside(port, words) {
+  if (!asMeant(process.env.JUNO_MEANT)) {
+    process.stderr.write("the project was changed while its sandbox was made; nothing was started\n");
+    process.exitCode = 1;
+    return;
+  }
+  delete process.env.JUNO_MEANT;
   // Node.js opens itself to a debugger on this signal unless a program takes it.
   if (process.platform === "darwin") process.on("SIGUSR1", () => undefined);
   const sockets = new Map();

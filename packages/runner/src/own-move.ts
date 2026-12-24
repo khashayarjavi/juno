@@ -19,7 +19,7 @@ import type { DeskAnswer, DeskRequest, Talk } from "./own-desk.js";
 const Files = z.array(z.object({ path: z.string(), base64: z.base64() }));
 const Held = z.object({
   projects: z.array(z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,59}$/), trust: z.string().nullable(), git: z.boolean(), head: z.string().nullable(), loose: Files.nullable() })),
-  packages: z.array(z.object({ name: z.string(), title: z.string(), everywhere: z.boolean(), projects: z.array(z.string()), files: Files })),
+  packages: z.array(z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,99}$/i), title: z.string(), everywhere: z.boolean(), projects: z.array(z.string()), files: Files })),
   settings: z.string().nullable(), models: z.string().nullable(), providers: z.string().nullable(),
   keys: z.array(z.object({ variable: z.string(), path: z.string(), key: z.string() })),
 });
