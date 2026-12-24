@@ -8732,3 +8732,7 @@ Two lines to paste, one for Windows and one for macOS and Linux, and no other li
 ## D-741 — What a secret link led to stays closed when the link is gone (autopilot ruling)
 
 A file named like a secret may be a link to one with another name (`.env` to `conf/shop`). No system but macOS holds a link in its place, so a held program can take it away, and the next box would see no secret. JUNO therefore remembers, beside its own files, what in a project such links led to, and keeps it closed in every later box until the operator has moved it elsewhere (away and back is enough). A program that plants such a link can so close a folder to the AIs, never open one. A kept path that is a link keeps every link on its way and what they lead to; where that cannot be held, no program starts and JUNO says which link it is.
+
+## D-742 — The earlier JUNO's own Setup, run once the new JUNO is on GitHub, changes nothing (autopilot ruling)
+
+The Setup of 87be211 brings its folder to GitHub's `main` first and then starts `scripts/windows/juno-setup.ps1` there. With that file gone, his shortcut, his start at logon and Setup itself would all have ended without a word (#162's first review). A small file of that name stays: it puts the folder back as it was and says in a window how the new JUNO is set up. `scripts/rootless/upgrade-check.sh` runs the real old Setup against it. It can go once no JUNO inside WSL is left.

@@ -9,7 +9,7 @@ Open the window your computer has for typed lines (Windows: **Command Prompt** o
 - **Windows 11:** `cmd /c "curl -fsSLo %TEMP%\juno.cmd https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.cmd && %TEMP%\juno.cmd"`
 - **macOS and Linux:** `curl -fsSL https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.sh | sh`
 
-Setup says what it will put where, and asks one question: **yes** for JUNO with Claude on your own Claude plan (your browser opens, and you sign in to Claude there), **no** for JUNO without it. If your computer then shows a window about a key, allow it: that key is how you approve. If this computer needs one thing more to hold your AIs in, Setup says so and asks an administrator once.
+Setup says what it will put where, and asks one question: **yes** for JUNO with Claude on your own Claude plan (your browser opens, and you sign in to Claude there), **no** for JUNO without it. If your computer then shows a window about a key, allow it, and leave "Require a password with this key" empty: that key is how you approve. If this computer needs one thing more to hold your AIs in, Setup says so and asks an administrator once.
 
 At the end it says how strongly this computer holds your AIs. At level **Basic** nothing holds them, so JUNO starts none.
 

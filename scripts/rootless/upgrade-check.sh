@@ -10,7 +10,8 @@
 #     local repositories), the AI provider (a local https server), the Claude Agent SDK and Claude Code (two small files);
 #  3. JUNO Setup of 87be211 installs 87be211. A project is added and approved, a provider's key is added; `juno doctor`
 #     finds no problem;
-#  4. it is read whole for the JUNO on Windows that takes its place, and taken away: nothing of it is left, and what is not
+#  4. its JUNO Setup is run again with this commit as GitHub's main: it stays as it is, and says there is a new JUNO (D-742);
+#  5. it is read whole for the JUNO on Windows that takes its place, and taken away: nothing of it is left, and what is not
 #     JUNO's stays (scripts/windows/earlier, juno-move.ps1).
 #
 # Real: that JUNO's Setup scripts and installer, the accounts, systemd and its units, both launchers, OpenCode from npm,
@@ -129,7 +130,15 @@ juno up
 # Every check but the real tasks, which need an AI (packages/*/test/real does them on the real programs).
 [ "$(juno doctor --problems)" = "[]" ] || { juno doctor || true; fail "juno doctor is not clean"; }
 
-say "4. juno move: it is read, and taken away"
+say "4. its JUNO Setup, run again once the new JUNO is on GitHub, leaves it as it is and says so"
+git -C "$windows/github.git" update-ref refs/heads/main "$(git -c safe.directory="$repo" -C "$repo" rev-parse HEAD)"
+setup || fail "JUNO Setup of $FROM did not end well once the new JUNO was on GitHub"
+[ "$(git -C "$windows/juno" rev-parse HEAD)" = "$old" ] || fail "the folder of $FROM was not put back"
+[ -f "$windows/juno/scripts/windows/juno-app.ps1" ] || fail "the app of $FROM is gone from its folder"
+grep -q "There is a new JUNO" "$windows/ui.log" || fail "nothing said that there is a new JUNO"
+[ "$(juno doctor --problems)" = "[]" ] || { juno doctor || true; fail "juno doctor is not clean after that"; }
+
+say "5. juno move: it is read, and taken away"
 inside() { "$JUNO_WSL" -d Ubuntu-24.04 -u "$1" --exec /opt/node22/bin/node --input-type=module - < "$repo/scripts/windows/earlier/$2"; }
 (umask 077; inside juno-runner read.mjs > "$windows/held.json") || fail "the installed JUNO could not be read"
 "$node" "$here/held.mjs" "$windows/held.json" "$windows/provider.key"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # The operator's real AI programs, for the tests that run on them (Phase 2 Increment 2.9 item 2; D-658): the Claude Agent
-# SDK and Claude Code at the versions JUNO Setup installs (scripts/windows/juno-setup.json), OpenCode at the version engine
+# SDK and Claude Code at the versions JUNO Setup installs (packages/claude-sdk/program), OpenCode at the version engine
 # open is pinned to, and the Node they run beside. Root's, as on his PC. Run as root:
 #
 #   sudo bash scripts/rootless/real-programs-install.sh <node bin folder> <programs folder>

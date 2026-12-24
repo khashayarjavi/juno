@@ -116,6 +116,32 @@ describe("D-736: an earlier JUNO's commits go back to the Windows folder their p
   });
 });
 
+describe("D-742: the JUNO Setup of an earlier JUNO, once the new JUNO is on GitHub", () => {
+  // proves D-742: that Setup moves its folder to the latest JUNO and starts juno-setup.ps1 there; the folder is put back,
+  // with the app his shortcut opens, and a window says how the new JUNO is set up. The real one is upgrade-check.sh's
+  it("puts the earlier JUNO's folder back and says how to get the new one", { timeout: GUARD_MS }, async () => {
+    if (!pwshHere("windows-move")) return;
+    const said = join(dir, "said.txt");
+    const windows = join(repo, "scripts", "windows");
+    await commit(repo, "scripts/windows/juno-app.ps1", "exit 0\n", "the earlier JUNO's app");
+    await commit(repo, "scripts/windows/juno-lib.ps1", `function Show-Info([string]$title, [string]$text) { [IO.File]::WriteAllText('${said}', $text) }\n`, "its windows");
+    const earlier = (await git(repo, "rev-parse", "HEAD")).trim();
+    await git(repo, "rm", "-q", "scripts/windows/juno-app.ps1");
+    writeFileSync(join(windows, "juno-lib.ps1"), readFileSync(script("juno-lib.ps1")));
+    writeFileSync(join(windows, "juno-setup.ps1"), readFileSync(script("juno-setup.ps1")));
+    const guide = readFileSync(fileURLToPath(new URL("../../../docs/using-juno.md", import.meta.url)), "utf8");
+    await commit(repo, "docs/using-juno.md", guide, "the new JUNO");
+    const latest = (await git(repo, "rev-parse", "HEAD")).trim();
+    await git(repo, "checkout", "-q", "--detach", earlier);
+    await git(repo, "checkout", "-q", "--detach", latest);
+    const ran = await runPwsh([join(windows, "juno-setup.ps1"), "--updated"], env);
+    expect([ran.code, ran.err]).toEqual([0, ""]);
+    expect((await git(repo, "rev-parse", "HEAD")).trim()).toBe(earlier);
+    expect(readFileSync(join(windows, "juno-app.ps1"), "utf8")).toBe("exit 0\n");
+    expect(readFileSync(said, "utf8")).toMatch(/There is a new JUNO[^]*juno-setup\.cmd[^]*works as before/);
+  });
+});
+
 describe("D-733: the approval key Windows holds", () => {
   // proves D-573, D-584, D-585 for one person's JUNO: Windows Hello where the PC has it, else the device key; what it signs
   // JUNO's service accepts; a no signs nothing; the key's private half is never printed
