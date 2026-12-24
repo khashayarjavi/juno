@@ -44,7 +44,7 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** what a program leaves running in the macOS sandbox is now ended, and JUNO is told once none is left (D-704, B-567). Two reviews found four things open to a held program on macOS: the person's Terminal windows, Homebrew's data, the words and environment other programs were started with, and the disk by its other name. All are closed, each with an attack on a real Mac (D-710, D-711). JUNO finds at every start how strongly it can hold an AI's program, by trying: it starts a small program of its own in the system's sandbox and lets it attack decoys. Windows and macOS give Strong; a machine whose sandbox does not hold gives Basic, with the reason. The level is shown in the app, when a project is added and in what the operator approves; an approval given at one level does not cover a lower one. At Basic only commands approved word for word run by themselves. 3A.0's attacks are permanent tests (`verify-confinement`), red below Strong.
 
-## Phase 3A, Increment 3A.5: the engines (D-706 to D-709, D-712 to D-716)
+## Phase 3A, Increment 3A.5: the engines (D-706 to D-709, D-712 to D-716, D-720, D-721)
 
 **NOT PROVEN:** Windows 11 on x64. A real sign-in of Claude in the box, and a real model: in CI the model is scripted. The public anchor repository over SSH from Windows (B-525). At level Basic no engine starts until 3A.7 can ask an administrator (D-682). Linux without JUNO's own account has no sandbox yet.
 
