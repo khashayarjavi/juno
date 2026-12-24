@@ -3,7 +3,7 @@ import { showConversation, showNew } from "./conversation.js";
 import { Frame } from "./frame.js";
 import { Link } from "./link.js";
 import { openSettings } from "./settings.js";
-import { type Conversation, State } from "./state.js";
+import { type Conversation, State, lastOf } from "./state.js";
 import { Threads } from "./threads.js";
 import { showWelcome } from "./welcome.js";
 
@@ -20,7 +20,8 @@ let end: () => void = () => undefined;
 const show = (again: boolean): void => {
   const { service, projects, conversations, place, said } = state;
   const here = projects.is === "here" && conversations.is === "here" && service.up;
-  const conversation = here ? conversations.value.find(({ id }) => id === place.session) : undefined;
+  const placed = here ? conversations.value.find(({ id }) => id === place.session) : undefined;
+  const conversation = here && placed !== undefined ? lastOf(conversations.value, placed) : undefined;
   const project = here ? (projects.value.find(({ id }) => id === (conversation?.project ?? place.project)) ?? projects.value.at(-1)) : undefined;
   const next = project === undefined ? "none" : (conversation?.id ?? `new in ${project.id}`);
   if (!again && next === shown && next !== "none") return;
@@ -28,7 +29,7 @@ const show = (again: boolean): void => {
   end();
   end = () => undefined;
   if (project === undefined) return showWelcome(frame, state);
-  end = conversation === undefined ? showNew(frame, state, project, said) : showConversation(frame, state, threads, project, conversation.id);
+  end = conversation === undefined ? showNew(frame, state, threads, project, said) : showConversation(frame, state, threads, project, conversation.id);
 };
 state.on("settings", () => show(true));
 state.on("service", () => show(true));

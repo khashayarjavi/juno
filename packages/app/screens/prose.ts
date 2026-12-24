@@ -91,8 +91,7 @@ export function prose(text: string, open: OpenLink, depth = 0): HTMLElement[] {
       const code: string[] = [];
       for (at += 1; at < rows.length && !closes(here(), fence.marks); at += 1) code.push(here());
       at += 1;
-      // One word there is the code's language, which its look already says; more is something said to him.
-      if (/\s/.test(fence.says)) made.push(h("p", { class: "caption", dir: "auto" }, fence.says));
+      if (fence.says !== "") made.push(h("p", { class: "caption", dir: "auto" }, fence.says));
       made.push(h("pre", { dir: "ltr", tabindex: 0 }, h("code", {}, code.join("\n"))));
     } else if (heading !== null) {
       made.push(h(heading.depth < 3 ? "h3" : "h4", { dir: "auto" }, inline(heading.says, open)));
@@ -118,7 +117,7 @@ export function prose(text: string, open: OpenLink, depth = 0): HTMLElement[] {
         else if (here().trim() !== "" && (/^\s/.test(here()) || item !== null) && items.length > 0) items.at(-1)?.push(here().slice(Math.min(indent.length + 2, here().search(/\S/))));
         else break;
       }
-      made.push(h(number === undefined ? "ul" : "ol", { dir: "auto" }, items.map((item) => h("li", { dir: "auto" }, item.length === 1 ? inline(item[0] ?? "", open) : [inline(item[0] ?? "", open), prose(item.slice(1).join("\n"), open, depth + 1)]))));
+      made.push(h(number === undefined ? "ul" : "ol", { dir: "auto", ...(number === undefined ? {} : { start: Number(number) }) }, items.map((item) => h("li", { dir: "auto" }, item.length === 1 ? inline(item[0] ?? "", open) : [inline(item[0] ?? "", open), prose(item.slice(1).join("\n"), open, depth + 1)]))));
     } else {
       const paragraph = [row];
       for (at += 1; at < rows.length && here().trim() !== "" && !/^\s*(?:`{3}|~{3}|#{1,6}\s|>)/.test(here()) && !ITEM.test(here()); at += 1) paragraph.push(here());

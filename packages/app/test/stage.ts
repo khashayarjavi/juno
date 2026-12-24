@@ -1,13 +1,13 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
+import { ParameterRegistry, ParameterStore, defineParameter } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
-import type { EngineEvent, EngineOutcome, EngineSession, EngineSessionSpec } from "../../engine/src/index.js";
-import { ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ManagerOptions, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
-import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
+import type { EngineDescription, EngineEvent, EngineOutcome, EngineSession, EngineSessionSpec } from "../../engine/src/index.js";
+import { ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ManagerOptions, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { ScriptEngine, scriptRegistry } from "../../service/test/index.js";
 
 /**
  * The stage the app's tests play on: JUNO's real service (the session manager on a test journal, the Service API over
@@ -107,6 +107,71 @@ export class StageEngine extends ScriptEngine {
   }
 }
 
+/** Another engine of the stage: it plays the same parts, and names models of its own. */
+class SideEngine extends ScriptEngine {
+  readonly #plays: StageEngine;
+  readonly #more: () => Partial<EngineDescription>;
+
+  constructor(name: string, plays: StageEngine, more: () => Partial<EngineDescription>) {
+    super(name);
+    this.#plays = plays;
+    this.#more = more;
+  }
+
+  override describe(): EngineDescription {
+    return { ...super.describe(), ...this.#more() };
+  }
+
+  override start(spec: EngineSessionSpec): Promise<EngineSession> {
+    this.started.push(spec);
+    return this.#plays.start(spec);
+  }
+}
+
+/** The pick behind the name `claude`, as the engine `claude-sdk` declares it (D-543). */
+export const CLAUDE_PICK = defineParameter({ id: "engine.claude_sdk.model", type: "enum", values: ["sonnet", "opus", "haiku"], default: "sonnet", scope: ["operator", "project", "session"], governance: "free", hot: false, owner: "claude-sdk", doc: "Which Claude model the engine asks for." });
+
+/** Two providers of free models, scripted: what each offers, and every key it was given (none is real). */
+export class ScriptedProviders implements ProviderControl {
+  readonly given: (string | null)[] = [];
+  readonly offers: Readonly<Record<string, readonly string[]>> = {
+    openrouter: ["deep-reasoner:free", "swift-mini:free", "world-writer:free"],
+    groq: ["llama-versatile", "llama-instant", "qwen-coder", "gemma-small", "kimi-long", "mistral-saba", "compound", "compound-mini", "big-paid-model"],
+  };
+  /** The models he uses, by provider; a provider that is here has a key. */
+  readonly kept = new Map<string, readonly string[]>();
+  works = true;
+
+  readonly paid = (model: string): boolean => model.includes("paid");
+
+  #view(name: string, title: string): ProviderView {
+    return { name, title, key_page: `https://${name}.example/keys`, added: this.kept.has(name), models: (this.kept.get(name) ?? []).map((model) => ({ engine: "open", model: `${name}/${model}`, ceiling: "internal" })) };
+  }
+
+  list(): readonly ProviderView[] {
+    return [this.#view("openrouter", "OpenRouter"), this.#view("groq", "Groq")];
+  }
+
+  offer(provider: string, key: string | null): Promise<ProviderOffer> {
+    this.given.push(key);
+    if (key === "wrong") return Promise.reject(new Error("nothing was saved: Groq: it refused your key (HTTP 401)"));
+    return Promise.resolve({ offer: provider, provider, models: (this.offers[provider] ?? []).map((model) => ({ model, chosen: this.kept.get(provider)?.includes(model) ?? false, paid: this.paid(model) })) });
+  }
+
+  add(offer: string, models: readonly string[]): ProviderView {
+    this.kept.set(offer, models);
+    return this.list().find(({ name }) => name === offer) ?? this.#view(offer, offer);
+  }
+
+  test(): Promise<{ ok: boolean; detail: string }> {
+    return Promise.resolve(this.works ? { ok: true, detail: "its address answered your key" } : { ok: false, detail: "it refused your key (HTTP 401)" });
+  }
+
+  remove(provider: string): void {
+    this.kept.delete(provider);
+  }
+}
+
 /** The kernel's record of changes, scripted: each undo marks the newest not undone (the kernel's own is proven in packages/mediated). */
 export class ScriptedChanges implements ChangeKeeper {
   /** What somebody changed since; his `anyway` passes it. */
@@ -128,13 +193,15 @@ export class ScriptedChanges implements ChangeKeeper {
   }
 }
 
-export type StageOptions = { readonly models?: readonly string[]; readonly parameters?: Readonly<Record<string, unknown>>; readonly manager?: Partial<ManagerOptions>; readonly engines?: readonly ScriptEngine[] };
+export type StageOptions = { /** His usual model is Claude, as on his own computer. */ readonly claude?: boolean; readonly models?: readonly string[]; readonly parameters?: Readonly<Record<string, unknown>>; readonly manager?: Partial<ManagerOptions>; readonly engines?: readonly ScriptEngine[] };
 
 export class Stage {
   readonly dir = mkdtempSync(join(tmpdir(), "juno-app-"));
   readonly work = join(this.dir, "work");
   readonly engine: StageEngine;
   readonly keeper = new ScriptedChanges();
+  readonly providers = new ScriptedProviders();
+  readonly #usual: { readonly engine: string; readonly model: string };
   readonly #options: StageOptions;
   readonly #socket = join(this.dir, "sock", "api.sock");
   #layer: SessionLayer | null = null;
@@ -145,6 +212,7 @@ export class Stage {
   constructor(options: StageOptions = {}) {
     this.#options = options;
     this.engine = new StageEngine("script", { models: ["script-model", ...(options.models ?? [])] });
+    this.#usual = options.claude === true ? { engine: "claude-sdk", model: "claude" } : { engine: "script", model: "script-model" };
     mkdirSync(this.work, { recursive: true });
     mkdirSync(join(this.dir, "sock"), { mode: 0o700 });
   }
@@ -155,21 +223,27 @@ export class Stage {
   async up(): Promise<void> {
     const layer = await openTestLayer("hook", { journal: join(this.dir, "journal"), workspaces: [this.work], state: [{ what: "the Service API socket", path: this.#socket, kind: "socket" }] });
     this.#layer = layer;
-    const registry = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
-    const base = [{ layer: "operator" as const, source: "operator.jsonc", values: { [ROUTER_DEFAULT_ENGINE.id]: "script", [ROUTER_DEFAULT_MODEL.id]: "script-model", ...this.#options.parameters } }];
+    const registry = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS, CLAUDE_PICK]);
+    const base = [{ layer: "operator" as const, source: "operator.jsonc", values: { [ROUTER_DEFAULT_ENGINE.id]: this.#usual.engine, [ROUTER_DEFAULT_MODEL.id]: this.#usual.model, ...this.#options.parameters } }];
     const store = new ParameterStore(registry, base);
+    // An engine is registered while it names a model; which ones his keys give it is read anew each time after that.
+    let registered = false;
+    const open = (): string[] => !registered ? ["any/model"] : [...this.providers.kept].flatMap(([name, models]) => models.map((model) => `${name}/${model}`));
+    const sides = [new SideEngine("claude-sdk", this.engine, () => ({ models: ["claude"], parameters: [CLAUDE_PICK] })), new SideEngine("open", this.engine, () => ({ models: open(), paid: open().filter(this.providers.paid) }))];
+    const listed = (): string[] => ["claude-sdk/claude", ...open().map((model) => `open/${model}`), ...["script-model", ...(this.#options.models ?? [])].map((model) => `script/${model}`)];
     const manager = SessionManager.open({
       journal: layerJournal(layer),
-      engines: await scriptRegistry(this.engine, ...(this.#options.engines ?? [])),
+      engines: await scriptRegistry(...(this.#options.claude === true ? [] : [this.engine]), ...sides, ...(this.#options.engines ?? [])),
       settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
       registry,
       base: () => base,
       trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: this.work, checkCommand: () => null },
-      models: scriptModels("confidential", this.#options.models),
+      models: () => readModelCatalogue([{ source: "the stage's models", text: JSON.stringify({ schema: 1, models: Object.fromEntries(listed().map((key) => [key, { says: "Scripted.", ceiling: "confidential" }])) }) }]),
       changes: this.keeper,
       ...this.#options.manager,
     });
-    this.#server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
+    registered = true;
+    this.#server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers: this.providers });
     await this.#server.listen(this.#socket);
   }
 
@@ -230,7 +304,7 @@ export class Stage {
 
   conversation(project: string, ...messages: readonly string[]): Promise<string> {
     return this.as(async (ask) => {
-      const { id } = await ask<{ id: string }>("sessions.create", { project, engine: "script", model: "script-model" });
+      const { id } = await ask<{ id: string }>("sessions.create", { project, ...this.#usual });
       for (const text of messages) await ask("sessions.send", { session: id, text });
       return id;
     });

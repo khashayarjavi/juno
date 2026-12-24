@@ -50,9 +50,21 @@ The engine `claude-sdk` offers one model, `claude`, and which Claude it asks for
 Also from #151's review (B-1005): a title is cut so that it never ends in a joiner and never passes its limit; the joiner is spelling after a vowel mark, and is not between digits or beside a sign; a list works the order out once.
 
 From #153's own review: a text is read once whatever it holds (a run of vowel marks a model writes, or of blanks he pastes, would have held the service for minutes), and a pick he names is kept in the session that goes on, also when it equals the one the earlier run had and the project's has changed since.
-
 ## D-1010: work, as the app shows it (2026-12-24, autopilot ruling)
 
 A folder he adds starts at the trust level `edit` (`app.project_trust`, a parameter): with less, the first thing he asks for would stop. He still approves it each time, in the platform's own window (R4). From a new project to its first message is 3 clicks: choose the folder, approve, send. A call is one line, which opens to its change. A held call is a card in place of the box he writes in, with what stopped it and the ways out the service names. Undo shows what he changed since, and asks once more only then.
 
 From #152's review: nothing a model writes is laid out by work that grows with its square, and none of its words is left out without a sign; a link shows the site it truly leads to whenever its words do not begin with it; the shell's contract also takes WebRTC from every frame, for no content policy holds it; a page is given a conversation's views and never the raw notes; a settings file that cannot be read is said and never replaced, and one that is refused is kept beside the new one as `.before`.
+## D-1011: models and keys, as the app shows them (2026-12-24, autopilot ruling)
+
+He chooses among models, never engines: each pick an engine offers behind one name (Claude Sonnet, Opus, Haiku) is a choice of its own, with its name in the language files. The one in use is marked, and choosing it only closes the window (B-574). A choice on the start screen is for that project until the window is closed; the project's lasting default stays the service's (B-1012).
+
+A switch that the service carries on in a new session is the same conversation to him: the list shows the last one only, the screen shows all that was said, and undo reaches back through all of them. Nothing of this is kept by the app; it reads `handoff`.
+
+"Free" is said only of a model that a provider with his key serves and that the service does not know to need payment, with a line on what that means; of Claude's models the app says that they use his plan. Of anything else it says nothing.
+
+A key goes one way: from a hidden field, emptied as it is sent, to the service. No answer of the service holds a key, and a test holds the page, what it is told and the app's files to that.
+
+From #153's own review: a text is read once whatever it holds (a run of vowel marks a model writes, or of blanks he pastes, would have held the service for minutes), and a pick he names is kept in the session that goes on, also when it equals the one the earlier run had and the project's has changed since.
+
+From #154's review: an answer about a call is put on a call only when it can be that call's, a refused call never looks done, and an answer that fits none is said on its own (B-1013); what JUNO could not keep of a command's changes stands under the command; a message that was not taken comes back to where he writes, with why, unless it already stands in the conversation; what he began to write belongs to its project; and "since" says that a file changed, never that he changed it.

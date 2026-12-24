@@ -17,6 +17,8 @@ export type Props = {
   readonly title?: string;
   readonly placeholder?: string;
   readonly rows?: number;
+  /** The number a list begins with. */
+  readonly start?: number;
   readonly tabindex?: number;
   readonly scope?: "col";
   readonly autocomplete?: "off";
@@ -34,7 +36,7 @@ export type Props = {
 /** The elements a screen is made of. */
 export type Tag = "a" | "article" | "aside" | "b" | "bdi" | "blockquote" | "br" | "button" | "code" | "dd" | "details" | "dialog" | "div" | "dl" | "dt" | "em" | "fieldset" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "header" | "hr" | "input" | "kbd" | "label" | "legend" | "li" | "main" | "nav" | "ol" | "option" | "p" | "pre" | "section" | "select" | "span" | "strong" | "summary" | "table" | "tbody" | "td" | "textarea" | "th" | "thead" | "tr" | "ul";
 
-const PLAIN = ["class", "id", "type", "role", "lang", "name", "for", "title", "placeholder", "rows", "tabindex", "scope", "autocomplete", "spellcheck"] as const;
+const PLAIN = ["class", "id", "type", "role", "lang", "name", "for", "title", "placeholder", "rows", "start", "tabindex", "scope", "autocomplete", "spellcheck"] as const;
 
 export function h<T extends Tag>(tag: T, props: Props = {}, ...children: readonly Child[]): HTMLElementTagNameMap[T] {
   const made = document.createElement(tag);

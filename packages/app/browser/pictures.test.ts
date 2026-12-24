@@ -27,7 +27,7 @@ describe("every screen (3B, DESIGN)", () => {
     // proves R5 and the plan's DESIGN: each screen stands in both languages and both looks
     it(`${name}: whole in English and Farsi, light and dark`, async () => {
       for (const language of ["en", "fa"] as const) {
-        const stage = new Stage(scene.stage?.(language));
+        const stage = new Stage({ claude: true, ...scene.stage?.(language) });
         try {
           await scene.set(stage, language);
           const settings = { "app.language": language, "app.reconnect_seconds": 60, ...scene.settings };

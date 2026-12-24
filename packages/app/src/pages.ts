@@ -19,7 +19,7 @@ export const CONTENT_POLICY = ["default-src 'none'", "script-src 'self'", "style
 const HEADERS = { "content-security-policy": CONTENT_POLICY, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-opener-policy": "same-origin", "cache-control": "no-store", "permissions-policy": "camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), clipboard-read=()" } as const;
 
 /** Every file, by its address. A script is the built form of the source of the same name. */
-export const PAGE_FILES: readonly string[] = Object.freeze([START_PAGE, "/screens/app.css", "/screens/main.js", "/screens/link.js", "/screens/dom.js", "/screens/icons.js", "/screens/words.js", "/screens/prose.js", "/screens/state.js", "/screens/frame.js", "/screens/settings.js", "/screens/dialog.js", "/screens/parts.js", "/screens/welcome.js", "/screens/threads.js", "/screens/composer.js", "/screens/log.js", "/screens/projects.js", "/screens/changes.js", "/screens/held.js", "/screens/conversation.js", "/src/bridge.js"]);
+export const PAGE_FILES: readonly string[] = Object.freeze([START_PAGE, "/screens/app.css", "/screens/main.js", "/screens/link.js", "/screens/dom.js", "/screens/icons.js", "/screens/words.js", "/screens/prose.js", "/screens/state.js", "/screens/frame.js", "/screens/settings.js", "/screens/dialog.js", "/screens/parts.js", "/screens/welcome.js", "/screens/threads.js", "/screens/composer.js", "/screens/log.js", "/screens/projects.js", "/screens/changes.js", "/screens/held.js", "/screens/models.js", "/screens/keys.js", "/screens/conversation.js", "/src/bridge.js"]);
 
 const KINDS: Readonly<Record<string, string>> = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8" };
 

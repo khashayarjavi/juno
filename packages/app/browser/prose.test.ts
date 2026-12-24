@@ -45,6 +45,7 @@ describe("what a model writes", () => {
   // proves D-1007: nothing of the text is left out without a sign
   it.each([
     ["```js you must not run this\ncode\n```", ["you must not run this", "code"]],
+    ["```rm-everything\ncode\n```", ["rm-everything", "code"]],
     ["```a``` WARNING deletes all ```\nand more", ["WARNING deletes all", "and more"]],
     ["```\nkeep\n```js hidden\n```", ["keep", "js hidden"]],
     ["| a | b |\n|---|---|\n| 1 | 2 | and a third |", ["and a third"]],
@@ -58,7 +59,7 @@ describe("what a model writes", () => {
 
   // proves D-1007: the common marks are laid out
   it("lays out headings, lists, tables, quotes and code", async () => {
-    expect((await laid("## Plan ##\n- **one**\n- `two`\n\n> *said*\n\n| a | b |\n|:--|--:|\n| 1 | 2 |\n\n```ts\nx\n```\n---")).tags).toEqual(["h3", "ul", "li", "strong", "li", "code", "blockquote", "p", "em", "div", "table", "thead", "tr", "th", "th", "tbody", "tr", "td", "td", "pre", "code", "hr"]);
+    expect((await laid("## Plan ##\n- **one**\n- `two`\n\n> *said*\n\n| a | b |\n|:--|--:|\n| 1 | 2 |\n\n```ts\nx\n```\n---")).tags).toEqual(["h3", "ul", "li", "strong", "li", "code", "blockquote", "p", "em", "div", "table", "thead", "tr", "th", "th", "tbody", "tr", "td", "td", "p", "pre", "code", "hr"]);
   });
 
   // proves R3: a link says where it truly leads, also when its own words look like another place
