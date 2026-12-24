@@ -119,6 +119,11 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // Increment 1.5 (D-535): the core builds and passes its tests with the terminal app removed (architecture §5.3).
       ["verify-removal", "run: bash scripts/check-removal.sh tui\n"],
       ["verify-removal", "run: bash scripts/check-removal.sh extensions\n"],
+      ["verify-removal", "run: bash scripts/check-removal.sh app\n"],
+      // D-1008: the desktop app's screens in a real browser, on each system.
+      ["verify-app", "os: [ubuntu-latest, windows-latest, macos-15]\n"],
+      ["verify-app", "run: npx vitest run packages/app --reporter=verbose\n"],
+      ["verify-app", "run: npx vitest run --config packages/app/browser/vitest.config.ts --reporter=verbose\n"],
       // D-581: the Windows scripts on a real Windows, under Windows PowerShell 5.1 (powershell.exe, never pwsh).
       ["verify-windows", "runs-on: windows-latest\n"],
       ["verify-windows", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\runner\\test\\windows-native\\run.ps1\n"],

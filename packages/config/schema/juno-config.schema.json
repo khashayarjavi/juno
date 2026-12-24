@@ -77,6 +77,52 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "language": {
+              "type": "string",
+              "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+              "maxLength": 12,
+              "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+              "default": "system"
+            },
+            "opens_on": {
+              "enum": [
+                "last_conversation",
+                "new_conversation"
+              ],
+              "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+              "default": "last_conversation"
+            },
+            "reconnect_seconds": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 60,
+              "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+              "default": 1
+            },
+            "text_scale": {
+              "type": "number",
+              "minimum": 0.8,
+              "maximum": 2,
+              "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+              "default": 1
+            },
+            "theme": {
+              "enum": [
+                "system",
+                "light",
+                "dark"
+              ],
+              "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+              "default": "system"
+            },
+            "view": {
+              "enum": [
+                "calm",
+                "control"
+              ],
+              "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+              "default": "calm"
+            },
             "windows_link_poll_ms": {
               "type": "integer",
               "minimum": 20,
@@ -92,6 +138,52 @@
               "default": 60
             }
           }
+        },
+        "app.language": {
+          "type": "string",
+          "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+          "maxLength": 12,
+          "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+          "default": "system"
+        },
+        "app.opens_on": {
+          "enum": [
+            "last_conversation",
+            "new_conversation"
+          ],
+          "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+          "default": "last_conversation"
+        },
+        "app.reconnect_seconds": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 60,
+          "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+          "default": 1
+        },
+        "app.text_scale": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 2,
+          "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+          "default": 1
+        },
+        "app.theme": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+          "default": "system"
+        },
+        "app.view": {
+          "enum": [
+            "calm",
+            "control"
+          ],
+          "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+          "default": "calm"
         },
         "app.windows_link_poll_ms": {
           "type": "integer",
@@ -1676,6 +1768,52 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "language": {
+                "type": "string",
+                "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+                "maxLength": 12,
+                "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+                "default": "system"
+              },
+              "opens_on": {
+                "enum": [
+                  "last_conversation",
+                  "new_conversation"
+                ],
+                "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+                "default": "last_conversation"
+              },
+              "reconnect_seconds": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 60,
+                "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+                "default": 1
+              },
+              "text_scale": {
+                "type": "number",
+                "minimum": 0.8,
+                "maximum": 2,
+                "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+                "default": 1
+              },
+              "theme": {
+                "enum": [
+                  "system",
+                  "light",
+                  "dark"
+                ],
+                "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+                "default": "system"
+              },
+              "view": {
+                "enum": [
+                  "calm",
+                  "control"
+                ],
+                "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+                "default": "calm"
+              },
               "windows_link_poll_ms": {
                 "type": "integer",
                 "minimum": 20,
@@ -1691,6 +1829,52 @@
                 "default": 60
               }
             }
+          },
+          "app.language": {
+            "type": "string",
+            "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+            "maxLength": 12,
+            "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+            "default": "system"
+          },
+          "app.opens_on": {
+            "enum": [
+              "last_conversation",
+              "new_conversation"
+            ],
+            "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+            "default": "last_conversation"
+          },
+          "app.reconnect_seconds": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 60,
+            "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+            "default": 1
+          },
+          "app.text_scale": {
+            "type": "number",
+            "minimum": 0.8,
+            "maximum": 2,
+            "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+            "default": 1
+          },
+          "app.theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+            "default": "system"
+          },
+          "app.view": {
+            "enum": [
+              "calm",
+              "control"
+            ],
+            "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+            "default": "calm"
           },
           "app.windows_link_poll_ms": {
             "type": "integer",

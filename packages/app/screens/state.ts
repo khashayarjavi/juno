@@ -1,0 +1,76 @@
+import type { AppSettings, Language, Opened, Place } from "../src/bridge.js";
+import type { ProjectView, SessionBrief, SessionView } from "../../service/src/index.js";
+import type { Link } from "./link.js";
+import { Refused } from "./link.js";
+import { Words } from "./words.js";
+
+/** A conversation in the list, as the service gives it. */
+export type Conversation = SessionView & SessionBrief;
+export type Project = ProjectView;
+
+/** What a screen shows while it waits for an answer, and when none came. */
+export type Loaded<T> = { readonly is: "waiting" } | { readonly is: "here"; readonly value: T } | { readonly is: "lost"; readonly error: Refused };
+
+/**
+ * What the screens share: the settings, the words, and the projects and conversations as the service last gave them. It
+ * holds answers and decides nothing (R2). A screen that shows a part of it listens for that part.
+ */
+export type Part = "settings" | "service" | "lists" | "place";
+
+export class State {
+  readonly link: Link;
+  readonly languages: readonly Language[];
+  settings: AppSettings;
+  words: Words;
+  place: Place;
+  readonly settingsRefused: string | null;
+  service: { up: boolean; why: string | null };
+  projects: Loaded<readonly Project[]> = { is: "waiting" };
+  conversations: Loaded<readonly Conversation[]> = { is: "waiting" };
+  readonly #listeners = new Map<Part, Set<() => void>>();
+
+  constructor(link: Link, opened: Opened) {
+    this.link = link;
+    this.languages = opened.languages;
+    this.settings = opened.settings;
+    this.place = opened.place;
+    this.settingsRefused = opened.settings_refused;
+    this.service = { up: opened.service.up, why: opened.service.why };
+    this.words = new Words(this.languages, this.settings.language, navigator.languages);
+  }
+
+  on(part: Part, listener: () => void): void {
+    const listeners = this.#listeners.get(part) ?? new Set();
+    this.#listeners.set(part, listeners.add(listener));
+  }
+
+  changed(part: Part): void {
+    for (const listener of this.#listeners.get(part) ?? []) listener();
+  }
+
+  async set(id: string, value: unknown): Promise<void> {
+    this.settings = await this.link.ask<AppSettings>("app.set", { id, value });
+    this.words = new Words(this.languages, this.settings.language, navigator.languages);
+    this.changed("settings");
+  }
+
+  async go(place: Place): Promise<void> {
+    this.place = place;
+    this.changed("place");
+    await this.link.ask("app.remember", place);
+  }
+
+  /** Reads the projects and the conversations again. */
+  async refresh(): Promise<void> {
+    const read = async <T>(op: "projects.list" | "sessions.list"): Promise<Loaded<readonly T[]>> => {
+      try {
+        return { is: "here", value: await this.link.ask<readonly T[]>(op) };
+      } catch (error) {
+        if (error instanceof Refused) return { is: "lost", error };
+        throw error;
+      }
+    };
+    [this.projects, this.conversations] = await Promise.all([read<Project>("projects.list"), read<Conversation>("sessions.list")]);
+    this.changed("lists");
+  }
+}
