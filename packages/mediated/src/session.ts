@@ -60,7 +60,7 @@ import { type Shell, rebuildBashCommand, rebuildFixedCommand } from "./rebuild.j
 import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
-import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
+import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange, trueChange } from "./captures.js";
 
 /**
  * Mediated mode C: a Claude Code session governed through its hooks (spec §4.3, §2.3.2, §2.2.2, §7.8; build plan Slice
@@ -1237,8 +1237,8 @@ export class MediatedSessions {
   }
 
   /**
-   * D-558: after a shell command's result, each workspace captured before it is listed again (no byte read), and THE
-   * change (`shellChange`) is journalled as the command's `change`, undoable file by file like an edit's.
+   * D-558: after a shell command's result, each workspace captured before it is listed again, the files that moved are read, and THE
+   * change (`shellChange`, `trueChange`) is journalled as the command's `change`, undoable file by file like an edit's.
    */
   async #captureAfter(session: Session, shell: { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }): Promise<void> {
     const changed: ChangeFile[] = [];
@@ -1250,7 +1250,10 @@ export class MediatedSessions {
         failed.push({ path: root, why: `JUNO could not list this folder after the command, so its changes there are not undoable: ${listed === null ? "this service keeps no change" : listed.reason}` });
         continue;
       }
-      const change = shellChange(root, before, listed.files);
+      const moved = shellChange(root, before, listed.files);
+      const there = new Set(listed.files.map(({ path }) => path));
+      const read = await this.#kept?.files(root, moved.map(({ path }) => path.slice(root.length + 1)).filter((path) => before.files.has(path) && there.has(path)));
+      const change = trueChange(root, moved, read?.ok === true ? read.files : []);
       // A file the command changed is kept again at the next capture: its fingerprint is no longer the one kept.
       for (const file of change) files?.known.delete(file.path.slice(root.length + 1));
       changed.push(...change);

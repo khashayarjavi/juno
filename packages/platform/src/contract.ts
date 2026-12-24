@@ -76,6 +76,8 @@ export interface PlatformFiles {
   readonly heldPaths: readonly string[];
   /** `text` with every path of a held folder in it replaced by the folder's own name (D-243, D-247). */
   withNames(text: string): string;
+  /** Gives what lies at `from` the name `to`, in place of a file there, in one step. Where another program can stand in the way for a moment (a virus scanner on Windows), it is tried again for a short time. */
+  replace(from: string, to: string): void;
   /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
   syncFolder(path: string): void;
   /**

@@ -1,11 +1,11 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { ContentScanner, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { EngineBox, EngineBoxes } from "../../mediated/src/index.js";
-import { folderRemoved, ledTo } from "../../platform/src/index.js";
+import { folderRemoved, ledTo, platform } from "../../platform/src/index.js";
 
 /** By project: what in it a secret file that is a link led to, and whether that was there when a box was last made. */
 const BehindLinks = z.record(z.string(), z.record(z.string(), z.boolean()));
@@ -41,7 +41,7 @@ function behindLinks(file: string, cwd: string, secrets: readonly string[]): rea
   const next = { ...all, [project]: Object.fromEntries(now) };
   if (!isDeepStrictEqual(next, { [project]: {}, ...all })) {
     writeFileSync(`${file}.new`, JSON.stringify(next), { mode: 0o600 });
-    renameSync(`${file}.new`, file);
+    platform().files.replace(`${file}.new`, file);
   }
   return [...now].filter(([, there]) => there).map(([path]) => join(project, path));
 }

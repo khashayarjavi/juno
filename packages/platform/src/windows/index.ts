@@ -1,6 +1,6 @@
 import { APPROVAL_WAYS } from "../approval-ways.js";
 import { randomBytes } from "node:crypto";
-import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeSync } from "node:fs";
+import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { type Server, Socket, connect } from "node:net";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { win32 } from "node:path";
@@ -179,12 +179,24 @@ export const files: PlatformFiles = {
   },
   held: (folder, name) => (name === undefined ? heldPath(folder) : win32.join(heldPath(folder), name)),
   withNames: (text) => text,
+  replace: (from, to) => {
+    for (const until = Date.now() + HELD_MS; ; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)) {
+      try {
+        renameSync(from, to);
+        return;
+      } catch (error: unknown) {
+        if (!isCode(error, "EPERM", "EACCES", "EBUSY") || Date.now() >= until) throw error;
+      }
+    }
+  },
   // Windows writes a folder's own entries down with the file's, and lets nobody flush a folder.
   syncFolder: () => undefined,
   letterCaseRefusals: (paths) => Promise.resolve(spellingRefusals(paths)),
   // Names always fold here, and the kernel is built for it: nothing can be switched on later.
   fixedLetterCaseRefusals: () => [],
 };
+/** How long a virus scanner or an indexer may keep a new file from its place: a fifth of the 25 s the hook waits for JUNO's answer. */
+const HELD_MS = 5_000;
 /** JUNO's own numbers for who a file belongs to, since Windows has none. */
 const ADMINISTRATORS = 0, PERSON = 1, OTHERS = 2;
 

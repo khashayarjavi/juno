@@ -107,7 +107,7 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
   it.each([true, false])("starts the program only where every place is the one meant (%s)", async (same) => {
     const { dev, ino } = lstatSync(folder);
     const list = join(folder, "meant.json");
-    writeFileSync(list, JSON.stringify({ [folder]: `${String(dev)}:${String(same ? ino : ino + 1)}` }));
+    writeFileSync(list, JSON.stringify({ [folder]: `${String(dev)}:${same ? String(ino) : "another"}` }));
     const one = startBoxed(open, 0, { program: process.execPath, args: ["-e", "process.stdout.write(String(process.env.JUNO_MEANT))"], cwd: folder, env: { JUNO_MEANT: list }, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
     if (!same) await expect(one.started).rejects.toThrow(/was changed while its sandbox was made/);
     expect(await text(one.stdout)).toBe(same ? "undefined" : "");

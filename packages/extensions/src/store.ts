@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { platform } from "../../platform/src/index.js";
 import { PACKAGE_HASH } from "../../service/src/index.js";
@@ -75,7 +75,7 @@ export class PackageStore {
       folders.delete(making);
       for (const folder of folders) chmodSync(folder, SEALED_FOLDER);
       this.drop(hash);
-      renameSync(making, this.folder(hash));
+      platform().files.replace(making, this.folder(hash));
       // Last: macOS moves no folder that is sealed itself. Nothing names the package before `put` answers.
       chmodSync(this.folder(hash), SEALED_FOLDER);
     } catch (error: unknown) {
