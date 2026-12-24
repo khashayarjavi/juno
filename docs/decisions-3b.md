@@ -13,3 +13,12 @@ After the plan: a pull request into `phase-3b`, and each push to it, run the sev
 ## D-1002: the app's shell is Tauri (2026-12-24, autopilot ruling)
 
 After the proof of 3B.0 (`docs/evidence/phase-3b-0-shell.md`). It did all that was asked on every system measured, ships no browser and needs nothing installed on Windows or macOS. JUNO's own Node runs the bridge's host beside it; the shell only opens the window and passes lines (R1). Electron is the way back if a system's web view fails the conformance suite in 3B.6: only the thin driver would change. On Linux it needs the system's web view, or an AppImage that carries it: 3B.6 settles which.
+
+## D-1003: Service API 1.16, what the app needs of the service (2026-12-24, autopilot ruling)
+
+R2 says a fact the app needs comes from the Service API. Four were missing, and each is only added:
+
+1. **Text for a page.** The service escapes every character a terminal may act on (D-249), and Farsi's zero-width non-joiner is one, so a Farsi answer read as `\u{200c}` in the middle of words. `sessions.watch` and `sessions.history` take `screen: "page"`: a tab, a non-joiner between two Arabic letters and the joiner inside one emoji stay; everywhere else, and every direction override, stays escaped. Without `screen` the answer is a terminal's, as before.
+2. **A session's title and use** in `sessions.list` and `sessions.show`: the start of his first words, its place in the order he started them, and the sum of the tokens its runs reported. New parameter: `service.view.title_characters`.
+3. **A park's fix as facts** (`fix` in `sessions.show`): what stopped the call, and the way out. The remedy's English words are now made from it, so one function decides (D-413).
+4. **`ServiceClient.onClose`**: a surface is told when the service goes away, and a request on an ended connection is answered `closed` at once; until now it was never answered.

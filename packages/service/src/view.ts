@@ -49,12 +49,35 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "plugin_words"; readonly plugin: string; readonly tool: string | null; readonly lines: readonly string[]; readonly hidden: number }
   | { readonly seq: number; readonly kind: "undo"; readonly outcome: string; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[] };
 
-/** Text as lines a screen may show (D-249). */
+/** How text that is not JUNO's own is written for one kind of screen: as its lines, or on one line. */
+export type Words = { readonly lines: (text: string) => string[]; readonly one: (text: string) => string };
+const wordsWith = (line: (text: string) => string): Words => {
+  const lines = (text: string): string[] => text.split("\n").map(line);
+  return { lines, one: (text) => lines(text).join("\\n") };
+};
+
+/** For a terminal: every character it may act on is escaped (D-249). */
+const TERMINAL = wordsWith(displayLine);
+
+/**
+ * What a page may show as it is, where a terminal may not (Service API 1.16): a tab, the zero-width non-joiner between
+ * two letters of the Arabic script, without which Farsi is misspelt, and the joiner inside one emoji. Anywhere else those
+ * two show nothing and could make one name look like another, so they stay escaped, as every direction override does.
+ */
+const ON_A_PAGE = /(\t|(?<=\p{Script=Arabic})\u200c(?=\p{Script=Arabic})|(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?\uFE0F?)\u200d(?=\p{Extended_Pictographic}))/u;
+
+/** For a page (the desktop app). */
+const PAGE = wordsWith((text) => text.split(ON_A_PAGE).map((part, index) => (index % 2 === 1 ? part : displayLine(part))).join(""));
+
+/** THE words of each kind of screen a client may ask for. */
+export const SCREENS = Object.freeze({ terminal: TERMINAL, page: PAGE });
+export type Screen = keyof typeof SCREENS;
+
+/** Text as lines a terminal may show (D-249). */
 export function screenLines(text: string): string[] {
-  return text.split("\n").map(displayLine);
+  return TERMINAL.lines(text);
 }
 
-const one = (text: string): string => screenLines(text).join("\\n");
 const str = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 
@@ -64,7 +87,7 @@ const num = (value: unknown): number => (typeof value === "number" && Number.isF
  * lines, its file headings as headings. Any other tool changes no file, so it has none. At most `maxLines` lines are
  * given; the rest are counted in `hidden`.
  */
-export function toolDiff(input: unknown, maxLines: number): DiffView | null {
+export function toolDiff(input: unknown, maxLines: number, words: Words = TERMINAL): DiffView | null {
   if (typeof input !== "object" || input === null) return null;
   const { tool, fields } = input as { tool?: unknown; fields?: unknown };
   if (typeof tool !== "string" || typeof fields !== "object" || fields === null) return null;
@@ -72,7 +95,7 @@ export function toolDiff(input: unknown, maxLines: number): DiffView | null {
   const lines: DiffLine[] = [];
   let file: string | null = null;
   const add = (op: DiffLine["op"], text: string): void => {
-    for (const line of screenLines(text)) lines.push({ op, text: line });
+    for (const line of words.lines(text)) lines.push({ op, text: line });
   };
   switch (tool) {
     case "Edit": {
@@ -105,22 +128,22 @@ export function toolDiff(input: unknown, maxLines: number): DiffView | null {
       return null;
   }
   const shown = lines.slice(0, Math.max(0, maxLines));
-  return { file: file === null ? null : one(file), lines: shown, hidden: lines.length - shown.length };
+  return { file: file === null ? null : words.one(file), lines: shown, hidden: lines.length - shown.length };
 }
 
 /** The input fields that say what a call is about, for each tool of the kernel's table (D-534), in the order shown. */
 const TARGET_FIELDS: Readonly<Record<string, readonly string[]>> = { Read: ["file_path"], Write: ["file_path"], Edit: ["file_path"], Glob: ["pattern", "path"], Grep: ["pattern", "path"], Bash: ["command"], WebFetch: ["url"], WebSearch: ["query"] };
 
 /** THE target of a proposed call (D-664): its file or command, a patch's files, or, for a tool server's tool, what it is given. */
-export function toolTarget(input: unknown): string | null {
+export function toolTarget(input: unknown, words: Words = TERMINAL): string | null {
   if (typeof input !== "object" || input === null) return null;
   const { tool, fields } = input as { tool?: unknown; fields?: unknown };
   if (typeof tool !== "string" || typeof fields !== "object" || fields === null) return null;
   const given = fields as Record<string, unknown>;
-  if (tool === "Patch") return one([...(str(given["patch_text"]) ?? "").matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(([, file]) => file ?? "").join(", ")) || null;
-  if (tool.startsWith("mcp__")) return Object.keys(given).length === 0 ? null : one(JSON.stringify(given));
+  if (tool === "Patch") return words.one([...(str(given["patch_text"]) ?? "").matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(([, file]) => file ?? "").join(", ")) || null;
+  if (tool.startsWith("mcp__")) return Object.keys(given).length === 0 ? null : words.one(JSON.stringify(given));
   const named = (Object.hasOwn(TARGET_FIELDS, tool) ? (TARGET_FIELDS[tool] ?? []) : []).flatMap((field) => str(given[field]) ?? []).filter((value) => value !== "");
-  return named.length === 0 ? null : one(named.join("  "));
+  return named.length === 0 ? null : words.one(named.join("  "));
 }
 
 type EventNote = Readonly<Record<string, unknown>>;
@@ -129,88 +152,88 @@ type EventNote = Readonly<Record<string, unknown>>;
  * Each engine event's view, by the event's type (the contract's `EngineEvent`). An event of a type not here (`done`,
  * which the outcome after it reports) shows nothing of its own.
  */
-const EVENT_VIEWS: Readonly<Record<string, (seq: number, event: EventNote, maxDiffLines: number) => EntryView>> = {
-  text: (seq, event) => ({ seq, kind: "text", lines: screenLines(str(event["text"]) ?? "") }),
-  tool_call: (seq, event, maxDiffLines) => ({ seq, kind: "tool_call", call: one(str(event["call"]) ?? ""), tool: toolOf(event), target: str(event["target"]) ?? toolTarget(event["input"]), diff: toolDiff(event["input"], maxDiffLines), input_omitted: event["input_omitted"] === true }),
-  tool_decision: (seq, event) => ({ seq, kind: "decision", tool: toolOf(event), decision: one(str(event["decision"]) ?? "deny"), reason: reasonOf(event) }),
+const EVENT_VIEWS: Readonly<Record<string, (seq: number, event: EventNote, words: Words, maxDiffLines: number) => EntryView>> = {
+  text: (seq, event, words) => ({ seq, kind: "text", lines: words.lines(str(event["text"]) ?? "") }),
+  tool_call: (seq, event, words, maxDiffLines) => ({ seq, kind: "tool_call", call: words.one(str(event["call"]) ?? ""), tool: toolOf(event, words), target: str(event["target"]) ?? toolTarget(event["input"], words), diff: toolDiff(event["input"], maxDiffLines, words), input_omitted: event["input_omitted"] === true }),
+  tool_decision: (seq, event, words) => ({ seq, kind: "decision", tool: toolOf(event, words), decision: words.one(str(event["decision"]) ?? "deny"), reason: reasonOf(event, words) }),
   // Whichever guard decided, he sees one thing: the call was denied, and why (D-664).
-  tool_blocked: (seq, event) => ({ seq, kind: "decision", tool: toolOf(event), decision: "deny", reason: reasonOf(event) }),
-  skill: (seq, event) => ({ seq, kind: "skill", skill: one(str(event["skill"]) ?? "?"), version: one(str(event["version"]) ?? "?"), file: one(str(event["file"]) ?? "?") }),
-  tool_result: (seq, event) => ({ seq, kind: "tool_result", tool: toolOf(event) }),
+  tool_blocked: (seq, event, words) => ({ seq, kind: "decision", tool: toolOf(event, words), decision: "deny", reason: reasonOf(event, words) }),
+  skill: (seq, event, words) => ({ seq, kind: "skill", skill: words.one(str(event["skill"]) ?? "?"), version: words.one(str(event["version"]) ?? "?"), file: words.one(str(event["file"]) ?? "?") }),
+  tool_result: (seq, event, words) => ({ seq, kind: "tool_result", tool: toolOf(event, words) }),
   usage: (seq, event) => ({ seq, kind: "usage", tokens_in: num(event["tokens_in"]), tokens_out: num(event["tokens_out"]), tokens_cached: num(event["tokens_cached"]) }),
-  parked: (seq, event) => {
+  parked: (seq, event, words) => {
     const target = event["target"];
     const named = typeof target === "object" && target !== null ? (target as Record<string, unknown>) : null;
     const [field, value] = [str(named?.["field"]), str(named?.["value"])];
-    return { seq, kind: "park", reason: reasonOf(event) ?? "parked", target: field === null || value === null ? null : { field: one(field), value: one(value) } };
+    return { seq, kind: "park", reason: reasonOf(event, words) ?? "parked", target: field === null || value === null ? null : { field: words.one(field), value: words.one(value) } };
   },
 };
 
-function toolOf(event: EventNote): string {
-  return one(str(event["tool"]) ?? "unknown");
+function toolOf(event: EventNote, words: Words): string {
+  return words.one(str(event["tool"]) ?? "unknown");
 }
 
-function reasonOf(event: EventNote): string | null {
+function reasonOf(event: EventNote, words: Words): string | null {
   const reason = str(event["reason"]);
-  return reason === null ? null : one(reason);
+  return reason === null ? null : words.one(reason);
 }
 
 /** A journalled route's view (D-545): shown only when it fell back or chose nothing. */
-function routeView(seq: number, route: Readonly<Record<string, unknown>>): EntryView | null {
+function routeView(seq: number, route: Readonly<Record<string, unknown>>, words: Words): EntryView | null {
   const key = (value: unknown): string | null => {
     if (typeof value !== "object" || value === null) return null;
     const { engine, model } = value as Record<string, unknown>;
-    return typeof engine === "string" && typeof model === "string" ? one(`${engine}/${model}`) : null;
+    return typeof engine === "string" && typeof model === "string" ? words.one(`${engine}/${model}`) : null;
   };
   const chosen = key(route["chosen"]);
   if (chosen !== null && route["fallback"] !== true) return null;
   const refusals = Array.isArray(route["refusals"]) ? (route["refusals"] as unknown[]) : [];
   const why = refusals.map((refusal) => `${key(refusal) ?? "?"}: ${str((refusal as Record<string, unknown> | null)?.["reason"]) ?? "?"}`).join("; ");
-  return { seq, kind: "route", asked: key(route["asked"]) ?? "?", chosen, why: one(why) };
+  return { seq, kind: "route", asked: key(route["asked"]) ?? "?", chosen, why: words.one(why) };
 }
 
 /**
  * THE view of one note (D-413): what a surface shows for it, or null for a note that shows nothing of its own (an
  * engine's `done`, which the outcome after it reports; a session's listing in the index).
  */
-export function entryView(entry: NoteEntry, maxDiffLines: number): EntryView | null {
+export function entryView(entry: NoteEntry, maxDiffLines: number, words: Words = TERMINAL): EntryView | null {
   const { seq, note } = entry;
   switch (note.type) {
     case "service_session":
-      return { seq, kind: "created", project: note.project, engine: one(note.engine), model: one(note.model), profile: note.profile === null ? null : one(note.profile), agent: note.agent === undefined ? null : { name: note.agent.name, title: one(note.agent.title), version: note.agent.version } };
+      return { seq, kind: "created", project: note.project, engine: words.one(note.engine), model: words.one(note.model), profile: note.profile === null ? null : words.one(note.profile), agent: note.agent === undefined ? null : { name: note.agent.name, title: words.one(note.agent.title), version: note.agent.version } };
     case "service_run":
-      return { seq, kind: "run", run: note.run, cause: note.cause, refused: note.refused === null ? null : screenLines(note.refused) };
+      return { seq, kind: "run", run: note.run, cause: note.cause, refused: note.refused === null ? null : words.lines(note.refused) };
     case "service_input":
-      return { seq, kind: "input", lines: note.skill === undefined || note.text !== "" ? screenLines(note.text) : [], ...(note.skill === undefined ? {} : { skill: one(note.skill.name) }) };
+      return { seq, kind: "input", lines: note.skill === undefined || note.text !== "" ? words.lines(note.text) : [], ...(note.skill === undefined ? {} : { skill: words.one(note.skill.name) }) };
     case "service_skills":
-      return note.listed.length + note.left_off.length === 0 ? null : { seq, kind: "skills", listed: note.listed.map(({ name }) => one(name)), left_off: note.left_off.map(({ name }) => one(name)), bytes: note.bytes };
+      return note.listed.length + note.left_off.length === 0 ? null : { seq, kind: "skills", listed: note.listed.map(({ name }) => words.one(name)), left_off: note.left_off.map(({ name }) => words.one(name)), bytes: note.bytes };
     case "service_document":
-      return { seq, kind: "document", title: one(note.title), version: one(note.version), outcome: note.outcome, model: one(note.model), need: note.need, context: note.context, fits: note.fits.map(one) };
+      return { seq, kind: "document", title: words.one(note.title), version: words.one(note.version), outcome: note.outcome, model: words.one(note.model), need: note.need, context: note.context, fits: note.fits.map(words.one) };
     case "service_plugin":
-      return { seq, kind: "plugin", plugin: note.plugin, outcome: note.outcome, why: one(note.why) };
+      return { seq, kind: "plugin", plugin: note.plugin, outcome: note.outcome, why: words.one(note.why) };
     case "service_plugin_words": {
-      const lines = screenLines(note.text);
-      return { seq, kind: "plugin_words", plugin: note.plugin, tool: note.tool === null ? null : one(note.tool), lines: lines.slice(0, maxDiffLines), hidden: Math.max(0, lines.length - maxDiffLines) };
+      const lines = words.lines(note.text);
+      return { seq, kind: "plugin_words", plugin: note.plugin, tool: note.tool === null ? null : words.one(note.tool), lines: lines.slice(0, maxDiffLines), hidden: Math.max(0, lines.length - maxDiffLines) };
     }
     case "service_outcome":
-      return { seq, kind: "outcome", state: note.state, reason: note.reason === null ? null : one(note.reason) };
+      return { seq, kind: "outcome", state: note.state, reason: note.reason === null ? null : words.one(note.reason) };
     case "service_decision":
-      return { seq, kind: "operator", decision: note.decision, grants: note.grants.map(one) };
+      return { seq, kind: "operator", decision: note.decision, grants: note.grants.map(words.one) };
     case "service_values":
-      return { seq, kind: "values", values: Object.fromEntries(Object.entries(note.values).map(([id, value]) => [one(id), one(JSON.stringify(value) ?? "null")])) };
+      return { seq, kind: "values", values: Object.fromEntries(Object.entries(note.values).map(([id, value]) => [words.one(id), words.one(JSON.stringify(value) ?? "null")])) };
     case "service_interrupted":
-      return { seq, kind: "interruption", reason: one(note.reason) };
+      return { seq, kind: "interruption", reason: words.one(note.reason) };
     case "service_route":
-      return routeView(seq, note.route);
+      return routeView(seq, note.route, words);
     case "service_switched":
-      return { seq, kind: "switched", model: one(note.model), live: note.live };
+      return { seq, kind: "switched", model: words.one(note.model), live: note.live };
     case "service_handoff":
       return { seq, kind: "handoff", from: note.from ?? null, to: note.to ?? null };
     case "service_undo":
-      return { seq, kind: "undo", outcome: note.outcome, reason: note.reason === null ? null : one(note.reason), files: note.files.map((file) => ({ path: one(file.path), removed: file.removed })) };
+      return { seq, kind: "undo", outcome: note.outcome, reason: note.reason === null ? null : words.one(note.reason), files: note.files.map((file) => ({ path: words.one(file.path), removed: file.removed })) };
     case "service_event": {
       const view = Object.hasOwn(EVENT_VIEWS, note.event.type) ? EVENT_VIEWS[note.event.type] : undefined;
-      return view === undefined ? null : view(seq, note.event, maxDiffLines);
+      return view === undefined ? null : view(seq, note.event, words, maxDiffLines);
     }
     default:
       return null;
