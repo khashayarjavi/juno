@@ -17,6 +17,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq libwebkit2gtk-4.1-dev xvfb imagemagick librsvg2-dev libxdo-dev libayatana-appindicator3-dev > /dev/null; sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Electron
+        timeout-minutes: 8
         if: always()
         run: |
           mkdir -p /tmp/e && cd /tmp/e && npm init -y > /dev/null && npm i --no-audit --no-fund electron@45.8.2 > /dev/null && node node_modules/electron/install.js; cd - > /dev/null
@@ -24,8 +25,9 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then R=built-electron/Electron.app/Contents/Resources; X=built-electron/Electron.app/Contents/MacOS/Electron; else R=built-electron/resources; X=built-electron/electron; [ "$RUNNER_OS" = Windows ] && X=built-electron/electron.exe; fi
           rm -f $R/default_app.asar; mkdir -p $R/app; cp electron/* $R/app/; cp -R page $R/app/page
           tar -czf /tmp/e.tgz built-electron; echo "PACKED electron $(wc -c < /tmp/e.tgz)"
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs electron built-electron $X; else node run.mjs electron built-electron $X; fi
+          if [ "$RUNNER_OS" = Linux ]; then dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs electron built-electron $X; else node run.mjs electron built-electron $X; fi
       - name: The system's own web view
+        timeout-minutes: 8
         if: always()
         run: |
           mkdir -p built-webview
@@ -35,8 +37,9 @@ jobs:
             Linux) gcc -O2 webview/linux/main.c -o built-webview/proof $(pkg-config --cflags --libs webkit2gtk-4.1); X=built-webview/proof;;
           esac
           cp webview/shim.js built-webview/; cp -R page built-webview/page; tar -czf /tmp/w.tgz built-webview; echo "PACKED webview $(wc -c < /tmp/w.tgz)"
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs webview built-webview $PWD/$X; else node run.mjs webview built-webview $X; fi
+          if [ "$RUNNER_OS" = Linux ]; then dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs webview built-webview $PWD/$X; else node run.mjs webview built-webview $X; fi
       - name: Tauri
+        timeout-minutes: 20
         if: always()
         run: |
           cp -R page tauri/page; mkdir -p tauri/icons
@@ -49,7 +52,7 @@ jobs:
           (cd tauri && cargo build --release --features tauri/custom-protocol 2>&1 | tail -5)
           mkdir -p built-tauri; X=built-tauri/juno-proof; [ "$RUNNER_OS" = Windows ] && X=$X.exe; cp tauri/target/release/$(basename $X) built-tauri/
           tar -czf /tmp/t.tgz built-tauri; echo "PACKED tauri $(wc -c < /tmp/t.tgz)"
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs tauri built-tauri $PWD/$X; else node run.mjs tauri built-tauri $X; fi
+          if [ "$RUNNER_OS" = Linux ]; then dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs tauri built-tauri $PWD/$X; else node run.mjs tauri built-tauri $X; fi
       - name: What the system says of them unsigned
         if: always()
         run: |

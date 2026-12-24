@@ -14,7 +14,7 @@ function processes() {
   if (win) return JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,Name | ConvertTo-Json -Compress"], { encoding: "utf8", maxBuffer: 1e8 })).map((p) => ({ pid: p.ProcessId, parent: p.ParentProcessId, bytes: p.WorkingSetSize, name: p.Name }));
   return execFileSync("ps", ["-axo", "pid=,ppid=,rss=,comm="], { encoding: "utf8" }).trim().split("\n").map((line) => { const [pid, parent, rss, ...rest] = line.trim().split(/\s+/); return { pid: +pid, parent: +parent, bytes: rss * 1024, name: rest.join(" ") }; });
 }
-function tree(root, before) { const all = processes(), mine = new Set([root]); for (let grew = true; grew; ) { grew = false; for (const p of all) if (mine.has(p.parent) && !mine.has(p.pid)) { mine.add(p.pid); grew = true; } }
+function tree(root, before) { const all = processes(), mine = new Set([root]); for (let grew = true; grew; ) { grew = false; for (const p of all) if (mine.has(p.parent) && !mine.has(p.pid) && !before.has(p.pid)) { mine.add(p.pid); grew = true; } }
   // macOS starts WebKit's processes from launchd, not from the app: count the ones that were not there before.
   return all.filter((p) => mine.has(p.pid) || (/WebKit/.test(p.name) && !before.has(p.pid))); }
 function ports(pids) { try { const out = win ? execFileSync("netstat", ["-ano"], { encoding: "utf8" }) : process.platform === "darwin" ? execFileSync("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"], { encoding: "utf8" }) : execFileSync("ss", ["-ltnp"], { encoding: "utf8" });
