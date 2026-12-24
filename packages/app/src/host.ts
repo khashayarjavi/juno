@@ -1,0 +1,202 @@
+import { z } from "zod";
+import type { DraftAnswer, ServiceClient } from "../../service/src/index.js";
+import { APP_OPERATIONS, type AppOperation, BRIDGE_MAJOR, BRIDGE_VERSION, type BridgeAnswer, type BridgeEvent, type Language, type Opened, SCREEN_OPERATIONS, type ShownDraft } from "./bridge.js";
+import type { Settings } from "./settings.js";
+import type { Shell } from "./shell.js";
+
+/**
+ * The bridge's end beside the service (D-1004). It passes a page's requests to the Service API and the service's answers
+ * back, and holds the few things only the app does. It decides nothing about JUNO: what an operation means is the
+ * service's (R2). It opens no port: it reaches the service as every surface does, over the service's own local channel.
+ */
+export type HostOptions = {
+  readonly connect: () => Promise<ServiceClient>;
+  readonly shell: Pick<Shell, "openLink" | "pickFolder" | "approve">;
+  readonly settings: Settings;
+  readonly languages: readonly Language[];
+  /** To the page. */
+  readonly send: (text: string) => void;
+  /** Calls back once the seconds have passed, and answers a cancel; the system's clock unless a test gives its own. */
+  readonly after?: (seconds: number, call: () => void) => () => void;
+};
+
+const realAfter = (seconds: number, call: () => void): (() => void) => {
+  const timer = setTimeout(call, seconds * 1000);
+  return () => clearTimeout(timer);
+};
+
+const Asked = z.strictObject({ bridge: z.number(), id: z.number().int(), op: z.string().max(64), args: z.record(z.string(), z.unknown()).optional() });
+const ARGS = {
+  "app.open": z.strictObject({}),
+  "app.set": z.strictObject({ id: z.string().max(128), value: z.unknown() }),
+  "app.remember": z.strictObject({ project: z.string().max(64).nullable(), session: z.string().max(64).nullable() }),
+  "app.open_link": z.strictObject({ address: z.string().max(4096) }),
+  "app.pick_folder": z.strictObject({}),
+  "app.approve": z.strictObject({ draft: z.string().max(64) }),
+} as const satisfies Record<AppOperation, z.ZodType>;
+
+/** The operations whose answer is a draft: the page is shown its words, and the bridge keeps the rest. */
+const DRAFTS: readonly string[] = ["grants.draft", "tools.draft", "tools.draft_call"];
+
+const no = (code: string, message: string): BridgeAnswer => ({ ok: false, error: { code, message } });
+const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** THE rule of which address a page may open: a web address with no name or password in it (R3). Answers it as the system is given it. */
+export function webAddress(text: string): string | null {
+  let address: URL;
+  try {
+    address = new URL(text);
+  } catch {
+    return null;
+  }
+  return (address.protocol === "https:" || address.protocol === "http:") && address.username === "" && address.password === "" && address.hostname !== "" ? address.href : null;
+}
+
+export class BridgeHost {
+  readonly #options: HostOptions;
+  readonly #drafts = new Map<string, DraftAnswer>();
+  #client: ServiceClient | null = null;
+  #connecting: Promise<void> | null = null;
+  #why: string | null = null;
+  #cancel: (() => void) | null = null;
+  #approving = false;
+  #closed = false;
+
+  constructor(options: HostOptions) {
+    this.#options = options;
+  }
+
+  /** One text from the page. Whatever it is, it is answered or left; it never ends the bridge. */
+  async heard(text: string): Promise<void> {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return;
+    }
+    const asked = Asked.safeParse(raw);
+    if (!asked.success) return;
+    const { bridge, id, op, args = {} } = asked.data;
+    const answer = bridge === BRIDGE_MAJOR ? await this.#answer(op, args).catch((error: unknown) => no("refused", wordsOf(error))) : no("bad_request", `this is bridge ${BRIDGE_VERSION}, not ${String(bridge)}`);
+    this.#say({ id, ...answer });
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#cancel?.();
+    this.#client?.close();
+    this.#client = null;
+  }
+
+  #say(message: Record<string, unknown>): void {
+    if (!this.#closed) this.#options.send(JSON.stringify(message));
+  }
+
+  #tell(event: BridgeEvent): void {
+    this.#say({ event });
+  }
+
+  /** Reaches the service, once for all who ask at the same time; keeps trying after a failure. */
+  #reach(): Promise<void> {
+    if (this.#client !== null || this.#closed) return Promise.resolve();
+    this.#cancel?.();
+    this.#cancel = null;
+    this.#connecting ??= this.#options
+      .connect()
+      .then(
+        (client) => {
+          if (this.#closed) return client.close();
+          const wasDown = this.#why !== null;
+          this.#client = client;
+          this.#why = null;
+          client.onStream((watch, _entry, view) => this.#tell({ kind: "entry", watch, view }));
+          client.onClose(() => this.#lost("JUNO's service ended the connection"));
+          if (wasDown) this.#tell({ kind: "service", up: true, why: null });
+        },
+        (error: unknown) => this.#lost(wordsOf(error)),
+      )
+      .finally(() => {
+        this.#connecting = null;
+      });
+    return this.#connecting;
+  }
+
+  #lost(why: string): void {
+    const was = this.#client !== null;
+    this.#client = null;
+    this.#drafts.clear();
+    if (this.#closed) return;
+    this.#why = why;
+    if (was) this.#tell({ kind: "service", up: false, why });
+    this.#cancel = (this.#options.after ?? realAfter)(this.#options.settings.reconnectSeconds, () => {
+      this.#cancel = null;
+      void this.#reach();
+    });
+  }
+
+  async #service(op: string, args: Record<string, unknown>): Promise<BridgeAnswer> {
+    if (this.#client === null) await this.#reach();
+    const client = this.#client;
+    if (client === null) return no("no_service", this.#why ?? "JUNO's service does not answer");
+    const answer = await client.request(op, args);
+    return answer["ok"] === true ? { ok: true, result: answer["result"] } : { ok: false, error: answer["error"] as { code: string; message: string } };
+  }
+
+  async #answer(op: string, given: Record<string, unknown>): Promise<BridgeAnswer> {
+    if ((APP_OPERATIONS as readonly string[]).includes(op)) return this.#own(op as AppOperation, given);
+    if (!(SCREEN_OPERATIONS as readonly string[]).includes(op)) return no("bad_request", `a page may not ask for ${op}`);
+    // Every text a page is given is written for a page (Service API 1.16).
+    const answer = await this.#service(op, op === "sessions.watch" || op === "sessions.history" ? { ...given, screen: "page" } : given);
+    if (!answer.ok || !DRAFTS.includes(op)) return answer;
+    const draft = answer.result as DraftAnswer;
+    this.#drafts.set(draft.draft, draft);
+    const { project, trust, says, expires_at, approval } = draft;
+    return { ok: true, result: { draft: draft.draft, project, trust, says, expires_at, approval } satisfies ShownDraft };
+  }
+
+  async #own(op: AppOperation, given: Record<string, unknown>): Promise<BridgeAnswer> {
+    const { settings, languages, shell } = this.#options;
+    const read = ARGS[op].safeParse(given);
+    if (!read.success) return no("bad_request", `the arguments of ${op} are not valid`);
+    switch (op) {
+      case "app.open": {
+        await this.#reach();
+        return { ok: true, result: { bridge: BRIDGE_VERSION, settings: settings.shown, languages, place: settings.place, service: { up: this.#client !== null, why: this.#why } } satisfies Opened };
+      }
+      case "app.set": {
+        const { id, value } = read.data as z.infer<(typeof ARGS)["app.set"]>;
+        return { ok: true, result: settings.set(id, value) };
+      }
+      case "app.remember":
+        return { ok: true, result: settings.remember(read.data) };
+      case "app.open_link": {
+        const address = webAddress((read.data as z.infer<(typeof ARGS)["app.open_link"]>).address);
+        if (address === null) return no("refused", "that is not a web address JUNO opens");
+        await shell.openLink(address);
+        return { ok: true, result: { opened: address } };
+      }
+      case "app.pick_folder":
+        return { ok: true, result: { folder: await shell.pickFolder() } };
+      case "app.approve":
+        return this.#approve((read.data as z.infer<(typeof ARGS)["app.approve"]>).draft);
+    }
+  }
+
+  /** The platform's own approval of a draft the service made in this connection; what he signs goes to the service, never to the page (R4). */
+  async #approve(id: string): Promise<BridgeAnswer> {
+    const draft = this.#drafts.get(id);
+    if (draft === undefined) return no("not_found", "that approval is not waiting any more; ask for it again");
+    if (this.#approving) return no("refused", "another approval is open; finish it first");
+    this.#approving = true;
+    try {
+      const signature = await this.#options.shell.approve(draft);
+      if (signature === null) return { ok: true, result: { approved: false } };
+      const signed = await this.#service("grants.sign", { draft: id, signature });
+      if (!signed.ok) return signed;
+      this.#drafts.delete(id);
+      return { ok: true, result: { approved: true, project: draft.project.id, grant: draft.grant.id } };
+    } finally {
+      this.#approving = false;
+    }
+  }
+}
