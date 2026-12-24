@@ -8715,7 +8715,7 @@ Asked once at the end of setup, where the old Windows app's own files say there 
 
 ## D-741 — What a secret link led to stays closed when the link is gone (autopilot ruling)
 
-A file named like a secret may be a link to one with another name (`.env` to `conf/shop`). No system but macOS holds a link in its place, so a held program can take it away, and the next box would see no secret. JUNO therefore remembers, beside its own files, what in a project such links led to, and keeps it closed in every later box until the operator has moved it elsewhere (away and back is enough). A program that plants such a link can so close a folder to the AIs, never open one. A kept path that is a link keeps every link on its way and what they lead to; where that cannot be held, no program starts and JUNO says which link it is.
+A file named like a secret may be a link to one with another name (`.env` to `conf/shop`). No system but macOS holds a link in its place, so a held program can take it away, and the next box would see no secret. JUNO therefore remembers, beside its own files, what in a project such links led to, and keeps it closed in every later box until the operator has moved it elsewhere (away and back is enough). A path nobody can look at counts as there, since a program can close the folder above it. A program that plants such a link can so close a folder to the AIs, never open one. A kept path that is a link keeps every link on its way and what they lead to; where that cannot be held, no program starts and JUNO says which link it is.
 
 ## D-743 — A command that left a file as it was has not changed it (autopilot ruling)
 
@@ -8723,4 +8723,4 @@ A file's times move without a change of what it holds: `touch` does it. D-558 co
 
 ## D-744 — A program held on Windows has the folders Windows names for it (autopilot ruling)
 
-Windows' sandbox points each held program at folders for its own files, under a name of that box alone, and nobody makes them. A program that wrote a temporary file failed; and Windows PowerShell, finding no folder for its own files, wrote its list of modules into the project, where the next undo took that back instead of the AI's edit. JUNO now makes the folders inside the box, gives temporary files and that list a lasting place in the box's own folder, and takes away what earlier boxes left.
+Windows' sandbox points each held program at folders for its own files, under a name of that box alone, and nobody makes them. A program that wrote a temporary file failed; and Windows PowerShell, finding no folder for its own files, wrote its list of modules into the project, where the next undo took that back instead of the AI's edit. JUNO now makes the folders inside the box, gives temporary files and that list a lasting place in the box's own folder, and takes what earlier boxes left out of the box's folder, in one step, before a program starts there.

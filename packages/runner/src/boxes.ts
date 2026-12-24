@@ -10,6 +10,16 @@ import { folderRemoved, ledTo } from "../../platform/src/index.js";
 /** By project: what in it a secret file that is a link led to, and whether that was there when a box was last made. */
 const BehindLinks = z.record(z.string(), z.record(z.string(), z.boolean()));
 
+/** Whether nothing lies at `path`. What cannot be looked at is there: a held program can close a folder. */
+function isGone(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (error: unknown) {
+    return ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+  }
+}
+
 /**
  * What a secret file that is a link leads to in the project stays closed after the link is gone: a program held there may
  * take its link away, and no name says any more that the file is a secret (3A.7's fourth review; D-741). It is remembered
@@ -24,7 +34,7 @@ function behindLinks(file: string, cwd: string, secrets: readonly string[]): rea
     if (path !== "" && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) && basename(path).toLowerCase() !== ".git" && !now.has(path)) now.set(path, false);
   }
   for (const [path, was] of now) {
-    const there = existsSync(join(project, path));
+    const there = !isGone(join(project, path));
     if (was && !there) now.delete(path);
     else now.set(path, there);
   }
