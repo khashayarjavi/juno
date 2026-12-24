@@ -2,7 +2,7 @@ import { isHostPath } from "../../contracts/src/index.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
-import type { DraftAnswer, EntryView, ServiceClient } from "../../service/src/index.js";
+import type { DraftAnswer, EntryView, ProjectServerView, ServiceClient } from "../../service/src/index.js";
 import { type TuiAction, type TuiConfig, TuiConfigError, commandFor, fill, loadTuiConfig } from "./config.js";
 import { type At, installPackage, manageExtensions, pickAgent, pickSkill, pick as pickNumber, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
@@ -68,6 +68,7 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   skill: ["skills.list", "skills.found", "extensions.install", "extensions.enable", "sessions.create", "sessions.send"],
   agent: ["agents.list", "sessions.create"],
   approve: ["tools.draft_call", "queue.decide"],
+  server: ["projects.serve", "projects.served", "projects.unserve"],
 };
 
 /** Where the operator goes after a line: on in this project, out of the app, to the project list, or to a project. */
@@ -301,6 +302,8 @@ export class TerminalApp {
       }
       case "agent":
         return this.#agent();
+      case "server":
+        return this.#server(args);
       case "approve":
         return this.#approveCall();
       case "install": {
@@ -531,11 +534,29 @@ export class TerminalApp {
     return "on";
   }
 
+  /** The project's own web server: started, looked at, or ended. */
+  async #server(args: readonly string[]): Promise<Going> {
+    const project = this.#project.id;
+    const command = commandFor(this.#config, "server");
+    const [word] = args;
+    let server = await this.#call<ProjectServerView | null>(word === "stop" ? "projects.unserve" : "projects.served", { project });
+    if (word !== "stop" && server?.alive !== true) {
+      this.#print([this.#p.say("dim", "server_starting", { script: word ?? server?.script ?? "" })]);
+      server = await this.#call<ProjectServerView>("projects.serve", { project, ...(word === undefined ? {} : { script: word }) });
+    }
+    if (word === "stop" || server === null) this.#print([this.#p.say("text", "server_none", { command })]);
+    else if (server.address !== null) this.#print([this.#p.say("heading", "server_running", { address: server.address, script: server.script, command })]);
+    else this.#print([this.#p.say("park", server.alive ? "server_silent" : "server_ended", { script: server.script, command }), ...server.says.map((line) => this.#p.say("dim", "server_line", { line }))]);
+    return "on";
+  }
+
   async #grant(): Promise<Going> {
     const shown = await this.#call<{ grant_status: { grant: string | null; trust: string | null; expires_at: string | null; days_left: number | null; warning: string | null } | null; grant_says: string[] | null; approval: { now: string | null; grant: string | null }; protection?: { says: string[] } }>("projects.show", { project: this.#project.id });
     const status = shown.grant_status;
     const current = shown.approval.now === null ? [] : [this.#p.say("text", "approval_now", { method: shown.approval.now })];
     this.#print((shown.protection?.says ?? []).map((line) => this.#p.say("text", "protection", { line })));
+    const { files } = this.#client.api.operations.includes("projects.closed") ? await this.#call<{ files: string[] }>("projects.closed", { project: this.#project.id }) : { files: [] };
+    this.#print(files.map((file) => this.#p.say("text", "closed_file", { file })));
     if (status === null || status.grant === null) {
       this.#print([this.#p.say("park", "grant_none"), ...current]);
       return "on";
@@ -691,6 +712,9 @@ async function sayProtection(client: ServiceClient, project: string, p: Painter,
   if (protection === undefined) return;
   write(p.say("dim", "protection", { line: protection.says[0] ?? "" }));
   if (protection.refusal !== null) write(p.say("park", "protection_refused", { why: protection.refusal }));
+  const closed = client.api.operations.includes("projects.closed") ? await client.request("projects.closed", { project }) : {};
+  const count = closed["ok"] === true ? (closed["result"] as { files: string[] }).files.length : 0;
+  if (count > 0) write(p.say("dim", "closed_files", { count }));
 }
 
 /** With no model he can use, JUNO opens anyway and points to /keys (D-594); whether there is one is the service's answer. */

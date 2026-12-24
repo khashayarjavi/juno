@@ -1,12 +1,13 @@
+import { folderRemoved } from "../../../test/support/programs.js";
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { closeSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, realpathSync, statSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type Boxer, foundBox, startBoxed } from "../src/box/boxed.js";
+import { type Boxer, endBoxes, foundBox, startBoxed } from "../src/box/boxed.js";
 import { platform } from "../src/index.js";
 import type { AgentProcess } from "../src/linux/agent-account.js";
 import { WARDEN, profile } from "../src/macos/box.js";
@@ -18,7 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   // Windows lets go of an ended program's folder a moment after the program (seen in run 51360834618).
-  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  return folderRemoved(folder);
 });
 
 /** Where the programs JUNO brings for its boxes are; and the level a CI machine must give, so none is skipped unseen. */
@@ -64,7 +65,7 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
   afterEach(() => void juno.close());
   const start = (code: string): AgentProcess => {
     const at = juno.address();
-    return startBoxed(open, 0, { program: process.execPath, args: ["-e", code, "JUNO_ADDRESS"], cwd: folder, env: { AT: "JUNO_ADDRESS" }, home: "private" }, { home: folder, write: [], read: [], refuse: [], address: () => connect(typeof at === "object" && at !== null ? at.port : 0, "127.0.0.1") });
+    return startBoxed(open, 0, { program: process.execPath, args: ["-e", code, "JUNO_ADDRESS"], cwd: folder, env: { AT: "JUNO_ADDRESS" }, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: () => connect(typeof at === "object" && at !== null ? at.port : 0, "127.0.0.1") });
   };
   const text = async (from: AsyncIterable<Buffer>): Promise<string> => {
     const chunks: Buffer[] = [];
@@ -90,6 +91,23 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
     await one.gone;
     expect(one.exitCode).toBe(7);
   });
+
+  // proves §5.6 (3A.5): when JUNO stops it ends every box still there, and lets go of what it held for each
+  it("ends every box when it stops, and keeps nothing of one", async () => {
+    let held = 0;
+    const holding: Boxer = { ...open, box: (...asked) => ({ ...open.box(...asked), release: () => void (held -= 1) }) };
+    const boxes = await Promise.all([1, 2].map(async () => {
+      held += 1;
+      // Nothing holds it here, so it ends by itself, once what it reads from is gone.
+      const one = startBoxed(holding, 0, { program: process.execPath, args: ["-e", "process.stdin.resume()"], cwd: tmpdir(), env: {}, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
+      await one.started;
+      return one;
+    }));
+    boxes[0]?.kill("SIGTERM");
+    await endBoxes();
+    expect(held).toBe(0);
+    await Promise.all(boxes.map((one) => one.gone));
+  });
 });
 
 describe.runIf(platform().system !== "Windows")("ending what a box left (D-704)", () => {
@@ -110,25 +128,33 @@ describe.runIf(platform().system !== "Windows")("ending what a box left (D-704)"
 describe("macOS's profile", () => {
   // proves §5.6 (never a value read as an instruction): a folder's name stays a name in the profile, whatever it holds
   it("writes a path as one string, and refuses one it cannot write", () => {
-    const text = profile(50_000, { write: ['/p/a") (allow default) ("'], read: [], refuse: [] });
+    const text = profile(50_000, { write: ['/p/a") (allow default) ("'], read: [], refuse: [], keep: [] });
     expect(text).toContain('(subpath "/p/a\\") (allow default) (\\"")');
-    expect(() => profile(50_000, { write: ["/p/a\n(allow default)"], read: [], refuse: [] })).toThrow(/line break/);
+    expect(() => profile(50_000, { write: ["/p/a\n(allow default)"], read: [], refuse: [], keep: [] })).toThrow(/line break/);
   });
 
   // proves D-710: a program may use the terminals it made, never one of the person's; and where they keep the data of the
   // programs they installed (Homebrew's databases and settings) is closed, though the programs are open
   it("opens no terminal of the person's, and no data of what they installed", () => {
-    const text = profile(50_000, { write: ["/p"], read: [], refuse: [] });
+    const text = profile(50_000, { write: ["/p"], read: [], refuse: [], keep: [] });
     expect(text).not.toContain("/dev/tty\"");
     for (const rule of text.split("\n").filter((each) => each.includes("/dev/ttys"))) expect(rule).toContain('(extension "com.apple.sandbox.pty")');
     expect(text).toContain('(subpath "/opt/homebrew/bin")');
     for (const place of ["/usr", "/usr/local", "/usr/local/etc", "/usr/local/var", "/opt/homebrew", "/opt/homebrew/etc", "/opt/homebrew/var", "/System", "/System/Volumes", "/System/Volumes/Data"]) expect(text).not.toContain(`(subpath "${place}")`);
   });
 
-  // proves 3A.0's finding (D-676): the folders above a refused file cannot be moved, and its last word is the refusal
-  it("pins every folder above a refused file, up to the project's own", () => {
-    const text = profile(50_000, { write: ["/p"], read: [], refuse: ["/p/a/b/.env"] });
-    expect(text.split("\n").slice(-2)).toEqual(['(deny file-read* file-write* (subpath "/p/a/b/.env"))', '(deny file-write-unlink (literal "/p/a/b") (literal "/p/a") (literal "/p"))']);
+  // proves 3A.0's finding (D-676) and D-723: the folders above a refused file cannot be moved, and its last word is the refusal
+  it("pins every folder above a refused file, up to the project's own, and lets none be copied whole", () => {
+    const text = profile(50_000, { write: ["/p"], read: [], refuse: ["/p/a/b/.env"], keep: [] });
+    expect(text.split("\n").slice(-3)).toEqual(['(deny file-read* file-write* (subpath "/p/a/b/.env"))', '(deny file-clone (literal "/p/a/b") (literal "/p/a") (literal "/p"))', '(deny file-write-unlink (literal "/p/a/b") (literal "/p/a") (literal "/p"))']);
+  });
+});
+
+describe("macOS's profile, for what may be read and never changed", () => {
+  // proves B-557: a kept path is refused in any letter case, there or not, and the folders above it stay where they are
+  it("refuses a change of a kept path, however its letters are written", () => {
+    const lines = profile(50_000, { write: ["/p"], read: [], refuse: [], keep: ["/p/.git/hooks"] }).split("\n").slice(-2);
+    expect(lines).toEqual(['(deny file-write* (regex #"^/[pP]/\\.[gG][iI][tT]/[hH][oO][oO][kK][sS](/|$)"))', '(deny file-write-unlink (literal "/p/.git") (literal "/p"))']);
   });
 });
 
@@ -165,7 +191,7 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
 
   // proves D-710 closes no more than it must: a program that makes a terminal of its own works in it
   it.runIf(platform().system === "macOS")("lets a program work in a terminal it made", async () => {
-    const one = found.start?.({ program: "/usr/bin/expect", args: ["-c", "spawn -noecho /bin/echo its-own; expect eof"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], address: null });
+    const one = found.start?.({ program: "/usr/bin/expect", args: ["-c", "spawn -noecho /bin/echo its-own; expect eof"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
     if (one === undefined) throw new Error("unreachable");
     let said = "";
     one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
@@ -181,13 +207,20 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     if (mine === null) throw new Error("the sign could not be held");
     closeSync(mine.fd);
     const open = platform().system === "Windows" ? "0x10000002" : "0x0004";
-    const program = `require("node:fs").openSync("alive.sign", ${open}); process.stdout.write("began\\n"); setInterval(() => undefined, 1000);`;
-    const one = found.start?.({ program: process.execPath, args: ["-e", program], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], address: null });
+    // The box's first program starts another, which writes without end while it holds the sign.
+    const writes = `const fs = require("node:fs"); fs.openSync("alive.sign", ${open}); const fd = fs.openSync("written", "a"); fs.writeSync(1, "began\\n"); for (;;) fs.writeSync(fd, "x");`;
+    const program = `const { execFile } = require("node:child_process"); execFile(process.execPath, ["-e", ${JSON.stringify(writes)}]).stdout.pipe(process.stdout);`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", program], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
     if (one === undefined) throw new Error("unreachable");
     await new Promise<void>((resolve) => one.stdout.once("data", () => resolve()));
     expect(platform().liveness.held(folder, "alive.sign", mine.pipe)).toBe(true);
     one.kill(signal);
     await one.gone;
+    const written = statSync(join(folder, "written")).size;
+    // Windows closes what an ended program had open a moment after it has ended, and finishes the one write it was at then.
+    while (platform().liveness.held(folder, "alive.sign", mine.pipe) === true) await new Promise((resolve) => setImmediate(resolve));
     expect(platform().liveness.held(folder, "alive.sign", mine.pipe)).toBe(false);
+    expect(written).toBeGreaterThan(0);
+    expect(statSync(join(folder, "written")).size - written).toBeLessThanOrEqual(platform().system === "Windows" ? 1 : 0);
   });
 });

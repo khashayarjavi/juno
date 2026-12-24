@@ -308,7 +308,7 @@ export class Extensions implements ExtensionControl {
 
   #asLoaded({ installed, name, kind, within, part, manifest }: Used): LoadedPackage {
     const { hash, version } = installed.current;
-    return { name, title: manifest?.title ?? name, description: manifest?.description ?? "", kind, version: manifest?.version ?? version, hash, folder: join(this.#store.files(hash), within).replace(/\/$/, ""), ...(part ? { system: installed.name } : {}) };
+    return { name, title: manifest?.title ?? name, description: manifest?.description ?? "", kind, version: manifest?.version ?? version, hash, folder: join(this.#store.files(hash), within).replace(/[\\/]$/, ""), ...(part ? { system: installed.name } : {}) };
   }
 
   #documents(used: Used): LoadedDocument[] {

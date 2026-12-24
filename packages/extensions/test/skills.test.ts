@@ -112,14 +112,14 @@ describe("Increment 2.2 item 4: which files a session may open", () => {
 });
 
 describe("Increment 2.2 item 2: the list a model starts with", () => {
-  const packed = (name: string, description: string, kind: LoadedPackage["kind"] = "skill"): LoadedPackage => ({ name, title: name, description, kind, version: "1.0.0", hash: name.repeat(2), folder: `/s/${name}` });
+  const packed = (name: string, description: string, kind: LoadedPackage["kind"] = "skill"): LoadedPackage => ({ name, title: name, description, kind, version: "1.0.0", hash: name.repeat(2), folder: join("/s", name) });
   const line = ({ name, description, file }: { name: string; description: string; file: string }): string => `${name}: ${description} ${file}`;
 
   // proves item 2: each skill's name, description and file, one line each, within the bound; the ones left off are named
   it("holds what fits, whole, and says what it left off", () => {
     const packages = [packed("a", "One\nline."), packed("b", "x".repeat(200)), packed("c", "Fits."), packed("d", "No skill.", "plugin")];
-    const first = "a: One line. /s/a/SKILL.md";
-    const third = "c: Fits. /s/c/SKILL.md";
+    const first = `a: One line. ${join("/s", "a", "SKILL.md")}`;
+    const third = `c: Fits. ${join("/s", "c", "SKILL.md")}`;
     const { lines, listed, left_off } = skillList(packages, first.length + third.length + 2, line);
     expect(lines).toEqual([first, third]);
     expect(listed.map(({ name }) => name)).toEqual(["a", "c"]);
@@ -130,7 +130,7 @@ describe("Increment 2.2 item 2: the list a model starts with", () => {
   // proves the bound is in bytes: what a model is given is measured as it is sent
   it("measures bytes, not letters", () => {
     const one = [packed("a", "سلام")];
-    const size = Buffer.byteLength(line({ name: "a", description: "سلام", file: "/s/a/SKILL.md" })) + 1;
+    const size = Buffer.byteLength(line({ name: "a", description: "سلام", file: join("/s", "a", "SKILL.md") })) + 1;
     expect(skillList(one, size, line).lines).toHaveLength(1);
     expect(skillList(one, size - 1, line).lines).toHaveLength(0);
   });

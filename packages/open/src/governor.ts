@@ -33,22 +33,19 @@ export type ChannelHandlers = {
   result(result: PluginResult): Promise<void>;
 };
 
-/** The longest path a Unix socket may have on Linux (`sun_path` holds 108 bytes, the last a NUL): the system's, not JUNO's. */
-const UNIX_SOCKET_PATH_LIMIT = 107;
-
 export class GovernorChannel {
-  /** The socket's path and the token, for the plugin's options. */
-  readonly socket: string;
+  /** The socket's path, for the plugin's options; null when the channel is behind another address (`behind`). */
+  readonly socket: string | null;
   readonly token: string;
-  readonly #folder: string;
-  readonly #server: Server;
+  readonly #folder: string | null;
+  readonly #server: Server | null;
   readonly #ready: Promise<void>;
   #markReady: () => void = () => undefined;
   #handlers: ChannelHandlers | null = null;
 
-  private constructor(folder: string, server: Server) {
+  private constructor(folder: string | null, server: Server | null) {
     this.#folder = folder;
-    this.socket = join(folder, "governor.sock");
+    this.socket = folder === null ? null : join(folder, "governor.sock");
     this.token = randomBytes(32).toString("hex");
     this.#server = server;
     this.#ready = new Promise<void>((resolve) => (this.#markReady = resolve));
@@ -61,15 +58,16 @@ export class GovernorChannel {
     // A Unix socket's path is cut at the system's limit, and the socket then made elsewhere: refuse it here instead
     // (Phase 1 Increment 1.8, D-549: an exchange folder too deep for the channel fails, and says so).
     const socketPath = join(folder, "governor.sock");
-    if (Buffer.byteLength(socketPath) > UNIX_SOCKET_PATH_LIMIT) throw new Error(`the exchange folder ${exchange} is too deep for the governor's socket (${String(Buffer.byteLength(socketPath))} bytes; a socket's path takes at most ${String(UNIX_SOCKET_PATH_LIMIT)})`);
+    const { longest } = platform().channels;
+    if (longest !== null && Buffer.byteLength(socketPath) > longest) throw new Error(`the exchange folder ${exchange} is too deep for the governor's socket (${String(Buffer.byteLength(socketPath))} bytes; a socket's path takes at most ${String(longest)})`);
     mkdirSync(folder, { mode: 0o750 });
     chmodSync(folder, 0o750);
     const server = createServer();
     const channel = new GovernorChannel(folder, server);
-    server.on("request", (request: IncomingMessage, response: ServerResponse) => void channel.#serve(request, response));
+    server.on("request", channel.serve);
     try {
       // Whoever can enter the folder (the service, and the agent account through the folder's group) may connect.
-      await platform().channels.listen(server, channel.socket, 0o666);
+      await platform().channels.listen(server, socketPath, 0o666);
     } catch (error: unknown) {
       server.close();
       rmSync(folder, { recursive: true, force: true });
@@ -77,6 +75,14 @@ export class GovernorChannel {
     }
     return channel;
   }
+
+  /** A channel with no socket of its own: `serve` answers the requests JUNO's one address of a box gets for it (3A.5). */
+  static behind(): GovernorChannel {
+    return new GovernorChannel(null, null);
+  }
+
+  /** Answers one request of the plugin's. */
+  readonly serve = (request: IncomingMessage, response: ServerResponse): void => void this.#serve(request, response);
 
   /** Who answers the plugin's calls and results. Until set, every call is denied. */
   handle(handlers: ChannelHandlers): void {
@@ -89,8 +95,9 @@ export class GovernorChannel {
   }
 
   async close(): Promise<void> {
-    await new Promise<void>((resolve) => this.#server.close(() => resolve()));
-    rmSync(this.#folder, { recursive: true, force: true });
+    const server = this.#server;
+    if (server !== null) await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (this.#folder !== null) rmSync(this.#folder, { recursive: true, force: true });
   }
 
   async #serve(request: IncomingMessage, response: ServerResponse): Promise<void> {

@@ -33,6 +33,12 @@ const quoted = (path: string): string => {
   return `"${path.replace(/[\\"]/g, (sign) => `\\${sign}`)}"`;
 };
 const under = (path: string): string => `(subpath ${quoted(path)})`;
+/** The same place in any letter case: macOS's disk takes `.git/HOOKS` for `.git/hooks`, also where neither is there yet. */
+const anyCase = (path: string): string => {
+  quoted(path);
+  const signs = path.replace(/[\\^$.|?*+()[\]{}"]/g, (sign) => (sign === '"' ? "." : `\\${sign}`)).replace(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`);
+  return `(regex #"^${signs}(/|$)")`;
+};
 const exactly = (path: string): string => `(literal ${quoted(path)})`;
 /** Every folder above `path`. */
 const above = (path: string): string[] => (dirname(path) === path ? [] : [dirname(path), ...above(dirname(path))]);
@@ -48,9 +54,12 @@ const SETTINGS = ["/private/etc/hosts", "/private/etc/localtime", "/private/etc/
 const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper"];
 
 /** The profile that holds one program: what it does not name is refused. `port`: the one the program's own bridge listens on. */
-export function profile(port: number, files: { readonly write: readonly string[]; readonly read: readonly string[]; readonly refuse: readonly string[] }): string {
-  // A refused file stays where it is: no folder above it in a folder the program may change can be moved or removed.
-  const pinned = files.refuse.flatMap((path) => above(path).filter((folder) => files.write.some((open) => folder === open || folder.startsWith(`${open}/`))));
+export function profile(port: number, files: { readonly write: readonly string[]; readonly read: readonly string[]; readonly refuse: readonly string[]; readonly keep: readonly string[] }): string {
+  // A refused or kept file stays where it is: no folder above it in a folder the program may change can be moved or removed.
+  const inside = (roots: readonly string[], paths: readonly string[]): string[] => [...new Set(paths.flatMap((path) => above(path).filter((folder) => roots.some((open) => folder === open || folder.startsWith(`${open}/`)))))];
+  const pinned = inside(files.write, [...files.refuse, ...files.keep]);
+  // The disk copies a whole folder in one step (clonefile) and asks of no file in it: none that holds a refused file is.
+  const whole = inside([...files.write, ...files.read], files.refuse);
   return [
     "(version 1)",
     "(deny default)",
@@ -77,11 +86,14 @@ export function profile(port: number, files: { readonly write: readonly string[]
     `(allow file-write-data ${DEVICES.map(exactly).join(" ")})`,
     `(allow file-read* ${[...files.read, ...files.write].map(under).join(" ")})`,
     `(allow file-write* ${files.write.map(under).join(" ")})`,
-    // Its own bridge, on this machine alone; the last word on every other address is the first line.
-    `(allow network-bind network-inbound (local ip "localhost:${String(port)}"))`,
+    // A program of it may serve on this machine (a project's own dev server, OpenCode); what it may call is its own bridge
+    // alone, and the last word on every other address is the first line.
+    `(allow network-bind network-inbound (local ip "localhost:*"))`,
     `(allow network-outbound (remote ip "localhost:${String(port)}"))`,
     ...(files.refuse.length === 0 ? [] : [`(deny file-read* file-write* ${files.refuse.map(under).join(" ")})`]),
-    ...(pinned.length === 0 ? [] : [`(deny file-write-unlink ${[...new Set(pinned)].map(exactly).join(" ")})`]),
+    ...(files.keep.length === 0 ? [] : [`(deny file-write* ${files.keep.map(anyCase).join(" ")})`]),
+    ...(whole.length === 0 ? [] : [`(deny file-clone ${whole.map(exactly).join(" ")})`]),
+    ...(pinned.length === 0 ? [] : [`(deny file-write-unlink ${pinned.map(exactly).join(" ")})`]),
   ].join("\n");
 }
 
@@ -94,12 +106,12 @@ export const macosBoxer: Boxer = {
   endsWhole: false,
   sharesLoopback: true,
   peek: PEEK,
-  box: (words, port, _cwd, given, { home, write, read, refuse }) => {
+  box: (words, port, _cwd, given, { home, write, read, refuse, keep }) => {
     const temporary = join(home, "tmp");
     mkdirSync(temporary, { recursive: true });
     const bin = dirname(process.execPath);
     const tools = [bin, join(dirname(bin), "lib")].filter((folder) => existsSync(folder));
-    const held = profile(port, { write: [home, ...write].map(real), read: [...tools, WARDEN, ...read].map(real), refuse: refuse.map(real) });
+    const held = profile(port, { write: [home, ...write].map(real), read: [...tools, WARDEN, ...read].map(real), refuse: refuse.map(real), keep: keep.map(real) });
     return {
       program: SANDBOX,
       args: ["-p", held, PERL, WARDEN, ...words],

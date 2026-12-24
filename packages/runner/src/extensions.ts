@@ -2,13 +2,12 @@ import { platform } from "../../platform/src/index.js";
 import { statSync } from "node:fs";
 import process from "node:process";
 import type { EffectiveParameters, LayerInput, Parameter } from "../../config/src/index.js";
-import { ContentScanner, loadSecretPatterns } from "../../enforcement/src/index.js";
+import { ContentScanner, holdsSecret, loadSecretPatterns } from "../../enforcement/src/index.js";
 import type { HookServeIo } from "../../mediated/src/index.js";
 import type { ExtensionControl, ServiceJournal } from "../../service/src/index.js";
 import { type AgentLauncher, agentAccountLauncher } from "../../engine/src/index.js";
 import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { holdsSecret } from "./project-import.js";
 
 /**
  * The extensions package, hosted (Phase 2 Increment 2.1): an optional package (architecture §5.3), so it is loaded here
@@ -45,7 +44,7 @@ export async function extensionsHosting(load: () => Promise<ExtensionsModule | n
   const module = await load();
   if (module === null) return { parameters: [], extensions: () => Promise.resolve(null) };
   const file = options.engines === undefined ? undefined : readEnginesFile(options.engines);
-  if (file?.servers !== undefined && file.servers.account === file.launcher.account) throw new Error("the engines file gives tool servers the engines' own account, so nothing is served (P2-R4)");
+  if (file?.servers !== undefined && file.servers.account === file.launcher?.account) throw new Error("the engines file gives tool servers the engines' own account, so nothing is served (P2-R4)");
   const local = options.local ?? (file?.servers === undefined ? null : { launcher: agentAccountLauncher({ socket: file.servers.socket, account: file.servers.account }), programs: definedOnly(file.servers.programs) });
   const scanner = new ContentScanner(loadSecretPatterns());
   return {

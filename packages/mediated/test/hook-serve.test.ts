@@ -158,13 +158,13 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     mkdirSync(join(work, "project"), { recursive: true });
     expect(await serving(async () => {
       const client = await connectService(apiSocket);
-      expect(client.api.version).toBe("1.15.0");
+      expect(client.api.version).toBe("1.16.0");
       expect(await client.request("projects.add", { name: "project", path: join(work, "project") })).toMatchObject({ ok: true });
       expect(await client.request("engines.list")).toEqual({ id: "r2", ok: true, result: [] });
       expect(await client.request("parameters.effective", { scope: "service" })).toMatchObject({ ok: true, result: { "service.api.history_page": { value: 500 } } });
       client.close();
     }, { anchoring: testAnchoring({ sink: anchors, journalKey: key }) }, ["--api", apiSocket]), said.join("")).toBe(0);
-    expect(said.join("")).toContain(`the Service API (version 1.15.0) serves ${apiSocket}`);
+    expect(said.join("")).toContain(`the Service API (version 1.16.0) serves ${apiSocket}`);
     said.length = 0;
     expect(await serving(async () => {
       const client = await connectService(apiSocket);
@@ -367,6 +367,8 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     const signedExample = signed({ ...example, issued_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 86_400_000).toISOString() });
     writeFileSync(join(dir, "state", "grant-example.json"), JSON.stringify(signedExample), { mode: 0o600 });
     const session = read("session.example.json") as { session: Record<string, unknown>; grants: string[] };
+    // The example is written for Linux: its program is where this system would have it.
+    session.session["name_map"] = [{ name: "cat", program: platform().programs.print, side_effect: "read" }];
     expect(session.session["grants"]).toEqual([example["id"]]);
     expect(session.session["principal"]).toBe(example["principal"]);
     writeFileSync(join(dir, "state", "session-example.json"), JSON.stringify({ ...session, session: { ...session.session, session_id: SESSION }, grants: [join(dir, "state", "grant-example.json")] }), { mode: 0o600 });

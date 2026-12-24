@@ -60,11 +60,11 @@ describe("CLAUDE.md rule 8 (D-565): process.execve only where a command hands ov
   });
 
   // proves review round 3 of PR #118 (note 3): the command's entry calls `runClaudeLoginCli(args)` with nothing else, so
-  // it runs on the system's io and the install's own paths, whose launcher configuration is read with the root-owner check
+  // (where JUNO has an account of its own; elsewhere the sign-in is held, D-712) it runs on the system's io and the install's own paths, whose launcher configuration is read with the root-owner check
   it("is entered with the install's own paths and the launcher's root-owner check", () => {
     const entries = readFileSync(join(ROOT, "packages/runner/src/entry-points.ts"), "utf8");
-    expect(entries).toContain("run: (args) => Promise.resolve(runClaudeLoginCli(args)) }");
-    expect(entries.match(/runClaudeLoginCli\(/g)?.length).toBe(1);
+    expect(entries).toContain("run: (args) => (platform().accounts.separate ? Promise.resolve(runClaudeLoginCli(args)) : runHeldClaudeLoginCli(args)) }");
+    expect(entries.match(/\brunClaudeLoginCli\(/g)?.length).toBe(1);
     const login = readFileSync(join(ROOT, "packages/runner/src/claude-login.ts"), "utf8");
     expect(login).toContain("io: ClaudeLoginIo = systemIo(), paths: ClaudeLoginPaths = { launcherConfig: L.launcherConfig, engines: L.engines }");
     expect(login).toContain("const config = (paths.readLauncher ?? readLauncherConfig)(paths.launcherConfig);");

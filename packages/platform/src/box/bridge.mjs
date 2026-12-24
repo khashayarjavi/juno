@@ -6,6 +6,7 @@
  *            at a free port when `port` is 0 (a confinement with a loopback of its own), else at that one alone.
  *            Each connection to it is carried out to JUNO. `JUNO_ADDRESS` in the words and in the environment becomes
  *            the address to use. It ends, and everything confined with it, when JUNO goes away.
+ *            JUNO may also ask for a connection to a port a program inside listens on (`reach`): inside connects to it.
  *   outside  `outside(child, open)`: JUNO's end. The program's own input and output, and each connection carried to the
  *            one JUNO opens for it.
  *
@@ -14,11 +15,21 @@
  */
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import process from "node:process";
-import { PassThrough } from "node:stream";
+import { PassThrough, duplexPair } from "node:stream";
 
-export const KIND = Object.freeze({ open: 1, data: 2, end: 3, output: 4, input: 5, inputEnd: 6, exit: 7, started: 8, swept: 9 });
+export const KIND = Object.freeze({ open: 1, data: 2, end: 3, output: 4, input: 5, inputEnd: 6, exit: 7, started: 8, swept: 9, reach: 10 });
+/** This machine by either of its own addresses: a web server may listen on one of them alone. */
+const OWN = [{ address: "127.0.0.1", family: 4 }, { address: "::1", family: 6 }];
+
+/** A connection to `port` of the machine this runs on, as it sees itself. */
+export function loopback(port) {
+  return connect({ host: "localhost", port, autoSelectFamily: true, lookup: (_host, _options, answer) => answer(null, OWN) });
+}
+
+/** The connections JUNO asks for are numbered from here, the program's own from 1. */
+const REACHED = 0x8000_0000;
 const HEAD = 9;
 
 /** Calls `take(kind, connection, bytes)` for each whole frame `stream` brings. */
@@ -65,6 +76,25 @@ export function outside(child, open) {
   stdin.on("end", () => send(KIND.inputEnd));
   let code = null;
   let swept = false;
+  let reached = REACHED;
+  let over = false;
+  /** A connection to `port` inside, where a program of the box listens. */
+  const reach = (port) => {
+    const [juno, box] = duplexPair();
+    // The box ended: there is nothing to reach.
+    if (over) return juno.destroy(new Error("the confined program has ended")), juno;
+    const id = reached++;
+    const bytes = Buffer.alloc(2);
+    bytes.writeUInt16LE(port, 0);
+    carry(sockets, send, id, box);
+    // As a socket does: it closes once the other side has said its last.
+    box.on("end", () => box.end());
+    // Neither side hears of the other's destruction by itself, and a box that is gone says no last word.
+    juno.on("close", () => box.destroy());
+    box.on("close", () => juno.destroy());
+    send(KIND.reach, id, bytes);
+    return juno;
+  };
   let begun = () => undefined;
   const started = new Promise((resolve) => (begun = resolve));
   frames(child.stdout, (kind, id, bytes) => {
@@ -76,10 +106,11 @@ export function outside(child, open) {
     else carried(sockets, kind, id, bytes);
   });
   child.once("close", () => {
+    over = true;
     stdout.end();
     for (const socket of sockets.values()) socket.destroy();
   });
-  return { stdin, stdout, started, code: () => code, swept: () => swept };
+  return { stdin, stdout, started, reach, code: () => code, swept: () => swept };
 }
 
 function inside(port, words) {
@@ -122,6 +153,7 @@ function inside(port, words) {
     frames(process.stdin, (kind, id, bytes) => {
       if (kind === KIND.input) child.stdin.write(bytes);
       else if (kind === KIND.inputEnd) child.stdin.end();
+      else if (kind === KIND.reach && bytes.length === 2) carry(sockets, send, id, loopback(bytes.readUInt16LE(0)));
       else carried(sockets, kind, id, bytes);
     });
     // JUNO is gone: nothing it started goes on.

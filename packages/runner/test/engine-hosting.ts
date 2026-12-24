@@ -1,13 +1,14 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, folderRemoved } from "../../../test/support/programs.js";
 import process from "node:process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../enforcement/test/index.js";
 import type { Anchoring } from "../../enforcement/src/index.js";
 import { type EngineHostModule, type HookServeIo, runHookServeCli, systemFilesystemIo } from "../../mediated/src/index.js";
+import { type FoundConfinement, platform } from "../../platform/src/index.js";
 import { type ServiceClient, connectService } from "../../service/src/index.js";
 import { engineHosting } from "../src/engines.js";
 import { extensionsHosting } from "../src/extensions.js";
@@ -23,6 +24,20 @@ export type RealAccounts = {
   readonly hookSocket: string;
   readonly shim: { readonly command: string; readonly file: string };
 };
+
+/**
+ * The machine the real programs run on, for every world of a test file: the accounts real-programs.sh makes, or, where
+ * the operating system holds them itself (JUNO_TEST_LEVEL=strong; Phase 3A Increment 3A.5), its sandbox.
+ */
+export async function realMachine(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (env["JUNO_TEST_LEVEL"] !== "strong") {
+    HostingWorld.accounts = realAccounts(env);
+    return;
+  }
+  const found = await platform().confinement.find(env["JUNO_TEST_PARTS"] ?? "", realpathSync.native(tmpdir()));
+  if (found.level !== "strong") throw new Error(`this machine is to hold a program itself, and does not: ${found.why ?? found.how}`);
+  HostingWorld.box = found;
+}
 
 export function realAccounts(env: NodeJS.ProcessEnv = process.env): RealAccounts {
   const given = (name: string): string => {
@@ -46,6 +61,8 @@ export function realAccounts(env: NodeJS.ProcessEnv = process.env): RealAccounts
 export class HostingWorld {
   /** The real accounts every world of this test file lies on; null: this test's own account, and stand-ins. */
   static accounts: RealAccounts | null = null;
+  /** The system's own sandbox every world of this test file is held by (level Strong; Phase 3A Increment 3A.5). */
+  static box: FoundConfinement | null = null;
   readonly dir: string;
   /** How tool servers are reached (Phase 2 Increment 2.4): a test's own launcher and call. */
   servers: NonNullable<Parameters<typeof extensionsHosting>[1]> = {};
@@ -61,7 +78,7 @@ export class HostingWorld {
   anchoring: ((root: string) => Anchoring) | null = null;
 
   constructor() {
-    this.dir = mkdtempSync(join(tmpdir(), "juno-engines-"));
+    this.dir = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-engines-")));
     for (const folder of ["work", "etc", "exchange", "scratch", "sdk"]) mkdirSync(join(this.dir, folder), { recursive: true });
     mkdirSync(join(this.dir, "state", "providers", "keys"), { recursive: true, mode: 0o700 });
     chmodSync(join(this.dir, "state"), 0o700);
@@ -73,21 +90,22 @@ export class HostingWorld {
     // The agent account enters the world, and reads nothing of the service's in it.
     if (HostingWorld.accounts !== null) chmodSync(this.dir, 0o711);
     // Stands in for the built `juno-mcp.js`, whose own source packages/mediated/test/gateway-service.test.ts runs.
-    writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { connect } from "node:net";\nconst socket = connect(process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
+    writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { readFileSync } from "node:fs";\nimport { connect } from "node:net";\n// On Windows the file at the path names the pipe.\nconst socket = connect(process.platform === "win32" ? readFileSync(process.argv[3], "utf8") : process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
   }
 
-  close(): void {
+  async close(): Promise<void> {
     chmodSync(join(this.dir, "anchor"), 0o755);
     // A test that failed before it removed its packages: the store's folders are read-only, and would hide its own error.
     const kept = join(this.dir, "store", "kept");
     if (lstatSync(kept, { throwIfNoEntry: false })?.isDirectory() === true) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
-    rmSync(this.dir, { recursive: true, force: true });
+    // Windows lets go of an ended program's files a moment after it.
+    await folderRemoved(this.dir);
   }
 
   /** The operator's engines file, with `engines` as its engines' sections. */
   enginesFile(engines: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
     const path = join(this.dir, "etc", "engines.jsonc");
-    writeFileSync(path, `// The operator's engines file (juno install writes it).\n${JSON.stringify({ schema: 1, launcher: HostingWorld.accounts?.launcher ?? { socket: join(this.dir, "launcher.sock"), account: (process.getuid?.() ?? 0) + 1 }, exchange: HostingWorld.accounts?.exchange ?? join(this.dir, "exchange"), scratch: join(this.dir, "scratch"), engines, ...extra })}\n`, { mode: 0o644 });
+    writeFileSync(path, `// The operator's engines file (juno install writes it).\n${JSON.stringify({ schema: 1, launcher: HostingWorld.box !== null ? undefined : HostingWorld.accounts?.launcher ?? { socket: join(this.dir, "launcher.sock"), account: (process.getuid?.() ?? 0) + 1 }, exchange: HostingWorld.accounts?.exchange ?? join(this.dir, "exchange"), scratch: join(this.dir, "scratch"), engines, ...extra })}\n`, { mode: 0o644 });
     return path;
   }
 
@@ -121,6 +139,7 @@ export class HostingWorld {
     const io: HookServeIo = {
       host: ordinaryHost(),
       filesystem: systemFilesystemIo(),
+      ...(HostingWorld.box === null ? {} : { confinement: () => Promise.resolve(HostingWorld.box as FoundConfinement) }),
       runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
       sealed: unsealedLauncher,
       anchoring: this.anchoring ?? testAnchoring({ sink: this.anchors, journalKey: this.journalKey }),
@@ -129,6 +148,9 @@ export class HostingWorld {
           const client = await connectService(api);
           try {
             await drive(client);
+          } catch (error: unknown) {
+            if (error instanceof Error) error.message += `\nThe service said:\n${this.said.join("")}`;
+            throw error;
           } finally {
             client.close();
           }

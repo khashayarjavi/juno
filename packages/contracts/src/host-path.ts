@@ -1,6 +1,6 @@
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
-import { WORK_NAMESPACE } from "./grant.js";
+import { AbsolutePath, WORK_NAMESPACE } from "./grant.js";
 import { platform } from "../../platform/src/index.js";
 
 /**
@@ -22,6 +22,9 @@ export const HostPath = HostAddress.refine((path) => {
   return !parts.some((name) => name === "." || name === "..") && (parts.length === 0 || !/[\\/]$/.test(path)) && !/[^\\/][\\/]{2}/.test(path) && within(path, path) === "";
 }, "must be normalised (no empty, '.' or '..' segments, no trailing slash)");
 export type HostPath = z.infer<typeof HostPath>;
+
+/** How a capability or a grant names a program: by its whole address, as this system writes one, or as the sealed container's Linux does. */
+export const ProgramPath = AbsolutePath.or(HostPath);
 
 /** Whether `path` is `folder` or in it. A path of another form is in nothing. */
 export const hostPathWithin = (path: string, folder: string): boolean => isHostPath(path) && isHostPath(folder) && platform().files.within(path, folder) !== null;

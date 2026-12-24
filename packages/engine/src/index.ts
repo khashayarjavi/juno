@@ -41,4 +41,5 @@ export { EngineRegistry, type Registration } from "./registry.js";
 export { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError, LaunchedProcess, agentAccountLauncher, isolationRefusal, processUids } from "../../platform/src/index.js";
 export { AGENT_RESERVED_VARIABLES, accountHome, parseLauncherConfig, readLauncherConfig, serveLauncher } from "../../platform/src/index.js";
 export type { LauncherConfig } from "../../platform/src/index.js";
+export { Door, type DoorOptions } from "./door.js";
 export { RecordingLauncher, StandInProcess } from "./recording-launcher.js";

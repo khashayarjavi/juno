@@ -3,11 +3,13 @@ import type { Server } from "node:net";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { LaunchedProcess, parseLauncherConfig, serveLauncher } from "../../engine/src/index.js";
 import { launcherCloser } from "../../engine/test/index.js";
-import { claudeLoginPlan, runClaudeLoginCli } from "../src/claude-login.js";
+import type { EngineHostModule, SignInContext } from "../../mediated/src/index.js";
+import { type HeldLoginIo, claudeLoginPlan, runClaudeLoginCli, runHeldClaudeLoginCli } from "../src/claude-login.js";
 import { launcherConfig, launcherUnit } from "../src/install.js";
 import { INSTALL_LAYOUT } from "../src/layout.js";
 
@@ -96,5 +98,45 @@ describe("Increment 1.10 item 2: juno claude-login (D-563)", () => {
     writeFileSync(old.paths.launcherConfig, JSON.stringify({ socket: old.socket, homes: join(old.dir, "homes"), programs: [STAND_IN] }));
     expect(claudeLoginPlan(old.paths, 0, undefined)).toMatchObject({ ok: false, reason: expect.stringContaining("account_home") });
     expect(runClaudeLoginCli(["--now"], { uid: 0, term: undefined, replace: () => { throw new Error("never"); }, out: () => undefined, err: () => undefined }, world.paths)).toBe(2);
+  });
+});
+
+describe("Phase 3A Increment 3A.5: the sign-in where the system's sandbox holds Claude Code (D-712)", () => {
+  const run = async (engines: string, over: Partial<HeldLoginIo>, args: readonly string[] = []): Promise<{ readonly code: number; readonly said: string }> => {
+    const output = new PassThrough();
+    const said: string[] = [];
+    output.on("data", (chunk: Buffer) => said.push(chunk.toString("utf8")));
+    const io: HeldLoginIo = { input: new PassThrough(), output, err: (text) => said.push(text), module: () => Promise.resolve(null), confinement: () => Promise.resolve({ level: "basic", how: "JUNO alone", why: "no box here", start: null }), ...over };
+    return { code: await runHeldClaudeLoginCli(args, io, engines), said: said.join("") };
+  };
+
+  // proves D-712: Claude's own sign-in gets the operator's settings, a launcher that starts nothing unheld, and his
+  // terminal's two ends as they are; its exit code is the command's
+  it("hands the sign-in the sandbox and the terminal", async () => {
+    const { paths } = installed([STAND_IN], STAND_IN);
+    const input = new PassThrough();
+    const given: SignInContext[] = [];
+    const signIn = (context: SignInContext): Promise<number> => {
+      given.push(context);
+      context.output.write("the address\n");
+      return Promise.resolve(3);
+    };
+    const start = (): never => {
+      throw new Error("nothing is started here");
+    };
+    const { code, said } = await run(paths.engines, { input, module: () => Promise.resolve({ ENGINE_PARAMETERS: [], hostEngine: () => Promise.reject(new Error("no engine is hosted")), signIn }), confinement: () => Promise.resolve({ level: "strong", how: "a box", why: null, start }) });
+    expect([code, said.split("\n").at(-2)]).toEqual([3, "the address"]);
+    expect(given).toEqual([expect.objectContaining({ settings: { sdk: SDK, program: STAND_IN }, input })]);
+    expect(given[0]?.launcher.boxed).toBe(true);
+  });
+
+  // proves the director's ruling 4 (never run it unheld) for the sign-in, and that each refusal says why
+  it("starts nothing where nothing holds it, and says why", async () => {
+    const { paths } = installed([STAND_IN], STAND_IN);
+    const module = (): Promise<EngineHostModule> => Promise.resolve({ ENGINE_PARAMETERS: [], hostEngine: () => Promise.reject(new Error("no engine is hosted")), signIn: () => Promise.reject(new Error("started unheld")) });
+    expect(await run(paths.engines, { module })).toEqual({ code: 1, said: expect.stringMatching(/nothing holds Claude Code on this computer.*no box here/) as unknown });
+    expect(await run(paths.engines, {})).toEqual({ code: 1, said: expect.stringContaining("no Claude part") as unknown });
+    expect(await run(installed([STAND_IN], null).paths.engines, { module })).toEqual({ code: 1, said: expect.stringContaining("not set up") as unknown });
+    expect((await run(paths.engines, { module }, ["--now"])).code).toBe(2);
   });
 });

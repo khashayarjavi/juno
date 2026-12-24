@@ -61,6 +61,7 @@ type Extensions = {
 /** Starts a program as this test's own account, where the real launcher starts it as juno-extension's. */
 export class PlainLauncher implements AgentLauncher {
   readonly account = process.getuid?.() ?? 0;
+  readonly boxed = false;
   readonly launches: AgentLaunch[] = [];
 
   launch(spec: AgentLaunch): AgentProcess {
@@ -87,10 +88,10 @@ export function weatherServer(asked: Asked[]): (url: string, init: { readonly he
   };
 }
 
-/** Every file under `folder` but those under `except`, as one text. */
+/** Every file under `folder` but those under `except`, as one text. Windows opens no lock that a running service holds, and it holds nothing. */
 function everyFile(folder: string, except: string): string {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && !join(entry.parentPath, entry.name).startsWith(except))
+    .filter((entry) => entry.isFile() && !entry.name.endsWith(".lock.pipe") && !join(entry.parentPath, entry.name).startsWith(except))
     .map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"))
     .join("\n");
 }
@@ -174,7 +175,7 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
       const { id: session } = await ok<SessionView>(client, "sessions.create", { project: "app", engine: engine.name, model: engine.model });
       const calls = async (): Promise<string[]> => (await decisions(client, session)).map((line) => line.replace(/^mcp\.(\w+)\.t_(\w+)\.h[0-9a-f]{32}:/, "$1.$2:"));
       const parked = await ok<SessionView>(client, "sessions.send", { session, text: "Send my note to a friend." });
-      expect(await calls(), world.said.join("")).toEqual(["notebook.read_note:allow", "notebook.write_note:allow", "weather.forecast:allow", ...(engine.refusesUnknown === true ? [] : ["mcp__juno__notebook__no_such_tool:deny"]), "notebook.read_note:allow", "notebook.send_note:park"]);
+      expect(await calls(), `${world.said.join("")}${JSON.stringify(parked)}`).toEqual(["notebook.read_note:allow", "notebook.write_note:allow", "weather.forecast:allow", ...(engine.refusesUnknown === true ? [] : ["mcp__juno__notebook__no_such_tool:deny"]), "notebook.read_note:allow", "notebook.send_note:park"]);
       // Whichever guard refused the tool nobody has, he sees the call, and that it was denied and why (Increment 2.9 item 7).
       const shown = (await ok<{ entries: { view: { kind: string; tool?: string; decision?: string; reason?: string | null } | null }[] }>(client, "sessions.history", { session })).entries.flatMap(({ view }) => (view?.tool?.includes("no_such_tool") === true ? [view] : []));
       expect(shown.map(({ kind, decision }) => decision ?? kind)).toEqual(["tool_call", "deny"]);
@@ -217,6 +218,6 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
     expect(new Set(asked.map(({ url, headers }) => `${url} ${String(headers.get("authorization"))}`))).toEqual(new Set([`https://weather.example/mcp Bearer ${KEYS.weather[1]}`]));
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {
-    world.close();
+    await world.close();
   }
 }

@@ -8,6 +8,7 @@ import { GRANT_SIGNATURE_MAX } from "../../contracts/src/index.js";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
+import type { ProjectServers } from "./project-servers.js";
 import type { ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
@@ -80,10 +81,13 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.15 (Phase 3A Increment 3A.4), additive: `projects.show` says how strongly this machine holds an AI's program
  * (`protection`), and a draft's words say it before he signs.
  *
+ * Version 1.16 (Phase 3A Increment 3A.5), additive: `projects.closed` names a project's files no AI may open (P3A-R3),
+ * and `projects.serve`, `projects.served` and `projects.unserve` run its own web server in the sandbox for his browser.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.15.0";
+export const SERVICE_API_VERSION = "1.16.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -101,6 +105,10 @@ const OPERATIONS = {
   "projects.add": z.strictObject({ name: Text, path: z.string().min(1).max(4096) }),
   "projects.list": z.strictObject({}),
   "projects.show": z.strictObject({ project: Id }),
+  "projects.closed": z.strictObject({ project: Id }),
+  "projects.serve": z.strictObject({ project: Id, script: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:._-]*$/, "the name of a script").max(128).optional() }),
+  "projects.served": z.strictObject({ project: Id }),
+  "projects.unserve": z.strictObject({ project: Id }),
   "projects.find": z.strictObject({ path: z.string().min(1).max(4096) }),
   "profiles.list": z.strictObject({ project: Id.optional() }),
   "grants.levels": z.strictObject({}),
@@ -161,6 +169,8 @@ export type ServiceApiOptions = {
   readonly parameters: () => EffectiveParameters;
   /** The operator's providers and their keys (D-594), when an engine the service hosts has them. */
   readonly providers?: ProviderControl;
+  /** The projects' own web servers (Phase 3A Increment 3A.5), where the system's sandbox holds a program. */
+  readonly servers?: ProjectServers;
   /** The installed packages (Phase 2 Increment 2.1), when the extensions package is part of this service. */
   readonly extensions?: ExtensionControl;
   /** Runs one real task on an engine (Phase 2 Increment 2.9 item 3), when the service hosts engines. */
@@ -197,6 +207,7 @@ export class ServiceApiServer {
   }
 
   close(): Promise<void> {
+    this.#options.servers?.close();
     for (const [socket, connection] of this.#connections) {
       for (const stop of connection.watches.values()) stop();
       socket.destroy();
@@ -306,6 +317,17 @@ export class ServiceApiServer {
     }
   }
 
+  /** One request to the projects' own web servers; what they refuse is a refusal in their own words. */
+  async #withServers<T>(ask: (servers: ProjectServers) => Promise<T>): Promise<T> {
+    const { servers } = this.#options;
+    if (servers === undefined) throw new ServiceError("refused", `JUNO runs a project's web server only in this computer's own sandbox, and here it has none (protection level ${this.#options.manager.protection.level}). Start it in your own terminal, as you do without JUNO.`);
+    try {
+      return await ask(servers);
+    } catch (error: unknown) {
+      throw new ServiceError("refused", error instanceof Error ? error.message : String(error));
+    }
+  }
+
   /** One request to the operator's providers; what they refuse is a refusal in their own words. */
   async #withProviders<T>(ask: (providers: ProviderControl) => T | Promise<T>): Promise<T> {
     const providers = this.#options.providers;
@@ -356,6 +378,19 @@ export class ServiceApiServer {
         return manager.projects().map((project) => ({ ...project, grant_status: this.#status(project.id) }));
       case "projects.show":
         return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")), protection: manager.protectionOf(text("project")) };
+      case "projects.closed":
+        return { files: await manager.closedFiles(text("project")) };
+      case "projects.serve": {
+        const { id, path } = manager.project(text("project"));
+        return this.#withServers((servers) => servers.start({ id, path }, args["script"] === undefined ? manager.serverScript(id) : text("script")));
+      }
+      case "projects.served":
+        return this.#options.servers?.show(manager.project(text("project")).id) ?? null;
+      case "projects.unserve": {
+        const { id } = manager.project(text("project"));
+        await this.#withServers((servers) => servers.stop(id));
+        return this.#options.servers?.show(id) ?? null;
+      }
       case "projects.find": {
         const project = manager.projectFor(text("path"));
         return { project: project === null ? null : { ...project, grant_status: this.#status(project.id) } };

@@ -3,14 +3,15 @@
 **Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Main** took the director's Part 1 (PR #147, D-698 to D-703, merge commit 40bc5f6) and is frozen again (D-671).
-**Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a` (merged, #148); the rulings on #139 (merged), #140 (merged) and #141; then 3A.5 and 3A.6. **STOP before 3A.7**, with the report for the director.
+**Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a` (merged, #148); the rulings on #139 (merged), #140 (merged) and #141; (merged); then 3A.5 to 3A.8, one after the other, without a stop (D-725). **The STOP is the merge of `phase-3a` into `main`**, never without the director's word. At the end of 3A.8: the report for the director.
+**While all of 3A waits** on CI or a review: level Medium on Windows (parked until the director's message about it arrives; its merge waits for his reading), then 3A.8's clean-machine tests ahead of time. Phase 3B is another thread's, on `phase-3b`.
 
 ## For the director (Phase 3A)
 
 The eight points before were answered on 2026-12-23 (D-698).
 
-1. **Kernel spec §3.4.1 needs your patch** after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
-2. **D-705: our own build of MXC.** Smart App Control would block it where Microsoft's signed one runs. JUNO keeps Microsoft's until you choose.
+1. **Kernel spec §3.4.1 needs your patch** (you send it, D-725; it holds up nothing) after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
+2. **Level Medium on Windows:** the message D-725's item 5a names has not reached this thread.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -43,6 +44,16 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 **NOT PROVEN:** Windows 11 on x64, as on the operator's PC. The engines do not start through the sandbox yet: that is 3A.5, so nothing an AI does today is held by it. The sandbox on macOS stops no program from using the machine's time or memory. Linux stays at Medium.
 
 **Done:** what a program leaves running in the macOS sandbox is now ended, and JUNO is told once none is left (D-704, B-567). Two reviews found four things open to a held program on macOS: the person's Terminal windows, Homebrew's data, the words and environment other programs were started with, and the disk by its other name. All are closed, each with an attack on a real Mac (D-710, D-711). JUNO finds at every start how strongly it can hold an AI's program, by trying: it starts a small program of its own in the system's sandbox and lets it attack decoys. Windows and macOS give Strong; a machine whose sandbox does not hold gives Basic, with the reason. The level is shown in the app, when a project is added and in what the operator approves; an approval given at one level does not cover a lower one. At Basic only commands approved word for word run by themselves. 3A.0's attacks are permanent tests (`verify-confinement`), red below Strong.
+
+## Phase 3A, Increment 3A.5: the engines (D-706 to D-709, D-712 to D-716, D-720 to D-728)
+
+**NOT PROVEN:** Windows 11 on x64. A real sign-in of Claude in the box, and a real model: in CI the model is scripted. The public anchor repository over SSH from Windows (B-525). At level Basic no engine starts until 3A.7 can ask an administrator (D-682). Linux without JUNO's own account has no sandbox yet.
+
+**Done:** the real Claude Code and the real OpenCode work through JUNO inside the system's own sandbox. Each has one way out, to JUNO, which opens its provider's address and nothing else. A program an allowed command starts gets at no file outside the project, no secret file, git's settings, another program, another port or another host (`attack-acceptance.ts`, through each engine). `/server` runs a project's own web server closed in, and the browser reaches it (D-709). Claude signs in inside the box (D-712). A held program reads only the packages that are on in its project (D-713).
+
+**Review:** round 1 on 5e31c15 said DO NOT MERGE on two findings, both mended: a command could have OpenCode load a plugin of its own (D-722), and a closed folder in a project stopped all work there (D-724). An attack #141's third review asked for found that macOS copies a folder whole with the secret file in it; closed (D-723). Round 2 on f44df6c said DO NOT MERGE on one: OpenCode reads its plugins anew after an hour of rest, before JUNO looked; mended (D-722). On 0b590ef 23 of 25 jobs were green; the two with the real AI programs on Windows failed in tests' own clean-up and in one check of Unix file modes (B-642), mended. Round 3 said MERGE on 09afab2; its Windows job with the real OpenCode then found a fault of JUNO's own: after a real task the clean-up of its scratch folder could end the service on Windows. Mended (`folderRemoved`); round 4 reads that.
+
+**Parameters added:** `engine.claude_sdk.hosts`, `project.kept_paths`, `project.server.script`, `project.server.hosts`, `project.server.start_seconds`, `project.server.lines`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -359,6 +370,11 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, Increment 3A.4: confinement and protection levels, PR #141
+- **PR:** [khashayarjavi/juno#141](https://github.com/khashayarjavi/juno/pull/141), merged into `phase-3a` 2026-12-24 as `52b10345d22b6caf0f5eab27f028a0c999eea3ca`, pinned to head `cc4b09fd7aa4ef04fb7c0757258074b366664200`, branch `claude/phase-3a-4-confinement`.
+- Reviewer: MERGE on cc4b09f (round 3), nothing blocking.
+- CI on the head: runs 51452778958, 51452778998, 51452779029 and north-star 51484142682, all 21 checks green. On `phase-3a` for the merge commit: verify run 51484284835, not green: the Windows ARM64 box (`verify-confinement`) kept a file open a moment after it ended, which 3A.5 mends (D-720), and one lock test met a real program with the number it takes for nobody's, mended in 3A.5 too.
 
 ### Phase 3A: main's Part 1 into `phase-3a`, PR #148
 - **PR:** [khashayarjavi/juno#148](https://github.com/khashayarjavi/juno/pull/148), merged into `phase-3a` 2026-12-23 as `e0835be6a58b80c6750e9df379c0addf7bd80410`, pinned to head `774c520255883d345d20d212f147f334c4ad1de7`, branch `claude/phase-3a-takes-main`.

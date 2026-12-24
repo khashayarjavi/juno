@@ -211,6 +211,7 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     try {
       io.launcher = () => ({
         account: 4242,
+        boxed: false,
         launch: (spec) => {
           const started = new RecordingLauncher().launch(spec);
           const refused = Object.assign(Object.create(started) as typeof started, { started: Promise.reject(new Error("the agent launcher refused: not in its list")) });
