@@ -19,4 +19,4 @@ jobs:
           echo "TEMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
           echo "TMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
           echo "JUNO_TEST_PARTS=$USERPROFILE\\parts" >> "$GITHUB_ENV"
-      - run: npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose
+      - run: npx vitest run packages/platform/test/confinement.test.ts packages/runner/test/boxes.test.ts --reporter=verbose
