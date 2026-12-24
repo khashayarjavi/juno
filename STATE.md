@@ -63,6 +63,14 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650.
 
+## Phase 3A, Increment 3A.7: setup, update, uninstall, and the move from WSL (D-729 to D-736)
+
+**NOT PROVEN:** Windows 11 on x64, as on the operator's PC: GitHub's x64 Windows is a Server without the sandbox, so it is tried there at level Basic only. A real download from the internet: nothing is published before the merge into main (D-735). Windows Hello's own window in a new installation. The move from a real WSL on a real Windows: the old installation is read and removed on a real Ubuntu, the Windows half is tried with stand-ins.
+
+**Done:** one pasted line and one question set JUNO up for one person, with no administrator but on a Linux that needs a profile for its sandbox (D-733). It updates itself (D-734), and uninstalls whole. Projects are worked on where they lie (D-729). Linux holds an AI's program at Strong with bubblewrap (D-730). `juno move` brings an old JUNO's projects, settings, keys, packages and journal over (D-736). CI packs the downloads (`pack`) and uses them on clean machines of each system (`verify-clean-machine`, 3A.8 item 1).
+
+**Parameters added:** `service.stop_seconds`, `service.log_lines`, `update.automatic`, `update.check_hours`.
+
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)

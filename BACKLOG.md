@@ -654,3 +654,10 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-648 | 2026-12-24 | 3A.6 review round 1 | L0 | A hostile program in a box can open connections, or send output, faster than JUNO reads them, and so grow the service's memory. Bound the connections of a box and pass on its pauses. (The length one frame may claim is bounded.) |
 | B-649 | 2026-12-24 | 3A.6 review round 1 | L4 | While a new version waits, a package's page says "it reaches X and nothing else" of the version in use without naming that version. |
 | B-650 | 2026-12-24 | 3A.6 review round 1 | L4 | A package may declare `*.github.io` or `*.co.uk`, as wide as a top-level domain. It is shown to the operator, but nothing warns. |
+| B-651 | 2026-12-24 | 3A.7 | L0 | A newer JUNO is trusted by TLS and a sum in a list at the same address. Whoever can write there can change both. Sign the list with a key kept off GitHub. |
+| B-652 | 2026-12-24 | 3A.7 | L0 | `juno` is not found by name in a new Terminal window on macOS; JUNO opens from the Applications folder. |
+| B-653 | 2026-12-24 | 3A.7 | L4 | Installing a package from a GitHub address needs git on the computer; a folder or a zip does not. Say so, or fetch it another way. |
+| B-654 | 2026-12-24 | 3A.7 | L0 | A download is about 190 MB, most of it OpenCode and Node.js. An update fetches all of it; fetch only the parts that changed. |
+| B-655 | 2026-12-24 | 3A.7 | L0 | On macOS and Linux a home folder whose path holds a space leaves the level "build" without its commands (D-733). JUNO says so when the project is added, in words that are not plain. |
+| B-656 | 2026-12-24 | 3A.7 | L0 | After the move from WSL old conversations can be read only from the archive of the journal; show them in JUNO, read-only. |
+| B-657 | 2026-12-24 | 3A.8 | L0 | The doctor's words: "1 entries"; and Windows' own technical text where a sandbox does not start. |

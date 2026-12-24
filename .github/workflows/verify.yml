@@ -357,7 +357,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, macos-latest]
+        os: [ubuntu-24.04, windows-11-arm, macos-latest]
         # Not on a draft (D-726): GitHub has few Macs. Marking the pull request ready runs every job on its head.
         exclude: ${{ fromJSON(github.event.pull_request.draft && '[{"os":"macos-latest"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
@@ -376,6 +376,12 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+
+      - name: What the Linux sandbox needs, and JUNO as one person installs it (D-733)
+        if: runner.os == 'Linux'
+        run: |
+          sudo bash scripts/native/linux-sandbox.sh
+          echo "JUNO_TEST_ACCOUNTS=0" >> "$GITHUB_ENV"
 
       - name: What the Windows sandbox needs, at an exact version
         if: runner.os == 'Windows'
@@ -400,7 +406,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, macos-latest]
+        os: [ubuntu-24.04, windows-11-arm, macos-latest]
         engine: [claude-sdk, open]
         # Not on a draft (D-726): GitHub has few Macs. Marking the pull request ready runs every job on its head.
         exclude: ${{ fromJSON(github.event.pull_request.draft && '[{"os":"macos-latest"}]' || '[]') }}
@@ -420,6 +426,12 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+
+      - name: What the Linux sandbox needs, and JUNO as one person installs it (D-733)
+        if: runner.os == 'Linux'
+        run: |
+          sudo bash scripts/native/linux-sandbox.sh
+          echo "JUNO_TEST_ACCOUNTS=0" >> "$GITHUB_ENV"
 
       - name: The real programs, and what the Windows sandbox needs, at exact versions
         run: |
