@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -15,7 +15,7 @@ import {
   WorkPath,
   maxSensitivity,
   pathWithin,
-  isHostPath,
+  WorkFolders,
 } from "../../contracts/src/index.js";
 import { platform } from "../../platform/src/index.js";
 import {
@@ -60,7 +60,7 @@ import { type Shell, rebuildBashCommand, rebuildFixedCommand } from "./rebuild.j
 import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
-import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
+import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange, trueChange } from "./captures.js";
 
 /**
  * Mediated mode C: a Claude Code session governed through its hooks (spec §4.3, §2.3.2, §2.2.2, §7.8; build plan Slice
@@ -252,33 +252,23 @@ const BashFields = z.strictObject({
 });
 
 /**
- * Maps the operator's workspace root onto the capability namespace (D-141). Linux absolute paths only (D-173): a root in
- * any other form is refused when the map is built, and a Windows-form path never maps (the session refuses it first).
+ * Maps the operator's workspace root onto the capability namespace (D-141), and beside it each project that stays in a
+ * folder of its own (WorkFolders). Absolute paths of this system only (D-173): a root in any other form is refused when
+ * the map is built, and a path in another form never maps (the session refuses it first).
  */
 export class PathMap {
-  readonly #roots: readonly string[];
+  readonly folders: WorkFolders;
 
-  constructor(roots: readonly string[]) {
-    for (const root of roots) {
-      const why = platform().files.refusal(root);
-      if (why !== null) throw new MediatedError(`workspace root ${why}; JUNO accepts only an absolute path in ${platform().system}'s own form (D-173)`);
-    }
-    this.#roots = roots.map((root) => (root === "/" ? root : root.replace(/\/+$/, "")));
+  constructor(root: string | WorkFolders) {
+    const base = typeof root === "string" ? root : root.base;
+    const why = platform().files.refusal(base);
+    if (why !== null) throw new MediatedError(`workspace root ${why}; JUNO accepts only an absolute path in ${platform().system}'s own form (D-173)`);
+    this.folders = WorkFolders.of(typeof root === "string" && root !== "/" ? root.replace(/\/+$/, "") : root);
   }
 
-  /** The host workspace roots, as configured. */
-  get roots(): readonly string[] {
-    return this.#roots;
-  }
-
-  /** The path under `/work`, or null when it lies under no configured root or is not a Linux absolute path (then it is outside every scope). */
+  /** The path under `/work`, or null when it lies in no folder of the map or is not an absolute path (then it is outside every scope). */
   toWork(path: string): string | null {
-    if (!isHostPath(path)) return null;
-    for (const root of this.#roots) {
-      const rest = platform().files.within(path, root);
-      if (rest !== null) return rest === "" ? "/work" : `/work/${rest}`;
-    }
-    return null;
+    return this.folders.toWork(path);
   }
 }
 
@@ -562,7 +552,7 @@ export class MediatedSessions {
     this.hosted = options.hosted ?? new HostedCalls();
     // D-194: only through the shared session layer; what this service touches must be what its start-up check judged.
     this.#layer = SessionLayer.require(options.layer, "hook");
-    for (const root of options.paths.roots) this.#layer.requireWorkspace("the workspace root", root);
+    for (const root of options.paths.folders.roots) this.#layer.requireWorkspace("the workspace root", root.host);
     this.#layer.requireWorkspace("the read view's root", options.view.viewRoot);
     if (options.checkpoints !== undefined) {
       this.#layer.requireWorkspace("the checkpointed workspace", options.checkpoints.workspace.workspace);
@@ -669,7 +659,7 @@ export class MediatedSessions {
     for (const root of session.reversible) {
       // D-240 (review round 14 on PR #62): the very check the restore refuses with (D-237), on the folder holding the
       // session's folder: its file system and its case-folding attribute (read with lsattr), never inferred from a name.
-      const holding = join(this.#view.viewRoot, dirname(root).slice("/work".length));
+      const holding = dirname(this.#paths.folders.toHost(root) ?? this.#view.viewRoot);
       const folding = await caseFoldingRefusals([{ what: "the folder holding the session's folder", path: holding }], this.#filesystem, { tree: false });
       if (folding.length > 0) {
         found[root] = folding.join("; ");
@@ -750,7 +740,7 @@ export class MediatedSessions {
     const candidates: { root: string; manifest: readonly ManifestEntry[] }[] = [];
     for (const root of request.reversible_workspaces) {
       const note = z.object({ root: z.string(), workspace: z.string(), manifest: z.array(ManifestEntry), taken_by: z.literal("sealed") }).safeParse(checkpointed.findLast((item) => item["root"] === root));
-      if (note.success && note.data.workspace === this.#view.viewRoot) candidates.push({ root, manifest: note.data.manifest });
+      if (note.success && note.data.workspace === this.#paths.folders.rootOf(root).host) candidates.push({ root, manifest: note.data.manifest });
     }
     if (candidates.length > 0) this.#unconfirmed.set(record.id, candidates);
     // D-558: a files-mode workspace is reversible again when its journal holds its admission's listing, taken in this
@@ -759,7 +749,7 @@ export class MediatedSessions {
     if (request.checkpoint === "files") {
       for (const root of request.reversible_workspaces) {
         const note = filesNotes.findLast((item) => item.root === root);
-        if (note !== undefined && note.workspace === this.#view.viewRoot) files.set(root, filesRoot(note.rules));
+        if (note !== undefined && note.workspace === this.#paths.folders.rootOf(root).host) files.set(root, filesRoot(note.rules));
       }
     }
     const reversible: string[] = [...files.keys()];
@@ -863,13 +853,14 @@ export class MediatedSessions {
     }
     // D-178: the workspace and every registered path source must be on a case-sensitive Linux file system with no
     // case-folding folder; a Windows folder mounted into WSL (drvfs, 9p) is refused, fail-closed.
-    // Judged where JUNO reads the workspace: the view's directory (D-182 item 8), and every configured root that exists
-    // on this machine; each source under the view's directory.
+    // Judged where JUNO reads the workspace: the view's directory (D-182 item 8); each source, and each reversible
+    // workspace, in the folder it has its place in.
     const viewRoot = this.#view.viewRoot;
+    const { folders } = this.#paths;
     const located = [
       { what: "the workspace", path: viewRoot },
-      ...this.#paths.roots.filter((root) => root !== viewRoot && this.#filesystem.realpath(root) !== null).map((root) => ({ what: "the workspace", path: root })),
-      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: join(viewRoot, source.selector.prefix.slice("/work".length)) }] : [])),
+      ...request.reversible_workspaces.flatMap((root) => (folders.rootOf(root).host === viewRoot ? [] : [{ what: "the workspace", path: folders.rootOf(root).host }])),
+      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: folders.toHost(source.selector.prefix) ?? viewRoot }] : [])),
     ];
     failures.push(...(await caseFoldingRefusals(located, this.#filesystem)));
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) failures.push("no checkpoint store is configured, so no workspace can be reversible (D-136)");
@@ -927,7 +918,7 @@ export class MediatedSessions {
       const ignore = checkpointIgnore(this.#parameters());
       const listed = await this.#kept.scan(root, { ignore: ignore.patterns, gitignore: ignore.gitignore, known: {}, content: false });
       if (!listed.ok) return { admitted: false, failures: [`reversible workspace ${root} could not be listed, so its changes could not be kept: ${listed.reason}`] };
-      listings.push({ type: "files_checkpoint", root, workspace: this.#view.viewRoot, rules: [...listed.rules], entries: listed.files.length, uncaptured: listed.uncaptured.map((item) => ({ path: item.path, why: item.why })), taken_by: "sealed" });
+      listings.push({ type: "files_checkpoint", root, workspace: folders.rootOf(root).host, rules: [...listed.rules], entries: listed.files.length, uncaptured: listed.uncaptured.map((item) => ({ path: item.path, why: item.why })), taken_by: "sealed" });
       files.set(root, filesRoot(listed.rules));
       reversible.push(root);
     }
@@ -942,7 +933,7 @@ export class MediatedSessions {
       for (const bytes of taken.snapshot.contents.values()) this.#checkpoints?.store.put(bytes);
       // `workspace`: the host folder the checkpoint was taken in, which `juno checkpoint restore --workspace` must match
       // (D-221); `taken_by`: the sealed context took it (D-228).
-      checkpoints.push({ root, checkpoint: checkpointId(root, taken.snapshot.manifest), manifest: taken.snapshot.manifest, workspace: this.#view.viewRoot, taken_by: "sealed" });
+      checkpoints.push({ root, checkpoint: checkpointId(root, taken.snapshot.manifest), manifest: taken.snapshot.manifest, workspace: folders.rootOf(root).host, taken_by: "sealed" });
       reversible.push(root);
     }
     this.#registries.set(id, built);
@@ -1246,8 +1237,8 @@ export class MediatedSessions {
   }
 
   /**
-   * D-558: after a shell command's result, each workspace captured before it is listed again (no byte read), and THE
-   * change (`shellChange`) is journalled as the command's `change`, undoable file by file like an edit's.
+   * D-558: after a shell command's result, each workspace captured before it is listed again, the files that moved are read, and THE
+   * change (`shellChange`, `trueChange`) is journalled as the command's `change`, undoable file by file like an edit's.
    */
   async #captureAfter(session: Session, shell: { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }): Promise<void> {
     const changed: ChangeFile[] = [];
@@ -1259,7 +1250,10 @@ export class MediatedSessions {
         failed.push({ path: root, why: `JUNO could not list this folder after the command, so its changes there are not undoable: ${listed === null ? "this service keeps no change" : listed.reason}` });
         continue;
       }
-      const change = shellChange(root, before, listed.files);
+      const moved = shellChange(root, before, listed.files);
+      const there = new Set(listed.files.map(({ path }) => path));
+      const read = await this.#kept?.files(root, moved.map(({ path }) => path.slice(root.length + 1)).filter((path) => before.files.has(path) && there.has(path)));
+      const change = trueChange(root, moved, read?.ok === true ? read.files : []);
       // A file the command changed is kept again at the next capture: its fingerprint is no longer the one kept.
       for (const file of change) files?.known.delete(file.path.slice(root.length + 1));
       changed.push(...change);

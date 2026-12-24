@@ -7,6 +7,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { type ManifestEntry, type Snapshot, Workspace, defaultCheckpointLimits, sameManifest } from "./checkpoint.js";
+import { WorkFolders } from "../../contracts/src/index.js";
 import type { CheckpointLimits } from "./parameters.js";
 import { WORKLOAD_NODE } from "./canonical.js";
 import { DIR_MODE, FILE_MODE } from "./workspace-copy.mjs";
@@ -332,15 +333,19 @@ export type SealedRestore = { readonly ok: true; readonly kept: string | null } 
  * `--workspace`; every root is a path under /work.
  */
 export class SealedWorkspace {
-  readonly workspace: string;
+  readonly folders: WorkFolders;
   readonly #launch: SealedLauncher;
   readonly #limits: () => CheckpointLimits;
 
   /** `limits`: the checkpoint's bounds as each run starts, sent with its request (the service's effective parameters, D-559). */
-  constructor(workspace: string, launch: SealedLauncher, limits: () => CheckpointLimits = defaultCheckpointLimits) {
-    this.workspace = workspace;
+  constructor(workspace: string | WorkFolders, launch: SealedLauncher, limits: () => CheckpointLimits = defaultCheckpointLimits) {
+    this.folders = WorkFolders.of(workspace);
     this.#launch = launch;
     this.#limits = limits;
+  }
+
+  get workspace(): string {
+    return this.folders.base;
   }
 
   /** The sealed program's answer to `op` (D-546's change operations use it through `SealedChanges`). */
@@ -352,18 +357,20 @@ export class SealedWorkspace {
   async #run(op: SealedRequest["op"], root: string, request: Readonly<Record<string, unknown>>): Promise<SealedAnswer | { notLaunched: string }> {
     // D-559: every request carries the bounds the program judges by; it holds none of its own.
     const input = JSON.stringify({ ...request, limits: this.#limits() });
-    const refusals = (this.#launch.refusals ?? workspaceRefusals)(this.workspace);
+    // The program is given the one folder that holds `root`, and nothing of any other project (P3A-R3).
+    const { host: workspace, path } = this.folders.within(root);
+    const refusals = (this.#launch.refusals ?? workspaceRefusals)(workspace);
     if (refusals.length > 0) return { notLaunched: `${refusals.join("; ")}; nothing was read or changed` };
     let fd: number;
     try {
-      fd = platform().files.openFolder(this.workspace);
+      fd = platform().files.openFolder(workspace);
     } catch (error: unknown) {
-      return { notLaunched: `the workspace ${this.workspace} cannot be opened as a folder (${error instanceof Error && "code" in error ? String(error.code) : "error"}); nothing was read or changed` };
+      return { notLaunched: `the workspace ${workspace} cannot be opened as a folder (${error instanceof Error && "code" in error ? String(error.code) : "error"}); nothing was read or changed` };
     }
     // The handle stays open while the sealed program runs, so the identity it compares names this very folder.
     try {
       const identity = fstatSync(fd, { bigint: true });
-      const result = await this.#launch({ op, workspace: this.workspace, root, dev: String(identity.dev), ino: String(identity.ino), input });
+      const result = await this.#launch({ op, workspace, root: path, dev: String(identity.dev), ino: String(identity.ino), input });
       const parsed = SealedAnswer.safeParse((() => {
         try {
           return JSON.parse(result.stdout) as unknown;
@@ -397,7 +404,7 @@ export class SealedWorkspace {
     // a name is, before JUNO adds a word of its own.
     const rest = ("error" in raw ? { error: shownName(raw.error) } : "scanned" in raw ? { ...raw, scanned: { ...raw.scanned, uncaptured: raw.scanned.uncaptured.map((item) => ({ path: item.path, why: shownName(item.why) })) } } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { ...raw, refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : "stopped" in raw ? { ...raw, stopped: shownName(raw.stopped) } : raw) as SealedAnswer;
     if (bits === undefined || bits.length === 0) return rest;
-    const base = operatorPath(join(this.workspace, root.slice("/work".length)));
+    const base = operatorPath(this.folders.toHost(root) ?? this.workspace);
     const seen = [...new Set(bits)].some((rel) => {
       if (rel.length > 4096 || (rel !== "" && !rel.split("/").every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\0")))) return false;
       const host = rel === "" ? base : join(base, rel);
@@ -508,10 +515,6 @@ export class SealedChanges {
     this.#sealed = sealed;
   }
 
-  get workspace(): string {
-    return this.#sealed.workspace;
-  }
-
   /** The files `paths` (relative to `root`) as they are now, with their bytes; on a read-only mount. */
   async files(root: string, paths: readonly string[]): Promise<{ readonly ok: true; readonly files: readonly KeptFile[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly reason: string }> {
     const answer = await this.#sealed.run("files", root, { paths });
@@ -578,17 +581,18 @@ export class SealedChanges {
 export const NOT_READ = "0".repeat(64);
 
 export class HostReadView extends Workspace {
-  readonly #workspace: string;
+  readonly #folders: WorkFolders;
 
   /** `workspace`: the service's host folder, standing for `/work`; `limits`: the bounds of a tree it lists (D-231, D-559). */
-  constructor(workspace: string, limits: () => CheckpointLimits = defaultCheckpointLimits) {
-    super(() => Promise.reject(new Error("the read view runs no script")), "/work", workspace as never, limits);
-    this.#workspace = workspace;
+  constructor(workspace: string | WorkFolders, limits: () => CheckpointLimits = defaultCheckpointLimits) {
+    super(() => Promise.reject(new Error("the read view runs no script")), "/work", WorkFolders.of(workspace).base as never, limits);
+    this.#folders = WorkFolders.of(workspace);
   }
 
   override list(root: string, content: boolean): Promise<{ ok: true; snapshot: Snapshot } | { ok: false; reason: string }> {
     if (content) return Promise.resolve({ ok: false, reason: "the read view never reads a file's bytes (D-228)" });
-    return Promise.resolve(listNames(this.#workspace, root, this.limits));
+    const { host, path } = this.#folders.within(root);
+    return Promise.resolve(listNames(host, path, this.limits));
   }
 
   override restore(): Promise<{ ok: false; reason: string }> {

@@ -365,6 +365,12 @@ function Wait-WinRt($operation, [Type]$type) {
   return $task.Result
 }
 
+# The same for one that answers nothing.
+function Wait-WinRtAction($action) {
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' } | Select-Object -First 1
+  $asTask.Invoke($null, @($action)).Wait(-1) | Out-Null
+}
+
 # Whether this PC has Windows Hello set up (D-584).
 function Test-HelloReady {
   if ($script:HelloFake -ne '') { return ((Get-Setting 'JUNO_HELLO_FAKE_ANSWER' 'ok') -ne 'missing') }

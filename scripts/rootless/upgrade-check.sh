@@ -13,6 +13,8 @@
 #  4. main moves to this commit on the "GitHub" there; the same JUNO Setup, started again, updates its folder and upgrades;
 #  5. the account juno-extension and its launcher are there, everything written down is the same, `juno doctor` is clean
 #     with all its checks, and the approval key still approves (the project's grant is renewed with it).
+#  6. it is read whole for the JUNO on Windows that takes its place, and taken away: nothing of it is left, and what is not
+#     JUNO's stays (scripts/windows/earlier, juno-move.ps1; Phase 3A Increment 3A.7 item 5, D-736).
 #
 # Real: JUNO's Setup scripts and installer of both versions, the accounts, systemd and its units, both launchers, OpenCode
 # from npm, rootless Docker and the sealed container, the smoke check, the journal and its anchors, `juno doctor`.
@@ -158,4 +160,16 @@ kept compare
 # Every check is OK but for the real tasks, which need an AI (packages/*/test/real does them on the real programs).
 [ "$(juno doctor --problems)" = "[]" ] || fail "juno doctor is not clean"
 pwsh -NoProfile -NonInteractive -File "$windows/juno/scripts/windows/juno-project.ps1" renew diary --ssh-key "$windows/approval.pub" || fail "the approval key no longer approves"
-say "done: JUNO Setup upgraded $FROM to $to"
+
+say "6. juno move: it is read, and taken away"
+inside() { "$JUNO_WSL" -d Ubuntu-24.04 -u "$1" --exec /opt/node22/bin/node --input-type=module - < "$repo/scripts/windows/earlier/$2"; }
+(umask 077; inside juno-runner read.mjs > "$windows/held.json") || fail "the installed JUNO could not be read"
+"$node" "$here/kept.mjs" held "$windows/held.json" "$windows/provider.key"
+pwsh -NoProfile -NonInteractive -File "$repo/scripts/windows/juno-move.ps1" journal "$windows/journal.tar.gz" || fail "its journal could not be read"
+tar -tzf "$windows/journal.tar.gz" > "$windows/journal.txt"
+for part in journal/ juno-anchors/; do grep -q "^$part." "$windows/journal.txt" || fail "$part is not in the archive of its journal"; done
+[ "$(inside root remove.mjs)" = '{"left":[]}' ] || fail "something of the installed JUNO is left"
+for gone in juno-runner juno-agent juno-extension; do if id "$gone" 2>/dev/null; then fail "the account $gone is left"; fi; done
+for gone in /home/juno-runner /home/juno-agent /etc/claude-code/managed-settings.json; do [ ! -e "$gone" ] || fail "$gone is left"; done
+"$node" --version >/dev/null && docker --version || fail "what is not JUNO's was taken away"
+say "done: JUNO Setup upgraded $FROM to $to, and juno move took it away"

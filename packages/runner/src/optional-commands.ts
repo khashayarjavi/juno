@@ -2,7 +2,6 @@ import { isHostPath } from "../../contracts/src/index.js";
 import { platform, temporaryFolder } from "../../platform/src/index.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
 import { agentAccountLauncher, readLauncherConfig } from "../../engine/src/index.js";
@@ -13,11 +12,13 @@ import { connectService } from "../../service/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, DOCTOR_TASK_SECONDS, type DoctorIo, type EngineTask, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
 import { approvalState } from "./approval-cli.js";
+import { heldClaudeSignedIn } from "./claude-login.js";
 import { readEnginesFile } from "./engines.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
 import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { installedUndoRunsIn, operatorSettings } from "./settings.js";
+import { lastWords, ownServiceLog, systemOwnServiceIo } from "./own-service.js";
 import { type KeepUpRecord, SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
 
 /**
@@ -98,7 +99,7 @@ export async function runProvider(args: readonly string[]): Promise<number> {
   }
   // The keys must be the service's own: only its account may write them (never root's, never the agent account's).
   const owner = statSync(INSTALL_LAYOUT.state, { throwIfNoEntry: false })?.uid;
-  if (owner === undefined || owner !== platform().accounts.self.started) {
+  if (owner === undefined || (platform().accounts.separate && owner !== platform().accounts.self.started)) {
     err(`juno provider: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as (in the JUNO command prompt, juno-prompt.cmd on Windows, which opens as that account), so that only the service can read your key\n`);
     return 1;
   }
@@ -167,7 +168,7 @@ const installedLauncher = async (): Promise<SealedLauncher> => ((await installed
 
 /** The doctor's sealed check (D-564): one sealed container keeps a scratch folder of one file, as an undo's checkpoint does. */
 async function sealedOnce(): Promise<string | null> {
-  const dir = mkdtempSync(join(tmpdir(), "juno-doctor-"));
+  const dir = mkdtempSync(join(temporaryFolder(), "juno-doctor-"));
   try {
     mkdirSync(join(dir, "project"));
     writeFileSync(join(dir, "project", "a.txt"), "juno doctor\n");
@@ -254,6 +255,7 @@ export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
       };
     },
     approval: () => approvalState(),
+    own: platform().accounts.separate ? null : { confinement: () => platform().confinement.find(join(INSTALL_LAYOUT.code, "parts"), temporaryFolder()), signedIn: () => heldClaudeSignedIn() },
     within: (work, seconds) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -294,7 +296,11 @@ export async function runDoctorCommand(args: readonly string[]): Promise<number>
 /** The machine as `juno up` reads it (D-569): the service's socket, juno-runner's own service manager, a one-second tick. */
 export function systemUpIo(): UpIo {
   const uid = platform().accounts.self.started;
+  // Where JUNO has no account of its own, no service manager keeps its service: this window starts it (D-731).
+  const own = platform().accounts.separate ? null : systemOwnServiceIo(() => Promise.resolve(1));
+  let started: number | null = null;
   return {
+    ...(own === null ? {} : { gaveUp: () => (started === null || own.isRunning(started) ? null : lastWords(ownServiceLog(own.places), own.logLines)) }),
     answers: async () => {
       try {
         const client = await connectService(INSTALL_LAYOUT.apiSocket);
@@ -308,6 +314,12 @@ export function systemUpIo(): UpIo {
       }
     },
     start: async () => {
+      if (own !== null) {
+        const launched = await own.launch();
+        if ("pid" in launched) started = launched.pid;
+        else err(`juno up: ${launched.why}\n`);
+        return "pid" in launched ? 0 : 1;
+      }
       // `systemctl --user start juno-hook.service`, the installer's own service manager program (one fact, the layout's).
       const argv = serviceCommand("start").slice(1);
       // wsl.exe gives juno-runner no session environment: name its own runtime folder and bus, as the installer does.

@@ -60,17 +60,17 @@ function definedOnly(programs: { readonly node?: string | undefined; readonly py
 }
 
 /** `juno extensions ...`: run as the service's account, whose store it is (the JUNO app on Windows runs it). */
-export async function runExtensionsCommand(args: readonly string[], settings: () => Promise<EffectiveParameters>): Promise<number> {
-  const err = (text: string): void => void process.stderr.write(text);
+export async function runExtensionsCommand(args: readonly string[], settings: () => Promise<EffectiveParameters>, said: { readonly out: (text: string) => unknown; readonly err: (text: string) => unknown } = { out: (text) => process.stdout.write(text), err: (text) => process.stderr.write(text) }): Promise<number> {
+  const err = (text: string): void => void said.err(text);
   const module = await loadExtensions();
   if (module === null) {
     err("juno extensions: this copy of JUNO has no extensions part, so it installs no packages\n");
     return 1;
   }
   const owner = statSync(INSTALL_LAYOUT.extensions, { throwIfNoEntry: false })?.uid;
-  if (owner === undefined || owner !== platform().accounts.self.started) {
+  if (owner === undefined || (platform().accounts.separate && owner !== platform().accounts.self.started)) {
     err(owner === undefined ? "juno extensions: the packages' store is not set up yet; run JUNO Setup again\n" : `juno extensions: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as\n`);
     return 1;
   }
-  return module.runExtensionsCli(args, { root: INSTALL_LAYOUT.extensions, parameters: await settings(), stdin: process.stdin, out: (text) => void process.stdout.write(text), err });
+  return module.runExtensionsCli(args, { root: INSTALL_LAYOUT.extensions, parameters: await settings(), stdin: process.stdin, out: (text) => void said.out(text), err });
 }

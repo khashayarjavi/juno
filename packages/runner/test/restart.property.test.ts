@@ -199,7 +199,7 @@ function hookWorld(dir: string, clock: { now: number }): World {
     start: async () => {
       layer = await openTestLayer("hook", { journal: join(state, "journal"), workspaces: [work], state: [{ what: "the grant files", path: join(state, "grants"), kind: "dir" }], anchor: null, clock: () => new Date(clock.now), journalOptions: { clock: () => new Date(clock.now) }, anchoring: { sink, journalKey, intervalMs: 3_600_000 } });
       const grants = new GrantStore(TEST_ANCHOR);
-      sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: view(), filesystem: systemFilesystemIo(), clock: () => new Date(clock.now) });
+      sessions = new MediatedSessions({ layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: view(), filesystem: systemFilesystemIo(), clock: () => new Date(clock.now) });
       admission = new HookAdmissionService(sessions, grants);
     },
     stop: async () => {

@@ -6,6 +6,7 @@
  *            at a free port when `port` is 0 (a confinement with a loopback of its own), else at that one alone.
  *            Each connection to it is carried out to JUNO. `JUNO_ADDRESS` in the words and in the environment becomes
  *            the address to use. It ends, and everything confined with it, when JUNO goes away.
+ *            Where `JUNO_MEANT` names a list of places, it starts nothing unless each is the one JUNO meant (linux/box.ts).
  *            JUNO may also ask for a connection to a port a program inside listens on (`reach`): inside connects to it.
  *   outside  `outside(child, open)`: JUNO's end. The program's own input and output, and each connection carried to the
  *            one JUNO opens for it.
@@ -15,7 +16,9 @@
  */
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
+import { lstatSync, mkdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
+import { dirname } from "node:path";
 import process from "node:process";
 import { PassThrough, duplexPair } from "node:stream";
 
@@ -126,7 +129,47 @@ export function outside(child, open) {
   return { stdin, stdout, started, reach, code: () => code, swept: () => swept };
 }
 
+/** Does `work` on a folder that is the held program's own, and which it may have spoiled: nothing depends on it. */
+function tried(work) {
+  try {
+    work();
+  } catch {
+    // The program that spoiled it goes without.
+  }
+}
+
+/** Makes a folder, in the place of what an earlier program of the box put there instead. */
+function ownedFolder(folder) {
+  if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === false) unlinkSync(folder);
+  mkdirSync(folder, { recursive: true });
+}
+
+/** Whether each place of the box that JUNO names in the file `list` is the one it meant; no list, nothing to look at. */
+function asMeant(list) {
+  if (list === undefined) return true;
+  return Object.entries(JSON.parse(readFileSync(list, "utf8"))).every(([path, identity]) => {
+    const { dev, ino } = lstatSync(path);
+    return `${String(dev)}:${String(ino)}` === identity;
+  });
+}
+
 function inside(port, words) {
+  if (!asMeant(process.env.JUNO_MEANT)) {
+    process.stderr.write("the project was changed while its sandbox was made; nothing was started\n");
+    process.exitCode = 1;
+    return;
+  }
+  delete process.env.JUNO_MEANT;
+  // Windows points a program it holds at folders for its own files that nobody made (D-744). Windows PowerShell would then
+  // write its own into the project. They are made here, the first place that knows them, and taken away here once the
+  // program ended: JUNO itself is held by nothing, and a link could lead it elsewhere. TEMP is JUNO's.
+  const { JUNO_TEMP, TEMP } = process.env;
+  const named = JUNO_TEMP === undefined ? undefined : /^.*[\\/]Packages[\\/]sandbox\.[^\\/]+(?=[\\/])/iu.exec(TEMP)?.[0];
+  if (JUNO_TEMP !== undefined) {
+    for (const folder of [process.env.APPDATA, ...(named === undefined ? [] : [dirname(dirname(named)), dirname(named)]), TEMP]) tried(() => ownedFolder(folder));
+    Object.assign(process.env, { TEMP: JUNO_TEMP, TMP: JUNO_TEMP });
+  }
+  delete process.env.JUNO_TEMP;
   // Node.js opens itself to a debugger on this signal unless a program takes it.
   if (process.platform === "darwin") process.on("SIGUSR1", () => undefined);
   const sockets = new Map();
@@ -161,6 +204,7 @@ function inside(port, words) {
       const said = Buffer.alloc(4);
       said.writeInt32LE(code ?? 1);
       send(KIND.exit, 0, said);
+      if (named !== undefined) tried(() => rmSync(named, { recursive: true, force: true }));
       leave(code ?? 1);
     });
     frames(process.stdin, (kind, id, bytes) => {

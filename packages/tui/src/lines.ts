@@ -10,7 +10,9 @@ import { Writable } from "node:stream";
 export type TerminalOutput = NodeJS.WritableStream & { readonly isTTY?: boolean; readonly columns?: number };
 
 /** He typed a command where a question waited: the question is left as if he went back, and the command is the next line. */
-export class CommandTyped extends Error {}
+export class CommandTyped extends Error {
+  override readonly name = "CommandTyped";
+}
 
 export class Lines {
   #lines: Interface;
@@ -125,6 +127,11 @@ export class Lines {
       this.#muted = false;
       this.#dropping = false;
     }
+  }
+
+  /** Goes back from the question that waits, as Enter alone does. */
+  back(): void {
+    this.#give("");
   }
 
   /** On a terminal, drops what was typed while nothing was asked. */

@@ -4,7 +4,7 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
+import { type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
 import { ContentScanner, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
@@ -22,7 +22,7 @@ import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
 import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
-import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
+import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, parkRemedy } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath, sep } from "node:path";
 
 /**
@@ -88,7 +88,7 @@ export type ManagerOptions = {
   readonly trust?: {
     readonly levels: () => readonly TrustLevel[];
     readonly grants: GrantStore;
-    readonly workspace: string;
+    readonly workspace: string | WorkFolders;
     readonly checkCommand: (command: string, programs: TrustAccess["fixed_programs"]) => string | null;
     /** The trust anchor's own text, as the grant store's anchor was read from it: it names each key's approval method (D-586). */
     readonly anchorText?: string;
@@ -229,8 +229,12 @@ export class SessionManager {
   /** Why no call may run: the packages could not be opened, and a plugin may be on among them (Phase 2 Increment 2.5 item 4). */
   readonly #pluginsLost: string | null;
 
+  /** Where each project's folder stands under `/work`; null for a service that drafts no grant. */
+  readonly #folders: WorkFolders | null;
+
   private constructor(options: ManagerOptions) {
     this.#options = options;
+    this.#folders = options.trust === undefined ? null : WorkFolders.of(options.trust.workspace);
     this.#tools = options.doors === undefined || options.extensions === undefined || options.trust === undefined ? null : new ToolRuns({ extensions: options.extensions, grants: options.trust.grants, doors: options.doors, project: (id) => this.project(id), now: () => this.#now() });
     this.#plugins = options.extensions === undefined ? null : new PluginRuns({ extensions: options.extensions, limits: () => ({ sensitivity: Sensitivity.parse(this.#parameters().read(SERVICE_PLUGINS_SENSITIVITY)), maxFailures: this.#parameters().read(SERVICE_PLUGINS_MAX_FAILURES) }) });
     this.#pluginsLost = options.packagesOff === undefined || !pluginMayBeOn(options.journal) ? null : `JUNO could not open your packages at this start (${options.packagesOff}), and a plugin that is on may check calls, so no call runs. Start JUNO again; if this stays, run JUNO Setup again`;
@@ -260,9 +264,16 @@ export class SessionManager {
 
   addProject(name: string, path: string): ProjectView {
     const id = this.#newProjectId(name);
-    this.#folder(path);
-    this.#writeIndex({ type: "service_project", id, name, path });
+    this.#folder(id, path);
+    this.#newProject(id, name, path);
     return this.project(id);
+  }
+
+  #newProject(id: string, name: string, path: string): void {
+    // Judged again here: another project may have taken the folder since this one was drafted.
+    this.#folder(id, path);
+    this.#writeIndex({ type: "service_project", id, name, path });
+    this.#folders?.place(id, path);
   }
 
   #newProjectId(name: string): string {
@@ -274,9 +285,9 @@ export class SessionManager {
 
   /**
    * THE check of a project's folder (review of 1.2, note 7): an absolute, normalised path to an existing folder, never
-   * the root, and, where the service drafts grants, inside its workspace (the folder mounted at `/work`).
+   * the root, and, where the service drafts grants, one it can give a place under `/work` (WorkFolders): that place.
    */
-  #folder(path: string): string | null {
+  #folder(id: string, path: string): string | null {
     let folder: boolean;
     try {
       folder = isHostPath(path) && resolvePath(path) === path && dirname(path) !== path && statSync(path).isDirectory();
@@ -284,11 +295,11 @@ export class SessionManager {
       folder = false;
     }
     if (!folder) throw new ServiceError("refused", `${path} is not a folder this service can see (an absolute, normalised path to an existing folder, not /)`);
-    const workspace = this.#options.trust?.workspace;
-    if (workspace === undefined) return null;
-    const work = workPathOf(workspace, path);
-    if (work === null) throw new ServiceError("refused", `${path} is outside the service's workspace (${workspace}); a project lives inside it`);
-    return work;
+    const folders = this.#folders;
+    if (folders === null) return null;
+    const refusals = folders.refusals(id, path);
+    if (refusals.length > 0) throw new ServiceError("refused", refusals.join("; "));
+    return folders.placeOf(id, path);
   }
 
   projects(): ProjectView[] {
@@ -401,7 +412,7 @@ export class SessionManager {
       target = { id: this.#newProjectId(request.name), name: request.name, path: request.path };
       isNew = true;
     }
-    const work = this.#folder(target.path);
+    const work = this.#folder(target.id, target.path);
     if (work === null) throw new ServiceError("refused", "this service has no workspace, so it drafts no grant");
     const levels = trust.levels();
     const level = levels.find((candidate) => candidate.name === levelName);
@@ -433,7 +444,7 @@ export class SessionManager {
       throw new ServiceError("refused", `draft ${draftId} expired at ${draft.expiresAt.toISOString()}, before its signature came back, so nothing was signed or changed; draft it again`);
     }
     const grant = this.#signed(draft.grant, signature);
-    if (draft.isNew) this.#writeIndex({ type: "service_project", id: this.#newProjectId(draft.project.name), name: draft.project.name, path: draft.project.path });
+    if (draft.isNew) this.#newProject(this.#newProjectId(draft.project.name), draft.project.name, draft.project.path);
     const previous = this.project(draft.project.id).grant;
     this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? ""), protection: this.protection.level });
     this.#drafts.delete(draft.project.id);
@@ -520,7 +531,7 @@ export class SessionManager {
    */
   async draftTools(projectId: string, server: string, classes: Readonly<Record<string, ToolClass | "off">>, seen: string): Promise<DraftAnswer> {
     const project = this.project(projectId);
-    const work = this.#folder(project.path);
+    const work = this.#folder(project.id, project.path);
     if (work === null) throw new ServiceError("refused", "this service has no workspace, so it drafts no grant");
     const loaded = this.#server(project, server);
     const { tools } = await this.#listed(loaded);
@@ -542,7 +553,7 @@ export class SessionManager {
     const project = this.project(view.project);
     const target = view.park?.target;
     const held = target?.field === "input" ? (this.#tools?.approved(project.id) ?? []).find(({ tool }) => tool.capability === view.park?.tool || `${DOOR_TOOL_PREFIX}${tool.offered}` === view.park?.tool) : undefined;
-    const work = this.#folder(project.path);
+    const work = this.#folder(project.id, project.path);
     if (target === null || target === undefined || held === undefined || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call of a tool server's tool`);
     if (target.value.length > 4_096) throw new ServiceError("refused", "that call's input is longer than 4096 characters, which is more than one approval can hold");
     const parameters = this.#parameters();
@@ -908,8 +919,7 @@ export class SessionManager {
 
   /** A path under /work as the operator reads it: relative to the project's folder when it lies there, else the host's. */
   #shown(project: ProjectView, work: string): string {
-    const workspace = this.#options.trust?.workspace;
-    const host = workspace === undefined ? null : hostPathOf(workspace, work);
+    const host = this.#folders?.toHost(work) ?? null;
     if (host === null) return work;
     const rel = relativePath(project.path, host);
     return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) ? rel : host;
@@ -937,9 +947,8 @@ export class SessionManager {
     const count = ask.count ?? 1;
     let file: string | null = null;
     if (ask.file !== undefined) {
-      const workspace = this.#options.trust?.workspace;
       const host = isAbsolute(ask.file) ? ask.file : joinPath(project.path, ask.file);
-      file = workspace === undefined ? null : workPathOf(workspace, host);
+      file = this.#folders?.toWork(host) ?? null;
       if (file === null) throw new ServiceError("bad_request", `${ask.file} is not a file of this service's workspace`);
     }
     const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) }, by);

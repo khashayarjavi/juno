@@ -6,6 +6,8 @@
  *   hello    Windows Hello (his PIN, fingerprint or face), D-573;
  *   device   a key Windows keeps for his account, used after JUNO's own approval window and Windows' own confirmation,
  *            D-585;
+ *   kept     a key JUNO keeps in the person's own settings folder, used after his yes in JUNO's own window: macOS, Linux,
+ *            and a Windows that gives neither of the two (D-732);
  *   other    a key set up by hand (docs/operator-setup.md), before JUNO Setup made one.
  *
  * JUNO Setup names each key it makes in the trust anchor's own line (root's file, one OpenSSH public key a line), so the
@@ -15,7 +17,7 @@
 
 import { type ApprovalWay, platform } from "../../platform/src/index.js";
 
-export const APPROVAL_METHODS = ["hello", "device", "other"] as const;
+export const APPROVAL_METHODS = ["hello", "device", "kept", "other"] as const;
 export type ApprovalMethod = (typeof APPROVAL_METHODS)[number];
 
 /** THE way a method is (D-413), one for every method on every system. */

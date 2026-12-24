@@ -69,7 +69,7 @@ const open = async (): Promise<void> => {
   sessions = new MediatedSessions({
     layer,
     grants,
-    paths: new PathMap([work]),
+    paths: new PathMap(work),
     resolver: new HostPathResolver(work),
     view: new HostReadView(work),
     filesystem: systemFilesystemIo(),

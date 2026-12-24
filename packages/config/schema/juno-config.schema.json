@@ -115,9 +115,10 @@
               "enum": [
                 "auto",
                 "hello",
-                "device"
+                "device",
+                "kept"
               ],
-              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
               "default": "auto"
             }
           }
@@ -126,9 +127,10 @@
           "enum": [
             "auto",
             "hello",
-            "device"
+            "device",
+            "kept"
           ],
-          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
           "default": "auto"
         },
         "checkpoint": {
@@ -1292,6 +1294,13 @@
                 }
               }
             },
+            "log_lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+              "default": 40
+            },
             "plugins": {
               "type": "object",
               "additionalProperties": false,
@@ -1367,6 +1376,13 @@
                   "default": "internal"
                 }
               }
+            },
+            "stop_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 120
             },
             "tools": {
               "type": "object",
@@ -1455,6 +1471,13 @@
           "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
           "default": 16384
         },
+        "service.log_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+          "default": 40
+        },
         "service.plugins.max_failures": {
           "type": "integer",
           "minimum": 1,
@@ -1512,6 +1535,13 @@
           ],
           "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
           "default": "internal"
+        },
+        "service.stop_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 120
         },
         "service.tools.call_minutes": {
           "type": "integer",
@@ -1610,6 +1640,36 @@
           "maximum": 99,
           "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
           "default": 5
+        },
+        "update": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "automatic": {
+              "type": "boolean",
+              "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+              "default": true
+            },
+            "check_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+              "default": 24
+            }
+          }
+        },
+        "update.automatic": {
+          "type": "boolean",
+          "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+          "default": true
+        },
+        "update.check_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8760,
+          "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+          "default": 24
         }
       },
       "description": "Parameter values, by their dotted ids."
@@ -1810,9 +1870,10 @@
                 "enum": [
                   "auto",
                   "hello",
-                  "device"
+                  "device",
+                  "kept"
                 ],
-                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
                 "default": "auto"
               }
             }
@@ -1821,9 +1882,10 @@
             "enum": [
               "auto",
               "hello",
-              "device"
+              "device",
+              "kept"
             ],
-            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
             "default": "auto"
           },
           "checkpoint": {
@@ -2987,6 +3049,13 @@
                   }
                 }
               },
+              "log_lines": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+                "default": 40
+              },
               "plugins": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3062,6 +3131,13 @@
                     "default": "internal"
                   }
                 }
+              },
+              "stop_seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 3600,
+                "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 120
               },
               "tools": {
                 "type": "object",
@@ -3150,6 +3226,13 @@
             "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
             "default": 16384
           },
+          "service.log_lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+            "default": 40
+          },
           "service.plugins.max_failures": {
             "type": "integer",
             "minimum": 1,
@@ -3207,6 +3290,13 @@
             ],
             "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
             "default": "internal"
+          },
+          "service.stop_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3600,
+            "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 120
           },
           "service.tools.call_minutes": {
             "type": "integer",
@@ -3305,6 +3395,36 @@
             "maximum": 99,
             "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
             "default": 5
+          },
+          "update": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "automatic": {
+                "type": "boolean",
+                "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+                "default": true
+              },
+              "check_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8760,
+                "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+                "default": 24
+              }
+            }
+          },
+          "update.automatic": {
+            "type": "boolean",
+            "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+            "default": true
+          },
+          "update.check_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8760,
+            "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+            "default": 24
           }
         }
       },

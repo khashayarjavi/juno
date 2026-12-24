@@ -8680,3 +8680,55 @@ The kernel can be told which shell a judged command is written for; left out, it
 ## D-728 — On macOS JUNO's second word to a sandbox never ends the one program that ends the rest (autopilot ruling)
 
 The sandbox's first program ends everything in it and says so (D-704). A second signal of JUNO's, which Claude Code's own SDK sends when a stop takes long, ended that program itself: what was left went on, and the project stayed locked until the run's time was over (seen once on GitHub's Mac). The second word now has it end a bridge that does not hear, and go on.
+
+## D-729 — A project is worked on where it lies; JUNO names it by its own id inside (autopilot ruling, P3A-R3)
+
+Where JUNO is installed for one person, a project's folder may lie anywhere. The kernel knows it as `/work/~<id>`, one place a project, so a link from one project into another stays refused. A folder that holds, or lies in, JUNO's own state, its settings or another project is not taken. In an installation with accounts of its own, inside WSL as today, projects stay in the one workspace.
+
+## D-730 — Linux: bubblewrap holds an AI's program at Strong, without an administrator where the system allows it (autopilot ruling)
+
+The person's own files, other programs, their words and the network are not in the box at all; the project and the box's own folder are. A secret file and what the operator's own programs run are laid over by a file of nothing, or read-only. Two costs: a program that replaces such a file ends in an error, and a folder that holds one cannot be renamed. Ubuntu 24.04 and later let bubblewrap work only with an AppArmor profile that an administrator installs once: that is the one question of Basic (D-682).
+
+## D-731 — An installation for one person: its service, and whose files it trusts (autopilot ruling)
+
+There is no service manager: JUNO's window starts the service when none runs, and it goes on when the window closes. Its trust anchor and pin are the person's own files, in a folder and through folders nobody else can change; root's files are asked for only where JUNO has accounts of its own. That is weaker against a program that runs as the person outside JUNO, which could also change JUNO itself. No program of an AI is one: each is held in the sandbox, and at Basic no engine starts. `service.stop` (Service API 1.18.0) ends the service in order.
+
+## D-732 — The person adds and approves in JUNO's own window; the kept approval key (autopilot ruling)
+
+Where JUNO is installed for one person, `/add`, `/trust`, `/renew`, `/approve` and `/install` ask in JUNO's own window; the service writes the words and verifies the signature, as before. Where the system gives no key that only the person's confirmation releases (macOS, Linux, a Windows that runs no scripts), JUNO keeps the key in its settings folder and uses it after a typed yes: `approval.method` "kept". Windows Hello and the device key stay first on Windows. The kept key is as strong as the person's own account: it protects against an AI, not against another program that runs as that person.
+
+## D-733 — Setup and uninstall for one person: one pasted line, one question (autopilot ruling, P3A-R1 to R8)
+
+JUNO lies in one folder of the person's own, with its own Node.js, npm and OpenCode; Claude's two programs are fetched from Anthropic only after his yes. Setup says first what Microsoft's sandbox program tells Microsoft (D-705), and asks an administrator only where Linux needs a profile (D-682). It ends with a real task on each AI that is set up. On macOS the folder is `~/Library/JUNO`: a command an AI runs may start only with a path of plain words, so not with "Application Support". A project's own npm runs where there is one, and JUNO's where there is none. Uninstall asks whether his history and keys stay, and says what it could not remove.
+
+## D-734 — A newer JUNO is fetched beside the one that runs, and put in place when JUNO is opened (autopilot ruling)
+
+`update.automatic` and `update.check_hours` say whether and how often. A download counts only with the sum its list names, over TLS. A running conversation is never cut off. A JUNO that does not start gives its place back to the one before it. The list and the downloads come from one address; they carry no signature of their own yet (B-651).
+
+## D-735 — The downloads: one for each kind of computer, built in CI, published with the merge into main (the operator's choice, 2026-12-24 06:12 UTC)
+
+`tools/pack.mjs` packs six: Windows, macOS and Linux, each on x64 and ARM64. Asked "Publish JUNO's test downloads publicly on its GitHub page now?", the operator chose "Wait until JUNO merges into main". So CI packs and tries them and publishes nothing. Publishing needs one workflow that may write releases, on pushes to main only: an exception to D-260 that the director rules on together with the merge.
+
+## D-736 — `juno move` brings over what a JUNO inside WSL holds (autopilot ruling)
+
+Asked once at the end of setup, where the old Windows app's own files say there is one. His settings, models, keys and packages come by themselves; each project is added where it lies on Windows at the trust level it had, after his yes to its grant, since the old grant names a place inside WSL. JUNO's unsent commits go back first, as a branch; files no commit holds land in a folder beside, overwriting nothing. The journal comes as a closed book: a conversation that names places inside WSL cannot go on. The old JUNO is only read, until everything is over, an AI has done its real task here and he types "remove". WSL, its Ubuntu, Docker's and Node.js's programs stay.
+
+## D-741 — What a secret link led to stays closed when the link is gone (autopilot ruling)
+
+A file named like a secret may be a link to one with another name (`.env` to `conf/shop`). No system but macOS holds a link in its place, so a held program can take it away, and the next box would see no secret. JUNO therefore remembers, beside its own files, what in a project such links led to, and keeps it closed in every later box until the operator has moved it elsewhere (away and back is enough). A path nobody can look at counts as there, since a program can close the folder above it. A program that plants such a link can so close a folder to the AIs, never open one. A kept path that is a link keeps every link on its way and what they lead to; where that cannot be held, no program starts and JUNO says which link it is.
+
+## D-743 — A command that left a file as it was has not changed it (autopilot ruling)
+
+A file's times move without a change of what it holds: `touch` does it. D-558 counted that as the command's change, so the next undo said "undone" and gave back nothing, and the edit before it stayed. The files whose fingerprint moved are now read after the command, and one that holds the same is no change. One that cannot be read stays a change.
+
+## D-744 — A program held on Windows has the folders Windows names for it (autopilot ruling)
+
+Windows' sandbox points each held program at folders for its own files, under a name of that box alone, and nobody makes them. A program that wrote a temporary file failed; and Windows PowerShell, finding no folder for its own files, wrote its list of modules into the project, where the next undo took that back instead of the AI's edit. JUNO now makes the folders inside the box, gives temporary files and that list a lasting place in the box's own folder, and the box itself takes its own away when its program ended (D-746).
+
+## D-745 — On Windows JUNO's files are put in place again for up to 5 s (autopilot ruling)
+
+Windows lets nobody replace a file, or rename a folder, that another program reads without sharing it, as virus scanners and indexers do with every new file. One such moment made a write of the journal fail, and with it an engine's registration (CI, 2026-12-24). Every place where JUNO puts a file or folder of its own in place now asks the platform, and on Windows that tries again for up to 5 s, a fifth of what the hook waits for an answer. Then it fails as before: closed.
+
+## D-746 — JUNO itself makes and deletes nothing below a held program's folders (autopilot ruling)
+
+3A.7's sixth review: every Claude box shares one folder of its own, and `juno doctor` starts one from another process, so JUNO cannot know that no held program is alive there. Tried on Windows 11: a held program can rename `AppData\Local`, and where the person may make links (developer mode), put a link to a folder outside in its place; JUNO's clearing away would then have deleted what it leads to. So JUNO makes only folders right in the box's own folder, one name at a time, and deletes none. What lies deeper the bridge makes and takes away inside the box, with no more rights than the program it holds. A box that is cut off leaves that small folder behind.

@@ -177,18 +177,19 @@ export const SERVICE_INTERNET_SENSITIVITY = defineParameter({
 
 /**
  * How the operator approves (the director's ruling of 2026-12-22; D-584): JUNO Setup reads it (through `juno approval`)
- * and sets up that method. `auto` is Windows Hello when the PC has it set up, else the device method.
+ * and sets up that method. `auto` is Windows Hello when the PC has it set up, else the device method; outside Windows, and
+ * where Windows gives neither, the kept one (D-732).
  */
 export const APPROVAL_METHOD = defineParameter({
   id: "approval.method",
   type: "enum",
-  values: ["auto", "hello", "device"],
+  values: ["auto", "hello", "device", "kept"],
   default: "auto",
   scope: ["operator"],
   governance: "operator",
   hot: false,
   owner: "service",
-  doc: "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs.",
+  doc: "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs.",
 });
 
 /** The bound of the list of skills a model starts with (Phase 2 Increment 2.2 item 2). */

@@ -87,10 +87,13 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.17 (Phase 3A Increment 3A.6), additive: a package's view says what holds its programs here (`holds`), and
  * whether going back leaves it on anywhere (`before_stays`): a version turned on in one project is on in no other.
  *
+ * Version 1.18 (Phase 3A Increment 3A.7), additive: `service.stop` asks the service to stop as it does at a signal, where
+ * no service manager of the system's does (D-731). It answers with the number of its process, which ends after.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.17.0";
+export const SERVICE_API_VERSION = "1.18.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -137,6 +140,7 @@ const OPERATIONS = {
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
   "providers.test": z.strictObject({ provider: Id }),
   "providers.remove": z.strictObject({ provider: Id }),
+  "service.stop": z.strictObject({}),
   "engines.check": z.strictObject({ engine: Id, model: Text.optional(), seconds: z.int().min(1).max(3600) }),
   "extensions.list": z.strictObject({ project: Id.optional() }),
   "extensions.show": z.strictObject({ package: Id, project: Id.optional() }),
@@ -178,6 +182,8 @@ export type ServiceApiOptions = {
   readonly extensions?: ExtensionControl;
   /** Runs one real task on an engine (Phase 2 Increment 2.9 item 3), when the service hosts engines. */
   readonly tasks?: EngineTasks;
+  /** Stops the service, as a signal does, once this answer is on its way (3A.7). */
+  readonly stop?: () => void;
   readonly uid?: number;
   readonly challengeTimeoutMs?: number;
   readonly challengeTimer?: ChallengeTimer;
@@ -454,6 +460,12 @@ export class ServiceApiServer {
         const entries = manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit);
         const views = manager.views(text("session"), entries);
         return { entries: entries.map((entry, index) => ({ ...entry, view: views[index] ?? null })), limit };
+      }
+      case "service.stop": {
+        const { stop } = this.#options;
+        if (stop === undefined) throw new ServiceError("refused", "this service cannot be asked to stop");
+        setImmediate(stop);
+        return { pid: platform().processes.pid };
       }
       case "engines.check": {
         const model = args["model"] === undefined ? manager.taskModel(text("engine")) : text("model");

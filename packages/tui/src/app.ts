@@ -26,7 +26,11 @@ import { Painter, shown } from "./render.js";
 
 /** What came of a Windows action (the JUNO shortcut's side, packages/runner/src/windows-link.ts). */
 export type WindowsResult = { readonly status: "done" | "cancelled" | "problem"; readonly text: string; readonly project: string | null; readonly upload?: string | null };
-type AskWindows = (request: Readonly<Record<string, string>>, signal: AbortSignal) => Promise<WindowsResult>;
+/** JUNO's own window, for a side that asks the person in it. */
+type Talk = { say(line: string): void; answer(): Promise<string | null> };
+type AskWindows = (request: Readonly<Record<string, string>>, signal: AbortSignal, talk: Talk) => Promise<WindowsResult>;
+/** The side that does what lies outside a conversation, and whether it asks the person in this window (D-732). */
+type Side = { readonly ask: AskWindows; readonly here: boolean };
 
 export type TuiIo = {
   readonly input: NodeJS.ReadableStream;
@@ -42,6 +46,8 @@ export type TuiIo = {
   readonly write?: (path: string, text: string) => void;
   /** Asks Windows for an action and waits for its result; absent when the JUNO shortcut did not open the app. */
   readonly windows?: AskWindows;
+  /** Whether that side asks the person here, in this window (D-732), and not in one of its own. */
+  readonly here?: boolean;
 };
 
 /** The operations each action asks of the service: an action the service does not offer is said so, never faked. */
@@ -89,7 +95,7 @@ export class TerminalApp {
   readonly #out: (line: string) => void;
   #project: Project;
   readonly #lines: Lines;
-  readonly #windows: AskWindows | null;
+  readonly #windows: Side | null;
   /** Stops waiting for Windows (Ctrl+C) while it waits. */
   #waiting: AbortController | null = null;
   #session: string | null = null;
@@ -108,7 +114,7 @@ export class TerminalApp {
   /** On a terminal the operator's line is already on the screen as he typed it, so its streamed echo is not printed again. */
   readonly #typed: boolean;
 
-  constructor(client: ServiceClient, config: TuiConfig, painter: Painter, out: (line: string) => void, project: Project, lines: Lines, typed = false, windows: AskWindows | null = null) {
+  constructor(client: ServiceClient, config: TuiConfig, painter: Painter, out: (line: string) => void, project: Project, lines: Lines, typed = false, windows: Side | null = null) {
     this.#client = client;
     this.#lines = lines;
     this.#windows = windows;
@@ -347,7 +353,7 @@ export class TerminalApp {
     return { client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id, approve: (draft) => this.#approve(draft) };
   }
 
-  /** Asks him to approve a draft of the service on Windows (Phase 2 Increment 2.4); null when he did not. */
+  /** Asks him to approve a draft of the service (Phase 2 Increment 2.4); null when he did not. */
   async #approve(draft: string): Promise<WindowsResult | null> {
     this.#waiting = new AbortController();
     try {
@@ -575,18 +581,22 @@ export class TerminalApp {
 }
 
 /** Asks Windows, saying what is waited for, and prints the result; what was done, or null when nothing was. */
-async function askWindows(windows: AskWindows | null, word: string, request: Readonly<Record<string, string>>, signal: AbortSignal, lines: Lines, config: TuiConfig, p: Painter, write: (line: string) => void): Promise<WindowsResult | null> {
+async function askWindows(windows: Side | null, word: string, request: Readonly<Record<string, string>>, signal: AbortSignal, lines: Lines, config: TuiConfig, p: Painter, write: (line: string) => void): Promise<WindowsResult | null> {
   if (windows === null) {
     write(p.say("dim", "windows_only", { command: word }));
     return null;
   }
   const waiting = config.waiting[request["kind"] === undefined ? (request["action"] ?? "") : `${request["action"] ?? ""}_${request["kind"]}`];
-  if (waiting !== undefined) write(p.paint("park", fill(waiting, request)));
-  write(p.say("dim", "waiting_stop"));
-  const result = await windows(request, signal);
+  if (!windows.here) {
+    if (waiting !== undefined) write(p.paint("park", fill(waiting, request)));
+    write(p.say("dim", "waiting_stop"));
+  }
+  const back = (): void => lines.back();
+  signal.addEventListener("abort", back);
+  const result = await windows.ask(request, signal, { say: (line) => write(p.paint("text", displayLine(line))), answer: () => lines.answer(config.commands) }).finally(() => signal.removeEventListener("abort", back));
   // What was typed at a waiting window is not run after it.
-  lines.forget();
-  if (signal.aborted) {
+  if (!windows.here) lines.forget();
+  if (signal.aborted && !windows.here) {
     write(p.say("text", "waiting_stopped"));
     return null;
   }
@@ -649,7 +659,7 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
   // The operator's lines are read only once the app is ready for them: the input waits until then (D-576).
   let reader: Lines | null = null;
   const lines = (): Lines => (reader ??= new Lines(io.input, io.output, config.words.prompt));
-  const windows = io.windows ?? null;
+  const windows = io.windows === undefined ? null : { ask: io.windows, here: io.here === true };
   const listProjects = async (): Promise<Project[]> => {
     const listed = await client.request("projects.list");
     return listed["ok"] === true ? (listed["result"] as Project[]) : [];
@@ -733,7 +743,7 @@ function unlessCommand(error: unknown): void {
  * The project list (D-576): each project with its trust level, and any expiry warning, as the service gives them; the
  * operator types a number or a name, /add (Windows does it, and the new project opens), /keys, /install, /extensions, or /quit.
  */
-async function pick(client: ServiceClient, listProjects: () => Promise<Project[]>, p: Painter, write: (line: string) => void, lines: Lines, windows: AskWindows | null, config: TuiConfig): Promise<Project | "leave"> {
+async function pick(client: ServiceClient, listProjects: () => Promise<Project[]>, p: Painter, write: (line: string) => void, lines: Lines, windows: Side | null, config: TuiConfig): Promise<Project | "leave"> {
   let projects: readonly Project[] = [];
   const show = async (): Promise<void> => {
     projects = await listProjects();

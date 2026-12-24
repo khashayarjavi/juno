@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceLogCommand } from "../../journal/src/index.js";
 import { runMachineProgram } from "../../mediated/src/index.js";
-import { trustAnchorFromPem } from "../../enforcement/src/index.js";
 import { approvalWords, currentApproval } from "../../service/src/index.js";
+import { withApprovalKey } from "./approval-key.js";
 import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
@@ -178,18 +178,13 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     // D-573, D-586: the approval key becomes the trust anchor's last key, the current one; every key already there stays
     // valid for the grants it signed.
     if (options.addAnchor !== undefined) {
-      let added: string;
+      const existing = existsSync(p(L.operatorKey)) ? readFileSync(p(L.operatorKey), "utf8") : "";
+      let next: string;
       try {
-        added = readFileSync(p(options.addAnchor), "utf8").trim();
-        if (added.includes("\n") || !/^ssh-(rsa|ed25519) [A-Za-z0-9+/]+={0,2}( [^\n]*)?$/.test(added)) throw new Error("it is not one OpenSSH public key line");
-        trustAnchorFromPem(added);
+        next = withApprovalKey(existing, readFileSync(p(options.addAnchor), "utf8"));
       } catch (error: unknown) {
         throw new InstallRefusal(`--add-anchor names ${options.addAnchor}, which is not a public key JUNO trusts: ${error instanceof Error ? error.message : String(error)}`);
       }
-      const existing = existsSync(p(L.operatorKey)) ? readFileSync(p(L.operatorKey), "utf8") : "";
-      const keyOf = (line: string): string => line.trim().split(/\s+/).slice(0, 2).join(" ");
-      const lines = existing.split(/\r?\n/).filter((line) => line.trim() !== "");
-      const next = `${[...lines.filter((line) => keyOf(line) !== keyOf(added)), added].join("\n")}\n`;
       if (next !== existing) {
         say(`your approval key joins JUNO's trust anchor (the keys already there stay valid): you approve with ${approvalWords(currentApproval(next) ?? "other")}`);
         await rootFile(L.operatorKey, next, 0o644);
