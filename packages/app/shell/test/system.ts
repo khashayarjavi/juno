@@ -48,8 +48,16 @@ export async function listeners(): Promise<string[]> {
   return said.split(/\r?\n/).filter((line) => line.trim() !== "");
 }
 
-/** A picture of the whole screen, in a PNG file. */
+/**
+ * A picture of the whole screen, in a PNG file. The page is drawn a little after it asked for its words, so several are
+ * taken and the last is kept: two on Windows, where each starts PowerShell and that alone takes seconds.
+ */
 export async function pictureOfScreen(file: string): Promise<void> {
+  const pictures = process.platform === "win32" ? 2 : 12;
+  for (let taken = 0; taken < pictures; taken += 1) await onePicture(file);
+}
+
+async function onePicture(file: string): Promise<void> {
   if (process.platform === "win32")
     await powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save('${file.replaceAll("'", "''")}')`);
   else if (process.platform === "darwin") await run("screencapture", ["-x", file]);

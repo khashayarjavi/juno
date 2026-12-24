@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,9 +21,11 @@ const shell = (more: { readonly program?: string } = {}): WindowShell => new Win
 beforeEach(() => {
   data = mkdtempSync(join(tmpdir(), "juno-window-"));
 });
-afterEach(() => {
-  // On Windows the web view's own programs let go of their files a moment after the window is gone.
-  rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+afterEach(async () => {
+  // On Windows the web view's own programs still write a moment after the window is gone. Each try looks at the folder
+  // afresh (Node's own retries do not: what is written after its first look stays), and the hook's limit ends it if
+  // those programs never go.
+  while (existsSync(data)) await rm(data, { recursive: true, force: true }).catch(() => undefined);
 });
 
 /** The window, and what its page asked for: how a test knows how far it is. */
@@ -76,8 +79,7 @@ describe("the app's window (D-1015)", () => {
       if (pictures !== undefined) {
         mkdirSync(pictures, { recursive: true });
         const at = join(pictures, `window-${process.platform}-${language}.png`);
-        // The page is drawn a little after it asked; the last of several pictures is kept.
-        for (let taken = 0; taken < 12; taken += 1) await pictureOfScreen(at);
+        await pictureOfScreen(at);
         expect(existsSync(at)).toBe(true);
       }
       await opened.close();
