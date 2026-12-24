@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ProgramResult } from "../../mediated/src/index.js";
-import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, sealedFolderRemoved } from "../../platform/src/index.js";
+import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, folderRemoved, sealedFolderRemoved } from "../../platform/src/index.js";
 import { withApprovalKey } from "./approval-key.js";
 import type { Talk } from "./own-desk.js";
 import { makeOwnFolders } from "./own-service.js";
@@ -169,7 +169,8 @@ async function placed(io: SetupIo, claude: boolean | null): Promise<void> {
     const again = before ? await started(io) : null;
     throw new SetupStopped(`The new JUNO did not start: ${said}\n${before ? (again === null ? "The JUNO you had is back, and runs." : "The JUNO you had is back.") : "Your files were not touched."}`);
   }
-  for (const part of swapped) rmSync(join(root, `${part}.previous`), { recursive: true, force: true });
+  // Windows keeps a program's file while another JUNO window still runs from it. Then the next update, or the uninstall, takes it.
+  for (const part of swapped) await folderRemoved(join(root, `${part}.previous`));
 }
 
 /** The part of JUNO at `next` takes its place, and the one before it stands beside it until the new one has started. */

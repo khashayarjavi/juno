@@ -34,7 +34,7 @@ tar -xzf "$pack"/juno-"$target"-*.tar.gz -C "$scratch" node/node
 "$scratch/node/node" "$here/drive.mjs" before
 
 echo yes | sh "$pack/juno-setup.sh"
-"$juno/node/node" "$here/drive.mjs" after "$pack/certificate"
+"$scratch/node/node" "$here/drive.mjs" after "$pack/certificate"
 
 for left in "$juno" "$HOME/.local/bin/juno" "$HOME/.local/share/applications/juno.desktop" "$HOME/Applications/JUNO.command"; do
   if [ -e "$left" ]; then
