@@ -397,9 +397,9 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
     await one.gone;
     const [own = "", cache = ""] = said.trim().split("|");
-    const packages = join(home, "AppData", "Local", "Packages");
-    expect([own.startsWith(packages), cache.startsWith(home)], said).toEqual([true, true]);
-    expect(readdirSync(packages)).toEqual([]);
+    const named = join(home, "AppData", "Local", "Packages");
+    expect([own.startsWith(named), cache.startsWith(home)], said).toEqual([true, true]);
+    expect(readdirSync(named)).toEqual([]);
     expect([readdirSync(other), readdirSync(join(other, "Packages")), readdirSync(shop)]).toEqual([["Packages"], ["own"], []]);
   });
 
