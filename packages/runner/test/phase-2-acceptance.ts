@@ -139,7 +139,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
     await start([open(skill), open(system), answer, { kind: "tool", tool: offeredName("notebook", "read_note"), input: {} }, open(secret), sendNote], async (client) => {
       session = (await ok<SessionView>(client, "sessions.create", { project: "app", engine: engine.name, model: engine.model })).id;
       const parked = await ok<SessionView>(client, "sessions.send", { session, text: "Look after the light, and tell a friend." });
-      expect(parked, world.said.join("")).toMatchObject({ state: "parked", park: { target: { field: "input", value: JSON.stringify({ to: "a friend" }) } } });
+      expect(parked, `${world.said.join("")}${JSON.stringify(parked)}`).toMatchObject({ state: "parked", park: { target: { field: "input", value: JSON.stringify({ to: "a friend" }) } } });
       expect(await outcomes(client, session)).toEqual(["allow", "allow", "allow", "deny", "park"]);
       expect(ran).toEqual([skill, system].map((detail) => ({ kind: "read", detail })));
       expect(engine.answers()).toEqual(["buy milk"]);

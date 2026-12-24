@@ -7,14 +7,17 @@ import { request } from "node:http";
 import process from "node:process";
 
 const [, , address = "", service = ""] = process.argv;
+const failed = (why) => {
+  process.stderr.write(`juno: its service is not to be reached from here: ${why}\n`, () => process.exit(1));
+};
 const asked = request(address, { method: "CONNECT", path: `${service}:0` });
 asked.on("connect", (answer, socket, head) => {
-  if (answer.statusCode !== 200) process.exit(1);
+  if (answer.statusCode !== 200) return failed(`JUNO answered ${String(answer.statusCode)}`);
   if (head.length > 0) process.stdout.write(head);
   socket.pipe(process.stdout);
   process.stdin.pipe(socket);
   socket.on("error", () => process.exit(1));
   socket.on("close", () => process.exit(0));
 });
-asked.on("error", () => process.exit(1));
+asked.on("error", (error) => failed(error.message));
 asked.end();

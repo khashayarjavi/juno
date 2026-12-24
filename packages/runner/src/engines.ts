@@ -56,7 +56,7 @@ export function readEnginesFile(path: string): EnginesFile {
 }
 
 /** Loads an engine package by name; null when this copy of JUNO does not have it (it was removed, R1). */
-async function loadEngineModule(name: string): Promise<EngineHostModule | null> {
+export async function loadEngineModule(name: string): Promise<EngineHostModule | null> {
   const path = ENGINE_MODULES[name];
   if (path === undefined) return null;
   try {
@@ -112,7 +112,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null ? {} : { servers: new BoxedProjectServers({ launcher, boxes, parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null ? {} : { servers: new BoxedProjectServers({ launcher, boxes: engineBoxes(file.exchange, parameters), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
     },
   };
 }

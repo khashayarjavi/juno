@@ -1,8 +1,11 @@
-import { platform } from "../../platform/src/index.js";
-import { dirname } from "node:path";
+import { type FoundConfinement, boxLauncher, platform, temporaryFolder } from "../../platform/src/index.js";
+import { dirname, join } from "node:path";
 import process from "node:process";
+import type { Readable, Writable } from "node:stream";
+import { EffectiveParameters } from "../../config/src/index.js";
+import { type EngineHostModule, serviceRegistry } from "../../mediated/src/index.js";
 import { type LauncherConfig, accountHome, readLauncherConfig } from "../../engine/src/index.js";
-import { readEnginesFile } from "./engines.js";
+import { loadEngineModule, readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
 /**
@@ -30,6 +33,13 @@ const RUNUSER = "/usr/sbin/runuser";
 export type ClaudeLoginPaths = { readonly launcherConfig: string; readonly engines: string; readonly readLauncher?: (path: string) => LauncherConfig };
 export type ClaudeLoginPlan = { readonly ok: true; readonly program: string; readonly argv: readonly string[]; readonly home: string } | { readonly ok: false; readonly reason: string };
 
+/** Claude's section of the operator's engines file at `engines`, or why there is none. */
+function claudeSettings(engines: string): { readonly program: string } {
+  const settings = readEnginesFile(engines).engines["claude-sdk"] as { readonly program?: unknown } | undefined;
+  if (settings === undefined || typeof settings.program !== "string") throw new Error(`Claude through the SDK is not set up in ${engines}: install it first (docs/operator-install.md, "Claude"), then run this again`);
+  return settings as { readonly program: string };
+}
+
 /**
  * THE sign-in's command (D-563): `runuser -u juno-agent -- env -i HOME=<the launcher's account home> PATH=… TERM=…
  * <Claude Code> auth login`, or why it cannot run. `uid` is the caller's; `term` the operator's terminal type.
@@ -43,8 +53,7 @@ export function claudeLoginPlan(paths: ClaudeLoginPaths, uid: number, term: stri
     home = accountHome(config, () => {
       throw new Error(`the launcher's configuration ${paths.launcherConfig} names no account_home: run \`sudo juno install\` again, which writes it`);
     });
-    const settings = readEnginesFile(paths.engines).engines["claude-sdk"] as { readonly program?: unknown } | undefined;
-    if (settings === undefined || typeof settings.program !== "string") throw new Error(`Claude through the SDK is not set up in ${paths.engines}: install it first (docs/operator-install.md, "Claude"), then run this again`);
+    const settings = claudeSettings(paths.engines);
     if (!config.programs.includes(settings.program)) throw new Error(`the launcher does not start ${settings.program}: run \`sudo juno install\` again with --claude, which adds it`);
     program = settings.program;
   } catch (error: unknown) {
@@ -77,6 +86,41 @@ function systemIo(): ClaudeLoginIo {
     err: (text) => process.stderr.write(text),
   };
 }
+
+/**
+ * The sign-in where the system's own sandbox holds Claude Code (Phase 3A Increment 3A.5; D-712): JUNO has no account of
+ * its own there, so nothing needs an administrator, and Claude Code's own sign-in runs in the box its work runs in. What
+ * it says and what the person answers pass through as they are; JUNO reads and keeps none of it.
+ */
+export async function runHeldClaudeLoginCli(args: readonly string[], io: HeldLoginIo = heldIo(), engines: string = L.engines): Promise<number> {
+  if (args.length > 0) {
+    io.err("usage: juno claude-login\n");
+    return 2;
+  }
+  try {
+    const settings = claudeSettings(engines);
+    const module = await io.module("claude-sdk");
+    if (module?.signIn === undefined) throw new Error("this copy of JUNO has no Claude part, so there is nothing to sign in");
+    const held = await io.confinement();
+    if (held.start === null) throw new Error(`nothing holds Claude Code on this computer (${held.how}${held.why === null ? "" : `: ${held.why}`}), so JUNO does not start it`);
+    io.output.write("juno claude-login: Claude Code's own sign-in. Open the address it shows, sign in, and paste the code the page gives you here.\n");
+    const parameters = EffectiveParameters.defaults(serviceRegistry(module.ENGINE_PARAMETERS));
+    return await module.signIn({ settings, parameters, launcher: boxLauncher(held, platform().accounts.self.acting), input: io.input, output: io.output });
+  } catch (error: unknown) {
+    io.err(`juno claude-login: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+}
+
+export type HeldLoginIo = {
+  readonly input: Readable;
+  readonly output: Writable;
+  readonly err: (text: string) => void;
+  readonly module: (name: string) => Promise<EngineHostModule | null>;
+  readonly confinement: () => Promise<FoundConfinement>;
+};
+
+const heldIo = (): HeldLoginIo => ({ input: process.stdin, output: process.stdout, err: (text) => process.stderr.write(text), module: loadEngineModule, confinement: () => platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()) });
 
 export function runClaudeLoginCli(args: readonly string[], io: ClaudeLoginIo = systemIo(), paths: ClaudeLoginPaths = { launcherConfig: L.launcherConfig, engines: L.engines }): number {
   if (args.length > 0) {

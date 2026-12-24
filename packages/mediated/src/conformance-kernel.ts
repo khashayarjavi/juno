@@ -188,5 +188,5 @@ export class ConformanceKernel {
 /** Boxes for a stand-in launcher that starts nothing: a folder of its own, and what it would be told (3A.5). */
 export const standInBoxes: EngineBoxes = (cwd, kept) => {
   const home = kept ?? mkdtempSync(join(temporaryFolder(), "juno-no-box-"));
-  return Promise.resolve({ home, confines: ({ read, keep, address }) => ({ home, write: [cwd], read, refuse: [], keep, address }), remove: () => (kept === undefined ? rmSync(home, { recursive: true, force: true }) : undefined) });
+  return Promise.resolve({ home, confines: ({ read, keep, address }) => ({ home, write: [cwd], read, refuse: [], keep, address }), renewed: () => Promise.resolve(null), remove: () => (kept === undefined ? rmSync(home, { recursive: true, force: true }) : undefined) });
 };

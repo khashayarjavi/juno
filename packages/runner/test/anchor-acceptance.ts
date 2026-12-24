@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 import { type VerifiedPin, anchoringOf } from "../../enforcement/src/index.js";
 import { GitAnchorSink, type PinnedRepository } from "../../journal/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 import { type AcceptanceStep, decisions, ok, signProject } from "./acceptance.js";
 import type { ToolEngine } from "./tool-acceptance.js";
@@ -13,6 +14,8 @@ import { HostingWorld } from "./engine-hosting.js";
 
 /** How the operator's public anchor repository behaves: it takes the question and never answers, or it cannot be reached. */
 export type Repository = "never answers" | "unreachable";
+/** The ones a machine can show: on Windows git reaches no repository over SSH yet, a slow one no more than another (B-525). */
+export const REPOSITORIES: readonly Repository[] = platform().system === "Windows" ? ["unreachable"] : ["never answers", "unreachable"];
 
 /**
  * P3A-R7 (D-699) and D-700, the director's Phase 2 field finding, on a real program: a session whose every call waits for

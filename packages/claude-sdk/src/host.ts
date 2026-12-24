@@ -1,9 +1,11 @@
+import { mkdirSync, realpathSync } from "node:fs";
 import { HostAddress } from "../../contracts/src/index.js";
 import { z } from "zod";
-import type { EngineHostContext, HostedEngine } from "../../mediated/src/index.js";
+import { Door } from "../../engine/src/index.js";
+import type { EngineHostContext, HostedEngine, SignInContext } from "../../mediated/src/index.js";
 import { claudeSdkSubject } from "./conformance.js";
-import { ClaudeSdkEngine } from "./engine.js";
-import { CLAUDE_SDK_PARAMETERS } from "./parameters.js";
+import { ClaudeSdkEngine, claudeFolders, claudeInBox } from "./engine.js";
+import { CLAUDE_SDK_HOSTS, CLAUDE_SDK_PARAMETERS } from "./parameters.js";
 import { loadClaudeSdk } from "./sdk.js";
 
 /**
@@ -18,13 +20,50 @@ export const ClaudeSdkHostSettings = z.strictObject({ sdk: HostAddress, program:
 
 export const ENGINE_PARAMETERS = CLAUDE_SDK_PARAMETERS;
 
-export async function hostEngine(context: EngineHostContext): Promise<HostedEngine> {
-  const settings = ClaudeSdkHostSettings.safeParse(context.settings);
+/** THE reading of the engine's section of the operator's engines file. */
+function settingsIn(given: unknown): z.output<typeof ClaudeSdkHostSettings> {
+  const settings = ClaudeSdkHostSettings.safeParse(given);
   if (!settings.success) throw new Error(`engine claude-sdk's settings take { sdk, program, home? }: ${settings.error.message}`);
-  const { program, home } = settings.data;
+  return settings.data;
+}
+
+const NO_HOME = "engine claude-sdk's settings name no home for Claude Code in the sandbox: set `home`, a folder of JUNO's own";
+
+export async function hostEngine(context: EngineHostContext): Promise<HostedEngine> {
+  const { sdk: file, program, home } = settingsIn(context.settings);
   const { boxes, launcher } = context;
-  if (launcher.boxed && (boxes === undefined || home === undefined)) throw new Error("engine claude-sdk's settings name no home for Claude Code in the sandbox: set `home`, a folder of JUNO's own");
-  const sdk = await loadClaudeSdk(settings.data.sdk);
+  if (launcher.boxed && (boxes === undefined || home === undefined)) throw new Error(NO_HOME);
+  const sdk = await loadClaudeSdk(file);
   const on: HostedEngine["on"] = (kernel, journal) => new ClaudeSdkEngine({ sdk, kernel, journal, parameters: context.parameters, launcher, program, ...(boxes === undefined || home === undefined ? {} : { box: { made: boxes, home } }) });
   return { engine: on(context.kernel, context.journal), on, subject: claudeSdkSubject({ layers: context.layers }) };
+}
+
+/**
+ * Claude Code's own sign-in, in the sandbox its work is held by (D-712): it shows an address, the person opens it and
+ * pastes the code the page gives, and Claude Code keeps the sign-in in the folder only its own box reads. It reaches the
+ * addresses Claude Code's work reaches, and works in no project.
+ */
+export async function signIn({ settings, parameters, launcher, input, output }: SignInContext): Promise<number> {
+  const { program, home: folder } = settingsIn(settings);
+  if (folder === undefined) throw new Error(NO_HOME);
+  for (const each of claudeFolders(folder)) mkdirSync(each, { recursive: true, mode: 0o700 });
+  const home = realpathSync.native(folder);
+  const door = new Door({ hosts: parameters.read(CLAUDE_SDK_HOSTS).split(" ") });
+  const child = launcher.launch({ program, args: ["auth", "login"], cwd: home, env: claudeInBox(home), home: "private", confines: { home, write: [], read: [program], refuse: [], keep: [], address: door.open } });
+  child.stdout.pipe(output, { end: false });
+  child.stderr?.pipe(output, { end: false });
+  input.pipe(child.stdin);
+  // Claude Code may end before the person has answered.
+  child.stdin.on("error", () => undefined);
+  try {
+    const code = await new Promise<number | null>((resolve, reject) => {
+      child.once("exit", resolve);
+      child.started.catch(reject);
+    });
+    await child.gone;
+    return code ?? 1;
+  } finally {
+    input.unpipe(child.stdin);
+    door.close();
+  }
 }

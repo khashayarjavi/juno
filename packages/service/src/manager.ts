@@ -23,7 +23,7 @@ import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
 import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
 import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
-import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
+import { isAbsolute, join as joinPath, relative as relativePath, sep } from "node:path";
 
 /**
  * The session manager (layer L6; Phase 1 Increment 1.2; D-516): JUNO's projects and its sessions on the registered
@@ -1230,7 +1230,7 @@ export class SessionManager {
   /** The kernel let the model open a file: when it is a document's, the whole of it is given once the turn ends. */
   #documentOpened(id: string, { hash, file }: { readonly hash: string; readonly file: string }): void {
     const view = this.#view(id);
-    const document = this.#documentsOf(view).find((loaded) => loaded.hash === hash && loaded.file.endsWith(`/${hash}/files/${file}`));
+    const document = this.#documentsOf(view).find((loaded) => loaded.hash === hash && loaded.file.endsWith(joinPath(sep, hash, "files", file)));
     if (document === undefined || documentsNow(this.#sessions.get(id) ?? []).some((note) => documentKey(note) === documentKey(document) && (note.outcome === "opened" || note.outcome === "given"))) return;
     this.#documentNote(view, document, "opened", this.#room(view, document.bytes));
   }

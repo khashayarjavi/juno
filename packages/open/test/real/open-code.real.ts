@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, hostEngine } from "../../src/index.js";
 import { ChatServer, type ChatTurn, chatText } from "./chat-server.js";
 
@@ -138,7 +138,11 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
 
   // proves P3A-R7 (D-699) and D-700 on the real program, with a public anchor repository that never answers and with one
   // that cannot be reached: no call is blocked, refused or misreported, and the model is told of a park as a park
-  it.each(["never answers", "unreachable"] as const)("works while the public anchor repository %s", (repository) => runAnchorAcceptance(open, repository, () => results().map(({ text }) => text)), GUARD);
+  it.each(REPOSITORIES)("works while the public anchor repository %s", (repository) => runAnchorAcceptance(open, repository, () => results().map(({ text }) => text)), GUARD);
+
+  // proves architecture §5.6 (3A.5) on the real program, where the system holds it: a program its allowed command starts
+  // gets at nothing outside the project, at no secret file, at git's settings, at no other program, port or host
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("holds what an allowed command starts", () => runAttackAcceptance(open), GUARD);
 
   // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(open), GUARD);

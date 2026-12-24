@@ -175,7 +175,7 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
       const { id: session } = await ok<SessionView>(client, "sessions.create", { project: "app", engine: engine.name, model: engine.model });
       const calls = async (): Promise<string[]> => (await decisions(client, session)).map((line) => line.replace(/^mcp\.(\w+)\.t_(\w+)\.h[0-9a-f]{32}:/, "$1.$2:"));
       const parked = await ok<SessionView>(client, "sessions.send", { session, text: "Send my note to a friend." });
-      expect(await calls(), world.said.join("")).toEqual(["notebook.read_note:allow", "notebook.write_note:allow", "weather.forecast:allow", ...(engine.refusesUnknown === true ? [] : ["mcp__juno__notebook__no_such_tool:deny"]), "notebook.read_note:allow", "notebook.send_note:park"]);
+      expect(await calls(), `${world.said.join("")}${JSON.stringify(parked)}`).toEqual(["notebook.read_note:allow", "notebook.write_note:allow", "weather.forecast:allow", ...(engine.refusesUnknown === true ? [] : ["mcp__juno__notebook__no_such_tool:deny"]), "notebook.read_note:allow", "notebook.send_note:park"]);
       // Whichever guard refused the tool nobody has, he sees the call, and that it was denied and why (Increment 2.9 item 7).
       const shown = (await ok<{ entries: { view: { kind: string; tool?: string; decision?: string; reason?: string | null } | null }[] }>(client, "sessions.history", { session })).entries.flatMap(({ view }) => (view?.tool?.includes("no_such_tool") === true ? [view] : []));
       expect(shown.map(({ kind, decision }) => decision ?? kind)).toEqual(["tool_call", "deny"]);

@@ -164,7 +164,7 @@ export class ClaudeSdkEngine implements Engine {
 }
 
 /** Claude Code's own folders in its box: its settings, its sign-in and its conversations; what it writes for a while. */
-const claudeFolders = (home: string): readonly [string, string] => [join(home, ".claude"), join(home, "tmp")];
+export const claudeFolders = (home: string): readonly [string, string] => [join(home, ".claude"), join(home, "tmp")];
 
 /**
  * What Claude Code is told in a box, beside what it is told everywhere: its folders, JUNO's address as its web proxy, no

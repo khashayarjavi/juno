@@ -17,7 +17,7 @@ export { INSTALL_PARAMETERS, INSTALL_SERVICE_START, type InstallIo, type Install
 export { DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, DOCTOR_TASK_SECONDS, type DoctorIo, type EngineTask, type Verdict, doctorChecks, runDoctor } from "./doctor.js";
 export { SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp, startingLine } from "./up.js";
 export { systemUpIo } from "./optional-commands.js";
-export { type ClaudeLoginPlan, claudeLoginPlan, runClaudeLoginCli } from "./claude-login.js";
+export { type ClaudeLoginPlan, type HeldLoginIo, claudeLoginPlan, runClaudeLoginCli, runHeldClaudeLoginCli } from "./claude-login.js";
 export { IMPORT_GIT_SECONDS, IMPORT_MAX_BYTES, IMPORT_PARAMETERS, type ImportIo, checkHistory, cleanOrigin, runProjectImport, scanFiles } from "./project-import.js";
 export { type AppHostIo, type AskWindows, runAppHost } from "./app-host.js";
 export { APP_LINK_PARAMETERS, APP_LINK_POLL_MS, APP_LINK_SECONDS, type WindowsAnswer, type WindowsNews, WindowsLink, nextNews } from "./windows-link.js";
