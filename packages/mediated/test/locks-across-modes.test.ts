@@ -1,4 +1,3 @@
-import { programAt } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -137,6 +136,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit"]));
     const sessions = new MediatedSessions({
+      commandShell: null,
       layer,
       grants,
       paths: new PathMap([work]),
@@ -195,6 +195,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     };
     const service = (layer: SessionLayer): MediatedSessions =>
       new MediatedSessions({
+        commandShell: null,
         layer,
         grants: freshGrants(),
         paths: new PathMap([work]),
@@ -207,7 +208,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
       });
     let layer = await hookLayer("hook-journal-2");
     let sessions = service(layer);
-    const admitted = await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: programAt("rm"), side_effect: "write" }], reversible_workspaces: ["/work/project"] });
+    const admitted = await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] });
     expect(admitted).toMatchObject({ admitted: true });
     let uses = 0;
     const pre = (tool: string, input: Record<string, unknown>): Record<string, unknown> => ({ session_id: SESSION, hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: `toolu_${String((uses += 1))}`, cwd: join(work, "project") });
@@ -258,6 +259,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
     const sessions = new MediatedSessions({
+      commandShell: null,
       layer,
       grants,
       paths: new PathMap([work]),
@@ -268,7 +270,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
       checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-5")) },
       locks: new LockStore(lockDir, "hook"),
     });
-    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: programAt("rm"), side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
+    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
     let uses = 0;
     const ask = async (tool: string, input: Record<string, unknown>, over: Record<string, unknown> = {}, guest: number | null = 4100): Promise<string> => {
       const asked = { session_id: SESSION, hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: `toolu_${String((uses += 1))}`, cwd: join(work, "project"), ...over };
@@ -442,8 +444,8 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
     const watch = new JournalWatch(layer);
-    const sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-4")) }, locks: new LockStore(lockDir, "hook"), lockSweepMs: 5 });
-    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: programAt("rm"), side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
+    const sessions = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-4")) }, locks: new LockStore(lockDir, "hook"), lockSweepMs: 5 });
+    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
     const asked = { session_id: SESSION, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm other.txt" }, tool_use_id: "toolu_bg", cwd: join(work, "project") };
     expect(await sessions.preToolUse(asked)).toMatchObject({ decision: "allow" });
     expect(await sessions.postToolUse({ ...asked, hook_event_name: "PostToolUse", tool_response: { stdout: "", backgroundTaskId: "bash_1" } })).toEqual({ recorded: true });
@@ -467,8 +469,8 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "hook-journal-stopped"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "hook-checkpoints-stopped"), kind: "dir" }, lockState()], clock: () => h.now.value });
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
-    const sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-stopped")) }, locks: new LockStore(lockDir, "hook") });
-    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: programAt("rm"), side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
+    const sessions = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-stopped")) }, locks: new LockStore(lockDir, "hook") });
+    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
     const asked = { session_id: SESSION, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm other.txt" }, tool_use_id: "toolu_stopped", cwd: join(work, "project") };
     expect(await sessions.preToolUse(asked)).toMatchObject({ decision: "allow" });
     sessions.stopping(SESSION);
@@ -527,10 +529,10 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     const service = (layer: SessionLayer): MediatedSessions => {
       const grants = new GrantStore(TEST_ANCHOR);
       grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
-      return new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-6")) }, locks: new LockStore(lockDir, "hook") });
+      return new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-6")) }, locks: new LockStore(lockDir, "hook") });
     };
     let sessions = service(await hookLayer());
-    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: programAt("rm"), side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
+    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
     const ask = (tool: string, input: Record<string, unknown>, id: string): Record<string, unknown> => ({ session_id: SESSION, hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: id, cwd: join(work, "project") });
     const bash = ask("Bash", { command: "rm other.txt" }, "toolu_late");
     expect(await sessions.preToolUse(bash)).toMatchObject({ decision: "allow" });

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { type IncomingMessage, createServer } from "node:http";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_OPERATOR_KEY } from "../../enforcement/test/index.js";
@@ -54,7 +54,7 @@ const groq: ReachFetch = (url, headers) => {
 /** The service, until `drive` ends. */
 async function serving(drive: (client: ServiceClient) => Promise<void>): Promise<void> {
   const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, groq, fake) };
-  const file = world.enginesFile({ open: { program: "/opt/opencode/bin/opencode", providers: join(world.dir, "state", "providers", "providers.jsonc") } });
+  const file = world.enginesFile({ open: { program: resolve("/opt/opencode/bin/opencode"), providers: join(world.dir, "state", "providers", "providers.jsonc") } });
   expect(await world.serving(file, drive, () => Promise.resolve(module), ["--models", join(world.dir, "state", "models.jsonc")]), world.said.join("")).toBe(0);
 }
 

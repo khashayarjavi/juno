@@ -1,4 +1,3 @@
-import { programAt } from "../../../test/support/programs.js";
 import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,8 +24,8 @@ const PRINCIPAL = "alireza";
 const T0 = new Date("2026-11-07T12:00:00.000Z");
 const HIGHEST = "secret";
 const NAME_MAP = [
-  { name: "cat", program: programAt("cat"), side_effect: "read" as const },
-  { name: "ls", program: programAt("ls"), side_effect: "read" as const },
+  { name: "cat", program: "/usr/bin/cat", side_effect: "read" as const },
+  { name: "ls", program: "/usr/bin/ls", side_effect: "read" as const },
 ];
 const ALL_CC = ["cc.read", "cc.glob", "cc.grep", "cc.write", "cc.edit", "cc.patch", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"];
 
@@ -102,6 +101,7 @@ beforeAll(async () => {
   grants = new GrantStore(TEST_ANCHOR);
   grants.add(grant("grant-all", ALL_CC));
   sessions = new MediatedSessions({
+    commandShell: null,
     layer,
     grants,
     paths: new PathMap([work]),
@@ -322,6 +322,7 @@ describe("D-162 positive controls: a read a declared source matches keeps its cl
     const ids = await pair(() => ({ reversible_workspaces: [] }));
     const id = `rw-${String(runs)}`;
     const checkpointed = new MediatedSessions({
+      commandShell: null,
       layer,
       grants,
       paths: new PathMap([work]),

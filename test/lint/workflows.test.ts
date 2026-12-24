@@ -83,7 +83,7 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   // checks at the end that the limit held; verify-removal (R1, D-509) runs the core with each optional engine removed
   it("keeps the verify jobs and the commands the merge gate reads", () => {
     const text = readFileSync(join(DIR, "verify.yml"), "utf8");
-    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a]\n  push:\n    branches: [main, phase-3a]\n");
+    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a]\n    types: [opened, reopened, synchronize, ready_for_review]\n  push:\n    branches: [main, phase-3a]\n");
     for (const [job, command] of [
       ["verify", "run: make verify"],
       ["verify-rootless", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
@@ -124,7 +124,9 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-engines-native", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose\n"],
       ["verify-engines-native", 'run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.engine }} --reporter=verbose\n'],
       // D-682, D-686: the core's suites on a real Windows 11 and a real macOS.
-      ["verify-native", "          - { os: windows-11-arm, part: 1/5 }\n          - { os: windows-11-arm, part: 2/5 }\n          - { os: windows-11-arm, part: 3/5 }\n          - { os: windows-11-arm, part: 4/5 }\n          - { os: windows-11-arm, part: 5/5 }\n          - { os: macos-latest, part: 1/1 }\n"],
+      ["verify-native", "        include: ${{ fromJSON(format('[{0}{1}]', '{\"os\":\"windows-11-arm\",\"part\":\"1/5\"},{\"os\":\"windows-11-arm\",\"part\":\"2/5\"},{\"os\":\"windows-11-arm\",\"part\":\"3/5\"},{\"os\":\"windows-11-arm\",\"part\":\"4/5\"},{\"os\":\"windows-11-arm\",\"part\":\"5/5\"}', !github.event.pull_request.draft && ',{\"os\":\"macos-latest\",\"part\":\"1/1\"}' || '')) }}\n"],
+      // D-726: a draft runs no macOS and no proof job; every job runs once the pull request is ready, on the head that is merged.
+      ["verify-confinement", "        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{\"os\":\"macos-latest\"}]' || '[]') }}\n"],
       ["verify-native", 'run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose\n'],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);

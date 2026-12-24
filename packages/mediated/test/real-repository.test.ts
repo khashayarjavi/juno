@@ -1,4 +1,3 @@
-import { programAt, written } from "../../../test/support/programs.js";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -127,7 +126,7 @@ function request(session: string, checkpoint: "files" | "folder"): SessionReques
     provider_clearance: "internal",
     sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }],
     name_map: [],
-    fixed_programs: [{ name: "npm", program: programAt("npm") }],
+    fixed_programs: [{ name: "npm", program: "/usr/bin/npm" }],
     reversible_workspaces: ["/work/project"],
     checkpoint,
   };
@@ -137,7 +136,7 @@ function open(): MediatedSessions {
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(grant("grant-build", ["cc.read", "cc.write", "cc.edit", "cc.patch"]));
   grants.add(grant("grant-npm", ["cc.bash.fixed"], { enumerated_targets: [{ field: "command", value: "npm run build" }, { field: "cwd", value: "/work/project" }] }));
-  return new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store } });
+  return new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store } });
 }
 
 /** Asks; when JUNO did not deny, does what the harness would (`effect`), then reports the result. */
@@ -237,7 +236,7 @@ describe("Increment 1.10 item 1: a real repository in a build project (D-558, D-
       mkdirSync(at(".next", "server"), { recursive: true });
       writeFileSync(at(".next", "server", "page.js"), "built\n");
     });
-    expect(build).toEqual({ decision: "allow", updatedInput: { command: written("npm", "run", "build") } });
+    expect(build).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/npm 'run' 'build'" } });
     // The first capture kept every file the checkpoint covers (the source and public files, and the one the write made),
     // each content once; no byte of node_modules, .git or .next.
     expect(readdirSync(join(dir, "checkpoints")).length - keptBefore).toBeLessThanOrEqual(fixture.keptFiles + 1);

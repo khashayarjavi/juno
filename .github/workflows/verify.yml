@@ -6,6 +6,7 @@ name: verify
 on:
   pull_request:
     branches: [main, phase-3a]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [main, phase-3a]
   workflow_dispatch:
@@ -357,6 +358,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-11-arm, macos-latest]
+        # Not on a draft (D-726): GitHub has few Macs. Marking the pull request ready runs every job on its head.
+        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{"os":"macos-latest"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -399,6 +402,8 @@ jobs:
       matrix:
         os: [windows-11-arm, macos-latest]
         engine: [claude-sdk, open]
+        # Not on a draft (D-726): GitHub has few Macs. Marking the pull request ready runs every job on its head.
+        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{"os":"macos-latest"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -447,13 +452,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-11-arm, part: 1/5 }
-          - { os: windows-11-arm, part: 2/5 }
-          - { os: windows-11-arm, part: 3/5 }
-          - { os: windows-11-arm, part: 4/5 }
-          - { os: windows-11-arm, part: 5/5 }
-          - { os: macos-latest, part: 1/1 }
+        # Not on a draft (D-726), as above.
+        include: ${{ fromJSON(format('[{0}{1}]', '{"os":"windows-11-arm","part":"1/5"},{"os":"windows-11-arm","part":"2/5"},{"os":"windows-11-arm","part":"3/5"},{"os":"windows-11-arm","part":"4/5"},{"os":"windows-11-arm","part":"5/5"}', !github.event.pull_request.draft && ',{"os":"macos-latest","part":"1/1"}' || '')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:

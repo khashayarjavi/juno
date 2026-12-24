@@ -3,14 +3,15 @@
 **Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Main** took the director's Part 1 (PR #147, D-698 to D-703, merge commit 40bc5f6) and is frozen again (D-671).
-**Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a` (merged, #148); the rulings on #139 (merged), #140 (merged) and #141; then 3A.5 and 3A.6. **STOP before 3A.7**, with the report for the director.
+**Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a` (merged, #148); the rulings on #139 (merged), #140 (merged) and #141; (merged); then 3A.5 to 3A.8, one after the other, without a stop (D-725). **The STOP is the merge of `phase-3a` into `main`**, never without the director's word. At the end of 3A.8: the report for the director.
+**While all of 3A waits** on CI or a review: level Medium on Windows (parked until the director's message about it arrives; its merge waits for his reading), then 3A.8's clean-machine tests ahead of time. Phase 3B is another thread's, on `phase-3b`.
 
 ## For the director (Phase 3A)
 
 The eight points before were answered on 2026-12-23 (D-698).
 
-1. **Kernel spec §3.4.1 needs your patch** after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
-2. **D-705: our own build of MXC.** Smart App Control would block it where Microsoft's signed one runs. JUNO keeps Microsoft's until you choose.
+1. **Kernel spec §3.4.1 needs your patch** (you send it, D-725; it holds up nothing) after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
+2. **Level Medium on Windows:** the message D-725's item 5a names has not reached this thread.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -44,7 +45,7 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** what a program leaves running in the macOS sandbox is now ended, and JUNO is told once none is left (D-704, B-567). Two reviews found four things open to a held program on macOS: the person's Terminal windows, Homebrew's data, the words and environment other programs were started with, and the disk by its other name. All are closed, each with an attack on a real Mac (D-710, D-711). JUNO finds at every start how strongly it can hold an AI's program, by trying: it starts a small program of its own in the system's sandbox and lets it attack decoys. Windows and macOS give Strong; a machine whose sandbox does not hold gives Basic, with the reason. The level is shown in the app, when a project is added and in what the operator approves; an approval given at one level does not cover a lower one. At Basic only commands approved word for word run by themselves. 3A.0's attacks are permanent tests (`verify-confinement`), red below Strong.
 
-## Phase 3A, Increment 3A.5: the engines (D-706 to D-709, D-712 to D-716, D-720 to D-724)
+## Phase 3A, Increment 3A.5: the engines (D-706 to D-709, D-712 to D-716, D-720 to D-727)
 
 **NOT PROVEN:** Windows 11 on x64. A real sign-in of Claude in the box, and a real model: in CI the model is scripted. The public anchor repository over SSH from Windows (B-525). At level Basic no engine starts until 3A.7 can ask an administrator (D-682). Linux without JUNO's own account has no sandbox yet.
 
