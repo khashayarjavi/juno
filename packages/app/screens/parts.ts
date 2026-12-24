@@ -8,8 +8,8 @@ import type { Words } from "./words.js";
 export type ButtonLook = "main" | "plain" | "quiet" | "danger";
 
 /** A button with words. A screen has at most one `main`: the one clear thing to do. */
-export function button(look: ButtonLook, words: Child, press: () => void, more: { readonly icon?: Icon; readonly disabled?: boolean; readonly keys?: string; readonly id?: string } = {}): HTMLButtonElement {
-  return h("button", { type: "button", class: `button ${look}`, ...(more.id === undefined ? {} : { id: more.id }), disabled: more.disabled ?? false, aria: { keyshortcuts: more.keys }, on: { click: press } }, more.icon !== undefined && icon(more.icon), h("span", {}, words));
+export function button(look: ButtonLook, words: Child, press: () => void, more: { readonly icon?: Icon; readonly disabled?: boolean; readonly keys?: string; readonly id?: string; readonly current?: boolean; /** Its name to a screen reader, where several buttons say the same. */ readonly label?: string } = {}): HTMLButtonElement {
+  return h("button", { type: "button", class: `button ${look}`, ...(more.id === undefined ? {} : { id: more.id }), disabled: more.disabled ?? false, aria: { label: more.label, keyshortcuts: more.keys, current: more.current === true ? "page" : undefined }, on: { click: press } }, more.icon !== undefined && icon(more.icon), h("span", {}, words));
 }
 
 /** A button that is only an icon: its name is said to a screen reader and shown on hover. */

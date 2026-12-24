@@ -12,6 +12,8 @@ const ICONS = {
   link: "M8 12l4-4M9 6l1.5-1.5a3.2 3.2 0 0 1 4.5 4.5L13.5 10.5M11 14l-1.5 1.5A3.2 3.2 0 0 1 5 11l1.5-1.5",
   key: "M16.5 7a3.5 3.5 0 1 1-7 0a3.5 3.5 0 0 1 7 0zM10.5 9.5L4 16M5.5 14.5l2 2M8 12l2 2",
   chevron: "M6 8l4 4 4-4",
+  library: "M4 4h3v12H4zM8.5 4h3v12h-3zM13 4.6l2.9-.6 2 11.4-2.9.6z",
+  back: "M12.5 4.5L7 10l5.5 5.5",
   forward: "M7.5 4.5L13 10l-5.5 5.5",
   undo: "M4 8h8a4.5 4.5 0 0 1 0 9H8M4 8l3.5-3.5M4 8l3.5 3.5",
   stop: "M6 6h8v8H6z",
@@ -19,7 +21,7 @@ const ICONS = {
   send: "M3.5 10h12M10.5 5l5 5-5 5",
 } as const satisfies Readonly<Record<string, string>>;
 export type Icon = keyof typeof ICONS;
-const POINTING: readonly Icon[] = ["forward", "send", "menu", "undo"];
+const POINTING: readonly Icon[] = ["forward", "back", "send", "menu", "undo"];
 
 export const icon = (name: Icon): SVGSVGElement => drawing(20, [["path", { d: ICONS[name] }]], POINTING.includes(name) ? "icon pointing" : "icon");
 

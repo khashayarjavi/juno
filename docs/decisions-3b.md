@@ -68,3 +68,14 @@ A key goes one way: from a hidden field, emptied as it is sent, to the service. 
 From #153's own review: a text is read once whatever it holds (a run of vowel marks a model writes, or of blanks he pastes, would have held the service for minutes), and a pick he names is kept in the session that goes on, also when it equals the one the earlier run had and the project's has changed since.
 
 From #154's review: an answer about a call is put on a call only when it can be that call's, a refused call never looks done, and an answer that fits none is said on its own (B-1013); what JUNO could not keep of a command's changes stands under the command; a message that was not taken comes back to where he writes, with why, unless it already stands in the conversation; what he began to write belongs to its project; and "since" says that a file changed, never that he changed it.
+## D-1012: the library, as the app shows it (2026-12-24, autopilot ruling)
+
+The library is a screen of its own beside his conversations, not a setting: first what needs a look (a version that asks for more, a damaged package), then what he added, then the skills his projects' folders hold. An empty one offers one thing to do.
+
+A package's page is short (B-572): what it is, what it asks for (its furthest-reaching asks first, as the service orders them), and where it is on. The rest, with going back and removing, comes on request. Adding runs nothing and turns nothing on, and the page says so. That asking gives a package nothing stands beside its asks (P2-R2).
+
+A server's tools are chosen for one project at a time: what the server is and the keys it wants are shown before anything of it starts, then each tool with what he lets it do in the app's own words, then the platform's approval (R4).
+
+From #156's review: what he set for a tool stands when the approval is declined; the app approves nothing of a server with a tool named `__proto__`, whose class a request would lose; closing the tools window stops an approval on its way; an answer that comes after he went elsewhere changes nothing on the page; a version that only differs inside is not said to ask for more.
+
+From #155's review: a first message goes once, however long the engine takes to start, and what he writes meanwhile stays; a change of model never says that he stopped something, and names the model as the picker does; the picker warns when a held call would be dropped.

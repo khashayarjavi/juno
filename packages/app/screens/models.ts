@@ -1,6 +1,6 @@
 import type { ProviderView, SessionView } from "../../service/src/index.js";
 import { type Opened, dialog } from "./dialog.js";
-import { fill, h } from "./dom.js";
+import { type Child, fill, h } from "./dom.js";
 import { icon } from "./icons.js";
 import { openKeys } from "./keys.js";
 import { type Link, Refused } from "./link.js";
@@ -72,11 +72,13 @@ export function search(label: string, list: () => Iterable<HTMLElement>): HTMLEl
 }
 
 /** The window to choose a model in (B-574). `take` does what the choice is for; the window closes once it is done, and stays with the reason when it is refused. */
-export function openModels(state: State, project: string, now: (choices: readonly Choice[]) => Choice | null, take: (choice: Choice) => Promise<void>): Opened {
+export function openModels(state: State, project: string, now: (choices: readonly Choice[]) => Choice | null, take: (choice: Choice) => Promise<void>, warning: Child = null): Opened {
   const { words, link } = state;
   const said = h("div", { aria: { live: "polite" } });
   const holder = h("div", { class: "models" });
-  const opened = dialog(words, words.text("models"), [said, holder], { class: "tall" });
+  /** He chose one: he goes on writing where he was. */
+  let chosen = false;
+  const opened = dialog(words, words.text("models"), [warning !== null && h("p", { class: "soft" }, warning), said, holder], { class: "tall", closed: () => void (chosen && document.querySelector<HTMLElement>("main textarea")?.focus()) });
   const keys = (): void => {
     opened.close();
     openKeys(state);
@@ -92,6 +94,7 @@ export function openModels(state: State, project: string, now: (choices: readonl
       fill(said);
       try {
         await take(choice);
+        chosen = true;
         opened.close();
       } catch (error) {
         if (!(error instanceof Refused)) throw error;

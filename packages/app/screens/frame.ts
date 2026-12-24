@@ -75,7 +75,7 @@ export class Frame {
       h("header", { class: "brand" }, orbit(running), h("span", { class: "name" }, "JUNO"), h("span", { class: "caption", role: "status" }, running > 0 && words.count("at_work", running)), iconButton("close", words.text("side.close"), () => this.showSide(false), { class: "narrow-only" })),
       h("div", { class: "list" }, this.#list(projects, conversations)),
       projects.is === "here" && projects.value.length > 0 && h("div", { class: "add" }, button("quiet", words.text("project.new"), () => void this.addProject(), { icon: "plus" })),
-      h("footer", {}, button("quiet", words.text("settings"), () => openSettings(this.#state), { icon: "settings", keys: "Control+Comma", id: "open-settings" })),
+      h("footer", {}, projects.is === "here" && button("quiet", words.text("library"), () => this.#state.openLibrary(), { icon: "library", id: "open-library", current: this.#state.library !== null }), button("quiet", words.text("settings"), () => openSettings(this.#state), { icon: "settings", keys: "Control+Comma", id: "open-settings" })),
     );
     if (held !== "") this.#rail.querySelector<HTMLElement>(`[data-key="${CSS.escape(held)}"], #${CSS.escape(held)}`)?.focus();
   }
@@ -87,7 +87,7 @@ export class Frame {
     if (projects.is === "lost") return problem(words, projects.error);
     if (conversations.is === "lost") return problem(words, conversations.error);
     if (projects.value.length === 0) return h("p", { class: "soft empty" }, words.say("side.none"));
-    const placed = conversations.value.find(({ id }) => id === place.session);
+    const placed = this.#state.library !== null ? undefined : conversations.value.find(({ id }) => id === place.session);
     const here = placed === undefined ? null : lastOf(conversations.value, placed).id;
     // The newest first; one that went on in another is that other.
     const newest = [...conversations.value].sort((one, other) => other.place - one.place);

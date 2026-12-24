@@ -21,7 +21,7 @@ export type Props = {
   readonly start?: number;
   readonly tabindex?: number;
   readonly scope?: "col";
-  readonly autocomplete?: "off";
+  readonly autocomplete?: "off" | "new-password";
   readonly spellcheck?: "false";
   readonly hidden?: boolean;
   readonly disabled?: boolean;

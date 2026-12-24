@@ -6,7 +6,7 @@ import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } fro
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import type { EngineDescription, EngineEvent, EngineOutcome, EngineSession, EngineSessionSpec } from "../../engine/src/index.js";
 import { ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ManagerOptions, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedServer, type PackageView, type ServerTool, type ManagerOptions, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptRegistry } from "../../service/test/index.js";
 
 /**
@@ -172,6 +172,120 @@ export class ScriptedProviders implements ProviderControl {
   }
 }
 
+const HASH = (digit: string): string => digit.repeat(64);
+export const packageView = (over: Partial<PackageView> = {}): PackageView => ({ name: "tidy-notes", title: "Tidy notes", description: "Keeps notes in order.", kind: "skill", version: "1.0.0", hash: HASH("a"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, asks: [], asks_grouped: over.asks ?? [], on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] }, damaged: null, not_yet: null, order: null, parts: [], documents: [], later: [], waiting: null, before: null, before_was_on: null, files: ["SKILL.md"], ...over });
+
+/** The packages part, scripted (the real one is proven in packages/extensions): what is installed, what an install comes to, and all that was asked. */
+export class ScriptedExtensions implements ExtensionControl {
+  readonly asked: unknown[] = [];
+  readonly packages = new Map<string, PackageView>();
+  /** What each address, or a choice's path, comes to; nothing scripted is a refusal. */
+  readonly comes = new Map<string, InstallResult>();
+  readonly skills = new Map<string, Found>();
+  /** The servers of the packages, by package, and what each lists. */
+  readonly programs = new Map<string, { readonly server: LoadedServer; readonly tools: readonly ServerTool[] }>();
+  readonly given = new Map<string, string>();
+
+  put(...views: readonly PackageView[]): void {
+    for (const view of views) this.packages.set(view.name, view);
+  }
+
+  #isOn({ on }: PackageView, project: string): boolean {
+    return on.everywhere ? !on.except.includes(project) : on.projects.includes(project);
+  }
+
+  list(project: string | null): readonly PackageView[] {
+    return [...this.packages.values()].map((view) => ({ ...view, on: { ...view.on, here: project === null ? null : this.#isOn(view, project) } }));
+  }
+
+  show(name: string, project: string | null): PackageView {
+    const view = this.list(project).find((each) => each.name === name);
+    if (view === undefined) throw new Error(`no package named ${name} is installed`);
+    return view;
+  }
+
+  #change(name: string, over: Partial<PackageView>): Promise<PackageView> {
+    this.put({ ...this.show(name, null), ...over });
+    return Promise.resolve(this.show(name, null));
+  }
+
+  install(from: InstallFrom): Promise<InstallResult> {
+    this.asked.push("project" in from ? { project: from.project.id, path: from.path, hash: from.hash } : from);
+    const result = this.comes.get("address" in from ? from.address : "path" in from ? from.path : "");
+    if (result === undefined) return Promise.reject(new Error("nothing was installed: there is no package at that address"));
+    if (result.outcome !== "choose") this.put(result.package);
+    return Promise.resolve(result);
+  }
+
+  enable(name: string, hash: string, project: string | null): Promise<PackageView> {
+    this.asked.push({ enable: name, hash, project });
+    const { on } = this.show(name, null);
+    return this.#change(name, { on: project === null ? { here: null, anywhere: true, everywhere: true, projects: [], except: [] } : { ...on, anywhere: true, projects: on.everywhere ? [] : [...on.projects, project], except: on.except.filter((each) => each !== project) } });
+  }
+
+  disable(name: string, project: string | null): Promise<PackageView> {
+    this.asked.push({ disable: name, project });
+    const { on } = this.show(name, null);
+    const projects = on.projects.filter((each) => each !== project);
+    return this.#change(name, { on: project === null ? { here: null, anywhere: false, everywhere: false, projects: [], except: [] } : on.everywhere ? { ...on, except: [...on.except, project] } : { ...on, projects, anywhere: projects.length > 0 } });
+  }
+
+  disableFailing(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  decide(name: string, hash: string, accept: boolean): Promise<PackageView> {
+    this.asked.push({ decide: name, hash, accept });
+    const { waiting, version } = this.show(name, null);
+    return this.#change(name, { waiting: null, ...(accept && waiting !== null ? { version: waiting.version, hash, before: version, before_was_on: true } : {}) });
+  }
+
+  back(name: string): Promise<PackageView> {
+    this.asked.push({ back: name });
+    return this.#change(name, { version: this.show(name, null).before ?? "", before: null, before_was_on: null });
+  }
+
+  remove(name: string): Promise<void> {
+    this.asked.push({ remove: name });
+    this.packages.delete(name);
+    return Promise.resolve();
+  }
+
+  found(project: { readonly id: string }): Promise<Found> {
+    return Promise.resolve(this.skills.get(project.id) ?? { skills: [], refused: [] });
+  }
+
+  servers(project: string): readonly LoadedServer[] {
+    return [...this.programs.values()].map(({ server }) => server).filter(({ name }) => this.list(project).some((view) => (view.name === name || view.parts.some((part) => part.name === name)) && view.on.here === true));
+  }
+
+  connect({ name }: LoadedServer): ReturnType<ExtensionControl["connect"]> {
+    return { tools: () => Promise.resolve({ tools: this.programs.get(name)?.tools ?? [], refused: [] }), call: () => Promise.reject(new Error("no call is scripted")), close: () => undefined };
+  }
+
+  keys(name: string): ReturnType<ExtensionControl["keys"]> {
+    return (this.programs.get(name)?.server.server.keys ?? []).map((key) => ({ name: key.name, says: key.says ?? "", set: this.given.has(key.name) }));
+  }
+
+  setKey(_name: string, key: string, value: string | null): void {
+    if (value === null) this.given.delete(key);
+    else this.given.set(key, value);
+  }
+
+  readonly names = (name: string): readonly string[] => [name];
+  readonly documents = (): readonly [] => [];
+  readonly documentText = (): null => null;
+  readonly loaded = (): readonly [] => [];
+  readonly agents = (): readonly [] => [];
+  readonly profiles = (): readonly [] => [];
+  readonly plugins = (): readonly [] => [];
+  readonly skillAt = (): null => null;
+  readonly connectPlugin = (): never => {
+    throw new Error("no plugin is scripted");
+  };
+  readonly close = (): Promise<void> => Promise.resolve();
+}
+
 /** The kernel's record of changes, scripted: each undo marks the newest not undone (the kernel's own is proven in packages/mediated). */
 export class ScriptedChanges implements ChangeKeeper {
   /** What somebody changed since; his `anyway` passes it. */
@@ -201,6 +315,7 @@ export class Stage {
   readonly engine: StageEngine;
   readonly keeper = new ScriptedChanges();
   readonly providers = new ScriptedProviders();
+  readonly extensions = new ScriptedExtensions();
   readonly #usual: { readonly engine: string; readonly model: string };
   readonly #options: StageOptions;
   readonly #socket = join(this.dir, "sock", "api.sock");
@@ -240,10 +355,13 @@ export class Stage {
       trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: this.work, checkCommand: () => null },
       models: () => readModelCatalogue([{ source: "the stage's models", text: JSON.stringify({ schema: 1, models: Object.fromEntries(listed().map((key) => [key, { says: "Scripted.", ceiling: "confidential" }])) }) }]),
       changes: this.keeper,
+      // No run here is offered a tool; what he approved is judged all the same.
+      doors: { open: () => Promise.reject(new Error("no door is scripted")) },
+      extensions: this.extensions,
       ...this.#options.manager,
     });
     registered = true;
-    this.#server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers: this.providers });
+    this.#server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers: this.providers, extensions: this.extensions });
     await this.#server.listen(this.#socket);
   }
 

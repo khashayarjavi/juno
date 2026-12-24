@@ -1,5 +1,5 @@
 import type { BrowserContextOptions } from "playwright-core";
-import type { ScriptedChanges, Say, Stage, StageOptions } from "../test/stage.js";
+import { type ScriptedChanges, type Say, type Stage, type StageOptions, packageView } from "../test/stage.js";
 import type { Running } from "./app.js";
 
 /** What a screen is pictured with. The content is invented, in the language of the picture. */
@@ -276,6 +276,42 @@ export const SCENES: Readonly<Record<string, Scene>> = {
       await app.page.locator(".note.good").waitFor();
     },
   },
+  "20-library-empty": {
+    set: async (stage, language) => {
+      await stage.up();
+      await twoProjects(stage, language, false);
+    },
+    show: library,
+  },
+  "21-library": { set: shelf, show: library },
+  "22-a-package": { set: shelf, show: (app) => packaged(app, "invoice-writer") },
+  "23-more-about-it": {
+    texts: ["en.md", "fa.md"],
+    set: shelf,
+    show: async (app) => {
+      await packaged(app, "invoice-writer");
+      await app.page.locator(".rest summary").click();
+      await app.page.locator(".rest").evaluate((rest) => rest.scrollIntoView());
+    },
+  },
+  "24-a-new-version": { set: shelf, show: (app) => packaged(app, "photo-tidy") },
+  "25-add-something": {
+    set: shelf,
+    show: async (app) => {
+      await library(app);
+      await app.page.locator(".lead .button").click();
+      await app.page.locator("#address").fill("https://github.com/example/flower-tools");
+    },
+  },
+  "26-its-tools": {
+    set: shelf,
+    show: async (app) => {
+      await packaged(app, "weather");
+      await app.page.locator(".library .files button").click();
+      await app.page.locator(".keys .button.main").click();
+      await app.page.locator(".tools select").nth(1).waitFor();
+    },
+  },
 };
 
 /** To his keys, by the settings. */
@@ -283,4 +319,55 @@ async function keys({ page }: Running): Promise<void> {
   await page.locator("#open-settings").click();
   await page.locator("#open-keys").click();
   await page.locator(".keys li").first().waitFor();
+}
+
+/** To the library. */
+async function library({ page }: Running): Promise<void> {
+  await page.locator("#open-library").click();
+  await page.locator(".library .button.main").waitFor();
+}
+
+async function packaged(app: Running, name: string): Promise<void> {
+  await library(app);
+  await app.page.locator(`.package[data-key="${name}"]`).click();
+  await app.page.locator(".big").waitFor();
+}
+
+const SHELF = {
+  en: {
+    invoice: ["Invoice writer", "Writes your invoices the way the shop does, in English or Persian.", "Read the files of the project", "Make a file of its own for each invoice"],
+    photo: ["Photo tidy", "Gives the shop's pictures names that say what is on them.", "Read the files of the project", "Use the network"],
+    weather: ["Weather", "Tells JUNO the weather, for the delivery days."],
+    style: ["House style", "How this shop writes to its customers."],
+    tools: ["The weather today, for a town.", "Forgets the towns you asked about."],
+  },
+  fa: {
+    invoice: ["فاکتورنویس", "فاکتورها را به شیوهٔ همین فروشگاه می" + J + "نویسد، فارسی یا انگلیسی.", "خواندن فایل" + J + "های پروژه", "ساختن یک فایل برای هر فاکتور"],
+    photo: ["مرتب" + J + "کنندهٔ عکس", "برای عکس" + J + "های فروشگاه نام" + J + "هایی گویا می" + J + "گذارد.", "خواندن فایل" + J + "های پروژه", "استفاده از شبکه"],
+    weather: ["آب" + J + "وهوا", "آب" + J + "وهوای روزهای تحویل را به جونو می" + J + "گوید."],
+    style: ["لحن فروشگاه", "شیوهٔ نوشتن این فروشگاه برای مشتری" + J + "ها."],
+    tools: ["آب" + J + "وهوای امروز یک شهر.", "شهرهایی را که پرسیده" + J + "اید فراموش می" + J + "کند."],
+  },
+} as const;
+
+/** The invented shelf: a skill that is on, one with a new version, a tool server, and a skill in a project's own folder. */
+async function shelf(stage: Stage, language: Tongue): Promise<void> {
+  await stage.up();
+  await twoProjects(stage, language, false);
+  const projects = await stage.as((ask) => ask<readonly { readonly id: string; readonly name: string }[]>("projects.list"));
+  const shop = projects.find(({ name }) => name === "flower-shop")?.id ?? "";
+  const { invoice, photo, weather, style, tools } = SHELF[language];
+  const git = (name: string) => ({ kind: "git" as const, place: `https://github.com/example/${name}`, commit: null });
+  const on = (...ids: readonly string[]) => ({ here: null, anywhere: ids.length > 0, everywhere: false, projects: ids, except: [] });
+  const digit = (each: string): string => each.repeat(64);
+  stage.extensions.put(
+    packageView({ name: "invoice-writer", title: invoice[0], description: invoice[1], version: "1.4.0", asks: [invoice[2], invoice[3]], source: git("invoice-writer"), on: { here: null, anywhere: true, everywhere: true, projects: [], except: [] }, before: "1.3.2", before_was_on: true, files: ["SKILL.md", "templates/invoice-en.md", "templates/invoice-fa.md"] }),
+    packageView({ name: "photo-tidy", title: photo[0], description: photo[1], version: "0.9.0", asks: [photo[2]], source: git("photo-tidy"), on: on(shop), waiting: { version: "1.0.0", hash: digit("b"), source: git("photo-tidy"), changes: { from: "0.9.0", to: "1.0.0", added: [], removed: [], changed: ["SKILL.md"], asks_more: [photo[3]], asks_less: [], parts: [], moved_from: null } } }),
+    packageView({ name: "weather", title: weather[0], description: weather[1], kind: "mcp-server", asks: [photo[3]], source: git("weather"), on: on(shop) }),
+  );
+  stage.extensions.programs.set("weather", {
+    server: { name: "weather", title: weather[0], description: weather[1], kind: "mcp-server", version: "1.0.0", hash: digit("a"), folder: "/x", source: { kind: "git", place: "https://github.com/example/weather" }, server: { url: "https://weather.example/mcp", keys: [] } },
+    tools: [{ name: "today", description: tools[0], input_schema: { type: "object" }, proposed: "reads" }, { name: "forget", description: tools[1], input_schema: { type: "object" }, proposed: "final" }],
+  });
+  stage.extensions.skills.set(shop, { skills: [{ package: "house-style", title: style[0], description: style[1], path: ".claude/skills/house-style", hash: digit("c"), changed: false }], refused: [] });
 }

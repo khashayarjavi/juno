@@ -163,6 +163,30 @@ describe("a conversation", () => {
     expect(await page.locator(".composer textarea").inputValue()).toBe("");
   });
 
+  // proves 3B.2: a first message goes once, however long the engine takes to start and wherever he looks meanwhile, and what he writes meanwhile is kept
+  it("begins a conversation once while the engine takes its time", async () => {
+    await stage.project("recipes");
+    await stage.project("shop");
+    await open();
+    const start = stage.engine.start.bind(stage.engine);
+    let ready: () => void = () => undefined;
+    const waits = new Promise<void>((resolve) => void (ready = resolve));
+    stage.engine.start = async (spec) => (await waits, start(spec));
+    await write("pay the bill");
+    await page.locator(".his", { hasText: "pay the bill" }).waitFor();
+    await page.locator(".composer textarea").fill("but only half");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "New conversation in recipes" }).click();
+    await page.getByRole("button", { name: "New conversation in shop" }).click();
+    expect(await page.locator(".his").innerText()).toBe("pay the bill");
+    expect(await page.locator(".composer textarea").inputValue()).toBe("but only half");
+    ready();
+    await spoken("Done.");
+    expect(await page.locator(".his").allInnerTexts()).toEqual(["pay the bill"]);
+    expect(await page.locator(".composer textarea").inputValue()).toBe("but only half");
+    expect(await stage.as((ask) => ask<unknown[]>("sessions.list"))).toHaveLength(1);
+  });
+
   // proves 3B.2: what he began to write for one project never stands ready to send in another
   it("keeps a first message with the project it is for", async () => {
     await stage.project("client-a");

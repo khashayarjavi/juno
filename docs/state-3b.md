@@ -10,8 +10,9 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 - 3B.1, pull request 152: merged.
 - 3B.2, pull request 154: reviewed, MERGE on `68b96cc`; its findings are mended in 3B.3's branch.
 - Service API 1.17, pull request 153: second review, MERGE on `e873a21`; merges after 154.
-- 3B.3, pull request 155 (branch `claude/phase-3b-3-models`): merges after 153 and 154.
-- 3B.4, the library: next.
+- 3B.3, pull request 155: reviewed, MERGE on `de8dc9b9`; merges after 153 and 154.
+- 3B.4, branch `claude/phase-3b-4-library`: written and tested; its pull request follows 155.
+- 3B.5, the control room: next.
 
 ## Taken in from phase-3a
 

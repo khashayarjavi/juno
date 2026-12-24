@@ -73,7 +73,7 @@ export function openKeys(state: State): Opened {
   };
 
   const give = (provider: ProviderView, said: Child = null): void => {
-    const field = h("input", { type: "password", id: "key", autocomplete: "off", spellcheck: "false", dir: "ltr", on: { input: () => void (check.disabled = field.value.trim() === ""), keydown: (event) => void (event.key === "Enter" && check.click()) } });
+    const field = h("input", { type: "password", id: "key", autocomplete: "new-password", spellcheck: "false", dir: "ltr", on: { input: () => void (check.disabled = field.value.trim() === ""), keydown: (event) => void (event.key === "Enter" && check.click()) } });
     const check = button("main", words.say("keys.check"), () => {
       const key = field.value.trim();
       field.value = "";
