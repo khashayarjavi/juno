@@ -409,7 +409,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 ### Phase 3A, Increment 3A.7: setup, PR #160
 - **PR:** [khashayarjavi/juno#160](https://github.com/khashayarjavi/juno/pull/160), merged into `phase-3a` 2026-12-24 as `8ef5a7f79cf8ade0fce148a3f298e86fefc2df68`, pinned to head `4f5643ccefee50af76e223ca6831df5c77d452ce`, branch `claude/phase-3a-7-setup`.
 - Reviewer: MERGE on 4e90be0 (round 7; the operator allowed the rounds after the fifth), confirmed on 4f5643c, nothing blocking.
-- CI on the head: verify run 51626873081 (two Mac jobs on later attempts), proof 51626873163, north-star 51626873018 and 51627036590, all 34 checks green. On `phase-3a` for the merge commit: verify run 51647932225.
+- CI on the head: verify run 51626873081 (two Mac jobs on later attempts), proof 51626873163, north-star 51626873018 and 51627036590, all 34 checks green. On `phase-3a` for the merge commit: verify run 51647932225, not green: one Linux job hung twice, from a fault that is older than this increment (B-693) and that 3A.8's split of a test keeps out of the way; the job is green on the next merge commit.
 
 ### Phase 3A, Increment 3A.6: tool servers and plugins, PR #159
 - **PR:** [khashayarjavi/juno#159](https://github.com/khashayarjavi/juno/pull/159), merged into `phase-3a` 2026-12-24 as `93670218549633d5ab793f2015f86922b45d4697`, pinned to head `8c0744682afa0cfcbfcc4681c9e95a5c6eb11f6b`, branch `claude/phase-3a-6-servers`.
