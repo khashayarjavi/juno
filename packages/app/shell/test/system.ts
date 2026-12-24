@@ -1,0 +1,57 @@
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import process from "node:process";
+
+/** What the tests of the window ask of the system they run on: who listens for a connection, and a picture of the screen. */
+
+const run = (program: string, argv: readonly string[]): Promise<string> =>
+  new Promise((resolve, reject) => {
+    execFile(program, argv, { shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+      // `lsof` ends with 1 when it found nothing.
+      if (error !== null && !(program === "lsof" && error.code === 1)) reject(error);
+      else resolve(stdout);
+    });
+  });
+const powershell = (script: string): Promise<string> => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
+
+/** The same on Linux, from the system's own tables: a socket that listens (state 0A), and whose open file it is. */
+function ofProc(): string {
+  const owners = new Map<string, string>();
+  for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+    try {
+      const name = readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+      for (const fd of readdirSync(`/proc/${pid}/fd`)) {
+        const inode = /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${pid}/fd/${fd}`))?.[1];
+        if (inode !== undefined) owners.set(inode, name);
+      }
+    } catch {
+      // Another account's program, or one that ended meanwhile.
+    }
+  }
+  return ["tcp", "tcp6"]
+    .filter((table) => existsSync(`/proc/net/${table}`))
+    .flatMap((table) => readFileSync(`/proc/net/${table}`, "utf8").split("\n").slice(1))
+    .map((line) => line.trim().split(/\s+/))
+    .filter((cells) => cells[3] === "0A")
+    .map((cells) => `:${String(Number.parseInt(cells[1]?.split(":")[1] ?? "", 16))} ${owners.get(cells[9] ?? "") ?? "unknown"}`)
+    .join("\n");
+}
+
+/** Every port of this machine something listens on, with the program that does where the system says it. */
+export async function listeners(): Promise<string[]> {
+  const said =
+    process.platform === "win32"
+      ? await powershell('Get-NetTCPConnection -State Listen | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort) $((Get-Process -Id $_.OwningProcess).ProcessName)" }')
+      : process.platform === "darwin"
+        ? (await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fcn"])).replace(/\nn/g, " ")
+        : ofProc();
+  return said.split(/\r?\n/).filter((line) => line.trim() !== "");
+}
+
+/** A picture of the whole screen, in a PNG file. */
+export async function pictureOfScreen(file: string): Promise<void> {
+  if (process.platform === "win32")
+    await powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save('${file.replaceAll("'", "''")}')`);
+  else if (process.platform === "darwin") await run("screencapture", ["-x", file]);
+  else await run("import", ["-window", "root", file]);
+}

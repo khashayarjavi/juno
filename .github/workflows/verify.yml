@@ -277,6 +277,26 @@ jobs:
           JUNO_APP_PICTURES: ${{ github.workspace }}/build/pictures
         run: npx vitest run --config packages/app/browser/vitest.config.ts --reporter=verbose
 
+      # The app's own window (D-1015), on the web view this system has. Rust is on every hosted machine.
+      - name: What the window is compiled with, and a screen for it
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev xvfb imagemagick dbus fonts-noto-core
+
+      - name: The window, compiled
+        working-directory: packages/app/shell
+        run: cargo build --release --locked
+
+      - name: The window on this system's web view
+        env:
+          JUNO_APP_PICTURES: ${{ github.workspace }}/build/pictures
+        run: |
+          npx tsc -p packages/app/shell --noEmit
+          export JUNO_WINDOW="$PWD/packages/app/shell/target/release/juno-window"
+          if [ "$RUNNER_OS" = Windows ]; then JUNO_WINDOW="$(cygpath -w "$JUNO_WINDOW.exe")"; fi
+          run=(npx vitest run --config packages/app/shell/vitest.config.ts --reporter=verbose)
+          if [ "$RUNNER_OS" = Linux ]; then run=(dbus-run-session -- xvfb-run -a -s "-screen 0 1100x800x24" "${run[@]}"); fi
+          "${run[@]}"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

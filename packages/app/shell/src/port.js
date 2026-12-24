@@ -1,6 +1,7 @@
 // The page's port (`BridgePort`, packages/app/src/bridge.ts), made before any script of the page runs, in every frame.
 (() => {
   "use strict";
+  const window = globalThis;
   for (const peer of ["RTCPeerConnection", "webkitRTCPeerConnection"]) Reflect.deleteProperty(window, peer);
   window.open = () => null;
   if (window.top !== window) return;

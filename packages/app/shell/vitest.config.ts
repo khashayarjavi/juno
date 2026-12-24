@@ -2,14 +2,15 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 /**
- * The app's tests in a real shell/test, against the real service with a scripted engine (Phase 3B Increment 3B.1): CI job
- * `verify-app`, on Linux, Windows and macOS. They are apart from the unit tests, for they need a shell/test.
+ * The app's own window on the web view of the system it runs on (Phase 3B Increment 3B.6): CI job `verify-app`, on Linux,
+ * Windows and macOS. `JUNO_WINDOW` names the program, which the job compiles first (`packages/app/shell`).
  */
 export default defineConfig({
   test: {
     root: fileURLToPath(new URL("../../../", import.meta.url)),
     include: ["packages/app/shell/test/**/*.test.ts"],
-    // A hang guard, sized from the slowest machine measured (D-471): see docs/decisions-3b.md D-1008.
+    // A hang guard: the slowest first start of a web view measured is 8.4 s (docs/evidence/phase-3b-0-shell.md), seven
+    // times that is 59 s (D-471, D-1015).
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },
