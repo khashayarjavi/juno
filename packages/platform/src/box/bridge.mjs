@@ -144,12 +144,13 @@ function inside(port, words) {
     return;
   }
   delete process.env.JUNO_MEANT;
-  // Windows points a program it holds at a folder for what it writes for a while that nobody made; JUNO's own is there.
-  const { JUNO_TEMP, JUNO_TRY = "" } = process.env;
-  process.stderr.write(`TRY ${JUNO_TRY} TEMP=${process.env.TEMP} LOCAL=${process.env.LOCALAPPDATA} APPDATA=${process.env.APPDATA}\n`);
-  if (JUNO_TRY.includes("m")) mkdirSync(process.env.TEMP, { recursive: true });
-  if (JUNO_TRY.includes("c")) process.env.PSModuleAnalysisCachePath = `${JUNO_TEMP}\\ModuleAnalysisCache`;
-  if (JUNO_TEMP !== undefined) Object.assign(process.env, { TEMP: JUNO_TEMP, TMP: JUNO_TEMP });
+  // Windows points a program it holds at folders for its own files that nobody made (D-744). Windows PowerShell would then
+  // write its own into the project. They are made here, the first place that knows them; TEMP is JUNO's.
+  const { JUNO_TEMP, TEMP } = process.env;
+  if (JUNO_TEMP !== undefined) {
+    mkdirSync(TEMP, { recursive: true });
+    Object.assign(process.env, { TEMP: JUNO_TEMP, TMP: JUNO_TEMP });
+  }
   delete process.env.JUNO_TEMP;
   // Node.js opens itself to a debugger on this signal unless a program takes it.
   if (process.platform === "darwin") process.on("SIGUSR1", () => undefined);
