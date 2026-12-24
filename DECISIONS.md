@@ -8728,3 +8728,7 @@ Two lines to paste, one for Windows and one for macOS and Linux, and no other li
 ## D-740 — JUNO in a real window of Windows is checked from the keyboard (autopilot ruling, D-598's successor)
 
 `verify-windows-app` sets the packed download up on a clean Windows with its one question, then works in JUNO in the real terminal through the keyboard alone: Windows' own key windows, a pasted path, `/add`, `/trust`, `/install`, the desktop's link and the uninstall. It asks no AI anything: GitHub's x64 Windows has no sandbox, so JUNO starts none there. The AIs' work is `verify-clean-machine`.
+
+## D-741 — What a secret link led to stays closed when the link is gone (autopilot ruling)
+
+A file named like a secret may be a link to one with another name (`.env` to `conf/shop`). No system but macOS holds a link in its place, so a held program can take it away, and the next box would see no secret. JUNO therefore remembers, beside its own files, what in a project such links led to, and keeps it closed in every later box until the operator has moved it elsewhere (away and back is enough). A program that plants such a link can so close a folder to the AIs, never open one. A kept path that is a link keeps every link on its way and what they lead to; where that cannot be held, no program starts and JUNO says which link it is.

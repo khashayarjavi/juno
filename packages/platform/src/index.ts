@@ -60,6 +60,8 @@ export function platform(system: NodeJS.Platform = process.platform): Platform {
 
 // The Linux driver's own parts that JUNO's Linux service is built from: the launcher of the separate accounts (R2), and
 // the judgements of a Linux file system, whose view of the machine a test can stand in for.
+export { type Led, ledTo } from "./box/links.js";
+export { ownFolder } from "./box/own-folder.js";
 export { BRIDGE, RELAY, boxLauncher, endBoxes } from "./box/boxed.js";
 export { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError, LaunchedProcess, agentAccountLauncher, isolationRefusal, processUids } from "./linux/agent-account.js";
 export { RESERVED_VARIABLES as AGENT_RESERVED_VARIABLES, accountHome, parseConfig as parseLauncherConfig, readConfigFile as readLauncherConfig, serve as serveLauncher } from "./linux/agent-launcher.mjs";
