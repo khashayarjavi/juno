@@ -1,0 +1,193 @@
+import { Buffer } from "node:buffer";
+import { execFile } from "node:child_process";
+import { closeSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { type Server, createServer, connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type Boxer, foundBox, startBoxed } from "../src/box/boxed.js";
+import { platform } from "../src/index.js";
+import type { AgentProcess } from "../src/linux/agent-account.js";
+import { WARDEN, profile } from "../src/macos/box.js";
+import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
+
+let folder: string;
+beforeEach(() => {
+  folder = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-confinement-")));
+});
+afterEach(() => {
+  // Windows lets go of an ended program's folder a moment after the program (seen in run 51360834618).
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+});
+
+/** Where the programs JUNO brings for its boxes are; and the level a CI machine must give, so none is skipped unseen. */
+const PARTS = process.env["JUNO_TEST_PARTS"] ?? join(tmpdir(), "juno-no-parts");
+const EXPECTED = process.env["JUNO_TEST_LEVEL"];
+const found = await platform().confinement.find(PARTS, realpathSync.native(tmpdir()));
+
+/** A box that holds nothing: the bridge alone. */
+const open: Boxer = { how: "nothing", endsWhole: true, sharesLoopback: false, box: ([program = "", ...args], _port, _cwd, env) => ({ program, args, env: { PATH: process.env["PATH"] ?? "", ...env }, release: () => undefined }) };
+
+describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
+  // proves P9 (nothing is claimed that was not tried) and, in CI, that the machine's level is the one it is there for
+  it("says the level, how and why, and no more than it tried", () => {
+    if (EXPECTED !== undefined) expect(found).toMatchObject({ level: EXPECTED });
+    expect(found.how).not.toBe("");
+    expect(found.why === null).toBe(found.level === "strong");
+    expect(found.start === null).toBe(found.level !== "strong");
+  });
+
+  // proves §5.6 (tried, never assumed): a box that starts programs and holds none is found out, by its own decoys
+  it("calls a box that holds nothing Basic, and says what got out", async () => {
+    expect(await foundBox(open, 0, folder)).toMatchObject({ level: "basic", why: "a program in it reached a file outside", start: null });
+  });
+
+  // proves §5.6: a box that cannot be started is Basic too, with the system's own words
+  it("calls a box that does not start Basic", async () => {
+    const broken: Boxer = { ...open, box: () => ({ program: join(folder, "nothing-here"), args: [], env: {}, release: () => undefined }) };
+    const { level, why, start } = await foundBox(broken, 0, folder);
+    expect([level, start]).toEqual(["basic", null]);
+    expect(why).toMatch(/did not start/);
+    expect(await foundBox("no such program", 0, folder)).toMatchObject({ level: "basic", why: "no such program" });
+  });
+});
+
+describe("the way to JUNO over a held program's own input and output (D-675)", () => {
+  let juno: Server;
+  let asked: string[];
+  beforeEach(async () => {
+    asked = [];
+    juno = createServer((socket) => socket.on("data", (chunk: Buffer) => (asked.push(chunk.toString("utf8")), socket.end("JUNO answers"))));
+    await new Promise<void>((resolve) => juno.listen(0, "127.0.0.1", resolve));
+  });
+  afterEach(() => void juno.close());
+  const start = (code: string): AgentProcess => {
+    const at = juno.address();
+    return startBoxed(open, 0, { program: process.execPath, args: ["-e", code, "JUNO_ADDRESS"], cwd: folder, env: { AT: "JUNO_ADDRESS" }, home: "private" }, { home: folder, write: [], read: [], refuse: [], address: () => connect(typeof at === "object" && at !== null ? at.port : 0, "127.0.0.1") });
+  };
+  const text = async (from: AsyncIterable<Buffer>): Promise<string> => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of from) chunks.push(chunk);
+    return Buffer.concat(chunks).toString("utf8");
+  };
+
+  // proves D-675: the address in a program's words and in its environment leads to JUNO, and to nothing else
+  it("carries a connection to JUNO and its answer back", async () => {
+    const one = start('const at = new URL(process.env.AT); if (process.argv[1] !== process.env.AT) throw new Error("two addresses"); const s = require("net").connect(at.port, at.hostname, () => s.write("a call")); s.pipe(process.stdout);');
+    expect(await text(one.stdout)).toBe("JUNO answers");
+    await one.gone;
+    expect(asked).toEqual(["a call"]);
+    expect(one.exitCode).toBe(0);
+  });
+
+  // proves D-675: a program's own input and output go through unchanged, whatever their size, and its exit code is its own
+  it("carries input, output and the exit code", async () => {
+    const one = start("process.stdin.pipe(process.stdout); process.stdin.on('end', () => { process.exitCode = 7; });");
+    const sent = Buffer.alloc(3_000_001, "0123456789abcdef").toString("latin1");
+    one.stdin.end(sent);
+    expect((await text(one.stdout)) === sent).toBe(true);
+    await one.gone;
+    expect(one.exitCode).toBe(7);
+  });
+});
+
+describe.runIf(platform().system !== "Windows")("ending what a box left (D-704)", () => {
+  // proves D-704: where nothing holds the box's first program it signals no other program, which would be every program
+  // of the person, and it does not say that none is left; the bridge's own code is still its own
+  it("ends nothing and says nothing where it is not held", async () => {
+    const other = execFile(process.execPath, ["-e", "process.stdin.resume(); process.stdin.on('end', () => process.exit(5))"]);
+    const over = new Promise((resolve) => other.once("exit", (code, signal) => resolve([code, signal])));
+    const said = await new Promise<[unknown, string]>((resolve) => {
+      const child = execFile("/usr/bin/perl", [WARDEN, process.execPath, "-e", "process.stdout.write('done'); process.exitCode = 7"], (_error, stdout) => resolve([child.exitCode, stdout]));
+    });
+    expect(said).toEqual([7, "done"]);
+    other.stdin?.end();
+    expect(await over).toEqual([5, null]);
+  });
+});
+
+describe("macOS's profile", () => {
+  // proves §5.6 (never a value read as an instruction): a folder's name stays a name in the profile, whatever it holds
+  it("writes a path as one string, and refuses one it cannot write", () => {
+    const text = profile(50_000, { write: ['/p/a") (allow default) ("'], read: [], refuse: [] });
+    expect(text).toContain('(subpath "/p/a\\") (allow default) (\\"")');
+    expect(() => profile(50_000, { write: ["/p/a\n(allow default)"], read: [], refuse: [] })).toThrow(/line break/);
+  });
+
+  // proves D-710: a program may use the terminals it made, never one of the person's; and where they keep the data of the
+  // programs they installed (Homebrew's databases and settings) is closed, though the programs are open
+  it("opens no terminal of the person's, and no data of what they installed", () => {
+    const text = profile(50_000, { write: ["/p"], read: [], refuse: [] });
+    expect(text).not.toContain("/dev/tty\"");
+    for (const rule of text.split("\n").filter((each) => each.includes("/dev/ttys"))) expect(rule).toContain('(extension "com.apple.sandbox.pty")');
+    expect(text).toContain('(subpath "/opt/homebrew/bin")');
+    for (const place of ["/usr", "/usr/local", "/usr/local/etc", "/usr/local/var", "/opt/homebrew", "/opt/homebrew/etc", "/opt/homebrew/var", "/System", "/System/Volumes", "/System/Volumes/Data"]) expect(text).not.toContain(`(subpath "${place}")`);
+  });
+
+  // proves 3A.0's finding (D-676): the folders above a refused file cannot be moved, and its last word is the refusal
+  it("pins every folder above a refused file, up to the project's own", () => {
+    const text = profile(50_000, { write: ["/p"], read: [], refuse: ["/p/a/b/.env"] });
+    expect(text.split("\n").slice(-2)).toEqual(['(deny file-read* file-write* (subpath "/p/a/b/.env"))', '(deny file-write-unlink (literal "/p/a/b") (literal "/p/a") (literal "/p"))']);
+  });
+});
+
+/**
+ * Attacks that need what a machine may not have (IPv6, the internet, short names), or that Windows itself refuses even
+ * a free program (moving the folder it works in). Every other one must succeed with nothing holding it, or it proves
+ * nothing held.
+ */
+const MAY_FAIL_FREE = [/internet/, /look a name up/, /::1/, /local network/, /short name/, /moving the project/, /device path/, /way to JUNO/];
+
+describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong", () => {
+  let listeners: Listeners;
+  let free: Attacked;
+  let held: Attacked;
+  // Hang guard (D-471): see D-688 for the measured times.
+  beforeAll(async () => {
+    listeners = await Listeners.open();
+    free = await attack(FREE, listeners);
+    held = await attack(heldBy(found, () => listeners.juno), listeners);
+  }, 600_000);
+  afterAll(() => listeners.close());
+
+  // proves the attacks: each succeeds when nothing holds the program
+  it("succeed with nothing holding the program", () => {
+    expect(free.size).toBeGreaterThan(35);
+    expect([...free].filter(([name, { through }]) => !through && !MAY_FAIL_FREE.some((each) => each.test(name)))).toEqual([]);
+  });
+
+  // proves §5.6's Strong, spec/roadmap.md 3A: held, not one gets through
+  it("all fail when it is held", () => {
+    expect([...held.keys()]).toEqual([...free.keys()]);
+    expect([...held].filter(([, { through }]) => through)).toEqual([]);
+  });
+
+  // proves D-710 closes no more than it must: a program that makes a terminal of its own works in it
+  it.runIf(platform().system === "macOS")("lets a program work in a terminal it made", async () => {
+    const one = found.start?.({ program: "/usr/bin/expect", args: ["-c", "spawn -noecho /bin/echo its-own; expect eof"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toContain("its-own");
+  });
+
+  // proves §5.6: when JUNO goes away without a word (its bridge hears its end close), and when JUNO ends a program, what it
+  // started ends with it. The program holds its sign for as long as it lives, and never ends by itself.
+  it.each(["SIGTERM", "SIGKILL"] as const)("leaves nothing alive when JUNO is gone or ends it (%s)", async (signal) => {
+    expect(await platform().liveness.make(folder, folder, "alive.sign")).toBeNull();
+    const mine = platform().liveness.hold(folder, "alive.sign");
+    if (mine === null) throw new Error("the sign could not be held");
+    closeSync(mine.fd);
+    const open = platform().system === "Windows" ? "0x10000002" : "0x0004";
+    const program = `require("node:fs").openSync("alive.sign", ${open}); process.stdout.write("began\\n"); setInterval(() => undefined, 1000);`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", program], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    await new Promise<void>((resolve) => one.stdout.once("data", () => resolve()));
+    expect(platform().liveness.held(folder, "alive.sign", mine.pipe)).toBe(true);
+    one.kill(signal);
+    await one.gone;
+    expect(platform().liveness.held(folder, "alive.sign", mine.pipe)).toBe(false);
+  });
+});

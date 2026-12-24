@@ -124,6 +124,8 @@
     "grant_none": "This project has no signed grant, so every call its sessions make waits for you.",
     "grant_status": "Grant {grant}: {trust}, expires {expires} ({days} day(s) left).",
     "grant_line": "  {line}",
+    "protection": "{line}",
+    "protection_refused": "No session can run here now: {why}",
     "grant_approved": "Approved with {method}.",
     "approval_now": "You approve now with {method}. JUNO Setup changes it.",
     "help_line": "  {command}  {help}",

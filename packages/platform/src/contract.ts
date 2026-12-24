@@ -9,6 +9,8 @@
  */
 import type { Stats } from "node:fs";
 import type { Server, Socket } from "node:net";
+import type { Duplex } from "node:stream";
+import type { AgentLaunch, AgentProcess } from "./linux/agent-account.js";
 
 export const PLATFORM_CONTRACT = 1;
 
@@ -199,6 +201,34 @@ export interface PlatformConfinement {
    * the process itself, never what a caller says of it (R2, D-511).
    */
   refusal(pid: number, account: number): string | null;
+  /**
+   * The strongest level this machine really gives now: tried with a program that attacks a decoy, never assumed. `parts`
+   * is the folder of the programs JUNO brings for it; `scratch`, a folder of JUNO's own to try it in.
+   */
+  find(parts: string, scratch: string): Promise<FoundConfinement>;
+}
+
+/** What a confined program may use, and nothing else of this machine beside what the system's own programs are made of. */
+export interface Confines {
+  /** Its home and its temporary folder: its own, made for it. */
+  readonly home: string;
+  /** Folders it may read and change. */
+  readonly write: readonly string[];
+  /** Folders and files it may only read, its own program's among them. */
+  readonly read: readonly string[];
+  /** Files in those folders it may not read, change, move or reach by another name. */
+  readonly refuse: readonly string[];
+  /** JUNO's end of a connection to its one address, `JUNO_ADDRESS` in the program's words and environment; null: it has none. */
+  readonly address: (() => Duplex) | null;
+}
+
+export interface FoundConfinement {
+  readonly level: ProtectionLevel;
+  readonly how: string;
+  /** Why it is no stronger, for the operator; null at the strongest. */
+  readonly why: string | null;
+  /** Starts a program so held; null where no box does (Medium: the accounts' launchers start it; Basic: nothing holds it). */
+  readonly start: ((launch: AgentLaunch, confines: Confines) => AgentProcess) | null;
 }
 
 /** Where a secret is kept so that only the user's own programs under JUNO read it. */

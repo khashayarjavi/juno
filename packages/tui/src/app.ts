@@ -335,6 +335,7 @@ export class TerminalApp {
     const shown = await this.#call<{ project: Project; grant_status: Project["grant_status"] }>("projects.show", { project });
     this.#project = { ...shown.project, grant_status: shown.grant_status };
     this.opened();
+    await sayProtection(this.#client, project, this.#p, this.#out);
     return "on";
   }
 
@@ -531,9 +532,10 @@ export class TerminalApp {
   }
 
   async #grant(): Promise<Going> {
-    const shown = await this.#call<{ grant_status: { grant: string | null; trust: string | null; expires_at: string | null; days_left: number | null; warning: string | null } | null; grant_says: string[] | null; approval: { now: string | null; grant: string | null } }>("projects.show", { project: this.#project.id });
+    const shown = await this.#call<{ grant_status: { grant: string | null; trust: string | null; expires_at: string | null; days_left: number | null; warning: string | null } | null; grant_says: string[] | null; approval: { now: string | null; grant: string | null }; protection?: { says: string[] } }>("projects.show", { project: this.#project.id });
     const status = shown.grant_status;
     const current = shown.approval.now === null ? [] : [this.#p.say("text", "approval_now", { method: shown.approval.now })];
+    this.#print((shown.protection?.says ?? []).map((line) => this.#p.say("text", "protection", { line })));
     if (status === null || status.grant === null) {
       this.#print([this.#p.say("park", "grant_none"), ...current]);
       return "on";
@@ -660,6 +662,7 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
       if (lastFile !== undefined) writeFile(lastFile, `${project.id}\n`);
       const app = new TerminalApp(client, config, p, write, project, lines(), io.output.isTTY === true, windows);
       app.opened();
+      await sayProtection(client, project.id, p, write);
       await sayWithoutModel(client, project.id, p, write);
       await sayPackages(client, project.id, config, p, write);
       const going = await drive(app, lines());
@@ -679,6 +682,15 @@ function readText(path: string | URL): string | null {
   } catch {
     return null;
   }
+}
+
+/** How strongly this machine holds an AI's program here, and why no session may run at it, if so (architecture §5.6). */
+async function sayProtection(client: ServiceClient, project: string, p: Painter, write: (line: string) => void): Promise<void> {
+  const shown = await client.request("projects.show", { project });
+  const protection = shown["ok"] === true ? (shown["result"] as { protection?: { says: string[]; refusal: string | null } }).protection : undefined;
+  if (protection === undefined) return;
+  write(p.say("dim", "protection", { line: protection.says[0] ?? "" }));
+  if (protection.refusal !== null) write(p.say("park", "protection_refused", { why: protection.refusal }));
 }
 
 /** With no model he can use, JUNO opens anyway and points to /keys (D-594); whether there is one is the service's answer. */

@@ -8430,6 +8430,25 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - On GitHub's macOS machine a third test of the queue, which named no guard, took 12.7 s in run 51316130306 (it writes and flushes a journal of 3,000 entries). It gets the same 46 s: more than three times 12.7 s.
 - The queue beside the hook service writes 4,000 entries: 21.4 s on that machine (run 51358272668), so its guard is 65 s.
 
+## D-688 — Strong on Windows and macOS is the system's sandbox, and JUNO finds the level by trying it
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.4; built on 3A.0's proof, D-673 to D-676; the director reviews before it merges)
+- At every start JUNO starts a small program of its own in the box and lets it attack JUNO's own decoys: a file outside, a refused file inside, an address nobody named. Only a box that held is called Strong. One that did not start, or let one thing through, gives Basic, with the reason in plain words. Nothing is taken from a version number.
+- Windows: MXC 1.3.0's process isolation, installed beside JUNO in `parts`. macOS: the system's own `sandbox-exec`, with a profile JUNO writes. MXC's own macOS profile let a secret's folder be renamed (3A.0), so JUNO's pins every folder above a refused file.
+- The held program has no network. Its one way out is its own input and output, which JUNO carries to the one address it named (`box/bridge.mjs`).
+- Windows ends everything of a box with it. macOS does not promise that, so the bridge, held in the same sandbox, ends every program of the box until none is left three times running, and says so. Where nobody saw the end, JUNO does not claim it, and the lock stays.
+- **Not finished on macOS** (run 51382953857): that signal also ends the bridge that sends it, so the end is never seen and never claimed. B-567 has the way on.
+- The bridge ends what is left with a signal to "every process", which the sandbox narrows to its own. Without a sandbox it would end every program of the person; it did on GitHub's Mac, in a test whose box holds nothing. So it sends it only where the box is one that needs it, and after seeing that a harmless signal to JUNO itself was refused.
+- The attacks of 3A.0 are permanent tests, each run free first: an attack that fails with nothing holding it proves nothing. CI runs them on Windows 11 ARM64 and macOS and fails below Strong. Measured on Windows 11 ARM64: 152 s for all. The guard of 600 s is about four times that.
+- Linux keeps today's level, Medium: a separate account.
+
+## D-689 — The level is told before anything is approved, and Basic runs only exact commands
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.4; architecture §5.6)
+- The level is shown in the app, in the answer of `projects.show`, and in the words of an approval before it is signed. An approval keeps the level it was given at.
+- If the machine later gives a lower level, sessions in that project are refused, with the reason, until the project is approved again. A higher level needs nothing.
+- At Basic no command is recognised by its program's name: only a command approved word for word runs by itself, and every other one asks. The kernel's judgement is the same at every level.
+
 ## D-690 — What Windows does differently with files, and what JUNO does about it
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.3; architecture §5.6)
@@ -8542,3 +8561,21 @@ At every numbered list, and where a skill is asked what to do, a line that begin
 ## D-703 — gemini-4-argon is marked as needing payment (autopilot ruling)
 
 Google's price page no longer lists it (read 2026-12-23, https://aistudio.google.com/docs/pricing). Its model page says it is deprecated and that, since 2026-12-15, requests go to `gemini-4-carbon`, whose row says "Free Tier: Not available" (https://aistudio.google.com/docs/models/gemini-4-argon). New Google projects cannot call it at all. `gemini-4-hydrogen` and `gemini-helium` are free of charge there.
+
+## D-704 — On macOS the box's own first program ends what is left, and lives to say so (autopilot ruling; replaces that part of D-688, closes B-567)
+
+A signal to "every process" from Node.js ends its sender too on macOS, so nobody could say that none was left. The first program of a box is now `macos/warden.pl`: it starts the bridge, waits for its end, and sends the same signal in the form that leaves out the sender. The answer to the signal says nothing: macOS counts in it every ended program of the account that nobody has taken note of yet. So the warden then asks the system for everything it runs at one moment (`proc_listpids`) and looks at each: when none of them can be signalled from inside, and none went away in between, nothing of the box is left, and it tells JUNO. It is Perl because every macOS has it and Node.js cannot make those two calls. Proven on a real macOS 15 (run 51437171012, job 158944884686), with programs that left their parent and their group. It sends the signal only after seeing, while JUNO lives, that a harmless one to JUNO is refused; else it ends nothing and says nothing. A program of the box that ends or stops the warden gains only this: JUNO never says that the box has ended, and the lock stays.
+
+## D-705 — Our own build of MXC would be blocked where Smart App Control is on (for the director; D-677, D-698)
+
+Tried on GitHub's Windows 11 ARM64 (run 51433090197) under Microsoft's own test rules for Smart App Control, signatures alone, set to log and not to block. `wxc-exec.exe` 1.3.0, signed by Microsoft, ran with no entry. The same program with its signature taken off, which is what our build would be to Windows, was logged as one it would block (event 3076). Microsoft says an unsigned program passes only when its cloud already trusts it, which a new build cannot expect, and that no single program can be let through ([its page](https://support.microsoft.com/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)). SmartScreen was not tried: it asks about files marked as downloaded, which 3A.7's setup must answer for JUNO's own file in any case. NOT PROVEN: whether Smart App Control is on on the operator's PC. The real Claude Code and OpenCode programs are signed and pass.
+
+The choice: **(a)** keep Microsoft's signed program, with its four usage events, said plainly at setup (recommended: it runs everywhere, and costs nothing); **(b)** our own build without them, which a PC with Smart App Control on refuses, so JUNO would be at Basic there; **(c)** our own build, signed with a bought certificate (money, Phase 6); **(d)** both, ours where Smart App Control is off: two programs to keep and to prove. JUNO keeps (a) until the director rules.
+
+## D-710 — On macOS a held program uses only terminals it made, and of installed programs reads only the programs (autopilot ruling)
+
+The review of PR #141 found both open. The profile named every `/dev/ttys…` of the Mac, so a held program could read what the person types in a Terminal window, or type there itself. Now a terminal is open to it only when it was made inside the box (macOS marks those), and `/dev/tty` is closed, so a program that asks for a password there, as ssh does, cannot in the box. The profile also opened `/opt/homebrew` and `/usr/local` whole, where Homebrew keeps databases (`var`) and settings with passwords (`etc`) too. Now only their program parts are open, with OpenSSL's settings and public certificates. A terminal outside is an attack of `verify-confinement`; the paths are held by a structural test.
+
+## D-711 — On macOS a held program cannot read what other programs were started with, nor the person's disk by its other name (autopilot ruling)
+
+The second review of PR #141. macOS tells any program of an account the words and the environment of the account's other programs, JUNO's own among them, and a key can be in either; the profile left that open. Three things close it, and each is needed: the profile refuses both ways to ask, and the box is a session of its own (`warden.pl`), because a program of the same group stays open even so. Macs of different versions may differ, so the trial of a box asks for JUNO's own environment too: where it gets it, the level is Basic, not Strong. `/System` was open whole, and `/System/Volumes/Data` in it is the person's disk; now only the system's parts of it are named. Each is an attack of `verify-confinement`, with two more: Homebrew's data, and a program left behind through macOS's own starter (`launchctl`).

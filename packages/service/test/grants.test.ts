@@ -13,6 +13,7 @@ import {
   INDEX_RECORD,
   PROJECT_GRANT_DAYS,
   PROJECT_GRANT_WARN_DAYS,
+  type Protection,
   SERVICE_PARAMETERS,
   SHIPPED_TRUST_LEVELS,
   ServiceApiServer,
@@ -51,6 +52,9 @@ let client: ServiceClient | null;
 let now: Date;
 let base: LayerInput[];
 let levels: TrustLevel[];
+let protection: Protection;
+const MEDIUM: Protection = { level: "medium", how: "an account of its own holds every AI program", why: null };
+const BASIC: Protection = { level: "basic", how: "only JUNO's own judgement of every call holds an AI's program", why: "the sandbox did not start" };
 
 async function start(): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
@@ -65,6 +69,7 @@ async function start(): Promise<void> {
     trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal },
     clock: () => now,
     models: scriptModels(),
+    protection,
   });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
@@ -116,6 +121,7 @@ beforeEach(async () => {
   now = T0;
   base = [];
   levels = shipped();
+  protection = MEDIUM;
   server = null;
   client = null;
   await start();
@@ -323,7 +329,7 @@ describe("Increment 1.8: each run of a project's session brings the request the 
     await addProject("edit");
     const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
     const [listed] = await ok<{ grant: { grant: { id: string } } }[]>("projects.list");
-    const request = runRequest(project, { attended: true }, work, { minutes: 30, toolCalls: 40, internet: "public" });
+    const request = runRequest("medium", project, { attended: true }, work, { minutes: 30, toolCalls: 40, internet: "public" });
     expect(request.cwd).toBe(join(work, "app"));
     expect(request.session).toMatchObject({
       principal: "operator",
@@ -338,13 +344,69 @@ describe("Increment 1.8: each run of a project's session brings the request the 
       reversible_workspaces: ["/work/app"],
     });
     expect(SessionRequest.safeParse({ ...request.session, session_id: "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab" }).success).toBe(true);
-    expect(runRequest(project, { attended: false }, work, { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
+    expect(runRequest("medium", project, { attended: false }, work, { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
   });
 
   // proves D-550: a project with no valid grant brings none (every call parks), never a grant a client named
   it("brings no grant for a project without one", async () => {
     await ok("projects.add", { name: "other", path: join(work, "other") });
     const { project } = await ok<{ project: never }>("projects.show", { project: "other" });
-    expect(runRequest(project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
+    expect(runRequest("medium", project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
+  });
+});
+
+describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §5.6; D-689)", () => {
+  const again = async (level: Protection): Promise<void> => {
+    await stopService();
+    protection = level;
+    await start();
+  };
+  const shown = async (): Promise<{ level: string; says: string[]; refusal: string | null }> => (await ok<{ protection: { level: string; says: string[]; refusal: string | null } }>("projects.show", { project: "app" })).protection;
+
+  // proves §5.6 ("always shows which it is"): the level is in the words he reads before he signs, and in what the app shows
+  it("is shown when a project is added, and afterwards", async () => {
+    await again(BASIC);
+    const draft = await ok<DraftAnswer>("grants.draft", { name: "app", path: join(work, "app"), trust: "edit" });
+    expect(draft.says.slice(-3)).toEqual([
+      "Protection: Basic. Here only JUNO's own judgement of every call holds an AI's program.",
+      "It is not stronger because the sandbox did not start.",
+      "So a command runs only when your grant names it exactly, and nothing runs while you are away.",
+    ]);
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect(await shown()).toEqual({ level: "basic", says: draft.says.slice(-3), refusal: null });
+  });
+
+  // proves §5.6 (Basic): only the commands the grant names exactly run; what it allows by a program's name alone parks
+  it("leaves no command but the exact ones at Basic", async () => {
+    await addProject("build");
+    const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
+    const at = (level: "medium" | "basic"): Readonly<Record<string, unknown>> => runRequest(level, project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session;
+    expect(at("medium")["name_map"]).not.toEqual([]);
+    expect(at("basic")).toEqual({ ...at("medium"), name_map: [] });
+  });
+
+  // proves §5.6 (Basic: nothing unattended runs): at a new session and at a resume alike
+  it("runs nothing unattended at Basic", async () => {
+    await again(BASIC);
+    await addProject("edit");
+    expect((await refusal("sessions.create", { project: "app", engine: "script", model: "script-model", attended: false })).message).toMatch(/nothing runs unattended at protection level Basic/);
+    expect(await ok("sessions.create", { project: "app", engine: "script", model: "script-model" })).toMatchObject({ state: "ready" });
+  });
+
+  // proves §5.6 ("never lowers the level silently"): a project approved at a stronger level runs nothing at a lower
+  // one, says why, and goes on once he approves it again; a stronger level than he approved asks nothing
+  it("asks again when the level a project was approved at is gone", async () => {
+    await addProject("edit");
+    const session = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    await again(BASIC);
+    expect((await shown()).refusal).toMatch(/you approved app at protection level Medium, and this machine now gives Basic: the sandbox did not start\. To go on at this level, approve the project again: .*renew/);
+    expect((await refusal("sessions.create", { project: "app", engine: "script", model: "script-model" })).message).toMatch(/now gives Basic/);
+    expect(await ok("sessions.resume", { session: session.id })).toMatchObject({ state: "failed", reason: expect.stringMatching(/now gives Basic/) as unknown });
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app" });
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect((await shown()).refusal).toBeNull();
+    expect(await ok("sessions.resume", { session: session.id })).toMatchObject({ state: "ready" });
+    await again({ ...MEDIUM, level: "strong" });
+    expect((await shown()).refusal).toBeNull();
   });
 });

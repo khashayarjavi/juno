@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 JUNO is putting this project's commits into your Windows folder...
 This window stays open. Ctrl+C stops waiting.
 Sent back.
@@ -13,3 +14,4 @@ JUNO is waiting for you in Windows: choose the project's folder, then its trust 
 This window stays open. Ctrl+C stops waiting.
 Project second is in JUNO.
 JUNO, project second (build) at <tmp>/work/second. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.

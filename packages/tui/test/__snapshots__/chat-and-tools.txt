@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 JUNO refused: no model may serve this session: claude-sdk/claude: no engine named claude-sdk is registered
 Session s1 started: engine script, model script-model, profile none.
 The engine started a run (created).

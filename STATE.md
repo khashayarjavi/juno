@@ -3,13 +3,14 @@
 **Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Main** took the director's Part 1 (PR #147, D-698 to D-703, merge commit 40bc5f6) and is frozen again (D-671).
-**Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a`; the rulings on #139 (merged), #140 (merged) and #141; then 3A.5 and 3A.6. **STOP before 3A.7**, with the report for the director.
+**Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a` (merged, #148); the rulings on #139 (merged), #140 (merged) and #141; then 3A.5 and 3A.6. **STOP before 3A.7**, with the report for the director.
 
 ## For the director (Phase 3A)
 
 The eight points before were answered on 2026-12-23 (D-698).
 
 1. **Kernel spec §3.4.1 needs your patch** after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
+2. **D-705: our own build of MXC.** Smart App Control would block it where Microsoft's signed one runs. JUNO keeps Microsoft's until you choose.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -34,6 +35,14 @@ The eight points before were answered on 2026-12-23 (D-698).
 **NOT PROVEN:** Windows 11 on x64. On macOS and Linux the undo's program is held by Node's permission rules, which are weaker than the container (D-684). Between the last look at a file and its replacement an instant is left in which the operator's own save could be lost (D-685). A project of another account, as in today's installation, still uses the container.
 
 **Done:** checkpoints and undo work in the operator's own folder, for edits, writes and commands, with no Docker. An undo never takes away a change the operator made since: it shows the lines and asks. The sessions' own suite (`packages/mediated`) now runs on Windows 11 and macOS too. Three faults of Windows were found that way and fixed: an undo could not put back a file JUNO itself held open; two parts of one JUNO had two names in the lock table; and `..` after a link leads elsewhere there, so JUNO refuses it. The list of every place that still assumes Linux, for 3A.5 to 3A.7, is `docs/evidence/phase-3a-linux-assumptions.md`. New parameter: `checkpoint.runs_in`.
+
+## Phase 3A, Increment 3A.4: confinement and protection levels (D-688, D-689)
+
+The director has read the proof and accepts D-673 to D-676 (D-698).
+
+**NOT PROVEN:** Windows 11 on x64, as on the operator's PC. The engines do not start through the sandbox yet: that is 3A.5, so nothing an AI does today is held by it. The sandbox on macOS stops no program from using the machine's time or memory. Linux stays at Medium.
+
+**Done:** what a program leaves running in the macOS sandbox is now ended, and JUNO is told once none is left (D-704, B-567). Two reviews found four things open to a held program on macOS: the person's Terminal windows, Homebrew's data, the words and environment other programs were started with, and the disk by its other name. All are closed, each with an attack on a real Mac (D-710, D-711). JUNO finds at every start how strongly it can hold an AI's program, by trying: it starts a small program of its own in the system's sandbox and lets it attack decoys. Windows and macOS give Strong; a machine whose sandbox does not hold gives Basic, with the reason. The level is shown in the app, when a project is added and in what the operator approves; an approval given at one level does not cover a lower one. At Basic only commands approved word for word run by themselves. 3A.0's attacks are permanent tests (`verify-confinement`), red below Strong.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -351,6 +360,16 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 3A: main's Part 1 into `phase-3a`, PR #148
+- **PR:** [khashayarjavi/juno#148](https://github.com/khashayarjavi/juno/pull/148), merged into `phase-3a` 2026-12-23 as `e0835be6a58b80c6750e9df379c0addf7bd80410`, pinned to head `774c520255883d345d20d212f147f334c4ad1de7`, branch `claude/phase-3a-takes-main`.
+- Reviewer: MERGE on 774c520, nothing blocking; its notes are B-608 to B-610.
+- CI on the head: verify run 51439697436 (its Mac jobs on a later attempt: GitHub had no free Mac before), proof 51439697413, north-star 51439697500 and its reruns, all green. On `phase-3a` for the merge commit: verify run 51452531569.
+
+### The director's Part 1, PR #147 (into `main`)
+- **PR:** [khashayarjavi/juno#147](https://github.com/khashayarjavi/juno/pull/147), merged into `main` 2026-12-23 as `40bc5f632a334f599c9030cf71e1a472ec78bf1f`, pinned to head `106c0be36861080fb44feb1bcace10898da64a27`.
+- Reviewer: MERGE on 106c0be in round 6, the one more round the operator allowed on 2026-12-23; its notes are B-599 to B-603.
+- CI on `main` for the merge commit: verify run 51439145970, green. Main is frozen again.
+
 ### Phase 3A, Increment 3A.3: undo without containers, PR #140
 - **PR:** [khashayarjavi/juno#140](https://github.com/khashayarjavi/juno/pull/140), merged into `phase-3a` 2026-12-23 as `fc25c9eecc48cf79727a7e49bfad3dd1815e6878`, pinned to head `0b57156d6af7c6a06bca46fce69abe286a98fb34`, branch `claude/phase-3a-3-undo`.
 - Reviewer: MERGE on 0b57156 (round 5), nothing blocking; its notes are B-594 to B-598.
@@ -369,7 +388,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 ### Phase 3A, Increment 3A.0: the proof, PR #138
 - **PR:** [khashayarjavi/juno#138](https://github.com/khashayarjavi/juno/pull/138), merged into `phase-3a` 2026-12-23 as `0cc65a540a75fffa0e926271c270989184ddfac7`, pinned to head `e9632f03a3dbea30d811f867d662e05360f2b133`, branch `claude/phase-3a-0-proof`.
 - Reviewer: MERGE on e9632f0, nothing blocking.
-- CI on the head: verify run 51297508579, proof 51297508599 and north-star 51297508539, all green. On `phase-3a` for the merge commit: verify run 51306034134.
+- CI on the head: verify run 51297508579, proof 51297508599 and north-star 51297508539, all green. On `phase-3a` for the merge commit: verify run 51306034134, all green on the first attempt.
 
 ### Phase 3A, the overnight list: B-392, PR #144
 - **PR:** [khashayarjavi/juno#144](https://github.com/khashayarjavi/juno/pull/144), merged into `phase-3a` 2026-12-23 as `314dc921d4d74267ec168c67d78cabfff9238211`, pinned to head `1be4813cd07b5435c906f9d434978c0339617b1b`.

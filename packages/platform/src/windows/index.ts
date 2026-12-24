@@ -1,14 +1,16 @@
 import { APPROVAL_WAYS } from "../approval-ways.js";
 import { randomBytes } from "node:crypto";
-import { type BigIntStats, type Stats, closeSync, constants, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeSync } from "node:fs";
+import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { type Server, Socket, connect } from "node:net";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { win32 } from "node:path";
 import process from "node:process";
 import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
 import { placesUnder } from "../places.js";
+import { BASIC, foundBox } from "../box/boxed.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
+import { mxcProgram, windowsBoxer } from "./box.js";
 
 /**
  * The Windows driver (Phase 3A Increment 3A.2; D-682, D-683). Windows has no "never through a link" for a program like
@@ -337,8 +339,12 @@ export const windows: Platform = Object.freeze({
   },
   confinement: {
     level: "basic",
-    how: "nothing but JUNO's own judgement of every call holds an AI program on Windows yet",
-    refusal: () => "JUNO does not hold AI programs on Windows yet (Increment 3A.4)",
+    how: BASIC,
+    refusal: () => "Windows holds an AI's program by its own process isolation, not by an account",
+    find: (parts: string, scratch: string) => {
+      const program = mxcProgram(parts);
+      return foundBox(here && existsSync(program) ? windowsBoxer(program) : "the program that asks Windows to hold others is not installed", 0, scratch);
+    },
   },
   secrets: {
     how: "a file in your own profile, which Windows keeps from every other ordinary account",

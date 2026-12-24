@@ -77,10 +77,13 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.14 (Phase 3A Increment 3A.3), additive: `sessions.undo` answers what somebody else changed since (`since`)
  * instead of taking it away, and goes on when asked with `anyway`.
  *
+ * Version 1.15 (Phase 3A Increment 3A.4), additive: `projects.show` says how strongly this machine holds an AI's program
+ * (`protection`), and a draft's words say it before he signs.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.14.0";
+export const SERVICE_API_VERSION = "1.15.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -352,7 +355,7 @@ export class ServiceApiServer {
       case "projects.list":
         return manager.projects().map((project) => ({ ...project, grant_status: this.#status(project.id) }));
       case "projects.show":
-        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")) };
+        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")), protection: manager.protectionOf(text("project")) };
       case "projects.find": {
         const project = manager.projectFor(text("path"));
         return { project: project === null ? null : { ...project, grant_status: this.#status(project.id) } };

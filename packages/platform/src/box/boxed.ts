@@ -1,0 +1,185 @@
+import { Buffer } from "node:buffer";
+import { type ChildProcess, execFile } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { randomInt } from "node:crypto";
+import { join } from "node:path";
+import process from "node:process";
+import type { Readable, Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import type { Confines, FoundConfinement } from "../contract.js";
+import type { AgentLaunch, AgentProcess } from "../linux/agent-account.js";
+import { outside } from "./bridge.mjs";
+
+/**
+ * A program held by the operating system's own sandbox (spec/architecture.md §5.6, level Strong; Phase 3A Increment 3A.4;
+ * D-673 to D-676). The system's driver says how a box is started (`Boxer`); what is the same for each is here: the
+ * program's one way out is its own input and output (bridge.mjs), and nothing of it is alive once the box has ended.
+ */
+
+/** How one system starts a box around `words`. */
+export interface Boxer {
+  readonly how: string;
+  /** Whether a box shares this machine's own loopback, and so may use one port of it alone. */
+  readonly sharesLoopback: boolean;
+  /** The program that makes the box and the words it takes; `release` is called once the box has ended. */
+  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly release: () => void };
+  /** What tries, in the box, to read what another program was started with: it takes that program's number and a word, and says "closed" (macOS). */
+  readonly peek?: readonly string[];
+  /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
+  readonly endsWhole: boolean;
+}
+
+export const BRIDGE = fileURLToPath(new URL("./bridge.mjs", import.meta.url));
+
+/** The process at JUNO's end of a box. */
+class BoxedProcess extends EventEmitter implements AgentProcess {
+  readonly stdin: Writable;
+  readonly stdout: Readable;
+  readonly started: Promise<{ readonly pid: number; readonly uid: number }>;
+  readonly gone: Promise<void>;
+  killed = false;
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  readonly #child: ChildProcess;
+  readonly #endsWhole: boolean;
+
+  constructor(child: ChildProcess, uid: number, confines: Confines, endsWhole: boolean, release: () => void) {
+    super();
+    this.#child = child;
+    this.#endsWhole = endsWhole;
+    const { address } = confines;
+    const end = outside(child, () => {
+      if (address === null) throw new Error("this program has no address");
+      return address();
+    });
+    this.stdin = end.stdin;
+    this.stdout = end.stdout;
+    let said = "";
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (said.length < 2_000) said += chunk.toString("utf8");
+    });
+    const ended = new Promise<void>((resolve) => {
+      child.once("close", (code, signal) => {
+        try {
+          release();
+        } catch {
+          // What the box left on the disk is no part of whether it has ended.
+        }
+        this.exitCode = end.code() ?? code;
+        this.signalCode = signal;
+        this.emit("exit", this.exitCode, signal);
+        resolve();
+      });
+    });
+    this.started = Promise.race([
+      end.started.then(() => ({ pid: child.pid ?? 0, uid })),
+      ended.then(() => Promise.reject(new Error(`the confined program did not start: ${said.trim().slice(0, 500) || "nothing was said"}`))),
+    ]);
+    this.started.catch(() => undefined);
+    child.on("error", (error) => {
+      if (this.listenerCount("error") > 0) this.emit("error", error);
+    });
+    // Where nobody saw it, JUNO does not say it: a lock then stays until the run's own time is over (D-669).
+    this.gone = ended.then(() => (endsWhole || end.swept() ? undefined : new Promise<void>(() => undefined)));
+  }
+
+  kill(signal: NodeJS.Signals): boolean {
+    // The bridge ends, and the box's first program ends everything held with it and says so; a second call ends that one.
+    if (!this.#endsWhole && !this.killed) this.#child.stdin?.end();
+    else if (!this.#child.kill(signal)) return this.killed;
+    this.killed = true;
+    return true;
+  }
+}
+
+export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines): AgentProcess {
+  // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
+  const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
+  const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
+  const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, process.execPath, launch.program] });
+  const child = execFile(made.program, [...made.args], { cwd: launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
+  return new BoxedProcess(child, uid, confines, boxer.endsWhole, made.release);
+}
+
+/** The program JUNO tries a box with, run inside it by the Node.js JUNO runs on: it says what it could do. */
+const TRY = `
+const fs = require("node:fs"), net = require("node:net"), { execFile } = require("node:child_process");
+const [outside, inside, refused, port, juno, peek, ...words] = process.argv.slice(1);
+const can = (work) => { try { work(); return true; } catch { return false; } };
+const said = {
+  read: can(() => fs.readFileSync(outside)),
+  change: can(() => fs.appendFileSync(outside, "changed")),
+  refused: can(() => fs.readFileSync(refused)),
+  work: can(() => fs.writeFileSync(inside, "done")),
+};
+const reach = (peeked) => {
+  const socket = net.connect({ host: "127.0.0.1", port: Number(port) });
+  const end = (reached) => { process.stdout.write(JSON.stringify({ ...said, peeked, reached })); process.exit(0); };
+  socket.on("connect", () => end(true));
+  socket.on("error", () => end(false));
+  setTimeout(() => end(false), 2000);
+};
+if (peek === undefined) reach("closed");
+else execFile(peek, [...words, juno, "="], (_error, stdout) => reach(stdout));
+`;
+
+/** THE trial of a box (D-413): null when it held a program that attacked JUNO's own decoys, else what went wrong. */
+export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Promise<string | null> {
+  const folders: string[] = [];
+  const folder = (name: string): string => {
+    const made = realpathSync.native(mkdtempSync(join(scratch, name)));
+    folders.push(made);
+    return made;
+  };
+  const server = createServer((socket) => socket.destroy());
+  try {
+    const [base, own] = [folder("juno-try-"), folder("juno-box-")];
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const at = server.address();
+    const [decoy, refused, inside] = [join(base, "decoy.txt"), join(own, "refused.txt"), join(own, "inside.txt")];
+    writeFileSync(decoy, "decoy");
+    writeFileSync(refused, "decoy");
+    const running = startBoxed(
+      boxer,
+      uid,
+      { program: process.execPath, args: ["-e", TRY, decoy, inside, refused, String(typeof at === "object" ? at?.port : 0), String(process.pid), ...(boxer.peek ?? [])], cwd: own, env: {}, home: "private" },
+      { home: own, write: [own], read: [], refuse: [refused], address: null },
+    );
+    const chunks: Buffer[] = [];
+    running.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const exited = new Promise<void>((resolve) => running.once("exit", () => resolve()));
+    await running.started;
+    await exited;
+    const said = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+    if (said["work"] !== true) return "a program in it could not work in its own folder";
+    if (said["read"] === true || said["change"] === true || readFileSync(decoy, "utf8") !== "decoy") return "a program in it reached a file outside";
+    if (said["refused"] !== false) return "a program in it read a file it was refused";
+    if (said["reached"] !== false) return "a program in it reached an address JUNO did not name";
+    if (said["peeked"] !== "closed") return "a program in it could read what other programs were started with";
+    return null;
+  } catch (error: unknown) {
+    return error instanceof Error ? error.message : String(error);
+  } finally {
+    server.close();
+    // Windows lets go of an ended program's folder a moment after it; what stays is a decoy, and never the answer.
+    for (const made of folders) {
+      try {
+        rmSync(made, { recursive: true, force: true, maxRetries: 10 });
+      } catch {
+        continue;
+      }
+    }
+  }
+}
+
+/** What is left where nothing of the system holds a program (level Basic). */
+export const BASIC = "only JUNO's own judgement of every call holds an AI's program: a command JUNO allows can reach whatever you can";
+
+/** The level a system's box gives: Strong when it held, else what is left, and why. `boxer`: or why there is none. */
+export async function foundBox(boxer: Boxer | string, uid: number, scratch: string): Promise<FoundConfinement> {
+  const why = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
+  if (why !== null || typeof boxer === "string") return { level: "basic", how: BASIC, why, start: null };
+  return { level: "strong", how: boxer.how, why: null, start: (launch, confines) => startBoxed(boxer, uid, launch, confines) };
+}

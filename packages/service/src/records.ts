@@ -6,6 +6,7 @@ import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
 import { ID, PACKAGE_HASH } from "./ids.js";
 import { PLUGIN_POINTS } from "./plugins.js";
+import { PROTECTION_LEVELS, type ProtectionLevel } from "../../platform/src/index.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 import { type ProjectTools, ToolsApproval, approvalHash } from "./tools.js";
 
@@ -74,6 +75,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
       reversible: z.boolean(),
     }),
     method: z.enum(APPROVAL_METHODS).optional(),
+    /** How strongly the machine held an AI's program when he approved it (Phase 3A Increment 3A.4). */
+    protection: z.enum(PROTECTION_LEVELS).optional(),
   }),
   /**
    * A session created, with its effective parameters (architecture §5.2: every session journals them). `attended`
@@ -173,7 +176,7 @@ export type NoteEntry = { readonly seq: number; readonly note: ServiceNote };
 export type ProjectAccess = Extract<ServiceNote, { type: "service_grant" }>["access"];
 
 /** A project's signed grant, as the replay derives it: the grant, its access, how it was approved (null when its record is from before D-586), and every grant it superseded. */
-export type ProjectGrant = { readonly grant: Grant; readonly access: ProjectAccess; readonly method: ApprovalMethod | null; readonly superseded: readonly string[] };
+export type ProjectGrant = { readonly grant: Grant; readonly access: ProjectAccess; readonly method: ApprovalMethod | null; /** The protection level he approved it at; Medium for a record from before 3A.4, all of them made on Linux. */ readonly protection: ProtectionLevel; readonly superseded: readonly string[] };
 
 /** A project, as the replay of the projects record derives it. */
 export type ProjectView = { readonly id: string; readonly name: string; readonly path: string; readonly values: Readonly<Record<string, unknown>>; readonly trust: string | null; readonly grant: ProjectGrant | null; /** The tool servers' tools he approved here, by package (Phase 2 Increment 2.4). */ readonly tools: readonly ProjectTools[] };
@@ -203,7 +206,7 @@ export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
       const grant = Grant.safeParse(note.grant);
       // A grant that does not parse is no grant (fail closed); the project keeps the one before it.
       if (project !== undefined && grant.success) {
-        project.grant = { grant: grant.data, access: note.access, method: note.method ?? null, superseded: project.grant === null ? [] : [...project.grant.superseded, project.grant.grant.id] };
+        project.grant = { grant: grant.data, access: note.access, method: note.method ?? null, protection: note.protection ?? "medium", superseded: project.grant === null ? [] : [...project.grant.superseded, project.grant.grant.id] };
         project.trust = note.access.level;
       }
     }
