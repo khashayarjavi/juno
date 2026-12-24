@@ -2,7 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { CONFIG_SCHEMA_VERSION, type LayerInput, ParameterRegistry, ParameterStore, parseConfigText, refusalText } from "../../config/src/index.js";
 import type { AppSettings, Place } from "./bridge.js";
-import { APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
+import { APP_APPROVAL_PAUSE_SECONDS, APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
 
 /**
  * The app's own settings and where he was (D-1006). The settings are parameters in a configuration file of the app's,
@@ -74,6 +74,10 @@ export class Settings {
 
   get reconnectSeconds(): number {
     return this.#store.current.read(APP_RECONNECT_SECONDS);
+  }
+
+  get approvalPauseSeconds(): number {
+    return this.#store.current.read(APP_APPROVAL_PAUSE_SECONDS);
   }
 
   /**

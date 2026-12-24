@@ -49,9 +49,9 @@ describe("a project (NS-8)", () => {
     };
     app.driver.folder = stage.folder("flower-shop");
     // The folder window and the approval are the system's: choosing the folder is one click there, approving another.
-    const { pickFolder, approve } = app.driver;
+    const { pickFolder, over } = app.driver;
     app.driver.pickFolder = () => ((clicks += 1), pickFolder.call(app.driver));
-    app.driver.approve = (draft) => ((clicks += 1), approve.call(app.driver, draft));
+    app.driver.over = (page) => ((clicks += 1), over.call(app.driver, page));
     await click("Choose a folder");
     await page.getByRole("heading", { name: "What should we do in flower-shop?" }).waitFor();
     await write("Make the header smaller");

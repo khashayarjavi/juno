@@ -10,6 +10,9 @@ export type PageFile = { readonly body: string; readonly headers: Readonly<Recor
 /** The page a shell opens first. */
 export const START_PAGE = "/screens/index.html";
 
+/** The page of the approval's own window (R4; D-1018). */
+export const APPROVAL_PAGE = "/screens/approve.html";
+
 /**
  * THE content policy: this app's own scripts and styles, and nothing else from anywhere; no request of any kind can
  * leave the page, no text can become markup or a script (`trusted-types 'none'`), and nothing can frame it.
@@ -19,7 +22,7 @@ export const CONTENT_POLICY = ["default-src 'none'", "script-src 'self'", "style
 const HEADERS = { "content-security-policy": CONTENT_POLICY, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-opener-policy": "same-origin", "cache-control": "no-store", "permissions-policy": "camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), clipboard-read=()" } as const;
 
 /** Every file, by its address. A script is the built form of the source of the same name. */
-export const PAGE_FILES: readonly string[] = Object.freeze([START_PAGE, "/screens/app.css", "/screens/main.js", "/screens/link.js", "/screens/dom.js", "/screens/icons.js", "/screens/words.js", "/screens/prose.js", "/screens/state.js", "/screens/frame.js", "/screens/settings.js", "/screens/dialog.js", "/screens/parts.js", "/screens/welcome.js", "/screens/threads.js", "/screens/composer.js", "/screens/log.js", "/screens/projects.js", "/screens/changes.js", "/screens/held.js", "/screens/models.js", "/screens/keys.js", "/screens/library.js", "/screens/control.js", "/screens/tools.js", "/screens/conversation.js", "/src/bridge.js"]);
+export const PAGE_FILES: readonly string[] = Object.freeze([START_PAGE, APPROVAL_PAGE, "/screens/approve.js", "/screens/look.js", "/screens/app.css", "/screens/main.js", "/screens/link.js", "/screens/dom.js", "/screens/icons.js", "/screens/words.js", "/screens/prose.js", "/screens/state.js", "/screens/frame.js", "/screens/settings.js", "/screens/dialog.js", "/screens/parts.js", "/screens/welcome.js", "/screens/threads.js", "/screens/composer.js", "/screens/log.js", "/screens/projects.js", "/screens/changes.js", "/screens/held.js", "/screens/models.js", "/screens/keys.js", "/screens/library.js", "/screens/control.js", "/screens/tools.js", "/screens/conversation.js", "/src/bridge.js"]);
 
 const KINDS: Readonly<Record<string, string>> = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8" };
 

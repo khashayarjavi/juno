@@ -4,7 +4,7 @@ import type { Browser, BrowserContextOptions, Page } from "playwright-core";
 import { chromium } from "playwright-core";
 import ts from "typescript";
 import type { DraftAnswer } from "../../service/src/index.js";
-import { type ReadPage, SHELL_CONTRACT_VERSION, type Shell, type ShellWindow } from "../src/index.js";
+import { APPROVAL_PAGE, type Approver, type FileKind, type PackageKind, type ReadPage, SHELL_CONTRACT_VERSION, type Shell, type ShellPage, type ShellWindow } from "../src/index.js";
 
 /**
  * A shell for the tests: a browser driven from outside, keeping the shell's contract as any driver must (D-1004). It
@@ -31,6 +31,7 @@ export const sourcePages: ReadPage = (address) => {
 };
 
 const ORIGIN = "https://juno.invalid";
+const ORIGIN_OVER = "https://over.invalid";
 
 export class BrowserShell implements Shell {
   readonly version = SHELL_CONTRACT_VERSION;
@@ -41,9 +42,20 @@ export class BrowserShell implements Shell {
   readonly errors: string[] = [];
   readonly drafts: DraftAnswer[] = [];
   folder: string | null = null;
-  /** The platform's approval: his signature, or null when he does not agree. */
+  /** The file he picks, and every kind of file he was asked for. */
+  picks: string | null = null;
+  readonly kinds: FileKind[] = [];
+  /** What the platform does once he said yes: his signature, or null when he does not allow it after all. */
   signs: (draft: DraftAnswer) => string | null | Promise<string | null> = () => null;
+  /** Whether the window over the app is truly shown. Otherwise he says yes there at once: what most tests are not about. */
+  shows = false;
+  readonly approver: Approver = { ready: (draft) => void this.drafts.push(draft), sign: (draft) => Promise.resolve(this.signs(draft)) };
+  /** Every folder and file that was taken in as a package, and the id each arrived under. */
+  readonly taken: string[] = [];
+  take = (kind: PackageKind, place: string): Promise<string> => Promise.resolve(`upload-${String(this.taken.push(`${kind} ${place}`))}`);
   page: Page | null = null;
+  /** The page of the window over the app, while one is shown. */
+  above: Page | null = null;
   /** Hears all that the page is told. */
   told: (text: string) => void = () => undefined;
   readonly #browser: Browser;
@@ -54,11 +66,22 @@ export class BrowserShell implements Shell {
     this.#look = look;
   }
 
-  async open({ start, file, heard }: Parameters<Shell["open"]>[0]): Promise<ShellWindow> {
-    const context = await this.#browser.newContext({ viewport: { width: 1180, height: 760 }, permissions: [], serviceWorkers: "block", ...this.#look });
+  async open(page: ShellPage): Promise<ShellWindow> {
+    return this.#show(page, ORIGIN, this.#look, (made) => (this.page = made));
+  }
+
+  over({ size, ...page }: Parameters<Shell["over"]>[0]): Promise<ShellWindow> {
+    if (this.shows || page.start !== APPROVAL_PAGE) return this.#show(page, ORIGIN_OVER, { ...this.#look, viewport: size }, (made) => (this.above = made));
+    let close: () => void = () => undefined;
+    const closed = new Promise<void>((resolve) => (close = resolve));
+    return Promise.resolve({ send: () => page.heard(JSON.stringify({ approved: true })), closed, close: () => (close(), closed) });
+  }
+
+  async #show({ start, file, heard }: ShellPage, home: string, look: BrowserContextOptions, shown: (page: Page) => void): Promise<ShellWindow> {
+    const context = await this.#browser.newContext({ viewport: { width: 1180, height: 760 }, permissions: [], serviceWorkers: "block", ...look });
     await context.route("**/*", async (route) => {
       const { origin, pathname } = new URL(route.request().url());
-      const given = origin === ORIGIN ? file(pathname) : null;
+      const given = origin === home ? file(pathname) : null;
       if (given !== null) return route.fulfill({ status: 200, body: given.body, headers: { ...given.headers } });
       if (pathname !== "/favicon.ico") this.strays.push(route.request().url());
       // An answer without content leaves the page where it is.
@@ -85,7 +108,7 @@ export class BrowserShell implements Shell {
       });
     });
     const page = await context.newPage();
-    this.page = page;
+    shown(page);
     // Sooner than the test's own hang guard, so that what was waited for is named.
     page.setDefaultTimeout(Number(process.env["JUNO_APP_WAIT_MS"] ?? 30_000));
     page.on("pageerror", (error) => this.errors.push(error.message));
@@ -93,7 +116,7 @@ export class BrowserShell implements Shell {
       if (message.type() === "error") this.errors.push(message.text());
     });
     context.on("page", (other) => void other.close());
-    await page.goto(`${ORIGIN}${start}`, { waitUntil: "commit" });
+    await page.goto(`${home}${start}`, { waitUntil: "commit" });
     // One hand-over at a time keeps the order; what gathers meanwhile goes together.
     let waiting: string[] = [];
     let handing: Promise<void> | null = null;
@@ -125,8 +148,8 @@ export class BrowserShell implements Shell {
     return Promise.resolve(this.folder);
   }
 
-  approve(draft: DraftAnswer): Promise<string | null> {
-    this.drafts.push(draft);
-    return Promise.resolve(this.signs(draft));
+  pickFile(kind: FileKind): Promise<string | null> {
+    this.kinds.push(kind);
+    return Promise.resolve(this.picks);
   }
 }

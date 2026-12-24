@@ -134,6 +134,20 @@
   .project h2 .icon-button { inline-size: 1.75rem; block-size: 1.75rem; }
   .rail .add { padding: var(--space-1) var(--space-3); }
 
+  /* The approval's own window: what he approves scrolls, and his two answers stay where they are. */
+  .approval { block-size: 100%; overflow: hidden; }
+  .approval > header { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-6) var(--space-6) var(--space-4); }
+  .approval > header > div { min-inline-size: 0; }
+  .approval h1 { font: var(--type-title); font-family: var(--family); letter-spacing: var(--track-title); }
+  .approval h1 + .strong { margin-block-start: var(--space-1); }
+  .approval header :is(.strong, .caption) { overflow-wrap: anywhere; }
+  .approval .orbit { inline-size: 3rem; block-size: 3rem; }
+  .approval .whole { flex: 1; min-block-size: 0; overflow-y: auto; margin-inline: var(--space-6); padding: var(--space-2) var(--space-4); background: var(--sunken); border-radius: var(--corner-base); }
+  .approval .whole li { padding-block: var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; text-align: start; }
+  .approval .whole li + li { border-block-start: 1px solid var(--line); }
+  .approval > footer { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-6) var(--space-6); }
+  .approval .actions { justify-content: flex-end; min-block-size: var(--space-target); }
+
   /* A conversation: what is said in one column, what is done in quiet lines between. */
   main:has(> .scroll) { overflow: hidden; }
   .bar.titled { border-block-end: 1px solid var(--line); min-block-size: 3.5rem; }

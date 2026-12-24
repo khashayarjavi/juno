@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Settings, type Shell, WindowShell, openApp, shellConformance } from "../../src/index.js";
+import type { DraftAnswer } from "../../../service/src/index.js";
+import { START_PAGE, Settings, type Shell, WindowShell, approvalIn, loadLanguages, openApp, pageFile, shellConformance } from "../../src/index.js";
 import { sourcePages } from "../../browser/shell.js";
 import { Stage } from "../../test/stage.js";
 import { listeners, pictureOfScreen } from "./system.js";
@@ -16,7 +17,7 @@ import { listeners, pictureOfScreen } from "./system.js";
 const program = process.env["JUNO_WINDOW"] ?? "";
 const pictures = process.env["JUNO_APP_PICTURES"];
 let data: string;
-const shell = (more: { readonly program?: string } = {}): WindowShell => new WindowShell({ program, data, title: "JUNO", size: { width: 1000, height: 700 }, approve: () => Promise.resolve(null), ...more });
+const shell = (more: { readonly program?: string } = {}): WindowShell => new WindowShell({ program, data, title: "JUNO", size: { width: 1000, height: 700 }, ...more });
 
 beforeEach(() => {
   data = mkdtempSync(join(tmpdir(), "juno-window-"));
@@ -27,6 +28,8 @@ afterEach(async () => {
   // those programs never go.
   while (existsSync(data)) await rm(data, { recursive: true, force: true }).catch(() => undefined);
 });
+
+const bare = (window: WindowShell): Shell => ({ version: window.version, name: window.name, open: (page) => window.open(page), over: (page) => window.over(page), openLink: (address) => window.openLink(address), pickFolder: () => window.pickFolder(), pickFile: (kind) => window.pickFile(kind) });
 
 /** The window, and what its page asked for: how a test knows how far it is. */
 class Heard implements Shell {
@@ -46,7 +49,8 @@ class Heard implements Shell {
     });
   readonly openLink: Shell["openLink"] = (address) => this.#window.openLink(address);
   readonly pickFolder: Shell["pickFolder"] = () => this.#window.pickFolder();
-  readonly approve: Shell["approve"] = (draft) => this.#window.approve(draft);
+  readonly pickFile: Shell["pickFile"] = (kind) => this.#window.pickFile(kind);
+  readonly over: Shell["over"] = (page) => this.#window.over(page);
 
   async asked(op: string): Promise<void> {
     while (!this.#asked.includes(op)) await new Promise<void>((resolve) => (this.#wake = resolve));
@@ -72,7 +76,7 @@ describe("the app's window (D-1015)", () => {
       expect(before.some((line) => line.includes(`:${String((known.address() as AddressInfo).port)}`))).toBe(true);
       const window = new Heard();
       const kept = new Map([["app.jsonc", JSON.stringify({ schema: 1, parameters: { "app.language": language } })]]);
-      const opened = await openApp(window, { connect: stage.connect, settings: new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => kept.get(path) ?? null, write: (path, text) => void kept.set(path, text) }), read: sourcePages });
+      const opened = await openApp(window, { connect: stage.connect, approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), settings: new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => kept.get(path) ?? null, write: (path, text) => void kept.set(path, text) }), read: sourcePages });
       await window.asked("sessions.history");
       const ours = /juno|webkit|edge|webview/i;
       expect((await listeners()).filter((line) => ours.test(line) && !before.includes(line))).toEqual([]);
@@ -104,5 +108,28 @@ describe("the app's window (D-1015)", () => {
     const page = { start: "/", file: () => null, heard: () => undefined };
     await expect(shell({ program: join(data, "none") }).open(page)).rejects.toThrow("the window did not open");
     await expect(shell().pickFolder()).rejects.toThrow("the window is not open");
+    await expect(shell().over({ ...page, title: "JUNO", size: { width: 300, height: 200 } })).rejects.toThrow("the window is not open");
+  });
+
+  // proves R4 and D-1018: the approval stands in a window of its own over the app's, and closing the app is a no
+  it.each(["en", "fa"] as const)("asks in a window of its own (%s)", async (language) => {
+    const settings = new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => (path === "app.jsonc" ? JSON.stringify({ schema: 1, parameters: { "app.language": language } }) : null), write: () => undefined });
+    const window = shell();
+    const opened = await window.open({ start: START_PAGE, file: (address) => pageFile(address, sourcePages), heard: () => undefined });
+    let shown: () => void = () => undefined;
+    const there = new Promise<void>((resolve) => (shown = resolve));
+    const signed: string[] = [];
+    const over: Shell["over"] = async (page) => {
+      const made = await window.over(page);
+      shown();
+      return made;
+    };
+    const approve = approvalIn({ ...bare(window), over }, { approver: { ready: () => undefined, sign: (draft) => Promise.resolve(void signed.push(draft.draft)).then(() => "signature") }, settings, languages: loadLanguages(), read: sourcePages });
+    const answer = approve({ draft: "d1", project: { id: "p1", name: "flower-shop", path: join(data, "flower-shop") }, trust: "edit", says: ["Read files in this folder", "Change files in this folder"], expires_at: "2026-12-24T00:00:00Z", approval: "kept", signing_bytes: "" } as unknown as DraftAnswer);
+    await there;
+    await expect(window.over({ start: "/", file: () => null, heard: () => undefined, title: "JUNO", size: { width: 300, height: 200 } })).rejects.toThrow("open over it already");
+    await opened.close();
+    expect(await answer).toBeNull();
+    expect(signed).toEqual([]);
   });
 });

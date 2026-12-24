@@ -13,7 +13,7 @@ export async function runApp(browser: Browser, stage: Stage, more: { readonly lo
   const shell = new BrowserShell(browser, more.look);
   shell.signs = stage.sign;
   if (more.heard !== undefined) shell.told = more.heard;
-  const window = await openApp(shell, { connect: stage.connect, settings: new Settings({ settings: "app.jsonc", place: "place.json" }, files), read: sourcePages });
+  const window = await openApp(shell, { connect: stage.connect, approver: shell.approver, take: (kind, place) => shell.take(kind, place), settings: new Settings({ settings: "app.jsonc", place: "place.json" }, files), read: sourcePages });
   if (shell.page === null) throw new Error("the shell opened no page");
   return { page: shell.page, driver: shell, window, kept };
 }

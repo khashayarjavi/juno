@@ -15,6 +15,8 @@ let waiting: Map<number, (answer: Answer) => void>;
 let opened: string[];
 let approve: (draft: { readonly signing_bytes: string }) => string | null | Promise<string | null>;
 let folder: string | null;
+let file: string | null;
+let taken: (readonly [string, string])[];
 /** What the host asked to be called back for, instead of a clock. */
 let later: (() => void)[];
 let next = 1;
@@ -40,12 +42,16 @@ beforeEach(async () => {
   opened = [];
   later = [];
   folder = null;
+  file = null;
+  taken = [];
   approve = () => null;
   host = new BridgeHost({
     connect: stage.connect,
     settings: new Settings({ settings: "app.jsonc", place: "place.json" }, files),
     languages: loadLanguages(),
-    driver: { openLink: (address) => Promise.resolve(void opened.push(address)), pickFolder: () => Promise.resolve(folder), approve: (draft) => Promise.resolve(approve(draft)) },
+    driver: { openLink: (address) => Promise.resolve(void opened.push(address)), pickFolder: () => Promise.resolve(folder), pickFile: (kind) => Promise.resolve(kind.endings.includes("zip") ? file : null) },
+    approve: (draft) => Promise.resolve(approve(draft)),
+    take: (kind, place) => Promise.resolve(void taken.push([kind, place])).then(() => "u1"),
     after: (_seconds, call) => {
       later.push(call);
       return () => undefined;
@@ -70,7 +76,7 @@ describe("the bridge (R1; D-1004)", () => {
   // proves R1: what a page may ask for is a list, each a real operation of the service's, and nothing else passes
   it("passes on the listed operations and no other", async () => {
     for (const op of SCREEN_OPERATIONS) expect(SERVICE_OPERATIONS, op).toContain(op);
-    for (const op of ["grants.sign", "grants.held", "projects.add", "projects.find", "app.nothing", "", "__proto__", "constructor"]) expect(await ask(op, {}), op).toMatchObject({ ok: false, error: { code: "bad_request" } });
+    for (const op of ["grants.sign", "grants.held", "projects.add", "projects.find", "service.stop", "app.nothing", "", "__proto__", "constructor"]) expect(await ask(op, {}), op).toMatchObject({ ok: false, error: { code: "bad_request" } });
     expect(await ask("projects.list")).toMatchObject({ ok: true, result: [] });
   });
 
@@ -86,6 +92,17 @@ describe("the bridge (R1; D-1004)", () => {
     for (const op of APP_OPERATIONS) if (op !== "app.pick_folder") expect(await ask(op, { stray: 1 }), op).toMatchObject({ ok: false, error: { code: "bad_request" } });
     expect(await ask("projects.show", { project: "../../etc" })).toMatchObject({ ok: false });
     expect(await ask("projects.list")).toMatchObject({ ok: true });
+  });
+
+  // proves B-1018 and R3: a page names no place on the disk: it asks for the system's window, and hears an id or nothing
+  it("takes in only the folder or file he picked", async () => {
+    expect(await ask("app.pick_package", { kind: "folder" })).toMatchObject({ ok: true, result: { upload: null } });
+    expect(taken).toEqual([]);
+    [folder, file] = ["/picked/tools", "/picked/tools.zip"];
+    expect((await ask("app.pick_package", { kind: "folder" })).result).toEqual({ upload: "u1" });
+    expect((await ask("app.pick_package", { kind: "zip" })).result).toEqual({ upload: "u1" });
+    expect(taken).toEqual([["folder", "/picked/tools"], ["zip", "/picked/tools.zip"]]);
+    for (const args of [{}, { kind: "git" }, { kind: "folder", place: "/etc" }]) expect(await ask("app.pick_package", args)).toMatchObject({ ok: false, error: { code: "bad_request" } });
   });
 
   // proves R2: the service's own refusal reaches the page unchanged

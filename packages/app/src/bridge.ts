@@ -11,7 +11,7 @@
  * An operation is one of the Service API's (`SCREEN_OPERATIONS`), passed on as it is, or one of the app's own (`app.*`).
  * A version is MAJOR.MINOR.PATCH: the page names the major it speaks, and another major is refused.
  */
-export const BRIDGE_VERSION = "1.0.0";
+export const BRIDGE_VERSION = "1.1.0";
 export const BRIDGE_MAJOR = 1;
 
 /**
@@ -40,6 +40,8 @@ export const APP_OPERATIONS = Object.freeze([
   "app.open_link",
   /** Shows the system's folder window. */
   "app.pick_folder",
+  /** Shows the system's window for a folder or a zip file, and takes what he picks into JUNO; adding it is another step (B-1018). */
+  "app.pick_package",
   /** Opens the platform's own approval for a draft the service made (R4). */
   "app.approve",
 ] as const);
@@ -86,5 +88,20 @@ export type Opened = {
   readonly service: { readonly up: boolean; readonly why: string | null };
 };
 
+/** A folder or a zip file with a package in it. */
+export const PACKAGE_KINDS = Object.freeze(["folder", "zip"] as const);
+export type PackageKind = (typeof PACKAGE_KINDS)[number];
+
 /** A draft as a page is given it: the words to show, never the bytes that are signed. */
 export type ShownDraft = { readonly draft: string; readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly trust: string; readonly says: readonly string[]; readonly expires_at: string; readonly approval: string | null };
+
+/** What the approval's own window is told, once: what he approves, how the system then asks him, and how it looks (D-1018). */
+export type AskedApproval = {
+  readonly draft: ShownDraft;
+  readonly settings: AppSettings;
+  readonly languages: readonly Language[];
+  /** The seconds before Approve can be pressed, so that a click meant for something else approves nothing. */
+  readonly pause: number;
+};
+/** What it says, once. A window that is closed says nothing, and that is a no. */
+export type ApprovalAnswer = { readonly approved: boolean };

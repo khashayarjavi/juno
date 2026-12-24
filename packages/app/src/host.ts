@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DraftAnswer, ServiceClient } from "../../service/src/index.js";
-import { APP_OPERATIONS, type AppOperation, BRIDGE_MAJOR, BRIDGE_VERSION, type BridgeAnswer, type BridgeEvent, type Language, type Opened, SCREEN_OPERATIONS, type ShownDraft } from "./bridge.js";
+import { APP_OPERATIONS, type AppOperation, BRIDGE_MAJOR, BRIDGE_VERSION, type BridgeAnswer, type BridgeEvent, type Language, type PackageKind, type Opened, PACKAGE_KINDS, SCREEN_OPERATIONS } from "./bridge.js";
+import { shownDraft } from "./approval.js";
 import type { Settings } from "./settings.js";
 import type { Shell } from "./shell.js";
 
@@ -11,7 +12,11 @@ import type { Shell } from "./shell.js";
  */
 export type HostOptions = {
   readonly connect: () => Promise<ServiceClient>;
-  readonly driver: Pick<Shell, "openLink" | "pickFolder" | "approve">;
+  readonly driver: Pick<Shell, "openLink" | "pickFolder" | "pickFile">;
+  /** The platform's own approval (R4): shows him the draft's words and answers his signature, or null when he did not approve. */
+  readonly approve: (draft: DraftAnswer) => Promise<string | null>;
+  /** Takes a folder or a zip file he picked into JUNO, as a package to be; answers the id it arrived under. */
+  readonly take: (kind: PackageKind, place: string) => Promise<string>;
   readonly settings: Settings;
   readonly languages: readonly Language[];
   /** To the page. */
@@ -32,6 +37,7 @@ const ARGS = {
   "app.remember": z.strictObject({ project: z.string().max(64).nullable(), session: z.string().max(64).nullable() }),
   "app.open_link": z.strictObject({ address: z.string().max(4096) }),
   "app.pick_folder": z.strictObject({}),
+  "app.pick_package": z.strictObject({ kind: z.enum(PACKAGE_KINDS) }),
   "app.approve": z.strictObject({ draft: z.string().max(64) }),
 } as const satisfies Record<AppOperation, z.ZodType>;
 
@@ -156,8 +162,7 @@ export class BridgeHost {
     const draft = answer.result as DraftAnswer;
     for (const [id, { expires_at }] of this.#drafts) if (Date.parse(expires_at) <= Date.now()) this.#drafts.delete(id);
     this.#drafts.set(draft.draft, draft);
-    const { project, trust, says, expires_at, approval } = draft;
-    return { ok: true, result: { draft: draft.draft, project, trust, says, expires_at, approval } satisfies ShownDraft };
+    return { ok: true, result: shownDraft(draft) };
   }
 
   async #own(op: AppOperation, given: Record<string, unknown>): Promise<BridgeAnswer> {
@@ -183,6 +188,11 @@ export class BridgeHost {
       }
       case "app.pick_folder":
         return { ok: true, result: { folder: await driver.pickFolder() } };
+      case "app.pick_package": {
+        const { kind } = read.data as z.infer<(typeof ARGS)["app.pick_package"]>;
+        const place = await (kind === "folder" ? driver.pickFolder() : driver.pickFile({ name: "ZIP", endings: ["zip"] }));
+        return { ok: true, result: { upload: place === null ? null : await this.#options.take(kind, place) } };
+      }
       case "app.approve":
         return this.#approve((read.data as z.infer<(typeof ARGS)["app.approve"]>).draft);
     }
@@ -195,7 +205,7 @@ export class BridgeHost {
     if (this.#approving) return no("refused", "another approval is open; finish it first");
     this.#approving = true;
     try {
-      const signature = await this.#options.driver.approve(draft);
+      const signature = await this.#options.approve(draft);
       if (signature === null) return { ok: true, result: { approved: false } };
       const signed = await this.#service("grants.sign", { draft: id, signature });
       if (!signed.ok) return signed;
