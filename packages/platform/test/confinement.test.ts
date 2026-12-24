@@ -378,6 +378,20 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     expect(readFileSync(join(home, "tmp", "own"), "utf8")).toBe("made");
   });
 
+  it.each(["n", "m", "c", "mc"])("trying %s", { timeout: 90000 }, async (which) => {
+    const [shop, home] = [join(folder, "shop"), join(folder, "home")];
+    for (const each of [shop, home]) mkdirSync(each);
+    const shell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    const words = "'GFP=' + [Environment]::GetFolderPath('LocalApplicationData') + ' ROAM=' + [Environment]::GetFolderPath('ApplicationData'); Get-Module -ListAvailable | Out-Null; Get-ChildItem | Out-Null; Start-Sleep 15; 'end'";
+    const one = found.start?.({ program: shell, args: ["-NoProfile", "-NonInteractive", "-Command", words], cwd: shop, env: { JUNO_TRY: which }, home: "private" }, { home, write: [shop], read: [], refuse: [], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    one.stderr?.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    console.log("TRIED", which, one.exitCode, said, JSON.stringify(readdirSync(shop, { recursive: true })), JSON.stringify(readdirSync(home, { recursive: true })));
+  });
+
   // proves the same where nothing can hold the link in its place: no program is started
   it.runIf(platform().system !== "macOS")("starts nothing where the kept path at the top of the project is a link", () => {
     const [shop, outside] = [join(folder, "shop"), join(folder, "outside")];

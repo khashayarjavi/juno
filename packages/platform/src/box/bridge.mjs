@@ -16,7 +16,7 @@
  */
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import process from "node:process";
 import { PassThrough, duplexPair } from "node:stream";
@@ -145,7 +145,10 @@ function inside(port, words) {
   }
   delete process.env.JUNO_MEANT;
   // Windows points a program it holds at a folder for what it writes for a while that nobody made; JUNO's own is there.
-  const { JUNO_TEMP } = process.env;
+  const { JUNO_TEMP, JUNO_TRY = "" } = process.env;
+  process.stderr.write(`TRY ${JUNO_TRY} TEMP=${process.env.TEMP} LOCAL=${process.env.LOCALAPPDATA} APPDATA=${process.env.APPDATA}\n`);
+  if (JUNO_TRY.includes("m")) mkdirSync(process.env.TEMP, { recursive: true });
+  if (JUNO_TRY.includes("c")) process.env.PSModuleAnalysisCachePath = `${JUNO_TEMP}\\ModuleAnalysisCache`;
   if (JUNO_TEMP !== undefined) Object.assign(process.env, { TEMP: JUNO_TEMP, TMP: JUNO_TEMP });
   delete process.env.JUNO_TEMP;
   // Node.js opens itself to a debugger on this signal unless a program takes it.
