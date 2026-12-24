@@ -61,7 +61,7 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** on Windows and macOS each tool server's and each plugin's program runs in a sandbox of its own, with its own folder and key and only the internet addresses its package names and he accepted; each is attacked from inside (`own-box.test.ts`). Where nothing can hold a program JUNO starts none and says why. Going back a version counts for each project. No parameter was added.
 
-**Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650.
+**Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650. Round 2 said MERGE on 8c07446; its notes are B-658 to B-660.
 
 ## Phase 3A, Increment 3A.7: setup, update, uninstall, and the move from WSL (D-729 to D-736)
 

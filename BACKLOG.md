@@ -651,7 +651,7 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-645 | 2026-12-24 | PR #149 review round 3 | L2 | A detached program that an allowed command started outlives its input, inside the box, until the box ends. |
 | B-646 | 2026-12-24 | PR #149 review round 3 | L2 | When OpenCode's settings were changed, JUNO ends the session without closing its door at once; a later stop does. |
 | B-647 | 2026-12-24 | PR #149 review round 3 | L2 | A project path that is not in its real form makes OpenCode load the folder twice. Give it the real path. |
-| B-648 | 2026-12-24 | 3A.6 review round 1 | L0 | A hostile program in a box can open connections, or send output, faster than JUNO reads them, and so grow the service's memory. Bound the connections of a box and pass on its pauses. (The length one frame may claim is bounded.) |
+| B-648 | 2026-12-24 | 3A.6 review round 1 | L0 | A hostile program in a box can open connections, or send output, faster than JUNO reads them, and so grow the service's memory. Bound the connections of a box and pass on its pauses. (The length one frame may claim is bounded.) `execFile` also keeps all of a box's output in memory for the box's life. |
 | B-649 | 2026-12-24 | 3A.6 review round 1 | L4 | While a new version waits, a package's page says "it reaches X and nothing else" of the version in use without naming that version. |
 | B-650 | 2026-12-24 | 3A.6 review round 1 | L4 | A package may declare `*.github.io` or `*.co.uk`, as wide as a top-level domain. It is shown to the operator, but nothing warns. |
 | B-651 | 2026-12-24 | 3A.7 | L0 | A newer JUNO is trusted by TLS and a sum in a list at the same address. Whoever can write there can change both. Sign the list with a key kept off GitHub. |
@@ -661,3 +661,6 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-655 | 2026-12-24 | 3A.7 | L0 | On macOS and Linux a home folder whose path holds a space leaves the level "build" without its commands (D-733). JUNO says so when the project is added, in words that are not plain. |
 | B-656 | 2026-12-24 | 3A.7 | L0 | After the move from WSL old conversations can be read only from the archive of the journal; show them in JUNO, read-only. |
 | B-657 | 2026-12-24 | 3A.8 | L0 | The doctor's words: "1 entries"; and Windows' own technical text where a sandbox does not start. |
+| B-658 | 2026-12-24 | PR #159 review round 2 | L0 | The box's bridge: a frame that opens a connection number still in use should be refused; an oversized frame should end the box, not only its input; and a small seeded test of random frames against JUNO's side is missing. |
+| B-659 | 2026-12-24 | PR #159 review round 2 | L0 | JUNO's door takes a host with an empty label (`a..example.com`) as far as the name lookup, and its answer tells a package "blocked" from "not found". |
+| B-660 | 2026-12-24 | PR #159 review round 2 | L4 | What he accepted of a package counts for the whole package: for one that runs no program, accepted in one project is accepted in another at a later update. |
