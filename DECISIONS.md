@@ -8630,3 +8630,10 @@ One function says it (`holdWords`), from what starts the programs here. The pack
 ## D-719 — A version is on only where he turned it on (P3A-R6; closes B-468, narrows D-653)
 
 JUNO keeps, for each version, the places it was on. Going back leaves a package on in the projects where it is on now and that version was too, and off in every other, until he turns it on there. An upgrade he accepts is accepted wherever the package is on, because he is shown it for the whole package.
+## D-720 — A box is over once its program has ended, and JUNO's stop ends every box (autopilot ruling)
+
+Found on real Windows (run 51472993886): the sign a held program had open stays shut for up to a tenth of a second after Windows ended the whole box. A lock may be let go of then if nothing of the box ran any more, so the test asks exactly that: a program of the box that writes without end has written nothing since. JUNO's stop now ends every box still there and waits for it, so the files it held open and the box's request file are not left behind.
+
+## D-721 — Claude Code's tools are named by a variable, not by an address (autopilot ruling)
+
+The Claude Agent SDK tells Claude Code of its tool servers over its input, where the box's bridge puts no address in; so in every box JUNO's tools were missing, and no call was made. The relay now takes the name of the variable that holds JUNO's address (`JUNO_DOOR`), and Claude Code waits for JUNO's tools before the first question (`alwaysLoad`). In a box, where there is no guest hook, Claude Code asks JUNO about a Read by the path it will open, so white space before an outside path parks instead of being refused; either way it is never read.

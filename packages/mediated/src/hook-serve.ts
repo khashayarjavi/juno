@@ -2,7 +2,7 @@ import { temporaryFolder } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type FoundConfinement, platform } from "../../platform/src/index.js";
+import { type FoundConfinement, endBoxes, platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { SIDE_EFFECTS, type SideEffect, isHostPath } from "../../contracts/src/index.js";
 import {
@@ -570,6 +570,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   await extensions?.close();
   // D-278: every console surface closes when the service stops, journalled before the last anchors.
   await Promise.all([hook.close(), admission.close(), consoleService?.close(), phoneService?.close(), gatewayService?.close(), apiService?.close()]);
+  await endBoxes();
   const unanchored = await layer.close();
   if (unanchored.length > 0) {
     io.err(`juno hook: stopped, but ${String(unanchored.length)} journal record(s) could not be anchored (journalled as anchor_failed; §3.4.1).\n`);

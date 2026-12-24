@@ -1,12 +1,14 @@
 /**
- * Carries its own input and output to one of JUNO's services from inside a box: `node relay.mjs <address> <service>`. A
- * program that starts another over standard input and output, as an engine starts its tool server, reaches JUNO so. It
- * runs alone inside the confinement and imports nothing of JUNO's; when JUNO refuses or goes away, it ends.
+ * Carries its own input and output to one of JUNO's services from inside a box: `node relay.mjs <address> <service>`,
+ * the address itself or the name of the variable that holds it. A program that starts another over standard input and
+ * output, as an engine starts its tool server, reaches JUNO so. It runs alone inside the confinement and imports nothing
+ * of JUNO's; when JUNO refuses or goes away, it ends.
  */
 import { request } from "node:http";
 import process from "node:process";
 
-const [, , address = "", service = ""] = process.argv;
+const [, , given = "", service = ""] = process.argv;
+const address = process.env[given] ?? given;
 const failed = (why) => {
   process.stderr.write(`juno: its service is not to be reached from here: ${why}\n`, () => process.exit(1));
 };

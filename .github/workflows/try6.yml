@@ -9,8 +9,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, macos-15]
-        part: [own-box]
+        include:
+          - { os: windows-11-arm, part: own-box }
+          - { os: windows-11-arm, part: engines }
+          - { os: macos-15, part: engines }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults: { run: { shell: bash } }
@@ -28,5 +30,12 @@ jobs:
           npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
           if [ "$RUNNER_OS" = Windows ]; then { echo "TEMP=$USERPROFILE\\t"; echo "TMP=$USERPROFILE\\t"; } >> "$GITHUB_ENV"; else echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"; fi
           if [ "$RUNNER_OS" = Windows ]; then echo "JUNO_TEST_PARTS=$(cygpath -w "$HOME/parts")" >> "$GITHUB_ENV"; else echo "JUNO_TEST_PARTS=$HOME/parts" >> "$GITHUB_ENV"; fi
-      - run: npx vitest run packages/extensions/test/own-box.test.ts packages/extensions/test/plugins.test.ts packages/engine/test/door.test.ts --reporter=verbose
+      - if: matrix.part == 'engines'
+        continue-on-error: true
+        run: npx vitest run packages/claude-sdk/test/acceptance.test.ts packages/open/test/acceptance.test.ts -t "tool server|plugins|four kinds" --reporter=verbose
+        env: { JUNO_TEST_LEVEL: strong }
+      - if: matrix.part == 'engines'
+        run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" -t "tool server|plugins|four kinds" --reporter=verbose
+      - if: matrix.part == 'own-box'
+        run: npx vitest run packages/extensions/test/own-box.test.ts packages/extensions/test/plugins.test.ts packages/engine/test/door.test.ts --reporter=verbose
         env: { JUNO_TEST_LEVEL: strong }
