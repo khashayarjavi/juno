@@ -1,4 +1,4 @@
-import { UP_AFTER_LINK } from "../../../test/support/programs.js";
+import { UP_AFTER_LINK, programAt } from "../../../test/support/programs.js";
 import { type Stats, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
@@ -41,8 +41,8 @@ const T0 = new Date("2026-11-08T12:00:00.000Z");
 const HIGHEST: Sensitivity = "secret";
 const CLEARANCES: readonly Sensitivity[] = ["public", "internal", "secret"];
 const NAME_MAP = [
-  { name: "cat", program: "/usr/bin/cat", side_effect: "read" as const },
-  { name: "ls", program: "/usr/bin/ls", side_effect: "read" as const },
+  { name: "cat", program: programAt("cat"), side_effect: "read" as const },
+  { name: "ls", program: programAt("ls"), side_effect: "read" as const },
 ];
 const SOURCES: DeclaredSource[] = [
   { id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } },

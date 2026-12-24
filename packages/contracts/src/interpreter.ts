@@ -75,7 +75,7 @@ export type FlagSurface = z.infer<typeof FlagSurface>;
  */
 export function programBaseName(program: string): string {
   const lastSegment = program.split(/[\\/]/).pop() ?? "";
-  return lastSegment.replace(/\.(?:exe|com|cmd|bat)$/i, (ending) => (ending === lastSegment ? ending : "")).replace(/[0-9][0-9.]*$/, "");
+  return lastSegment.replace(/\.(?:exe|com|cmd|bat)$/i, (ending) => (ending === lastSegment ? ending : "")).replace(/[0-9][0-9.]*$/, "").toLowerCase();
 }
 
 export type InterpreterVerdict =

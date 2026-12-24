@@ -11,7 +11,7 @@ import { ContentScanner, type GrantStore, type Restriction, checkpointIgnore, gr
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform } from "../../platform/src/index.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView, toolTarget } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
@@ -355,6 +355,11 @@ export class SessionManager {
   /** The level in force for a project, in plain words, and why none of its sessions may run at it, if so (architecture §5.6). */
   protectionOf(id: string): Pick<Protection, "level"> & { readonly says: readonly string[]; readonly refusal: string | null } {
     return { level: this.protection.level, says: protectionWords(this.protection), refusal: protectionRefusal(this.project(id), true, this.protection) };
+  }
+
+  /** The script that runs a project's own web server when he names none: the project's own setting, else his (3A.5). */
+  serverScript(id: string): string {
+    return this.#resolution(this.#inputs({ project: this.project(id) })).read(PROJECT_SERVER_SCRIPT);
   }
 
   /** The files of a project no AI may open, because they are named like a secret or hold one (P3A-R3), by their paths in it. */

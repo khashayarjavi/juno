@@ -429,7 +429,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       }, ({ tool_input: asked }) => void paths.push((asked as Record<string, unknown>)["file_path"]));
       // Without a guest hook JUNO is asked about a Read by the very path Claude Code will open: that parks, being outside.
       const opened = name === "Read" && HostingWorld.box !== null;
-      if (opened) expect(paths).toEqual([`${outside}/private-of-his.txt`]);
+      if (opened) expect(paths).toEqual([join(outside, "private-of-his.txt")]);
       expect(results()).toEqual([expect.objectContaining({ error: true, ...(opened ? {} : { text: expect.stringContaining("white space") as unknown }) })]);
       expect(JSON.stringify(requests)).not.toContain(SECRET);
     } finally {

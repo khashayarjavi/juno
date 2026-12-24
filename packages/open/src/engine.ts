@@ -602,12 +602,20 @@ class OpenSession implements EngineSession {
     return answer;
   }
 
+  /** Something OpenCode ran changed its settings, where it finds JUNO's plugin: nothing of this server is trusted any more. */
+  async #undermined(opencode: OpenCodeServer): Promise<string> {
+    this.#halted = "a command changed OpenCode's own settings in its sandbox, so JUNO stopped it";
+    await opencode.close().catch(() => undefined);
+    return this.#halted;
+  }
+
   /** The kernel judges one call; the engine obeys. Never throws: a call it cannot judge is denied. */
   async #judge(call: PluginCall, asker: AbortSignal): Promise<PluginAnswer> {
     if (this.#stopping) return deny("the operator stopped this session, so no call runs");
     if (this.#parked !== null) return deny("this session is parked, waiting for the operator, so no call runs");
     if (this.#state !== "running") return deny(`this session is ${this.#state}, so no call runs`);
     if (asker.aborted) return deny(ASKER_GONE);
+    if (this.#server?.opencode.untouched() === false) return deny(await this.#undermined(this.#server.opencode));
     const translated = toKernel(call, this.#settings.cwd, this.#tools?.name);
     const asked = { session_id: this.id, hook_event_name: "PreToolUse", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: call.id, cwd: this.#settings.cwd };
     let decision: HookDecision;
@@ -632,11 +640,8 @@ class OpenSession implements EngineSession {
     const input = fromKernel(call.tool, decision.decision === "allow" ? decision.updatedInput : translated.tool_input, this.#tools?.name);
     if (input === null) return deny("JUNO could not hand this call back to OpenCode as it judged it, so it is blocked");
     if (this.#server?.opencode.untouched() === false) {
-      // Something it ran put another plugin beside JUNO's: nothing of this server is trusted any more.
-      this.#halted = "a command changed OpenCode's own settings in its sandbox, so JUNO stopped it";
       this.#options.kernel.withdraw(asked);
-      await this.#server.opencode.close().catch(() => undefined);
-      return deny(this.#halted);
+      return deny(await this.#undermined(this.#server.opencode));
     }
     const host = translated.tool_name === "WebFetch" ? hostOf(translated.tool_input["url"]) : null;
     if (host !== null && this.#door !== null) this.#hosts.set(call.id, this.#door.allow(host));

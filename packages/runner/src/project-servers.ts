@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type AgentLauncher, type AgentProcess, Door } from "../../engine/src/index.js";
 import { displayLine, platform } from "../../platform/src/index.js";
-import { PROJECT_SERVER_HOSTS, PROJECT_SERVER_LINES, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_START_SECONDS, type ProjectServerView, type ProjectServers } from "../../service/src/index.js";
+import { PROJECT_SERVER_HOSTS, PROJECT_SERVER_LINES, PROJECT_SERVER_START_SECONDS, type ProjectServerView, type ProjectServers } from "../../service/src/index.js";
 import type { engineBoxes } from "./boxes.js";
 
 /**
@@ -35,10 +35,9 @@ export class BoxedProjectServers implements ProjectServers {
     this.#parameters = options.parameters;
   }
 
-  start(project: { readonly id: string; readonly path: string }, script: string | null): Promise<ProjectServerView> {
+  start(project: { readonly id: string; readonly path: string }, script: string): Promise<ProjectServerView> {
     return this.#inTurn(project.id, async () => {
-      const wanted = script ?? this.#parameters.read(PROJECT_SERVER_SCRIPT);
-      if (this.#alive(project.id) === null) await this.#launch(project, wanted);
+      if (this.#alive(project.id) === null) await this.#launch(project, script);
       return this.show(project.id) as ProjectServerView;
     });
   }

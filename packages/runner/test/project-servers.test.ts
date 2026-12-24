@@ -90,7 +90,7 @@ describe("a project's own web server (3A.5)", () => {
     writeFileSync(join(project.path, "page.html"), "the shop, changed");
     expect((await asked(address)).page).toBe("the shop, changed");
     // One runs already: it stays the one.
-    expect((await servers.start(project, null)).address).toBe(address);
+    expect((await servers.start(project, "dev")).address).toBe(address);
     await servers.stop(project.id);
     expect(servers.show(project.id)).toMatchObject({ alive: false, address: null });
     await expect(asked(address)).rejects.toThrow(/ECONNREFUSED/);
@@ -101,7 +101,7 @@ describe("a project's own web server (3A.5)", () => {
     const ended = await servers.start(project, "broken");
     expect(ended).toMatchObject({ alive: false, address: null });
     expect(ended.says.join("\n")).toContain("nothing-here.mjs");
-    expect((await servers.start(project, null)).alive).toBe(true);
+    expect((await servers.start(project, "dev")).alive).toBe(true);
   }, GUARD);
 
   // proves: nothing listens for a project whose server never ran

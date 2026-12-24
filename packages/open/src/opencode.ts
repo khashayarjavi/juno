@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -109,6 +109,14 @@ const configIn = (home: string): string => join(home, ".config");
 /** Where OpenCode finds JUNO's plugin in a box: a file of its own settings folder (D-707). */
 const pluginIn = (home: string): string => join(configIn(home), "opencode", "plugins", "juno.js");
 
+/** What JUNO makes in OpenCode's settings folder. */
+const OWN_SETTINGS: readonly string[] = [".", "opencode", join("opencode", "plugins"), join("opencode", "plugins", "juno.js")];
+/** What is in OpenCode's settings folder, each with the time it last changed: what came and went again shows in the folder that held it. */
+function settingsOf(home: string): string {
+  const names = [".", ...readdirSync(configIn(home), { recursive: true }).map(String).sort()];
+  return JSON.stringify(Object.fromEntries(names.map((name) => [name, String(lstatSync(join(configIn(home), name), { bigint: true, throwIfNoEntry: false })?.ctimeNs)])));
+}
+
 /** What OpenCode is told in a box beside its settings: its folders, all of the box's own, and JUNO's address for everything outside. */
 function boxedVariables(home: string, governor: Readonly<Record<string, unknown>>): Record<string, string> {
   const shell = platform().programs.commandShell;
@@ -143,6 +151,8 @@ export function openCodeAgentLaunch(options: OpenCodeLaunch): AgentLaunch {
       OPENCODE_DISABLE_AUTOUPDATE: "1",
       // The models are the operator's providers' own: OpenCode fetches no catalogue over the network at start.
       OPENCODE_DISABLE_MODELS_FETCH: "1",
+      // It loads its settings and plugins once, at its start: else a plugin a command puts there would run at once (D-707).
+      OPENCODE_DISABLE_FILEWATCHER: "1",
       OPENCODE_SERVER_PASSWORD: options.password,
       ...(box === undefined ? {} : boxedVariables(box.made.home, box.governor)),
     },
@@ -225,6 +235,7 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
         child.kill("SIGTERM");
         throw error;
       }
+      const settings = box === undefined ? "" : settingsOf(box.made.home);
       return {
         createSession: async (directory, model) => {
           const created = data(await call("POST", "/api/session", { model, location: { directory } }));
@@ -262,7 +273,7 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
         },
         gone: child.gone,
         // What OpenCode finds in its settings folder it loads, JUNO's plugin and any other.
-        untouched: () => box === undefined || readdirSync(configIn(box.made.home), { recursive: true }).map(String).sort().join("\n") === ["opencode", join("opencode", "plugins"), join("opencode", "plugins", "juno.js")].join("\n"),
+        untouched: () => box === undefined || (settings === settingsOf(box.made.home) && Object.keys(JSON.parse(settings) as object).join("\n") === OWN_SETTINGS.join("\n")),
       };
     },
   };

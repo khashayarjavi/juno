@@ -382,7 +382,7 @@ export class ServiceApiServer {
         return { files: await manager.closedFiles(text("project")) };
       case "projects.serve": {
         const { id, path } = manager.project(text("project"));
-        return this.#withServers((servers) => servers.start({ id, path }, args["script"] === undefined ? null : text("script")));
+        return this.#withServers((servers) => servers.start({ id, path }, args["script"] === undefined ? manager.serverScript(id) : text("script")));
       }
       case "projects.served":
         return this.#options.servers?.show(manager.project(text("project")).id) ?? null;

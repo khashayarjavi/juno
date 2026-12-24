@@ -19,3 +19,9 @@ export const JUDGES_MOUNTS = platform().system === "Linux";
 export const UP_AFTER_LINK = platform().system !== "Windows";
 /** An absolute path outside every test's folders, in this system's own form. */
 export const OUTSIDE_FILE = platform().system === "Windows" ? "C:\\Windows\\win.ini" : "/etc/passwd";
+/** Where a test says a program is, in this system's own form: a grant names it, and nothing runs it. */
+export const programAt = (name: string): string => (platform().system === "Windows" ? `C:\\Tools\\${name}.exe` : `/usr/bin/${name}`);
+/** The command JUNO writes of that program and its words for the system's own shell: PowerShell on Windows (D-706). */
+export const written = (name: string, ...words: readonly string[]): string => [...(platform().system === "Windows" ? ["&", `'${programAt(name)}'`] : [programAt(name)]), ...words.map((word) => `'${word}'`)].join(" ");
+/** Where a trust level's program is, for a test that runs none: as the level says it, and on Windows at `programAt`. */
+export const programOf = (name: string, asWritten: string): string => (platform().system === "Windows" ? programAt(name) : asWritten);

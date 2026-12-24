@@ -1,3 +1,4 @@
+import { programOf } from "../../../test/support/programs.js";
 import { generateKeyPairSync } from "node:crypto";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -121,7 +122,7 @@ beforeEach(async () => {
   socket = join(dir, "sock", "api.sock");
   now = T0;
   base = [];
-  levels = shipped();
+  levels = shipped().map((level) => onThisSystem(level, programOf));
   protection = MEDIUM;
   server = null;
   client = null;

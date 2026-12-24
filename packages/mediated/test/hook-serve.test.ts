@@ -1,4 +1,4 @@
-import { GIT, JUDGES_MOUNTS, KEEPS_MODES, STARTS_SCRIPTS, UP_AFTER_LINK } from "../../../test/support/programs.js";
+import { GIT, JUDGES_MOUNTS, KEEPS_MODES, STARTS_SCRIPTS, UP_AFTER_LINK, programAt } from "../../../test/support/programs.js";
 import { execFile } from "node:child_process";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -367,6 +367,8 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     const signedExample = signed({ ...example, issued_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 86_400_000).toISOString() });
     writeFileSync(join(dir, "state", "grant-example.json"), JSON.stringify(signedExample), { mode: 0o600 });
     const session = read("session.example.json") as { session: Record<string, unknown>; grants: string[] };
+    // The example is written for Linux: its program is where this system would have it.
+    session.session["name_map"] = [{ name: "cat", program: programAt("cat"), side_effect: "read" }];
     expect(session.session["grants"]).toEqual([example["id"]]);
     expect(session.session["principal"]).toBe(example["principal"]);
     writeFileSync(join(dir, "state", "session-example.json"), JSON.stringify({ ...session, session: { ...session.session, session_id: SESSION }, grants: [join(dir, "state", "grant-example.json")] }), { mode: 0o600 });

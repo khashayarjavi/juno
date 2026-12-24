@@ -27,7 +27,7 @@ describe("the interpreter test (§2.3)", () => {
   });
 
   // proves §2.3: the list cannot be walked around by path or version suffix
-  it.each(["/bin/sh", "/usr/bin/bash", "python3", "/usr/bin/python3.12", "node22", "perl5"])("judges %s an interpreter", (program) => {
+  it.each(["/bin/sh", "/usr/bin/bash", "python3", "/usr/bin/python3.12", "node22", "perl5", "C:\\Tools\\Python.EXE", "Node"])("judges %s an interpreter", (program) => {
     expect(programBaseName(program)).not.toBe(program);
     expect(isInterpreter(program, surface(program, []))).toBe(true);
   });

@@ -8620,8 +8620,20 @@ At level Basic, with neither a sandbox nor an account of JUNO's own, no engine i
 
 ## D-720 — A box is over once its program has ended, and JUNO's stop ends every box (autopilot ruling)
 
-Found on real Windows (run 51472993886): the sign a held program had open stays shut for up to a tenth of a second after Windows ended the whole box. A lock may be let go of then if nothing of the box ran any more, so the test asks exactly that: a program of the box that writes without end has written nothing since. JUNO's stop now ends every box still there and waits for it, so the files it held open and the box's request file are not left behind.
+Found on real Windows (run 51472993886): the sign a held program had open stays shut for up to a tenth of a second after Windows ended the whole box. A lock may be let go of then if nothing of the box ran any more, so the test asks that of a program that writes without end: on macOS it has written nothing since; on Windows at most the one write it had already handed to the system lands after the sign (1 of 50 tries on real Windows), and none after that (B-627). JUNO's stop now ends every box still there and waits for it, so the files it held open and the box's request file are not left behind.
 
 ## D-721 — Claude Code's tools are named by a variable, not by an address (autopilot ruling)
 
 The Claude Agent SDK tells Claude Code of its tool servers over its input, where the box's bridge puts no address in; so in every box JUNO's tools were missing, and no call was made. The relay now takes the name of the variable that holds JUNO's address (`JUNO_DOOR`), and Claude Code waits for JUNO's tools before the first question (`alwaysLoad`). In a box, where there is no guest hook, Claude Code asks JUNO about a Read by the path it will open, so white space before an outside path parks instead of being refused; either way it is never read.
+
+## D-722 — OpenCode loads settings and plugins once, at its start, and any change after that stops it (autopilot ruling)
+
+The review of 3A.5 showed a hole: an allowed command put a plugin beside JUNO's, OpenCode loaded it at once, the command took it away again, and JUNO's look at the names saw nothing. OpenCode's own watching of files is now off (`OPENCODE_DISABLE_FILEWATCHER`), and JUNO compares each name with the time it last changed, before it judges any call. The attack runs against the real OpenCode; with the watching on, it succeeds.
+
+## D-723 — On macOS no folder that holds a refused file is copied whole (autopilot ruling)
+
+macOS's disk copies a whole folder in one step and asks of no file in it, so a held program could read a secret file from the copy. An attack asked for by #141's third review found it on a real Mac, once #141 was merged; no engine runs in that sandbox before 3A.5. The profile now refuses that step (`file-clone`) for every folder above a refused file. Copying file by file still works, without the refused ones.
+
+## D-724 — A folder JUNO may not look into is refused whole, and stops no work (autopilot ruling)
+
+A database's or a container's folder in a project can be closed to the person's own account. JUNO then cannot know which files in it are secret, so no AI's program gets at any of them, and the operator sees the folder among the closed files.

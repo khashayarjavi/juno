@@ -49,7 +49,15 @@ export function windowsBoxer(program: string): Boxer {
       );
       // Windows refuses a file by its path, and would let a folder above it be renamed: it renames none while a file below
       // is open, so JUNO holds every refused file open for as long as the box lives (D-676).
-      const held = [...refuse, ...keep].filter((path) => existsSync(path)).map((path) => openSync(path, "r"));
+      const held = [...refuse, ...keep].filter((path) => existsSync(path)).flatMap((path) => {
+        try {
+          return [openSync(path, "r")];
+        } catch (error: unknown) {
+          // What the person's own account may not open, a program held below it may not either.
+          if (refuse.includes(path) && ["EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return [];
+          throw error;
+        }
+      });
       return {
         program,
         args: [request, "--", ...words],
