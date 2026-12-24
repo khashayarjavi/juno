@@ -86,6 +86,22 @@ describe("D-733: what each system tells JUNO Setup", () => {
     expect(existsSync(base)).toBe(false);
   });
 
+  // proves D-1021: a program of someone else's that has JUNO's name on a Mac is neither written into nor taken away
+  it.runIf(platform().system === "macOS")("leaves a program of someone else's alone", () => {
+    const home = process.env["HOME"];
+    process.env["HOME"] = dir;
+    try {
+      const theirs = join(dir, "Applications", "JUNO.app");
+      const touches = (): boolean => [...setup.files(at, "window").map(({ path }) => path), ...setup.outside(at)].some((path) => path.startsWith(theirs));
+      expect(touches()).toBe(true);
+      mkdirSync(theirs, { recursive: true });
+      expect(touches()).toBe(false);
+      expect(setup.files(at, "window").length).toBeGreaterThan(2);
+    } finally {
+      process.env["HOME"] = home;
+    }
+  });
+
   it("takes a download apart with the system's own program", async () => {
     const [tar = "", ...argv] = setup.unpack(join(dir, "a.tar.gz"), join(dir, "out"));
     mkdirSync(join(dir, "in"));

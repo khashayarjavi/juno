@@ -31,9 +31,11 @@ rmdir /s /q "%JUNO%\next"
 if defined JUNO_SETUP_ONLY exit /b 0
 rem JUNO opens in its window where this Windows can show it, and else here.
 set "WINDOW=%JUNO%\app\dist\app\window\juno-window.exe"
+if defined SSH_CONNECTION goto here
 if not exist "%WINDOW%" goto here
 start "" /wait "%WINDOW%" --check
-if errorlevel 1 goto here
+rem A program that Windows cannot load ends with a number below 0.
+if not "%ERRORLEVEL%"=="0" goto here
 start "" "%WINDOW%"
 exit /b 0
 :here

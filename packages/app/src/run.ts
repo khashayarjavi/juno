@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from "node:fs";
+import { type FSWatcher, existsSync, mkdirSync, rmSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { spoken } from "./bridge.js";
@@ -24,6 +24,15 @@ const Stood = z.strictObject({ x: z.number().int(), y: z.number().int(), width: 
 function lastStood(file: string): WindowStood | null {
   try {
     return Stood.parse(JSON.parse(diskFiles.read(file) ?? "null"));
+  } catch {
+    return null;
+  }
+}
+
+/** Watches a folder. One that cannot be watched, or no longer, only means that a second start does not bring this window forward. */
+function watched(folder: string, come: () => void): FSWatcher | null {
+  try {
+    return watch(folder, come).on("error", () => undefined);
   } catch {
     return null;
   }
@@ -56,9 +65,7 @@ export async function runDesktop(args: readonly string[], io: DesktopIo): Promis
   // Another start of JUNO asks for this window here, with a file whose coming is all it says.
   const asks = join(data, "asks");
   mkdirSync(asks, { recursive: true, mode: 0o700 });
-  const asked = watch(asks, () => shell.front());
-  // A folder that can no longer be watched only means that a second start does not bring this window forward.
-  asked.on("error", () => undefined);
+  const asked = watched(asks, () => shell.front());
   try {
     const { connect, approver, take, claude } = io;
     const window = await openApp(shell, { connect, approver, take, claude, settings });
@@ -66,7 +73,7 @@ export async function runDesktop(args: readonly string[], io: DesktopIo): Promis
     return 0;
   } catch (error) {
     if (error instanceof OpenElsewhere) {
-      asked.close();
+      asked?.close();
       const ask = join(asks, "front");
       writeFileSync(ask, "");
       rmSync(ask, { force: true });
@@ -77,6 +84,6 @@ export async function runDesktop(args: readonly string[], io: DesktopIo): Promis
     if (opened) await new Promise<void>((resolve) => execFile(program, ["--say", (language.words["window.failed"] ?? "{why}").replace("{why}", () => why)], { shell: false }, () => resolve()));
     return 1;
   } finally {
-    asked.close();
+    asked?.close();
   }
 }
