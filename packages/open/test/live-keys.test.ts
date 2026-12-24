@@ -33,6 +33,8 @@ let answers: string[];
 beforeEach(() => {
   world = new HostingWorld();
   fake = new FakeOpenCode(Array.from({ length: 12 }, () => ({ calls: [], tokens: USAGE, text: "done" })), () => undefined);
+  // The world holds its programs by an account's launcher, on every system: this suite is about keys, not about boxes.
+  Object.assign(fake, { boxed: false });
   good = [FIRST];
   models = ["model-a", "model-b", "whisper-large"];
   answers = [];
