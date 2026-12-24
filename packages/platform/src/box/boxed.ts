@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { type ChildProcess, execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import type { Duplex, Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { Confines, FoundConfinement } from "../contract.js";
 import { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError } from "../linux/agent-account.js";
+import { folderRemoved } from "../removed.js";
 import { loopback, outside } from "./bridge.mjs";
 
 /**
@@ -203,13 +204,7 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
   } finally {
     server.close();
     // Windows lets go of an ended program's folder a moment after it; what stays is a decoy, and never the answer.
-    for (const made of folders) {
-      try {
-        rmSync(made, { recursive: true, force: true, maxRetries: 10 });
-      } catch {
-        continue;
-      }
-    }
+    await Promise.all(folders.map(folderRemoved));
   }
 }
 
