@@ -60,14 +60,14 @@ export class Composer {
     this.#send.disabled = !send || this.#text.value.trim() === "";
   }
 
+  get text(): string {
+    return this.#text.value;
+  }
+
   write(text: string): void {
     this.#text.value = text;
     this.#side();
     this.#fit();
-  }
-
-  clear(): void {
-    this.write("");
   }
 
   focus(): void {

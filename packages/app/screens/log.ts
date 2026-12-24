@@ -30,8 +30,8 @@ class CallLine {
   readonly element: HTMLElement;
   readonly #words: Words;
   readonly #says = h("span", { class: "says" });
-  decided = false;
-  done = false;
+  /** Whether JUNO answered it, and whether it may run or has run. */
+  at: "asked" | "allowed" | "held" | "refused" | "done" = "asked";
 
   constructor(words: Words, folder: string, view: Call) {
     this.#words = words;
@@ -41,20 +41,28 @@ class CallLine {
     const line: Child[] = [icon("forward"), h("span", { class: "verb" }, words.has(named) ? words.say(named) : words.say("tool.other", { tool: view.tool })), target !== null && h("code", { class: "target", dir: "ltr", title: target }, target), this.#says];
     const more = view.diff !== null ? diff(words, view.diff) : target !== null ? h("pre", { dir: "ltr", tabindex: 0 }, h("code", {}, target)) : null;
     this.element = more === null ? h("div", { class: "call plain" }, h("div", { class: "line" }, line)) : h("details", { class: "call" }, h("summary", { class: "line" }, line), h("div", { class: "more" }, more));
-    this.element.dataset["at"] = "asked";
+    this.#stand("asked");
+  }
+
+  #stand(at: CallLine["at"]): void {
+    this.at = at;
+    this.element.dataset["at"] = at;
+  }
+
+  /** Something JUNO has to say about a call that runs. */
+  caution(reason: string): void {
+    this.element.insertAdjacentElement("afterend", h("p", { class: "because" }, reasonWords(this.#words, reason)));
   }
 
   decision(decision: string, reason: string | null): void {
-    this.decided = true;
-    if (decision === "allow") return;
-    this.element.dataset["at"] = decision === "park" ? "held" : "refused";
+    if (decision === "allow") return this.#stand("allowed");
+    this.#stand(decision === "park" ? "held" : "refused");
     this.#says.replaceChildren(...[h("span", {}, this.#words.say(decision === "park" ? "call.held" : "call.refused"))]);
     if (decision !== "park") this.element.insertAdjacentElement("afterend", h("p", { class: "because" }, reasonWords(this.#words, reason)));
   }
 
   result(): void {
-    this.done = true;
-    this.element.dataset["at"] = "done";
+    this.#stand("done");
     this.#says.replaceChildren(icon("check"), h("span", { class: "unseen" }, this.#words.say("call.done")));
   }
 }
@@ -79,6 +87,24 @@ export class Log {
     this.element.append(h("p", { class: `note ${look}` }, says));
   }
 
+  /** The call an answer is about. An engine names the tool, by its own name or the kernel's, and not the call: the first that waits for such an answer and has that name, or the only one that waits at all. */
+  #about(tool: string, waits: readonly CallLine["at"][]): CallLine | undefined {
+    const waiting = this.#calls.filter(({ at }) => waits.includes(at));
+    return waiting.find((call) => call.tool === tool) ?? (waiting.length === 1 ? waiting[0] : undefined);
+  }
+
+  #decision({ tool, decision, reason }: Extract<EntryView, { kind: "decision" }>): void {
+    const words = this.#words;
+    if (decision === "allow" && reason !== null) {
+      const running = this.#about(tool, ["allowed"]) ?? this.#about(tool, ["asked"]);
+      return running === undefined ? this.#note("quiet", h("span", { dir: "auto" }, reasonWords(words, reason))) : running.caution(reason);
+    }
+    const call = this.#about(tool, ["asked", "held"]);
+    if (call !== undefined) return call.decision(decision, reason);
+    // Never on a line it may not belong to, and never unsaid.
+    if (decision === "deny") this.#note("quiet", words.say("call.refused"), ": ", h("bdi", {}, tool), ". ", h("span", { dir: "auto" }, reasonWords(words, reason)));
+  }
+
   add(view: EntryView): void {
     const words = this.#words;
     switch (view.kind) {
@@ -99,11 +125,11 @@ export class Log {
         return;
       }
       case "decision":
-        // An engine names the tool and not the call: the decision is the first undecided one's of that tool.
-        this.#calls.find((call) => !call.decided && call.tool === view.tool)?.decision(view.decision, view.reason);
-        return;
+        return this.#decision(view);
       case "tool_result":
-        this.#calls.find((call) => !call.done && call.tool === view.tool)?.result();
+        return this.#about(view.tool, ["allowed", "held", "asked"])?.result();
+      case "run":
+        if (view.refused !== null) this.#note("bad", h("span", {}, words.say("run.refused"), " "), h("span", { class: "soft", dir: "auto" }, view.refused.join(" ")));
         return;
       case "outcome":
         if (view.state === "failed" || view.state === "refused") this.#note("bad", h("span", {}, words.say("turn.failed"), " "), view.reason !== null && h("span", { class: "soft", dir: "auto" }, reasonWords(words, view.reason)));

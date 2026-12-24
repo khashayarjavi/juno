@@ -29,7 +29,7 @@ const show = (again: boolean): void => {
   end();
   end = () => undefined;
   if (project === undefined) return showWelcome(frame, state);
-  end = conversation === undefined ? showNew(frame, state, project, said) : showConversation(frame, state, threads, project, conversation.id);
+  end = conversation === undefined ? showNew(frame, state, threads, project, said) : showConversation(frame, state, threads, project, conversation.id);
 };
 state.on("settings", () => show(true));
 state.on("service", () => show(true));

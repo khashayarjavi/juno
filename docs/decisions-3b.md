@@ -66,3 +66,5 @@ A switch that the service carries on in a new session is the same conversation t
 A key goes one way: from a hidden field, emptied as it is sent, to the service. No answer of the service holds a key, and a test holds the page, what it is told and the app's files to that.
 
 From #153's own review: a text is read once whatever it holds (a run of vowel marks a model writes, or of blanks he pastes, would have held the service for minutes), and a pick he names is kept in the session that goes on, also when it equals the one the earlier run had and the project's has changed since.
+
+From #154's review: an answer about a call is put on a call only when it can be that call's, a refused call never looks done, and an answer that fits none is said on its own (B-1013); what JUNO could not keep of a command's changes stands under the command; a message that was not taken comes back to where he writes, with why, unless it already stands in the conversation; what he began to write belongs to its project; and "since" says that a file changed, never that he changed it.

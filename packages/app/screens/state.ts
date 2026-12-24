@@ -32,8 +32,8 @@ export class State {
   words: Words;
   place: Place;
   readonly settingsRefused: string | null;
-  /** What he has written for a conversation that is not begun. */
-  draft = "";
+  /** What he has written for a conversation that is not begun, by the project. */
+  readonly drafts = new Map<string, string>();
   /** The model he chose for the next conversation in a project, by the project; without one, the service's own choice. */
   readonly choices = new Map<string, Choice>();
   service: { up: boolean; why: string | null };

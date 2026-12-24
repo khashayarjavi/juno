@@ -146,6 +146,36 @@ describe("a conversation", () => {
     expect(await page.locator(".prose").allInnerTexts()).toEqual(["three begins", "three ends"]);
   });
 
+  // proves 3B.2: a first message an engine could not take is still his, with why; and it goes once the engine starts
+  it("gives his message back when the engine does not start", async () => {
+    await stage.project("shop");
+    await open();
+    const start = stage.engine.start.bind(stage.engine);
+    stage.engine.start = () => Promise.reject(new Error("it is not signed in on this computer"));
+    await write("Make the header smaller");
+    await page.getByText("JUNO could not start this.").waitFor();
+    await page.getByText("it is not signed in on this computer").waitFor();
+    await expect.poll(() => page.locator(".composer textarea").inputValue()).toBe("Make the header smaller");
+    stage.engine.start = start;
+    await page.locator(".composer textarea").focus();
+    await page.keyboard.press("Enter");
+    await spoken("Done.");
+    expect(await page.locator(".composer textarea").inputValue()).toBe("");
+  });
+
+  // proves 3B.2: what he began to write for one project never stands ready to send in another
+  it("keeps a first message with the project it is for", async () => {
+    await stage.project("client-a");
+    await stage.project("client-b");
+    await open();
+    await page.getByRole("button", { name: "New conversation in client-b" }).click();
+    await page.locator(".composer textarea").fill("a secret of b");
+    await page.getByRole("button", { name: "New conversation in client-a" }).click();
+    expect(await page.locator(".composer textarea").inputValue()).toBe("");
+    await page.getByRole("button", { name: "New conversation in client-b" }).click();
+    expect(await page.locator(".composer textarea").inputValue()).toBe("a secret of b");
+  });
+
   // proves R5: it opens where he was
   it("opens on his last conversation", async () => {
     const project = await stage.project("shop");
@@ -263,6 +293,44 @@ describe("a call that may not run", () => {
     expect(await page.locator(".because").allInnerTexts()).toEqual(["It reaches outside this project's folder. JUNO never allows that.", "a company rule blocks it"]);
     expect(await page.locator(".call[data-at=refused]").count()).toBe(2);
   });
+
+  // proves B-573 with the real engine's events, whose decisions and results name the kernel's ability and not the tool: a refused call never looks done, and what cannot be placed is said on its own
+  it("never shows a refused call as done", async () => {
+    stage.engine.parts.set("go", (say) => {
+      const read = (call: string, file: string): void => say({ type: "tool_call", call, tool: "Read", input: { tool: "Read", fields: { file_path: file } } });
+      read("a", "secret.env");
+      say({ type: "tool_decision", tool: "cc.read", decision: "deny", reason: "scope_violation" });
+      read("b", "notes.txt");
+      say({ type: "tool_decision", tool: "cc.read", decision: "allow", reason: null });
+      say({ type: "tool_result", tool: "cc.read" });
+      read("c", "one.txt");
+      say({ type: "tool_call", call: "d", tool: "Edit", input: { tool: "Edit", fields: { file_path: "two.txt", old_string: "a", new_string: "b" } } });
+      say({ type: "tool_decision", tool: "cc.edit", decision: "deny", reason: "a rule of yours" });
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    await write("go");
+    await page.getByText("a rule of yours").waitFor();
+    expect(await page.locator(".call[data-at=refused]").innerText()).toMatch(/secret\.env\s+Not allowed/);
+    expect(await page.locator(".call[data-at=done]").innerText()).toContain("notes.txt");
+    expect(await page.locator(".call[data-at=done]").count()).toBe(1);
+  });
+
+  // proves D-558 on a page: what JUNO says it could not keep of a command's changes stands under that command
+  it("says when a command's changes cannot be undone", async () => {
+    stage.engine.parts.set("go", (say) => {
+      say({ type: "tool_call", call: "a", tool: "Bash", input: { tool: "Bash", fields: { command: "make" } } });
+      say({ type: "tool_decision", tool: "cc.bash.fixed", decision: "allow", reason: null });
+      say({ type: "tool_decision", tool: "Bash", decision: "allow", reason: "JUNO cannot undo this command's changes to: big.bin" });
+      say({ type: "tool_result", tool: "cc.bash.fixed" });
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    await write("go");
+    await page.locator(".call[data-at=done] + .because", { hasText: "big.bin" }).waitFor();
+  });
 });
 
 describe("undo", () => {
@@ -279,9 +347,9 @@ describe("undo", () => {
     expect(await dialog.locator(".files code").allInnerTexts()).toEqual(["style.css"]);
     keeper.since = [{ path: "/work/shop/style.css", known: true, removed: false, lines: { from: 3, left: ["colour: blue"], now: ["colour: green"] } }];
     await dialog.getByRole("button", { name: "Undo", exact: true }).click();
-    await dialog.getByText("You changed this file after JUNO did").waitFor();
+    await dialog.getByText("This file changed after JUNO worked on it").waitFor();
     expect(await dialog.locator("pre").allInnerTexts()).toEqual(["colour: blue", "colour: green"]);
-    await dialog.getByRole("button", { name: "Keep my changes" }).click();
+    await dialog.getByRole("button", { name: "Keep it as it is" }).click();
     expect(keeper.kept[0]?.files[0]?.undone).toBe(false);
     await dialog.getByRole("button", { name: "Undo", exact: true }).click();
     await dialog.getByRole("button", { name: "Undo anyway" }).click();

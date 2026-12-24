@@ -22,6 +22,13 @@ export class Thread {
   whole = false;
   /** What he has written and not sent. */
   draft = "";
+  /** Why his last message was not taken, or null. */
+  refused: Refused | null = null;
+  /** A message of his is on its way, or being answered. */
+  sending = false;
+  /** The message on its way stands in the conversation. */
+  #taken = false;
+  #asked = 0;
   readonly #link: Link;
   readonly #turned: () => void;
   readonly #early: EntryView[] = [];
@@ -36,6 +43,12 @@ export class Thread {
     this.#turned = turned;
   }
 
+  /** Why his last message was not taken, unless the conversation says it already: its engine did not start. */
+  get problem(): Refused | null {
+    const run = this.views.findLast((view) => view.kind === "run");
+    return run === undefined || run.refused === null ? this.refused : null;
+  }
+
   /** Hears each new view, and null when anything else of it changed; until the answer is called. */
   on(listener: (view: EntryView | null) => void): () => void {
     this.#listeners.add(listener);
@@ -46,9 +59,12 @@ export class Thread {
     for (const listener of this.#listeners) listener(view);
   }
 
+  /** Reads it whole; again after it could not be read. */
   async open(): Promise<void> {
+    this.lost = null;
+    this.views.length = 0;
     try {
-      this.watch = (await this.#link.ask<{ watch: string }>("sessions.watch", { session: this.id })).watch;
+      this.watch ??= (await this.#link.ask<{ watch: string }>("sessions.watch", { session: this.id })).watch;
       this.views.push(...(await this.#past(this.id)));
       const newest = this.views.at(-1)?.seq ?? -1;
       await this.refresh();
@@ -81,10 +97,32 @@ export class Thread {
   }
 
   async refresh(): Promise<void> {
-    this.detail = await this.#link.ask<Detail>("sessions.show", { session: this.id });
+    const asked = (this.#asked += 1);
+    const detail = await this.#link.ask<Detail>("sessions.show", { session: this.id });
+    // Of two readings at once the later one stands, in whichever order they end.
+    if (asked === this.#asked) this.detail = detail;
+  }
+
+  /** Sends what he wrote. A message the conversation did not take comes back to where he writes, before anything he wrote since. */
+  async send(text: string): Promise<void> {
+    [this.draft, this.refused, this.sending, this.#taken] = ["", null, true, false];
+    this.#tell(null);
+    try {
+      // One that stopped, or was cut off, starts again first; the service says which.
+      if (this.detail?.next.resume === "new_run" && !this.detail.next.send) await this.#link.ask("sessions.resume", { session: this.id });
+      await this.#link.ask("sessions.send", { session: this.id, text });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      this.refused = error;
+      if (!this.#taken) this.draft = this.draft.trim() === "" ? text : `${text}\n${this.draft}`;
+    } finally {
+      this.sending = false;
+      this.#tell(null);
+    }
   }
 
   heard(view: EntryView): void {
+    if (view.kind === "input") this.#taken = true;
     if (this.whole) {
       this.views.push(view);
       this.#tell(view);
@@ -115,7 +153,10 @@ export class Threads {
 
   get(id: string): Thread {
     const known = this.#open.get(id);
-    if (known !== undefined) return known;
+    if (known !== undefined) {
+      if (known.lost !== null) void known.open();
+      return known;
+    }
     const thread = new Thread(this.#link, id, this.#turned);
     this.#open.set(id, thread);
     void thread.open();
