@@ -8680,3 +8680,19 @@ The kernel can be told which shell a judged command is written for; left out, it
 ## D-728 — On macOS JUNO's second word to a sandbox never ends the one program that ends the rest (autopilot ruling)
 
 The sandbox's first program ends everything in it and says so (D-704). A second signal of JUNO's, which Claude Code's own SDK sends when a stop takes long, ended that program itself: what was left went on, and the project stayed locked until the run's time was over (seen once on GitHub's Mac). The second word now has it end a bridge that does not hear, and go on.
+
+## D-729 — A project is worked on where it lies; JUNO names it by its own id inside (autopilot ruling, P3A-R3)
+
+Where JUNO is installed for one person, a project's folder may lie anywhere. The kernel knows it as `/work/~<id>`, one place a project, so a link from one project into another stays refused. A folder that holds, or lies in, JUNO's own state, its settings or another project is not taken. In an installation with accounts of its own, inside WSL as today, projects stay in the one workspace.
+
+## D-730 — Linux: bubblewrap holds an AI's program at Strong, without an administrator where the system allows it (autopilot ruling)
+
+The person's own files, other programs, their words and the network are not in the box at all; the project and the box's own folder are. A secret file and what the operator's own programs run are laid over by a file of nothing, or read-only. Two costs: a program that replaces such a file ends in an error, and a folder that holds one cannot be renamed. Ubuntu 24.04 and later let bubblewrap work only with an AppArmor profile that an administrator installs once: that is the one question of Basic (D-682).
+
+## D-731 — An installation for one person: its service, and whose files it trusts (autopilot ruling)
+
+There is no service manager: JUNO's window starts the service when none runs, and it goes on when the window closes. Its trust anchor and pin are the person's own files, in a folder and through folders nobody else can change; root's files are asked for only where JUNO has accounts of its own. That is weaker against a program that runs as the person outside JUNO, which could also change JUNO itself. No program of an AI is one: each is held in the sandbox, and at Basic no engine starts. `service.stop` (Service API 1.18.0) ends the service in order.
+
+## D-732 — The person adds and approves in JUNO's own window; the kept approval key (autopilot ruling)
+
+Where JUNO is installed for one person, `/add`, `/trust`, `/renew`, `/approve` and `/install` ask in JUNO's own window; the service writes the words and verifies the signature, as before. Where the system gives no key that only the person's confirmation releases (macOS, Linux, a Windows that runs no scripts), JUNO keeps the key in its settings folder and uses it after a typed yes: `approval.method` "kept". Windows Hello and the device key stay first on Windows. The kept key is as strong as the person's own account: it protects against an AI, not against another program that runs as that person.

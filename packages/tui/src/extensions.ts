@@ -19,7 +19,7 @@ export type At = {
   readonly lines: Lines;
   /** The project he is in, or null at the project list. */
   readonly project: string | null;
-  /** Asks him to approve a draft on Windows; null when he did not. */
+  /** Asks him to approve a draft; null when he did not. */
   readonly approve: (draft: string) => Promise<unknown>;
 };
 type Role = Parameters<Painter["say"]>[0];

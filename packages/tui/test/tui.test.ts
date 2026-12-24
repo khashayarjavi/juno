@@ -305,7 +305,7 @@ afterEach(async () => {
 });
 
 /** Runs `juno` in `cwd` with the operator's lines; answers its exit code and everything it printed, the temporary folder named <tmp> and the grant's id <grant>. */
-async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[]; readonly windows?: TuiIo["windows"]; readonly connect?: TuiIo["connect"] } = {}): Promise<{ code: number; screen: string }> {
+async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[]; readonly windows?: TuiIo["windows"]; readonly here?: boolean; readonly connect?: TuiIo["connect"] } = {}): Promise<{ code: number; screen: string }> {
   const input = new PassThrough();
   const output = new PassThrough();
   let screen = "";
@@ -313,7 +313,7 @@ async function juno(lines: readonly string[], options: { readonly cwd?: string; 
   input.end(lines.map((line) => `${line}\n`).join(""));
   const config = join(dir, "tui.jsonc");
   if (options.config !== undefined) writeFileSync(config, options.config);
-  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: options.connect ?? connectService, ...(options.windows === undefined ? {} : { windows: options.windows }) });
+  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: options.connect ?? connectService, ...(options.windows === undefined ? {} : { windows: options.windows, here: options.here === true }) });
   // A grant's id holds its signing time and a random part: shown as <grant>.
   return { code, screen: screen.split(dir).join("<tmp>").split(join("src", "b.ts")).join("src/b.ts").replace(/<tmp>[\\\w.-]+/g, (path) => path.replaceAll("\\", "/")).replace(/\bapp\.edit\.[a-z0-9]+\.[0-9a-f]+\b/g, "<grant>") };
 }
@@ -438,7 +438,7 @@ describe("Increment 1.12: the app the JUNO shortcut opens (D-576)", () => {
   it("says the Windows actions work from the JUNO app when it was not started by it", async () => {
     const { code, screen } = await juno(["/renew", "/quit"]);
     expect(code).toBe(0);
-    expect(screen).toContain("/renew works from the JUNO app on Windows (the JUNO shortcut)");
+    expect(screen).toContain("/renew works from the JUNO app (the JUNO shortcut)");
   });
 });
 
@@ -492,6 +492,25 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Win
     expect(code).toBe(0);
     expect(screen.match(/^(Your projects:|JUNO, project \S+|You chose no folder.*)/gm)).toEqual(["Your projects:", "You chose no folder, so nothing changed.", "Your projects:", "JUNO, project second", "Your projects:", "JUNO, project app"]);
     expect(readFileSync(last, "utf8")).toBe("app\n");
+  });
+
+  // proves D-732: a side that asks here reads his lines in this window; nothing speaks of a window elsewhere, the lines
+  // after the answers are still read, and a command typed at a question leaves it and runs
+  it("lets the side that asks here ask in this window", async () => {
+    const answers: (string | null)[] = [];
+    const { code, screen } = await juno(["/renew", "yes", "/trust build", "/sessions", "/quit"], {
+      here: true,
+      windows: async (_request, _signal, talk) => {
+        talk.say("Type yes to approve it");
+        answers.push(await talk.answer());
+        return { status: "done", text: "Done here.", project: null };
+      },
+    });
+    expect(code).toBe(0);
+    expect(answers).toEqual(["yes"]);
+    expect(screen).toContain("Type yes to approve it\nDone here.");
+    expect(screen).not.toContain("Ctrl+C stops waiting");
+    expect(screen).toContain("This project has no sessions yet.");
   });
 
   // proves item 1 (never a wait without an end): Ctrl+C stops the waiting, and he is back where he was

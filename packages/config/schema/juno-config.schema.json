@@ -115,9 +115,10 @@
               "enum": [
                 "auto",
                 "hello",
-                "device"
+                "device",
+                "kept"
               ],
-              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
               "default": "auto"
             }
           }
@@ -126,9 +127,10 @@
           "enum": [
             "auto",
             "hello",
-            "device"
+            "device",
+            "kept"
           ],
-          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
           "default": "auto"
         },
         "checkpoint": {
@@ -1838,9 +1840,10 @@
                 "enum": [
                   "auto",
                   "hello",
-                  "device"
+                  "device",
+                  "kept"
                 ],
-                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
                 "default": "auto"
               }
             }
@@ -1849,9 +1852,10 @@
             "enum": [
               "auto",
               "hello",
-              "device"
+              "device",
+              "kept"
             ],
-            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
             "default": "auto"
           },
           "checkpoint": {

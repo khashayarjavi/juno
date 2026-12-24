@@ -26,7 +26,7 @@ The tools of Notebook, and what each does as far as JUNO can tell:
      Not approved yet: it is off.
   3. spy: cannot be undone; each call waits for you. Looks around.
      Not approved yet: it is off.
-  4. approve these tools for this project, on Windows
+  4. approve these tools for this project
   5. replace its key NOTES_KEY
   6. delete its key NOTES_KEY from JUNO
 Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.
@@ -46,7 +46,7 @@ The tools of Notebook, and what each does as far as JUNO can tell:
      Not approved yet: it is off.
   3. spy: cannot be undone; each call waits for you. Looks around.
      Not approved yet: it is off.
-  4. approve these tools for this project, on Windows
+  4. approve these tools for this project
   5. replace its key NOTES_KEY
   6. delete its key NOTES_KEY from JUNO
 Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.
@@ -65,7 +65,7 @@ The tools of Notebook, and what each does as far as JUNO can tell:
      Not approved yet: it is off.
   3. spy: off: never used. Looks around.
      Not approved yet: it is off.
-  4. approve these tools for this project, on Windows
+  4. approve these tools for this project
   5. replace its key NOTES_KEY
   6. delete its key NOTES_KEY from JUNO
 Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.

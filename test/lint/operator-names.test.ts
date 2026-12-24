@@ -141,6 +141,7 @@ const COMMAND_SITES: readonly { readonly file: string; readonly holds: string; r
   { file: "packages/journal/src/lock.ts", holds: 'commandText(serviceCommand("stop"))', from: "the service unit's fixed name" },
   { file: "packages/journal/src/lock.ts", holds: "removeIfNoJunoRuns([shownTakeover, shown], owner)", from: "the journal folder the service was configured with (its lock and take-over file); the owner only in words" },
   { file: "packages/journal/src/lock.ts", holds: "removeIfNoJunoRuns([shown], owner)", from: "the journal folder the service was configured with (its lock); the owner only in words" },
+  { file: "packages/runner/src/own-service.ts", holds: 'commandText(serviceCommand(verb === "run"', from: "the service unit's fixed name" },
   { file: "packages/runner/src/restore.ts", holds: 'Stop it first (${commandText(serviceCommand("stop"))})', from: "the service unit's fixed name" },
   { file: "packages/runner/src/restore.ts", holds: 'records that and checks the journal (${commandText(serviceCommand("start"))}', from: "the service unit's fixed name" },
   { file: "packages/runner/src/restore.ts", holds: 'then ${commandText(serviceCommand("status"))}', from: "the service unit's fixed name" },

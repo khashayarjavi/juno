@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { generateKeyPairSync } from "node:crypto";
@@ -10,6 +10,8 @@ import { platform } from "../../platform/src/index.js";
 import type { PlatformPlaces } from "../../platform/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { engineHosting } from "../src/engines.js";
+import { keptKeyLine, signKept } from "../src/kept-key.js";
+import { type DeskIo, type Talk, ownDesk, typedPath } from "../src/own-desk.js";
 import { type OwnServiceIo, makeOwnFolders, ownServiceLog, runOwnService } from "../src/own-service.js";
 import { runUp } from "../src/up.js";
 
@@ -177,5 +179,75 @@ describe("D-731: JUNO's service on an installation for one person", () => {
   it("does nothing on an installation with accounts of its own", async () => {
     expect(await runOwnService(["start"], io({ own: false, launch: () => Promise.reject(new Error("started")) }))).toBe(2);
     expect(said.join("")).toContain("is kept by the system");
+  });
+});
+
+describe("D-732: the person adds and approves in JUNO's own window", () => {
+  const words: string[] = [];
+  /** Where projects may lie: anywhere, but in the one workspace where JUNO has accounts of its own (P3A-R8). */
+  const lies = (): string => (platform().accounts.separate ? places.workspace : dir);
+  /** JUNO's window, with the person's lines. */
+  const window = (...lines: string[]): Talk => ({ say: (line) => words.push(line), answer: () => Promise.resolve(lines.shift() ?? null) });
+  const desk = (overrides: Partial<DeskIo> = {}) => ownDesk({ connect: () => connectService(places.apiSocket), sign: (method, bytes) => (expect(method).toBe("kept"), Promise.resolve({ signature: signKept(places, bytes) })), take: (kind, place) => Promise.resolve(`u-${kind}-${basename(place)}`), backslashParts: platform().system === "Windows", home: dir, cwd: lies(), ...overrides });
+  const going = new AbortController().signal;
+  const projects = async (): Promise<{ id: string; path: string; trust: string }[]> => (await ask("projects.list"))?.["result"] as never;
+  beforeEach(async () => {
+    words.length = 0;
+    settle();
+    writeFileSync(places.operatorKey, `${keptKeyLine(places)}\n`, { mode: 0o600 });
+    // Set up again, the key stays the one that is there.
+    expect(readFileSync(places.operatorKey, "utf8")).toBe(`${keptKeyLine(places)}\n`);
+    for (const folder of ["My shop", "elsewhere/my-shop"]) mkdirSync(join(lies(), folder), { recursive: true });
+    expect(await up(io()), said.join("")).toBe(0);
+  });
+
+  // proves 3A.7 (P3A-R3) and D-732: a project is added where it lies, from a dragged path with a space in it, and only
+  // after his yes to the grant's own words; the service verified the signature
+  it("adds a project where it lies, after his yes", async () => {
+    const real = realpathSync.native(join(lies(), "My shop"));
+    expect(await desk()({ action: "add" }, going, window(join(dir, "nowhere"), `'${join(lies(), "My shop")}'`, "9", "2", "yes"))).toEqual({ status: "done", text: expect.stringContaining("Project my-shop is in JUNO") as unknown, project: "my-shop", upload: null });
+    expect(words.join("\n")).toContain("There is no folder at");
+    expect(words.join("\n")).toContain("What you approve:");
+    expect(words.join("\n")).toContain("your yes in JUNO's own window");
+    const [added] = await projects();
+    expect(added).toMatchObject({ id: "my-shop", path: real });
+    // The same folder again is the same project; another folder of that name gets a name of its own.
+    expect((await desk()({ action: "add" }, going, window(real))).project).toBe("my-shop");
+    expect((await desk()({ action: "add" }, going, window(join(lies(), "elsewhere", "my-shop"), "1", "yes"))).project).toBe("my-shop-2");
+    expect((await desk()({ action: "trust", project: "my-shop", level: "read" }, going, window("yes"))).status).toBe("done");
+    expect((await projects()).find(({ id }) => id === "my-shop")?.trust).toBe("read");
+  });
+
+  // proves D-732: anything but his yes signs and changes nothing, and so does a key that did not sign for him
+  it("changes nothing without his yes", async () => {
+    const shop = join(lies(), "My shop");
+    const never = { sign: () => Promise.reject(new Error("signed")) };
+    for (const lines of [[], [""], [shop, ""], [shop, "1", ""], [shop, "1", "y"], [shop, "1", "no"]]) expect(await desk(never)({ action: "add" }, going, window(...lines))).toMatchObject({ status: "cancelled", project: null });
+    expect(await desk({ sign: () => Promise.resolve({ declined: true }) })({ action: "add" }, going, window(shop, "1", "yes"))).toMatchObject({ status: "cancelled" });
+    expect(await desk({ sign: () => Promise.resolve({ signature: "AAAA" }) })({ action: "add" }, going, window(shop, "1", "yes"))).toMatchObject({ status: "problem" });
+    expect(await projects()).toEqual([]);
+  });
+
+  it("takes a picked folder or zip file, and says there is nothing to send back", async () => {
+    writeFileSync(join(dir, "skill.zip"), "zip");
+    expect(await desk()({ action: "install", kind: "folder" }, going, window(join(dir, "skill.zip"), "My shop"))).toMatchObject({ status: "done", upload: "u-folder-My shop" });
+    expect(await desk()({ action: "install", kind: "zip" }, going, window(join(dir, "skill.zip")))).toMatchObject({ status: "done", upload: "u-zip-skill.zip" });
+    expect(await desk()({ action: "sendback", project: "shop" }, going, window())).toMatchObject({ status: "done", project: null });
+  });
+
+  // proves D-732: a path as each system's window writes a dragged one
+  it("reads a dragged path", () => {
+    const unix = { backslashParts: false, home: "/home/me", cwd: "/here" };
+    if (platform().system !== "Windows") {
+      expect(typedPath("/a/My\\ shop\\ \\(1\\) ", unix)).toBe("/a/My shop (1)");
+      expect(typedPath("'/a/it'\\''s'", unix)).toBe("/a/it's");
+      expect(typedPath("~/shop", unix)).toBe("/home/me/shop");
+      expect(typedPath("shop", unix)).toBe("/here/shop");
+    } else {
+      const windows = { backslashParts: true, home: "C:\\Users\\me", cwd: "C:\\here" };
+      expect(typedPath('"C:\\a\\My shop"', windows)).toBe("C:\\a\\My shop");
+      expect(typedPath("& 'C:\\a\\My shop'", windows)).toBe("C:\\a\\My shop");
+      expect(typedPath("~\\shop", windows)).toBe("C:\\Users\\me\\shop");
+    }
   });
 });

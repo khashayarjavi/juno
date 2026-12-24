@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
-import { crc32 } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
 import type { InstallResult, NoteEntry, ServiceJournal } from "../../service/src/index.js";
 import { Extensions, type ExtensionsOptions } from "./control.js";
@@ -13,6 +12,7 @@ import type { SecretCheck } from "./package.js";
 import type { PluginHost } from "./plugin.js";
 import type { PackageLimits } from "./parameters.js";
 import { receiveUpload } from "./upload.js";
+import { type FixtureFile, packZip } from "./zip-made.js";
 
 /**
  * The conformance suite for packages (plan item 8), as engines have theirs: a package is taken through its whole life
@@ -20,44 +20,10 @@ import { receiveUpload } from "./upload.js";
  * journal, not from what the code under test says of itself.
  */
 
-/** One file of a package under test; `mode` is its Unix mode (a link is 0o120777, its content the target). */
-export type FixtureFile = { readonly path: string; readonly content: string | Buffer; readonly mode?: number };
+export type { FixtureFile };
 /** A package at one version, and the version after it. */
 export type PackageFixture = { readonly files: readonly FixtureFile[]; readonly next: readonly FixtureFile[] };
 export type PackageConformance = { readonly ok: boolean; readonly checks: readonly { readonly name: string; readonly ok: boolean; readonly detail: string }[] };
-
-/** A zip file of these files, stored as they are. */
-export function packZip(files: readonly FixtureFile[]): Buffer {
-  const parts: Buffer[] = [];
-  const list: Buffer[] = [];
-  let at = 0;
-  for (const { path, content, mode = 0o100644 } of files) {
-    const name = Buffer.from(path, "utf8");
-    const bytes = Buffer.from(content);
-    const facts = Buffer.alloc(26);
-    facts.writeUInt16LE(20, 0);
-    facts.writeUInt16LE(0x0800, 2);
-    facts.writeUInt32LE(crc32(bytes), 10);
-    facts.writeUInt32LE(bytes.length, 14);
-    facts.writeUInt32LE(bytes.length, 18);
-    facts.writeUInt16LE(name.length, 22);
-    const rest = Buffer.alloc(14);
-    rest.writeUInt32LE((mode << 16) >>> 0, 6);
-    rest.writeUInt32LE(at, 10);
-    list.push(Buffer.from([0x50, 0x4b, 1, 2, 20, 3]), facts, rest, name);
-    const local = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), facts, name, bytes]);
-    parts.push(local);
-    at += local.length;
-  }
-  const listed = Buffer.concat(list);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(files.length, 8);
-  end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(listed.length, 12);
-  end.writeUInt32LE(at, 16);
-  return Buffer.concat([...parts, listed, end]);
-}
 
 /** Everything in a folder, by path, with its content. */
 function contents(folder: string): Record<string, string> {
