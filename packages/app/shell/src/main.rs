@@ -358,7 +358,6 @@ fn page() {
         say(&Say::Elsewhere {});
         return;
     };
-    named();
     let events = EventLoopBuilder::<Happened>::with_user_event().build();
     let proxy = events.create_proxy();
     let ready = events.create_proxy();
@@ -502,15 +501,9 @@ fn screen() -> bool {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn screen() -> bool {
-    gtk::init().is_ok()
-}
-
-#[cfg(any(windows, target_os = "macos"))]
-fn named() {}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn named() {
+    // The name the window goes by is read as GTK starts.
     gtk::glib::set_prgname(Some("juno"));
+    gtk::init().is_ok()
 }
 
 /// The menu of a Mac, which also brings the keys for copy and paste: without one they do nothing there.
