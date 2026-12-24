@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DraftAnswer, ServiceClient } from "../../service/src/index.js";
+import { type DraftAnswer, type ServiceClient, freeProjectName, projectNameOf } from "../../service/src/index.js";
 import { APP_OPERATIONS, type AppOperation, BRIDGE_MAJOR, BRIDGE_VERSION, type BridgeAnswer, type BridgeEvent, type Language, type PackageKind, type Opened, PACKAGE_KINDS, SCREEN_OPERATIONS } from "./bridge.js";
 import { shownDraft } from "./approval.js";
 import { type ClaudeAccount, ClaudeSignIn } from "./claude.js";
@@ -42,7 +42,8 @@ const ARGS = {
   "app.pick_package": z.strictObject({ kind: z.enum(PACKAGE_KINDS) }),
   "app.claude": z.strictObject({}),
   "app.claude_sign_in": z.strictObject({}),
-  "app.claude_code": z.strictObject({ code: z.string().min(1).max(4096) }),
+  // One line of what a keyboard writes, and nothing a terminal would act on.
+  "app.claude_code": z.strictObject({ code: z.string().trim().min(1).max(4096).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u) }),
   "app.approve": z.strictObject({ draft: z.string().max(64) }),
 } as const satisfies Record<AppOperation, z.ZodType>;
 
@@ -101,6 +102,7 @@ export class BridgeHost {
   close(): void {
     this.#closed = true;
     this.#cancel?.();
+    this.#claude.end();
     this.#client?.close();
     this.#client = null;
   }
@@ -193,8 +195,12 @@ export class BridgeHost {
         await driver.openLink(address);
         return { ok: true, result: { opened: address } };
       }
-      case "app.pick_folder":
-        return { ok: true, result: { folder: await driver.pickFolder() } };
+      case "app.pick_folder": {
+        const folder = await driver.pickFolder();
+        if (folder === null) return { ok: true, result: { folder, name: null } };
+        const projects = await this.#service("projects.list", {});
+        return projects.ok ? { ok: true, result: { folder, name: freeProjectName(projectNameOf(folder), (projects.result as readonly { readonly id: string }[]).map(({ id }) => id)) } } : projects;
+      }
       case "app.pick_package": {
         const { kind } = read.data as z.infer<(typeof ARGS)["app.pick_package"]>;
         const place = await (kind === "folder" ? driver.pickFolder() : driver.pickFile({ name: "ZIP", endings: ["zip"] }));

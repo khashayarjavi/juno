@@ -8,10 +8,10 @@ import { MemoryAnchorSink, ordinaryHost, testAnchoring, unsealedLauncher } from 
 import { type HookServeIo, runHookServeCli, systemFilesystemIo } from "../../mediated/src/index.js";
 import { platform } from "../../platform/src/index.js";
 import type { PlatformPlaces } from "../../platform/src/index.js";
-import { connectService } from "../../service/src/index.js";
+import { connectService, projectNameOf } from "../../service/src/index.js";
 import { engineHosting } from "../src/engines.js";
 import { keptKeyLine, signKept } from "../src/kept-key.js";
-import { type DeskIo, type Talk, ownDesk, projectNameOf, typedPath } from "../src/own-desk.js";
+import { type DeskIo, type Talk, ownDesk, typedPath } from "../src/own-desk.js";
 import { type OwnServiceIo, makeOwnFolders, ownServiceLog, runOwnService } from "../src/own-service.js";
 import { runUp } from "../src/up.js";
 

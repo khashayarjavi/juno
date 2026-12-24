@@ -1,4 +1,4 @@
-import type { DraftAnswer } from "../../service/src/index.js";
+import { type DraftAnswer, SCREENS } from "../../service/src/index.js";
 import type { ApprovalAnswer, AskedApproval, Language, ShownDraft } from "./bridge.js";
 import { readTokens } from "./design.js";
 import { APPROVAL_PAGE, type ReadPage, pageFile } from "./pages.js";
@@ -17,8 +17,14 @@ export type Approver = {
   sign: (draft: DraftAnswer) => Promise<string | null>;
 };
 
-/** What a page is shown of a draft: its words, never the bytes that are signed. */
-export const shownDraft = ({ draft, project, trust, says, expires_at, approval }: DraftAnswer): ShownDraft => ({ draft, project, trust, says, expires_at, approval });
+/**
+ * What a page is shown of a draft: its words, never the bytes that are signed. Each is written for a page (D-249, D-1003):
+ * a folder's name can hold a line break or turn the text around, and must not write a sentence of its own into what he approves.
+ */
+export function shownDraft({ draft, project, trust, says, expires_at, approval }: DraftAnswer): ShownDraft {
+  const { one } = SCREENS.page;
+  return { draft, project: { ...project, name: one(project.name), path: one(project.path) }, trust, says: says.map(one), expires_at, approval };
+}
 
 export function approvalIn(shell: Shell, { approver, settings, languages, read }: { readonly approver: Approver; readonly settings: Settings; readonly languages: readonly Language[]; readonly read?: ReadPage | undefined }): (draft: DraftAnswer) => Promise<string | null> {
   return async (draft) => {

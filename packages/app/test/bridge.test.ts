@@ -154,9 +154,22 @@ describe("the bridge (R1; D-1004)", () => {
     expect(await ask("app.claude_code", { code: " bad " })).toMatchObject({ ok: true });
     for (const answer of [first, second]) expect(await answer).toMatchObject({ ok: false, error: { message: "Login failed: that code is not valid" } });
     const [third] = await shown(() => ask("app.claude_sign_in"));
+    // One line of a keyboard's characters is all that a page can hand on to the program.
+    for (const code of ["a\nb", "a\u001b[Ab", "a\u0003", "a\u2028b", " "]) expect(await ask("app.claude_code", { code }), code).toMatchObject({ ok: false, error: { code: "bad_request" } });
     await ask("app.claude_code", { code: "good" });
     expect(await third).toMatchObject({ ok: true, result: { signed_in: true } });
     expect(said.join("")).not.toContain("sara");
+    // The app closes while a sign-in waits: Claude Code hears that nobody answers any more.
+    const left = new Promise<void>((resolve) => {
+      signIn = (input, output) => {
+        output.write("https://claude.example/oauth?state=s2\n");
+        input.once("end", resolve).resume();
+        return new Promise(() => undefined);
+      };
+    });
+    await shown(() => Promise.resolve(void ask("app.claude_sign_in")).then(() => ({}) as Answer));
+    host.close();
+    await left;
   });
 
   // proves R2: the service's own refusal reaches the page unchanged

@@ -81,11 +81,13 @@ export class Settings {
   }
 
   /**
-   * Sets one parameter and keeps the file. Throws, in plain words, when the registry refuses it or the file cannot be
+   * Sets one parameter for the page and keeps the file. One that only he may set is refused: he does that in the file, where
+   * no page reaches. Throws, in plain words, when the registry refuses it or the file cannot be
    * kept, and nothing is changed then. A file that was refused is kept beside the new one, as `.before`.
    */
   set(id: string, value: unknown): AppSettings {
     if (this.#closed !== null) throw new Error(this.#closed);
+    if (APP_PARAMETERS.some((parameter) => parameter.id === id && parameter.governance !== "free")) throw new Error(`${id} is changed in ${this.#paths.settings} alone`);
     const input = (values: Readonly<Record<string, unknown>>): LayerInput => ({ layer: "operator", source: this.#paths.settings, values });
     const values = { ...this.#values, [id]: value };
     const applied = this.#store.apply([input(values)]);
