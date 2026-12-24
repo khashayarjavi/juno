@@ -19,7 +19,7 @@ export const CONTENT_POLICY = ["default-src 'none'", "script-src 'self'", "style
 const HEADERS = { "content-security-policy": CONTENT_POLICY, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-opener-policy": "same-origin", "cache-control": "no-store", "permissions-policy": "camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), clipboard-read=()" } as const;
 
 /** Every file, by its address. A script is the built form of the source of the same name. */
-export const PAGE_FILES: readonly string[] = Object.freeze([START_PAGE, "/screens/app.css", "/screens/main.js", "/screens/link.js", "/screens/dom.js", "/screens/icons.js", "/screens/words.js", "/screens/prose.js", "/screens/state.js", "/screens/frame.js", "/screens/settings.js", "/screens/dialog.js", "/screens/welcome.js", "/src/bridge.js"]);
+export const PAGE_FILES: readonly string[] = Object.freeze([START_PAGE, "/screens/app.css", "/screens/main.js", "/screens/link.js", "/screens/dom.js", "/screens/icons.js", "/screens/words.js", "/screens/prose.js", "/screens/state.js", "/screens/frame.js", "/screens/settings.js", "/screens/dialog.js", "/screens/parts.js", "/screens/welcome.js", "/src/bridge.js"]);
 
 const KINDS: Readonly<Record<string, string>> = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8" };
 
@@ -27,10 +27,11 @@ const KINDS: Readonly<Record<string, string>> = { html: "text/html; charset=utf-
 export type ReadPage = (address: string) => string;
 export const builtPages: ReadPage = (address) => readFileSync(new URL(`..${address}`, import.meta.url), "utf8");
 
+/** The headers one of the app's own files is given with, by its address. */
+export const ownHeaders = (address: string): PageFile["headers"] => ({ ...HEADERS, "content-type": KINDS[address.slice(address.lastIndexOf(".") + 1)] ?? "text/plain" });
+
 /** THE answer to one address: a file, or null for anything that is not one of the app's. */
 export function pageFile(address: string, read: ReadPage = builtPages): PageFile | null {
-  const headers = (kind: string): PageFile["headers"] => ({ ...HEADERS, "content-type": KINDS[kind] ?? "text/plain" });
-  if (address === "/design/tokens.css") return { body: tokensCss(readTokens()), headers: headers("css") };
-  if (!PAGE_FILES.includes(address)) return null;
-  return { body: read(address), headers: headers(address.slice(address.lastIndexOf(".") + 1)) };
+  if (address === "/design/tokens.css") return { body: tokensCss(readTokens()), headers: ownHeaders(address) };
+  return PAGE_FILES.includes(address) ? { body: read(address), headers: ownHeaders(address) } : null;
 }
