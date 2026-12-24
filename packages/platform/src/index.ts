@@ -10,7 +10,7 @@ import { macos } from "./macos/index.js";
 import { windows } from "./windows/index.js";
 
 export { temporaryFolder } from "./places.js";
-export { folderRemoved } from "./removed.js";
+export { folderRemoved, sealedFolderRemoved } from "./removed.js";
 export {
   type ApprovalWay,
   type ApproverPrograms,

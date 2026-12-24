@@ -489,3 +489,78 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose
+
+  # Phase 3A Increments 3A.7 and 3A.8 (D-735): JUNO's download for every kind of machine, packed as it is published, with a
+  # certificate made for this run alone that the scripted Claude model of the next job answers with. The archives stay
+  # three days, for whoever may read this run; nothing is published.
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: make build
+
+      - run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"
+
+      - name: A certificate in the name of Anthropic's address, by an authority of this run's own
+        run: |
+          mkdir build/pack/certificate
+          cd build/pack/certificate
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=JUNO test authority" -keyout authority.key -out authority.pem
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=api.anthropic.com" -keyout key.pem -out request.pem
+          echo "subjectAltName=DNS:api.anthropic.com" > names
+          openssl x509 -req -in request.pem -CA authority.pem -CAkey authority.key -days 2 -extfile names -out certificate.pem
+          rm authority.key request.pem names
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: juno
+          path: build/pack
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  # Phase 3A Increment 3A.8 item 1: JUNO Setup, as a person runs it, on a machine with no Node.js, git, Docker or WSL to be
+  # found, and then the installed JUNO in use, to its uninstall (scripts/clean-machine/drive.mjs says each step). The real
+  # Claude Code and OpenCode, held by the system's own sandbox; only the models are scripted, and Anthropic's addresses are
+  # closed on the machine, so that nothing here ever asks a real one (D-002).
+  verify-clean-machine:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
+        # Not on a draft (D-726), as above.
+        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{"os":"macos-latest"}]' || '[]') }}
+    runs-on: ${{ matrix.os }}
+    # Measured on Linux: 2 min in all. The hang guard is ten times that, for the slowest disk (D-471).
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: juno
+          path: juno-download
+
+      - name: On Linux and macOS
+        if: runner.os != 'Windows'
+        run: bash scripts/clean-machine/run.sh "$PWD/juno-download"
+
+      - name: On Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: scripts\clean-machine\run.cmd "%CD%\juno-download"

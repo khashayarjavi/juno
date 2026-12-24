@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ProgramResult } from "../../mediated/src/index.js";
-import type { FoundConfinement, PlatformPlaces, PlatformSetup, SetupFile } from "../../platform/src/index.js";
+import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, sealedFolderRemoved } from "../../platform/src/index.js";
 import { withApprovalKey } from "./approval-key.js";
 import type { Talk } from "./own-desk.js";
 import { makeOwnFolders } from "./own-service.js";
@@ -295,7 +295,7 @@ async function tried({ places: at, run, talk }: SetupIo): Promise<void> {
   }
   const set = tasks.filter(({ passed }) => passed !== null);
   if (set.length === 0) talk.say("No AI is set up yet, so there was none to try. /keys in JUNO adds one.");
-  for (const { check, passed, says, fix } of set) talk.say(passed === true ? `It works: ${says}.` : `Not yet: ${check}: ${says}.${fix === null ? "" : ` To fix it: ${fix}.`}`);
+  for (const { check, passed, says, fix } of set) talk.say(passed === true ? `It works: ${says}.` : `Not yet: ${check}: ${says.replace(/\.$/, "")}.${fix === null ? "" : ` To fix it: ${fix}.`}`);
 }
 
 /**
@@ -329,8 +329,13 @@ export async function runUninstall(args: readonly string[], io: SetupIo): Promis
   const kept = answer === "all" ? new Set<string>() : new Set([at.state, at.etc, at.extensions].map((path) => basename(path)));
   // A folder of projects that holds something is the person's, whatever was answered.
   if (existsSync(at.workspace) && readdirSync(at.workspace).length > 0) kept.add(basename(at.workspace));
-  for (const name of readdirSync(root)) if (!last.has(name) && !kept.has(name)) rmSync(join(root, name), { recursive: true, force: true, maxRetries: 10 });
+  const stays: string[] = [];
+  for (const name of readdirSync(root)) if (!last.has(name) && !kept.has(name) && !(await sealedFolderRemoved(join(root, name)))) stays.push(name);
   writeFileSync(join(root, "leave"), "");
+  if (stays.length > 0) {
+    talk.say(`JUNO is gone, but your computer did not let go of ${stays.map((name) => join(root, name)).join(", ")}: another program has a file there open. You can delete it once that program is closed.`);
+    return 0;
+  }
   talk.say(kept.size === 0 ? "JUNO is gone, and left nothing behind." : `JUNO is gone. What it kept for you is in ${root}: ${[...kept].filter((name) => existsSync(join(root, name)) && statSync(join(root, name)).isDirectory()).join(", ")}.`);
   return 0;
 }
