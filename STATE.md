@@ -81,7 +81,7 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Parameters removed:** `install.service_start_seconds`, `project.import.max_bytes`, `project.import.git_seconds`, `app.windows_link_seconds`, `app.windows_link_poll_ms` (D-738). None was added.
 
-**Review:** round 1 on e26b58e said DO NOT MERGE on one finding: the Setup of the JUNO on his PC brings its folder to GitHub's `main` first, so once this is there it would have broken the JUNO he has without a word. Mended (D-742): it is put back and says how the new one is set up; the real old Setup is run against it in CI. The rest is B-674. Round 2 on e704aac said MERGE; its notes are B-675 to B-679. The clean Windows 11 then showed an undo that gave back nothing, mended in 3A.7 (D-743, D-744).
+**Review:** round 1 on e26b58e said DO NOT MERGE on one finding: the Setup of the JUNO on his PC brings its folder to GitHub's `main` first, so once this is there it would have broken the JUNO he has without a word. Mended (D-742): it is put back and says how the new one is set up; the real old Setup is run against it in CI. The rest is B-674. Round 2 on e704aac said MERGE; its notes are B-675 to B-679. The clean Windows 11 then showed an undo that gave back nothing, mended in 3A.7 (D-743, D-744). Round 3 looked at what changed since and said MERGE on 384f09f; its notes are B-692. After it only what 3A.7 brought and these records changed.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
