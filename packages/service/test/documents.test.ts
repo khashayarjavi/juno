@@ -19,11 +19,11 @@ import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 
 const HASH = "a".repeat(64);
 const FILE = "rules.md";
-const PATH = `/store/kept/${HASH}/files/${FILE}`;
+const PATH = join("/store", "kept", HASH, "files", FILE);
 /** 30,000 bytes: 10,000 tokens at the shipped 3 bytes a token; with braces and marks a template could trip on. */
 const TEXT = `Rules {title} $& {list}\r\n${"x".repeat(29_960)}\nThe last line.\n`;
 const document = (over: Partial<LoadedDocument> = {}): LoadedDocument => ({ system: "studio", name: "rules", title: "Rules", description: "How it all works.", version: "2.1.0", hash: HASH, file: PATH, bytes: 30_000, ...over });
-const packed = (name: string, kind: LoadedPackage["kind"], system?: string): LoadedPackage => ({ name, title: name, description: "", kind, version: "1.0.0", hash: HASH, folder: `/store/${name}`, ...(system === undefined ? {} : { system }) });
+const packed = (name: string, kind: LoadedPackage["kind"], system?: string): LoadedPackage => ({ name, title: name, description: "", kind, version: "1.0.0", hash: HASH, folder: join("/store", name), ...(system === undefined ? {} : { system }) });
 const agent = (name: string, over: Partial<AgentDefinition>, system?: string): LoadedAgent => ({ ...packed(name, "agent", system), agent: { role: "Works", prompt: "Work.", prefers: null, tools: null, skills: null, parameters: {}, ...over } });
 
 let dir: string;

@@ -27,6 +27,8 @@ Type **/add**. JUNO's window stays open and says what it is waiting for, while W
 
 JUNO copies the project; your folder stays exactly as it was. A git project comes in with all its branches and history, but never your logins. Secrets (such as `.env`) stay on Windows, and JUNO tells you which files it left out. If the history holds one, JUNO offers to bring in the current files without the history and without the secrets.
 
+To see a web project in your browser, type **/server**: JUNO runs the project's own start script closed in and shows the address. **/server stop** ends it. It cannot read secret files such as `.env`. On a computer without that protection JUNO says to start it yourself.
+
 ## AI models and keys
 
 Type **/keys** to add, replace, test or remove an API key. Pick the provider by its number, paste the key (it is not shown), and JUNO checks it with the provider; then pick models from the provider's own list. It works at once: **/model** in a project chooses which one works there. JUNO never shows a key again, and no AI ever sees it. Groq, OpenRouter and Google Gemini give free keys.
@@ -34,7 +36,7 @@ Type **/keys** to add, replace, test or remove an API key. Pick the provider by 
 ## Installing and removing
 
 - **Install:** type **/install** and pick a folder (or **/install zip** for a zip file, or **/install** and an https address for a git project). JUNO shows what it asks for. Nothing in it runs, and it stays off until you type **1**: in this project, or in every project if you are in the project list. Installing a newer version keeps where it is on and shows what changed; one that asks for more waits for your yes.
-- **Turn off, go back a version, remove:** type **/extensions**, the package's number, then the number of what you want. Going back to a version you never turned on leaves the package off, and JUNO shows what it is and asks you to turn it on. After "remove it", only JUNO's record that it was there stays.
+- **Turn off, go back a version, remove:** type **/extensions**, the package's number, then the number of what you want. Going back leaves the package off in every project where you never turned that version on, and JUNO shows what it is and asks you to turn it on. After "remove it", only JUNO's record that it was there stays.
 
 What a package can be:
 
@@ -43,7 +45,7 @@ What a package can be:
 - A **plugin** can watch a session, add to the AI's instructions, and stop or hold a call; it can never allow one. If one that checks calls fails, those calls are denied until you turn it off.
 - A **system** brings several of these at once, and perhaps a long document. The AI gets all of it or none: if it does not fit the model, JUNO names one it fits (**/model** changes it). What JUNO cannot use yet is listed as "not active yet".
 
-JUNO does not control what a server's or a plugin's own program does on your PC: install only ones you trust.
+On Windows and macOS each server's and plugin's own program runs in a sandbox of its own: it reads none of your files and reaches only the internet addresses its package names, which you see before you turn it on. JUNO as it runs inside Linux today does not control what it does: install only ones you trust. The package's page says which of the two it is on your PC.
 
 ## Approving
 

@@ -1,3 +1,4 @@
+import { programOf } from "../../../test/support/programs.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type Protection, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { onThisSystem, type ChangeKeeper, type Protection, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -122,6 +123,8 @@ const packageView = (over: Partial<PackageView> = {}): PackageView => ({
   waiting: null,
   before: null,
   before_was_on: null,
+  before_stays: false,
+  holds: [],
   files: ["SKILL.md"],
   ...over,
 });
@@ -174,7 +177,7 @@ class ScriptedExtensions implements ExtensionControl {
   back(name: string): Promise<PackageView> {
     this.asked.push({ back: name });
     const [had] = this.packages;
-    this.packages = [packageView({ ...had, version: "1.0.0", before: null, before_was_on: null, ...(had?.before_was_on === false ? { hash: HASH("e"), on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] } } : {}) })];
+    this.packages = [packageView({ ...had, version: "1.0.0", before: null, before_was_on: null, before_stays: false, ...(had?.before_was_on === false && !had.before_stays ? { hash: HASH("e"), on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] } } : {}) })];
     return Promise.resolve(this.show());
   }
   remove(name: string): Promise<void> {
@@ -274,7 +277,7 @@ beforeEach(async () => {
     registry: REGISTRY,
     base: () => base,
     newId: () => `s${String((next += 1))}`,
-    trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal, anchorText: ANCHOR_TEXT },
+    trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]).map((level) => onThisSystem(level, programOf)), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal, anchorText: ANCHOR_TEXT },
     protection,
     clock: () => T0,
     models: () => (unusable ? new Map() : scriptModels("confidential", models.slice(1))()),
@@ -652,7 +655,7 @@ describe("Phase 2 Increment 2.9 item 7: the screens", () => {
 
 describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /extensions", () => {
   const upgrade = { from: "1.0.0", to: "2.0.0", added: ["b.md"], removed: ["old.md"], changed: ["SKILL.md"], asks_more: ["reach https://example.com"], asks_less: [], parts: [], moved_from: null };
-  const waiting = { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null }, changes: upgrade } as const;
+  const waiting = { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null }, changes: upgrade, holds: [] } as const;
 
   // proves item 7: /install asks Windows for a folder or a zip file, or takes an address; what the package wants is
   // shown, then it is turned on by a number with the hash he was shown; nothing needs a name typed
@@ -706,6 +709,23 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
     await expect(screen).toMatchFileSnapshot("__snapshots__/extensions-back.txt");
   });
 
+  // proves P3A-R6 on his screen: a version turned on in another project alone stays on there, and is off here until he turns it on
+  it("says that a version stays on only where he turned it on", async () => {
+    const on = { here: false, anywhere: true, everywhere: false, projects: ["app", "shop"], except: [] };
+    packages.packages = [packageView({ on, version: "2.0.0", before: "1.0.0", before_was_on: false, before_stays: true })];
+    const { screen } = await juno(["/extensions", "1", "4", "1", "/quit"]);
+    expect(packages.asked).toEqual([{ back: "tidy-notes" }, { enable: "tidy-notes", hash: HASH("a"), project: "app" }]);
+    expect(screen).toContain("go back to version 1.0.0: it stays on only where you turned that version on");
+    expect(screen).toContain("Where you never turned that version on, it is off and nothing of it runs.");
+  });
+
+  // proves P3A-R5 ("and says why"): what holds a package's programs here is said before he turns it on
+  it("says what holds a package's programs", async () => {
+    packages.packages = [packageView({ kind: "plugin", holds: ["It does not run here: nothing would hold it."] })];
+    const { screen } = await juno(["/extensions", "1", "", "/quit"]);
+    expect(screen).toContain("  It does not run here: nothing would hold it.");
+  });
+
   // proves item 3 ("the operator is told"): a package whose content changed, and one that waits, are said as JUNO opens
   it("says as it opens which packages need him", async () => {
     packages.packages = [packageView({ damaged: "its content is not what was installed", waiting })];
@@ -716,7 +736,7 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
 });
 
 describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
-  const loaded = (name: string, title: string, description: string): LoadedPackage => ({ name, title, description, kind: "skill", version: "1.0.0", hash: HASH("a"), folder: `/store/${name}` });
+  const loaded = (name: string, title: string, description: string): LoadedPackage => ({ name, title, description, kind: "skill", version: "1.0.0", hash: HASH("a"), folder: join("/store", name) });
 
   // proves items 2 and 3: /skill lists the skills on, he picks one by its number and says what to do; the model is told
   // of the list, whole or with what was left off said, and is asked to open the skill itself; nothing needs a name typed
@@ -725,7 +745,7 @@ describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
     packages.skills = [loaded("tidy-notes", "Tidy notes", "Keeps notes in order."), loaded("write-letters", "write-letters", "Writes letters.".repeat(20))];
     const { code, screen } = await juno(["/model script script-model", "/skill", "9", "1", "Tidy my notes", "/skill", "2", "", "/skill", "", "/quit"]);
     expect(code).toBe(0);
-    expect(engine.sent).toEqual([expect.stringMatching(/tidy-notes.*\/store\/tidy-notes\/SKILL\.md[^]*Tidy my notes$/), expect.stringMatching(/write-letters.*\/store\/write-letters\/SKILL\.md/)]);
+    expect(engine.sent).toEqual([expect.stringMatching(/tidy-notes.*[\\/]store[\\/]tidy-notes[\\/]SKILL\.md[^]*Tidy my notes$/), expect.stringMatching(/write-letters.*[\\/]store[\\/]write-letters[\\/]SKILL\.md/)]);
     expect(engine.told[0]).toContain("Keeps notes in order.");
     expect(engine.told[0]).not.toContain("Writes letters.");
     await expect(screen).toMatchFileSnapshot("__snapshots__/skill.txt");
@@ -781,7 +801,7 @@ describe("Phase 2 Increment 2.6: a system in the app", () => {
   // off and how to turn it on again, and what an upgrade changes part by part; three numbers, nothing typed by name
   it("shows what it brings, what waits, and what an upgrade changes", async () => {
     const changes = { from: "1.0.0", to: "2.0.0", added: [], removed: [], changed: ["rules.md"], asks_more: [], asks_less: [], parts: [{ name: "rules", title: "Rules", kind: "document", from: "2.1.0", to: "3.0.0" }, { name: "polish", title: "polish", kind: "skill", from: null, to: "1.0.0" }, { name: "log", title: "log", kind: "plugin", from: "1.0.0", to: null }], moved_from: null } as const;
-    packages.packages = [system({ on: { here: null, anywhere: true, everywhere: false, projects: ["app"], except: [] }, waiting: { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\studio", commit: null }, changes } })];
+    packages.packages = [system({ on: { here: null, anywhere: true, everywhere: false, projects: ["app"], except: [] }, waiting: { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\studio", commit: null }, changes, holds: [] } })];
     const { code, screen } = await juno(["/extensions", "1", "3", "", "/quit"]);
     expect(code).toBe(0);
     expect(packages.asked).toEqual([{ enable: "studio", hash: HASH("a"), project: "app" }]);
@@ -842,7 +862,7 @@ describe("Phase 2 Increment 2.3: agents in the app, /agent", () => {
 });
 
 describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the app", () => {
-  const server = (over: Partial<LoadedServer> = {}): LoadedServer => ({ name: "notebook", title: "Notebook", description: "Keeps notes.", kind: "mcp-server", version: "1.0.0", hash: HASH("a"), folder: "/store/notebook", source: { kind: "folder", place: "C:\\notes" }, server: { url: "https://notes.example/mcp", keys: [{ name: "NOTES_KEY", says: "Make one at notes.example.", header: "Authorization", prefix: "Bearer " }], tools: {} } as never, ...over });
+  const server = (over: Partial<LoadedServer> = {}): LoadedServer => ({ name: "notebook", title: "Notebook", description: "Keeps notes.", kind: "mcp-server", version: "1.0.0", hash: HASH("a"), folder: "/store/notebook", source: { kind: "folder", place: "C:\\notes" }, server: { url: "https://notes.example/mcp", keys: [{ name: "NOTES_KEY", says: "Make one at notes.example.", header: "Authorization", prefix: "Bearer " }], tools: {} } as never, holds: [], ...over });
   const tool = (name: string, description: string, proposed: ServerTool["proposed"]): ServerTool => ({ name, description, input_schema: { type: "object" }, proposed });
   const KEY = "not-a-real-key-31337";
 

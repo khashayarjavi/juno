@@ -18,6 +18,7 @@ const PROGRAM = process.env["JUNO_OPENCODE_PROGRAM"] ?? "";
 /** OpenCode as this account, in a home of its own. */
 class HomeLauncher implements AgentLauncher {
   readonly account = process.getuid?.() ?? 0;
+  readonly boxed = false;
   readonly home = mkdtempSync(join(tmpdir(), "juno-open-home-"));
   readonly #plain = new PlainLauncher();
   launch(spec: AgentLaunch): ReturnType<AgentLauncher["launch"]> {
@@ -50,7 +51,7 @@ it("uses a local and a remote tool server on the real OpenCode, each call throug
           const { url, server } = await scriptedModel(calls, { requests });
           servers.push(server);
           const providers = { live: { name: "Live", package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: url, apiKey: "{env:JUNO_PROOF_KEY}" }, models: { model: { name: "model" } } } };
-          const watched: AgentLauncher = { account: launcher.account, launch: (spec) => (launched.push(spec), launcher.launch(spec)) };
+          const watched: AgentLauncher = { account: launcher.account, boxed: false, launch: (spec) => (launched.push(spec), launcher.launch(spec)) };
           const on: HostedEngine["on"] = (kernel, journal) => new OpenEngine({ host: openCodeHost(watched), program: PROGRAM, kernel, journal, parameters: context.parameters, providers, exchangeFolder: context.exchange, environment: { JUNO_PROOF_KEY: "not-a-real-key" } });
           return { engine: on(context.kernel, context.journal), on, subject: openSubject({ layers: context.layers }) };
         },

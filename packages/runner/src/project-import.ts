@@ -6,7 +6,7 @@ import process from "node:process";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { runBoundedProgram } from "../../mediated/src/index.js";
-import { ContentScanner, loadSecretPatterns } from "../../enforcement/src/index.js";
+import { ContentScanner, IMPORT_SCAN_BYTES, IMPORT_SECRET_NAMES, IMPORT_SOURCE_NAMES, IMPORT_TEMPLATE_NAMES, type NameRules, holdsSecret, loadSecretPatterns, nameRules, nameVerdict } from "../../enforcement/src/index.js";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
@@ -39,66 +39,6 @@ import { INSTALL_LAYOUT } from "./layout.js";
  * `nameVerdict` and the content rule `holdsSecret` (D-413): the Windows app asks these commands which files to leave
  * out, and `receive` checks again.
  */
-
-/** D-574: the file names JUNO never brings into WSL, as patterns (`*` any run of characters), case ignored. */
-export const IMPORT_SECRET_NAMES = defineParameter({
-  id: "project.import.secret_names",
-  type: "string",
-  pattern: "^[^\\s]+( [^\\s]+)*$",
-  max_length: 4096,
-  default: ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json",
-  scope: ["operator"],
-  governance: "operator",
-  hot: false,
-  owner: "runner",
-  doc: "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored.",
-});
-
-/**
- * D-596: template files, whose names say they hold no value: taken in when their content holds no secret (every version
- * of them in the history is read).
- */
-export const IMPORT_TEMPLATE_NAMES = defineParameter({
-  id: "project.import.template_names",
-  type: "string",
-  pattern: "^[^\\s]+( [^\\s]+)*$",
-  max_length: 4096,
-  default: ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template",
-  scope: ["operator"],
-  governance: "operator",
-  hot: false,
-  owner: "runner",
-  doc: "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters.",
-});
-
-/** D-596: ordinary project files, which a word such as "password" in their name does not make a secret. */
-export const IMPORT_SOURCE_NAMES = defineParameter({
-  id: "project.import.source_names",
-  type: "string",
-  pattern: "^[^\\s]+( [^\\s]+)*$",
-  max_length: 4096,
-  default:
-    "*.ts *.tsx *.mts *.cts *.js *.jsx *.mjs *.cjs *.vue *.svelte *.astro *.html *.htm *.css *.scss *.sass *.less *.md *.mdx *.py *.go *.rs *.java *.kt *.swift *.dart *.rb *.php *.cs *.c *.h *.cc *.cpp *.hpp *.sql *.prisma *.graphql *.gql *.snap *.svg *.png *.jpg *.jpeg *.gif *.webp *.avif *.ico *.woff *.woff2 *.ttf *.otf",
-  scope: ["operator"],
-  governance: "operator",
-  hot: false,
-  owner: "runner",
-  doc: "Ordinary source, page, image and font file names JUNO takes in although their name or folder looks like a secret's (forgot-password.tsx), once it has read them and found none; separated by spaces, * matches any characters.",
-});
-
-/** D-596: the largest such file JUNO reads for a secret; a larger one is left out, never taken in unread. */
-export const IMPORT_SCAN_BYTES = defineParameter({
-  id: "project.import.scan_bytes",
-  type: "integer",
-  range: { min: 1_024, max: 268_435_456 },
-  default: 5_242_880,
-  unit: "bytes",
-  scope: ["operator"],
-  governance: "operator",
-  hot: false,
-  owner: "runner",
-  doc: "The largest file JUNO reads to see whether it holds a secret when it brings a project in; a larger one is left out.",
-});
 
 /** D-574: the largest bundle `juno project receive` takes, sized from a real repository with its history. */
 export const IMPORT_MAX_BYTES = defineParameter({
@@ -138,39 +78,9 @@ export function projectNameOf(folder: string): string {
   return /^[a-z]/.test(name) ? name : `p-${name || "project"}`.slice(0, 60);
 }
 
-/** The name rule's patterns: what is named like a secret, and what such a name does not make one (D-596). */
-export type NameRules = { readonly secret: readonly RegExp[]; readonly ordinary: readonly RegExp[] };
-
-export function nameRules(effective: EffectiveParameters = EffectiveParameters.defaults(new ParameterRegistry(IMPORT_PARAMETERS))): NameRules {
-  return { secret: namePatterns(effective.read(IMPORT_SECRET_NAMES)), ordinary: namePatterns(`${effective.read(IMPORT_TEMPLATE_NAMES)} ${effective.read(IMPORT_SOURCE_NAMES)}`) };
-}
-
 function settings(): { readonly rules: NameRules; readonly scanBytes: number; readonly maxBytes: number; readonly gitMs: number } {
   const effective = EffectiveParameters.defaults(new ParameterRegistry(IMPORT_PARAMETERS));
   return { rules: nameRules(effective), scanBytes: effective.read(IMPORT_SCAN_BYTES), maxBytes: effective.read(IMPORT_MAX_BYTES), gitMs: effective.read(IMPORT_GIT_SECONDS) * 1000 };
-}
-
-/**
- * A parameter's file names as regular expressions over a file's own name; `*` matches any characters, line breaks
- * included (flag s: PR #121 review round 3).
- */
-export function namePatterns(value: string): readonly RegExp[] {
-  return value
-    .split(" ")
-    .filter((pattern) => pattern !== "")
-    .map((pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\/-]/g, "\\$&")).join(".*")}$`, "is"));
-}
-
-/**
- * THE name rule (D-574, D-596): `secret` when a path's file name, or any folder on its way, is named like a secret;
- * `read` when it is, but the file's own name is a template's or an ordinary source file's, so its content decides
- * (`holdsSecret`); `clear` otherwise.
- */
-export function nameVerdict(path: string, rules: NameRules): "secret" | "read" | "clear" {
-  const parts = path.split(/[\\/]/).filter((part) => part !== "");
-  const named = (part: string, patterns: readonly RegExp[]): boolean => patterns.some((pattern) => pattern.test(part));
-  if (!parts.some((part) => named(part, rules.secret))) return "clear";
-  return named(parts.at(-1) ?? "", rules.ordinary) ? "read" : "secret";
 }
 
 type Named = { readonly named: string[]; readonly scan: { readonly oid: string; readonly path: string }[] };
@@ -195,14 +105,6 @@ export function checkHistory(log: string, rules: NameRules): Named {
     else if (verdict === "read") scan.set(`${oid} ${path}`, { oid, path });
   }
   return { named: [...named], scan: [...scan.values()] };
-}
-
-/** THE content rule (D-596): JUNO's own secret detection (spec §1.4, D-291) on a file's text; what it cannot read through holds one. A package's files are judged by it too (Phase 2 Increment 2.1). */
-export async function holdsSecret(scanner: ContentScanner, content: Buffer): Promise<boolean> {
-  const text = content.toString("utf8");
-  // Without its NULs too: a file saved as UTF-16 has one beside every letter.
-  const scanned = await scanner.scan({ sensitivity: "internal", integrity: "untrusted" }, text.includes("\0") ? [text, text.replaceAll("\0", "")] : text);
-  return scanned.raised;
 }
 
 /** Reads `git cat-file --batch` output and answers the oids of the files that hold a secret, or are too large to read. */

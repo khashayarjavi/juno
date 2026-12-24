@@ -1,8 +1,9 @@
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { RecordingLauncher, type StandInProcess } from "../../engine/test/index.js";
-import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
+import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
 import { CLAUDE_CODE_TOOLS, MediatedSessions, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
 import { type FakeCall, FakeClaudeSdk } from "../src/scripted-sdk.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
@@ -51,7 +52,7 @@ describe("Increment 0.4 item 1: what the engine asks the SDK for", () => {
     try {
       expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
       const options: SdkOptions | undefined = world.fake.received[0];
-      expect(options?.tools).toEqual([...CLAUDE_CODE_TOOLS]);
+      expect(options?.tools).toEqual(CLAUDE_CODE_TOOLS.map((tool) => (tool === "Bash" ? COMMAND_TOOL : tool)));
       expect(SUPPORTED_TOOLS.filter((tool) => CLAUDE_SDK_DISABLED_TOOLS.includes(tool))).toEqual([]);
       // D-530 (Increment 1.4): the coding tools are in the base set; Patch is engine open's only (Claude Code has none).
       expect(options?.tools).toEqual(expect.arrayContaining(["Grep", "TodoWrite", "WebSearch"]));
@@ -106,7 +107,7 @@ describe("D-495: the SDK is loaded only from the file the operator names", () =>
   // proves D-495: a relative path, a missing file and a module without query() are each refused with the reason
   it("refuses a relative path, a missing file and a module that is not the SDK", async () => {
     await expect(loadClaudeSdk("sdk.mjs")).rejects.toThrow(ClaudeSdkLoadError);
-    await expect(loadClaudeSdk("/nonexistent/claude-agent-sdk/sdk.mjs")).rejects.toThrow(/could not be loaded/);
+    await expect(loadClaudeSdk(resolve("/nonexistent/claude-agent-sdk/sdk.mjs"))).rejects.toThrow(/could not be loaded/);
     await expect(loadClaudeSdk(fileURLToPath(new URL("./fake-sdk.ts", import.meta.url)))).rejects.toThrow(/does not export the SDK's query/);
   });
 });
@@ -129,7 +130,7 @@ describe("R2 (Phase 1 Increment 1.1; D-511): Claude Code runs as the agent accou
       expect(launcher.launches).toHaveLength(1);
       const launched = launcher.launches[0];
       expect(launched).toMatchObject({ program: "/opt/claude-code/bin/claude", home: "account", env: { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" } });
-      expect(launched?.cwd).toMatch(/\/work\/project$/);
+      expect(launched?.cwd).toMatch(/[\\/]work[\\/]project$/);
       expect(Object.keys(launched?.env ?? {}).sort()).toEqual([...Object.keys(own), "CLAUDE_CODE_ENTRYPOINT"].sort());
       expect([...(launched?.remove ?? [])].sort()).toEqual([...API_KEY_VARIABLES].sort());
       expect(launcher.processes[0]?.stdin.writableEnded).toBe(true);

@@ -403,7 +403,7 @@ export const LIVE_STATES: readonly SessionState[] = ["ready", "running", "parked
 const STOPPED_BY_ITSELF: readonly SessionState[] = ["failed", "interrupted", "refused", "damaged"];
 
 /**
- * THE rule of what a session wants of the operator (D-413; Service API 1.18): his answer to what it holds, a look at why it
+ * THE rule of what a session wants of the operator (D-413; D-1013): his answer to what it holds, a look at why it
  * stopped, or nothing. One that goes on in another wants nothing: the other does.
  */
 export function wants(view: SessionView): "answer" | "look" | null {

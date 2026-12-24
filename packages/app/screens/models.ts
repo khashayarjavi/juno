@@ -8,7 +8,7 @@ import { button, problem, waiting } from "./parts.js";
 import type { State } from "./state.js";
 import type { Words } from "./words.js";
 
-/** A model as `models.list` gives it (Service API 1.17). */
+/** A model as `models.list` gives it (D-1009). */
 type Listed = { readonly engine: string; readonly model: string; readonly picks: { readonly parameter: string; readonly values: readonly string[]; readonly now: string } | null; readonly paid: boolean; readonly refusal: string | null };
 
 /** One thing he can choose: a model, or one of those an engine offers behind a single name. */

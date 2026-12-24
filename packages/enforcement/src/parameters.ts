@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { EffectiveParameters, ParameterRegistry, type ParameterStore, defineParameter } from "../../config/src/index.js";
+import { KEPT_PATHS } from "./kept-paths.js";
+import { SECRET_FILE_PARAMETERS } from "./secret-files.js";
 import type { SessionLayer } from "./session-layer.js";
 
 /**
@@ -234,7 +236,7 @@ export const ANCHOR_COPY_STOP_SECONDS = defineParameter({
 });
 
 /** Every parameter this package declares, for the registry of the service that hosts it. */
-export const ENFORCEMENT_PARAMETERS = Object.freeze([INTERRUPTION_BUDGET, DIGEST_MINUTE_OF_DAY, DIGEST_MAX_BATCH, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, SCAN_DEADLINE, CHECKPOINT_MAX_ENTRIES, CHECKPOINT_MAX_BYTES, CHECKPOINT_IGNORE, CHECKPOINT_GITIGNORE, CHECKPOINT_RUNS_IN, ANCHOR_COPY_SECONDS, ANCHOR_COPY_RETRY_SECONDS, ANCHOR_COPY_STOP_SECONDS]);
+export const ENFORCEMENT_PARAMETERS = Object.freeze([INTERRUPTION_BUDGET, DIGEST_MINUTE_OF_DAY, DIGEST_MAX_BATCH, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, SCAN_DEADLINE, CHECKPOINT_MAX_ENTRIES, CHECKPOINT_MAX_BYTES, CHECKPOINT_IGNORE, CHECKPOINT_GITIGNORE, CHECKPOINT_RUNS_IN, ANCHOR_COPY_SECONDS, ANCHOR_COPY_RETRY_SECONDS, ANCHOR_COPY_STOP_SECONDS, ...SECRET_FILE_PARAMETERS, KEPT_PATHS]);
 
 /** This package's parameters at their declared defaults: what a module reads when its host passes no configuration. */
 export function enforcementDefaults(): EffectiveParameters {

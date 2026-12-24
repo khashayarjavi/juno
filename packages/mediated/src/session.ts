@@ -6,6 +6,7 @@ import {
   type DataClass,
   Ref,
   FlagSurface,
+  ProgramPath,
   SIDE_EFFECTS,
   Sensitivity as SensitivitySchema,
   type Sensitivity,
@@ -41,7 +42,10 @@ import {
   readFixedCommand,
   stoppedCallText,
   checkpointIgnore,
+  changesKept,
   enforcementDefaults,
+  nameRules,
+  nameVerdict,
 } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { RunTool, type SkillReading } from "../../service/src/index.js";
@@ -52,7 +56,7 @@ import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
-import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
+import { type Shell, rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
@@ -133,7 +137,7 @@ export const FIXED_COMMAND_CAPABILITY = "cc.bash.fixed";
  * A program the operator's fixed commands may run (spec §2.3, §4.3; D-521): the name a command's first word gives, and
  * the absolute program it runs. A Bash command starting with that name maps to `cc.bash.fixed`.
  */
-export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: z.string().startsWith("/").max(4096) });
+export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: ProgramPath });
 
 /** One Bash name the operator maps to a program in the workload's program enum, with its declared effect (§2.3.2 V6-10). */
 export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) });
@@ -142,7 +146,7 @@ export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a
 const EFFECT_RANK: Readonly<Record<SideEffect, number>> = { read: 0, write: 1, external: 2, irreversible: 3 };
 
 const ProgramsFile = z.object({
-  programs: z.array(z.strictObject({ program: z.string(), minimum_effect: z.enum(SIDE_EFFECTS), surface: z.union([z.literal("shell.run"), FlagSurface]) })),
+  programs: z.array(z.strictObject({ program: z.string(), /** It is the one that prints a file, whatever a system calls its own. */ prints: z.boolean().default(false), minimum_effect: z.enum(SIDE_EFFECTS), surface: z.union([z.literal("shell.run"), FlagSurface]) })),
 });
 
 /** What the operator declares to admit a session (§4.3 V6-6). */
@@ -361,6 +365,8 @@ export type MediatedOptions = {
    * configuration can leave the check out.
    */
   readonly filesystem: FilesystemIo;
+  /** The shell a judged command is written for (D-706): this system's own when left out. */
+  readonly commandShell?: Shell;
   /**
    * JUNO's gateway relay, by its managed MCP server name (D-190). Only then does the hook let an MCP call through, and
    * only one whose hook input says it is that server's, defined in the managed MCP file (`source: "enterprise"`): the
@@ -515,6 +521,7 @@ export class MediatedSessions {
   readonly #kept: SealedChanges | undefined;
   readonly #view: Workspace;
   readonly #filesystem: FilesystemIo;
+  readonly #commandShell: Shell | undefined;
   /** The conversations JUNO's own engine is running, for the guest hook (D-659). */
   readonly hosted: HostedCalls;
   readonly #sessions = new Map<string, Session>();
@@ -571,6 +578,7 @@ export class MediatedSessions {
     this.#kept = options.checkpoints === undefined ? undefined : new SealedChanges(options.checkpoints.workspace);
     this.#view = options.view;
     this.#filesystem = options.filesystem;
+    this.#commandShell = options.commandShell;
     // D-445: a shared lock folder is JUNO's state, judged by the start-up check like the rest (outside every workspace).
     if (options.locks instanceof LockStore) this.#layer.requireState("the lock folder", options.locks.folder);
     this.#locks = options.locks ?? new MemoryLockTable("hook");
@@ -866,9 +874,9 @@ export class MediatedSessions {
     failures.push(...(await caseFoldingRefusals(located, this.#filesystem)));
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) failures.push("no checkpoint store is configured, so no workspace can be reversible (D-136)");
     for (const entry of request.name_map) {
-      if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(entry.program.split("/").pop() ?? "")) failures.push(`the name map may not name ${entry.name} (D-131)`);
+      if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(programName(entry.program))) failures.push(`the name map may not name ${entry.name} (D-131)`);
     }
-    failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map));
+    failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map, this.#commandShell));
     let built: { registry: CapabilityRegistry; boundary: EnforcementBoundary } | null = null;
     try {
       built = this.#registryFor(request);
@@ -1076,6 +1084,9 @@ export class MediatedSessions {
     if (gone()) return this.#withdraw(session, { call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null });
     const verdict: Verdict = built.boundary.authorize({ ...base, canonical, ...(Object.keys(ignored).length === 0 ? {} : { ignored }), ...(restriction === null ? {} : { restriction }) }, mapped.proposal);
     if (verdict.outcome === "proceed") {
+      // P3A-R3, B-123: what the boundary would let run is still no AI's to have.
+      const closed = served === undefined ? this.#closedFile(session, input.tool_name, canonical) : null;
+      if (closed !== null) return this.#reject(session, closed, input.tool_name, undefined, input.tool_use_id);
       session.governed.clearRejections();
       // §3.3, D-289 (D-445): the call's resources are locked from its allow until its result; one another task holds
       // denies it at once, with its reason, journalled. It is not held, and it never runs.
@@ -1166,6 +1177,24 @@ export class MediatedSessions {
       for (const file of answer.files) files.push({ root, path: `${root}/${file.path}`, before: file.sha256 });
     }
     return { ok: true, files };
+  }
+
+  /**
+   * Why no AI has a file a call names, whatever its grant says (P3A-R3, B-123): it is named like a secret, or the call
+   * changes what the operator's own programs run. Both are read from the path in the project (the session's workspace).
+   * A session the operator cleared for secrets, which no project's grant does, may have the first.
+   */
+  #closedFile(session: Session, tool: string, canonical: CanonicalPaths): string | null {
+    const parameters = this.#parameters();
+    const rules = nameRules(parameters);
+    for (const answer of canonical.values()) {
+      if (!answer.ok) continue;
+      const root = session.request.reversible_workspaces.find((each) => answer.canonical === each || answer.canonical.startsWith(`${each}/`)) ?? "/work";
+      const path = answer.canonical.slice(root.length + 1);
+      if (session.request.provider_clearance !== "secret" && nameVerdict(path, rules) === "secret") return `${path} is named like a file that holds secrets, and JUNO gives no AI such a file`;
+      if (KEPT_TOOLS.has(tool) && changesKept(path, parameters)) return `${path} names programs the operator's own tools run, so no AI may change it`;
+    }
+    return null;
   }
 
   /**
@@ -1651,8 +1680,10 @@ export class MediatedSessions {
     const known = ProgramsFile.parse(JSON.parse(readFileSync(fileURLToPath(new URL("../definitions/programs.json", import.meta.url)), "utf8"))).programs;
     const shellRun = JSON.parse(readFileSync(fileURLToPath(new URL("../../registry/definitions/shell.run.json", import.meta.url)), "utf8")) as { program_surfaces: { program: string }[] };
     const byEffect = new Map<SideEffect, Set<string>>();
+    // One entry is for the program that prints a file, which each system's driver names (3A.5).
+    const listed = (program: string) => known.find((candidate) => candidate.program === program) ?? (program === platform().programs.print ? known.find((candidate) => candidate.prints) : undefined);
     for (const entry of request.name_map) {
-      const program = known.find((candidate) => candidate.program === entry.program);
+      const program = listed(entry.program);
       if (program === undefined) throw new Error(`registration review: ${entry.program} is not on the operator's list of programs and their effects (D-146)`);
       if (EFFECT_RANK[entry.side_effect] < EFFECT_RANK[program.minimum_effect]) {
         throw new Error(`registration review: ${entry.name} is declared ${entry.side_effect}, lower than what ${entry.program} can do (${program.minimum_effect}) (§2.3.2 V6-10)`);
@@ -1662,8 +1693,9 @@ export class MediatedSessions {
     for (const [effect, members] of byEffect) {
       const programs = [...members].sort();
       const surfaces = programs.map((program) => {
-        const declared = known.find((candidate) => candidate.program === program)?.surface;
-        return declared === "shell.run" ? shellRun.program_surfaces.find((surface) => surface.program === program) : declared;
+        const its = listed(program);
+        const surface = its?.surface === "shell.run" ? shellRun.program_surfaces.find((each) => each.program === its.program) : its?.surface;
+        return surface === undefined ? undefined : { ...surface, program };
       });
       // §2.3.2: in hook mode only, a program enum that passes the interpreter test for every member takes floor `untrusted`.
       // One capability per declared effect, so a call takes the effect of the member it runs (V6-10).
@@ -1876,7 +1908,7 @@ export class MediatedSessions {
           if (!reading.ok) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
           const fields = BashFields.safeParse(input.tool_input);
           if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
-          const rebuilt = rebuildFixedCommand(reading.program, reading.argv);
+          const rebuilt = rebuildFixedCommand(reading.program, reading.argv, this.#commandShell);
           if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
           const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
           if (cwd === null) return outside("cwd");
@@ -1889,7 +1921,7 @@ export class MediatedSessions {
         const fields = BashFields.safeParse(input.tool_input);
         if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
         // D-152: the command that will run is rebuilt from the judged program and argv; one that cannot be is never allowed.
-        const rebuilt = rebuildBashCommand(reading.program, reading.argv);
+        const rebuilt = rebuildBashCommand(reading.program, reading.argv, this.#commandShell);
         if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
         const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
         if (cwd === null) return outside("cwd");
@@ -2169,18 +2201,24 @@ function commandName(command: string): string | null {
  * THE admission check of the operator's fixed programs (D-521): each name once, its program absolute and plain, never a
  * signing or Windows-launching program (D-131), and never a name the name map also maps.
  */
-export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram>[], nameMap: readonly { readonly name: string }[] = []): string[] {
+export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram>[], nameMap: readonly { readonly name: string }[] = [], shell?: Shell): string[] {
   const failures: string[] = [];
   const names = new Set<string>();
   for (const entry of fixed) {
-    const base = entry.program.split("/").pop() ?? "";
+    const base = programName(entry.program);
     if (FIXED_BARRED_PROGRAMS.has(entry.name) || FIXED_BARRED_PROGRAMS.has(base)) failures.push(`a fixed command may not run ${entry.name} (${entry.program}) (D-131, D-521)`);
     if (names.has(entry.name)) failures.push(`the fixed programs name ${entry.name} twice`);
     names.add(entry.name);
     if (nameMap.some((member) => member.name === entry.name)) failures.push(`${entry.name} is both a fixed program and in the name map; it is one or the other`);
-    if (rebuildFixedCommand(entry.program, []) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
+    if (rebuildFixedCommand(entry.program, [], shell) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
   }
   return failures;
+}
+
+/** What a program is called, wherever it lies and however its system writes it: `C:\\a\\PowerShell.EXE` is `powershell`. */
+function programName(path: string): string {
+  const last = path.split("/").pop() ?? "";
+  return platform().files.folds ? (last.split("\\").pop() ?? "").toLowerCase().replace(/\.(?:exe|com|cmd|bat)$/, "") : last;
 }
 
 /**

@@ -16,6 +16,7 @@ export { PackageRefusal } from "./refusal.js";
 export { HttpTransport, type RemoteCall } from "./mcp/http.js";
 export { ServerKeys } from "./mcp/keys.js";
 export { MCP_OLDER_VERSIONS, MCP_VERSION, McpClient, ServerProblem } from "./mcp/protocol.js";
-export { type LocalServers, type ServerHost, connectServer, proposedClass } from "./mcp/servers.js";
+export { type LocalHost, type LocalPrograms } from "./programs.js";
+export { type ServerHost, connectServer, proposedClass } from "./mcp/servers.js";
 export { LATER, SYSTEM_FILE, SystemFile } from "./system.js";
 export { StdioTransport } from "./mcp/stdio.js";

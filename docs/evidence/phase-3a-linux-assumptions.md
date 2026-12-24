@@ -17,13 +17,15 @@ Date: 2026-12-23, on `phase-3a` after 3A.3. For 3A.5 to 3A.7 (the overnight run'
 | `packages/platform/src/linux/processes.ts` (`accountsOf`), `isolationRefusal` | An engine's isolation is read from its process's account | The driver's own proof that the sandbox holds (3A.4) |
 | `packages/mediated/src/hook-serve.ts`, who asks over the socket (B-475) | Who asks is known by the socket's folder rights | The asking process, from the connection |
 
+**After 3A.5.** On Windows and macOS the first six rows no longer hold: the system's own box starts each engine, reaches JUNO over its own input and output, and keeps Claude's sign-in in a folder of its own (D-706 to D-716, D-721); no managed settings are needed there, because JUNO starts Claude Code itself. A command is judged in the words of the shell that runs it, PowerShell included. `/c/Users/...` stays refused. Who asks is known by the box it comes from (D-714). Linux keeps the separate account, and there every row still holds.
+
 ## 3A.6, tool servers and plugins
 
 | Place | What it assumes | What replaces it |
 |---|---|---|
 | `packages/extensions/src/store.ts` | The store belongs to the service's account, and others may only read it | A folder of the user's, which no sandbox may write; each package's folder is given read-only to its own sandbox |
-| `packages/extensions/src/control.ts` and the extension launcher (`juno-extension`) | A server or plugin runs as a third account | Its own sandbox, folder, key and declared network (P3A-R5); refused below level Medium |
-| `packages/service/src/tools.ts` | "What a tool server can reach", in the words of the third account | Words from the level in force |
+| `packages/extensions/src/control.ts` and the extension launcher (`juno-extension`) | A server or plugin runs as a third account | Its own sandbox, folder, key and declared network (P3A-R5); refused below level Medium. **Done (D-717)** |
+| `packages/service/src/tools.ts` | "What a tool server can reach", in the words of the third account | Words from the level in force. **Done (D-718)** |
 | `packages/extensions/src/git.ts`, `zip.ts` | `git` is installed; a file's right to run is in its mode | JUNO's own fetch, or git brought by setup; `#!` or the manifest says what runs (`project.ts` already does) |
 | `packages/extensions/src/host.ts` | A package is picked on Windows and carried into WSL | The picker hands the folder over directly |
 

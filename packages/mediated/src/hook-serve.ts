@@ -2,7 +2,7 @@ import { temporaryFolder } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { platform } from "../../platform/src/index.js";
+import { type FoundConfinement, endBoxes, folderRemoved, platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { SIDE_EFFECTS, type SideEffect, isHostPath } from "../../contracts/src/index.js";
 import {
@@ -58,7 +58,7 @@ import { EngineRegistry } from "../../engine/src/index.js";
 import { type ModelCatalogue, ROUTER_PARAMETERS, loadModelCatalogue } from "../../router/src/index.js";
 import type { HostedEngine, ModelsFile } from "./engine-host.js";
 import { runRealTask } from "./real-task.js";
-import { type EngineTasks, type ExtensionControl, type ProviderControl, type ServiceJournal, SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels } from "../../service/src/index.js";
+import { type EngineTasks, type ExtensionControl, type ProjectServers, type ProviderControl, type ServiceJournal, SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels } from "../../service/src/index.js";
 import { MediatedSessions, PathMap, claudeCodeSideEffects, fixedCommandRefusal } from "./session.js";
 
 /**
@@ -117,12 +117,14 @@ export type HookServeIo = {
    * Phase 1 Increment 1.2 (D-518): the engines the Service API's sessions run on, registered with their conformance
    * reports, and the settings each engine's run takes. Unset: the API serves with no engine registered.
    */
-  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
+  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, held: { readonly by: FoundConfinement; /** What a box at work in the project at `path` may read beside it: the packages on there, whose every use the kernel judges. */ readonly read: (path: string) => readonly string[] }, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
+  /** How the machine holds an AI's program, where a caller looks for it itself (the parts of a test's sandbox lie elsewhere). */
+  readonly confinement?: () => Promise<FoundConfinement>;
   /**
    * Phase 2 Increment 2.1: the installed packages, from the store `--extensions` names. Unset, or null when this copy of
    * JUNO has no extensions package: the Service API says it has none.
    */
-  readonly extensions?: (host: { readonly root: string; /** Where the tool servers' keys are kept: beside the journal, in the service's own state. */ readonly keys: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[] }) => Promise<ExtensionControl | null>;
+  readonly extensions?: (host: { readonly root: string; /** Where the tool servers' keys are kept: beside the journal, in the service's own state. */ readonly keys: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[]; /** What holds a program on this machine, which decides how the packages' own run (P3A-R5). */ readonly by: FoundConfinement }) => Promise<ExtensionControl | null>;
   /** Tests only: the program an engine starts to reach its tools, in place of this copy's built `juno-mcp.js`. */
   readonly toolShim?: NonNullable<ToolDoorOptions["shim"]>;
   /** Called once the service listens; tests use it to drive it. */
@@ -141,7 +143,7 @@ export type HookServeIo = {
  * each with its conformance report, the settings each engine's run takes, and a line for the operator on each engine the
  * service could not register (it starts without that one).
  */
-export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[]; readonly providers?: ProviderControl; /** The folder the engines share with the service (D-511), where a run's tools are served. */ readonly exchange?: string; /** Each registered engine on another kernel, for its real task (D-667). */ readonly on?: ReadonlyMap<string, HostedEngine["on"]> };
+export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[]; readonly providers?: ProviderControl; /** The projects' own web servers, where the system's sandbox holds a program (3A.5). */ readonly servers?: ProjectServers; /** The folder the engines share with the service (D-511), where a run's tools are served. */ readonly exchange?: string; /** Each registered engine on another kernel, for its real task (D-667). */ readonly on?: ReadonlyMap<string, HostedEngine["on"]> };
 
 const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>] [--models <models.jsonc>] [--engines <engines.jsonc>] [--extensions <dir>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
@@ -458,8 +460,15 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   let packagesOff: string | null = null;
   if (apiSocket !== undefined) {
     let hosted: HostedEngines;
+    // What a held program may read of the packages (B-426): the skills and systems on in the project it works in, as they are now.
+    const packagesIn = (path: string): readonly string[] => {
+      const project = manager?.projectFor(path) ?? null;
+      return project === null ? [] : (extensions?.loaded(project.id) ?? []).flatMap(({ kind, folder }) => (kind === "skill" || kind === "system" ? [folder] : [])).sort();
+    };
+    // Phase 3A Increment 3A.4: how strongly this machine holds an AI's program, tried at every start; the programs JUNO brings for it lie with its code.
+    const protection = await (io.confinement?.() ?? platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()));
     try {
-      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
+      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace, { by: protection, read: packagesIn }, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -471,7 +480,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     // Phase 2 Increment 2.1: the installed packages. A store that cannot be used leaves the service without packages, and says so.
     if (extensionsDir !== undefined && io.extensions !== undefined) {
       try {
-        extensions = await io.extensions({ root: extensionsDir, keys: join(dirname(journal), "tool-keys"), journal: layerJournal(layer), parameters: () => parameterStore.current, base });
+        extensions = await io.extensions({ root: extensionsDir, keys: join(dirname(journal), "tool-keys"), journal: layerJournal(layer), parameters: () => parameterStore.current, base, by: protection });
         if (extensions === null) io.err("juno hook: packages cannot be installed: this copy of JUNO has no extensions part\n");
       } catch (error: unknown) {
         packagesOff = displayLine(operatorText(error instanceof Error ? error.message : String(error)));
@@ -488,8 +497,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // Phase 1 Increment 1.3 (D-519, D-520): projects' grants, drafted from the trust levels over this service's
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
         trust: { levels: () => trustLevels, grants, workspace, checkCommand: fixedCommandRefusal, anchorText },
-        // Phase 3A Increment 3A.4: how strongly this machine holds an AI's program, tried at every start; the programs JUNO brings for it lie with its code.
-        protection: await platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()),
+        protection,
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).
         models: () => models,
         // Phase 1 Increment 1.7 (D-547): the kernel's changes of each engine run (kept before each write and edit, D-546),
@@ -508,7 +516,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         if (engineOn === undefined) return Promise.reject(new Error(`engine ${engine} is not running in JUNO's service`));
         return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: temporaryFolder(), host: io.host }), sealed: launcher, hosted: sessions.hosted });
       };
-      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(extensions === null ? {} : { extensions }) });
+      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(hosted.servers === undefined ? {} : { servers: hosted.servers }), ...(extensions === null ? {} : { extensions }) });
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -562,6 +570,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   await extensions?.close();
   // D-278: every console surface closes when the service stops, journalled before the last anchors.
   await Promise.all([hook.close(), admission.close(), consoleService?.close(), phoneService?.close(), gatewayService?.close(), apiService?.close()]);
+  await endBoxes();
   const unanchored = await layer.close();
   if (unanchored.length > 0) {
     io.err(`juno hook: stopped, but ${String(unanchored.length)} journal record(s) could not be anchored (journalled as anchor_failed; §3.4.1).\n`);
@@ -733,7 +742,7 @@ export function scratchLayers(options: { readonly folder: string; readonly host:
         checkpoints,
         sign: (grant) => signGrant(grant, operator.privateKey),
         close: () => {
-          void layer.close().catch(() => []).finally(() => rmSync(dir, { recursive: true, force: true }));
+          void layer.close().catch(() => []).finally(() => void folderRemoved(dir));
         },
       };
     } catch (error: unknown) {

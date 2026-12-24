@@ -3,7 +3,7 @@ import { describe, it } from "vitest";
 import { RecordingLauncher } from "../../engine/src/index.js";
 import type { EngineHostModule, HostedEngine } from "../../mediated/src/index.js";
 import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
-import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
+import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
 
 /**
  * Phase 1 Increment 1.9 item 1 (D-556): the phase's acceptance on engine `claude-sdk`, hosted by the real service on
@@ -24,10 +24,10 @@ function claudeCall(step: AcceptanceStep, at: number): FakeCall | null {
     case "edit":
       return { id, name: "Edit", input: { file_path: step.path, old_string: step.from, new_string: step.to } };
     case "command":
-      return { id, name: "Bash", input: { command: step.command } };
+      return { id, name: COMMAND_TOOL, input: { command: step.command } };
     case "malformed":
       // `mode`: a field the kernel's Bash entry does not have; the kernel refuses the call.
-      return { id, name: "Bash", input: { command: step.command, mode: "fast" } };
+      return { id, name: COMMAND_TOOL, input: { command: step.command, mode: "fast" } };
     case "tool":
       return { id, name: `mcp__juno__${step.tool}`, input: step.input };
     case "answer":
@@ -51,7 +51,7 @@ function effect(ran: (what: AcceptanceRan) => void): (call: FakeCall, input: Rea
         ran({ kind: "edit", detail: path });
         return;
       }
-      case "Bash":
+      case COMMAND_TOOL:
         ran({ kind: "command", detail: String(input["command"]) });
         return;
       default:

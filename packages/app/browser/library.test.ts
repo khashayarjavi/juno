@@ -50,11 +50,11 @@ describe("adding (3B.4)", () => {
     await page.keyboard.press("Enter");
     await said("Tidy notes is added. It does nothing until you turn it on.");
     expect(library.asked).toEqual([{ address: "https://example.com/tidy" }]);
-    expect(await page.getByRole("switch").evaluateAll((all) => all.map((each) => (each as HTMLInputElement).checked))).toEqual([false, false]);
+    await expect.poll(() => page.getByRole("switch").evaluateAll((all) => all.map((each) => (each as HTMLInputElement).checked))).toEqual([false, false]);
     await page.getByRole("switch", { name: "shop" }).click();
     await said("Tidy notes is on.");
     expect(library.asked.at(-1)).toEqual({ enable: "tidy-notes", hash: hash("a"), project: shop });
-    expect(await page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
+    await expect.poll(() => page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
     await page.getByRole("switch", { name: "shop" }).click();
     await said("Tidy notes is off where you chose.");
     expect(library.asked.at(-1)).toEqual({ disable: "tidy-notes", project: shop });
@@ -71,7 +71,7 @@ describe("adding (3B.4)", () => {
     await dialog.getByLabel("Its address on the web").fill("https://example.com/nothing");
     await press("Add it");
     await dialog.getByText("there is no package at that address").waitFor();
-    expect(await dialog.getByLabel("Its address on the web").inputValue()).toBe("https://example.com/nothing");
+    await expect.poll(() => dialog.getByLabel("Its address on the web").inputValue()).toBe("https://example.com/nothing");
     await dialog.getByLabel("Its address on the web").fill("https://example.com/many");
     await press("Add it");
     await dialog.getByText("1 thing JUNO cannot take").waitFor();
@@ -96,19 +96,39 @@ describe("adding (3B.4)", () => {
 describe("a package's page (B-572)", () => {
   // proves B-572: short at first; its files, its source and the ways out come when he asks for more
   it("is short, with the rest on request", async () => {
-    library.put(packageView({ asks: ["one", "two", "three", "four", "five"], files: ["SKILL.md", "notes.md"], before: "0.9.0", before_was_on: false }));
+    library.put(packageView({ asks: ["one", "two", "three", "four", "five"], files: ["SKILL.md", "notes.md"], before: "0.9.0", before_was_on: false, on: { here: null, anywhere: true, everywhere: false, projects: ["shop"], except: [] } }));
     await open();
     await page.locator(".package").click();
     await page.locator(".big", { hasText: "Tidy notes" }).waitFor();
-    expect(await page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four"]);
+    await expect.poll(() => page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four"]);
     expect(await page.getByText("notes.md").isVisible()).toBe(false);
     await page.getByText("More about it").click();
-    expect(await page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four", "five"]);
+    await expect.poll(() => page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four", "five"]);
     await page.getByText("notes.md").waitFor();
-    await page.getByText("It was never on, so it stays off").waitFor();
+    await page.getByText("You never turned it on, so it stays off").waitFor();
     await press("Go back");
     await said("Tidy notes is back on the version before.");
     expect(library.asked).toEqual([{ back: "tidy-notes" }]);
+  });
+
+  // proves D-718 in the app: what holds its program, or that JUNO does not, is read before it is turned on
+  it("says what holds its program above the switches", async () => {
+    library.put(packageView({ kind: "plugin", asks: ["run a program on this PC: node main.js"], holds: ["JUNO does NOT control what the program itself does"] }));
+    await open();
+    await page.locator(".package").click();
+    const says = page.getByText("JUNO does NOT control what the program itself does");
+    await says.waitFor();
+    const [above, below] = await Promise.all([says.boundingBox(), page.locator(".switches").boundingBox()]);
+    expect((above?.y ?? Infinity) + (above?.height ?? 0)).toBeLessThanOrEqual(below?.y ?? 0);
+  });
+
+  // proves D-719 in the app: before he goes back he reads where that version stays on
+  it("says where an earlier version stays on", async () => {
+    library.put(packageView({ before: "0.9.0", before_was_on: false, before_stays: true, on: { here: null, anywhere: true, everywhere: false, projects: ["shop", "other"], except: [] } }));
+    await open();
+    await page.locator(".package").click();
+    await page.getByText("More about it").click();
+    await page.getByText("It stays on only in the projects where you turned it on.").waitFor();
   });
 
   // proves 3B.4: removing asks once, and keeps it when he says so
@@ -130,7 +150,7 @@ describe("a package's page (B-572)", () => {
   // proves D-601 on a page: a version that asks for more is never taken by itself; what more it asks stands before his choice
   it("shows what a new version asks for, and takes it only when he says so", async () => {
     const changes = { from: "1.0.0", to: "2.0.0", added: [], removed: [], changed: ["SKILL.md"], asks_more: ["use the network"], asks_less: [], parts: [], moved_from: null };
-    const view = packageView({ on: { here: null, anywhere: true, everywhere: true, projects: [], except: [] }, waiting: { version: "2.0.0", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes } });
+    const view = packageView({ on: { here: null, anywhere: true, everywhere: true, projects: [], except: [] }, waiting: { version: "2.0.0", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes, holds: ["JUNO does NOT control what the program itself does"] } });
     library.put(view);
     await open();
     await page.locator(".package", { hasText: "New version" }).click();
@@ -141,6 +161,7 @@ describe("a package's page (B-572)", () => {
     library.put(view);
     await press("Back to the library");
     await page.locator(".package", { hasText: "New version" }).click();
+    await page.locator(".held", { hasText: "JUNO does NOT control what the program itself does" }).waitFor();
     await press("Use the new version");
     await said("Tidy notes is on its new version.");
     expect(library.asked.at(-1)).toEqual({ decide: "tidy-notes", hash: hash("c"), accept: true });
@@ -162,7 +183,7 @@ describe("a package's page (B-572)", () => {
 });
 
 describe("the tools of a server", () => {
-  const server: LoadedServer = { name: "weather", title: "Weather", description: "Says the weather.", kind: "mcp-server", version: "1.0.0", hash: hash("a"), folder: "/x", source: { kind: "git", place: "https://example.com/weather" }, server: { url: "https://weather.example/mcp", keys: [{ name: "WEATHER_KEY", says: "From your account page.", header: "x-key" }] } };
+  const server: LoadedServer = { name: "weather", title: "Weather", description: "Says the weather.", kind: "mcp-server", version: "1.0.0", hash: hash("a"), folder: "/x", source: { kind: "git", place: "https://example.com/weather" }, holds: [], server: { url: "https://weather.example/mcp", keys: [{ name: "WEATHER_KEY", says: "From your account page.", header: "x-key" }] } };
   beforeEach(() => {
     library.put(packageView({ name: "weather", title: "Weather", kind: "mcp-server", on: { here: null, anywhere: true, everywhere: false, projects: [shop], except: [] } }));
     library.programs.set("weather", { server, tools: [{ name: "today", description: "Today's weather.", input_schema: { type: "object" }, proposed: "reads" }, { name: "wipe", description: "Deletes the history.", input_schema: { type: "object" }, proposed: "final" }] });
@@ -181,16 +202,16 @@ describe("the tools of a server", () => {
     await dialog.getByText("JUNO has it and never shows it again.").waitFor();
     expect(library.given.get("WEATHER_KEY")).toBe("an-invented-key-5555");
     await press("Start it and see its tools");
-    expect(await dialog.getByLabel("wipe").inputValue()).toBe("final");
+    await expect.poll(() => dialog.getByLabel("wipe").inputValue()).toBe("final");
     await dialog.getByLabel("wipe").selectOption("off");
     app.driver.signs = () => null;
     await press("Approve these");
     await dialog.getByText("Nothing changed, because it was not approved.").waitFor();
     // What he set stands, though he did not approve it yet, and also when he goes back and looks again.
-    expect(await dialog.getByLabel("wipe").inputValue()).toBe("off");
+    await expect.poll(() => dialog.getByLabel("wipe").inputValue()).toBe("off");
     await press("Back");
     await press("Start it and see its tools");
-    expect(await dialog.getByLabel("wipe").inputValue()).toBe("off");
+    await expect.poll(() => dialog.getByLabel("wipe").inputValue()).toBe("off");
     app.driver.signs = stage.sign;
     await press("Approve these");
     await said("JUNO may use the tools of Weather as you chose.");
@@ -217,7 +238,7 @@ describe("the tools of a server", () => {
     await press("Choose");
     await press("Start it and see its tools");
     await page.getByRole("dialog").getByText("1 tool JUNO cannot take").waitFor();
-    expect(await page.getByRole("dialog").getByRole("combobox").count()).toBe(2);
+    await expect.poll(() => page.getByRole("dialog").getByRole("combobox").count()).toBe(2);
   });
 
   // proves R4: a window he closed asks him for no approval
@@ -244,7 +265,7 @@ describe("a page that says enough", () => {
   // proves 3B.4: a version that only differs inside does not claim to ask for more, and what differs is there on request
   it("says what is different in a new version", async () => {
     const changes = { from: "1.0.0", to: "1.0.1", asks_more: [], asks_less: [], added: [], changed: ["SKILL.md"], removed: ["old.md"], parts: [], moved_from: null };
-    library.put(packageView({ waiting: { version: "1.0.1", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes } }));
+    library.put(packageView({ waiting: { version: "1.0.1", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes, holds: [] } }));
     await open();
     await page.locator(".package").click();
     await page.getByText("Version 1.0.1 is different inside. It asks for nothing more.").waitFor();
@@ -262,7 +283,7 @@ describe("a page that says enough", () => {
     await open();
     await page.locator(".package").click();
     await page.getByText("JUNO cannot say whether it is on in lost.").waitFor();
-    expect(await page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
+    await expect.poll(() => page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
   });
 });
 

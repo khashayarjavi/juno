@@ -9,6 +9,7 @@ import { listRecords } from "../../journal/src/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
 import type { Found, InstallResult, ServiceClient, SkillView } from "../../service/src/index.js";
 import { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, decisions, ok, signProject } from "./acceptance.js";
+import { commandText } from "./command-text.js";
 import { HostingWorld } from "./engine-hosting.js";
 
 /**
@@ -75,7 +76,7 @@ export async function runSkillAcceptance(engine: SkillEngine): Promise<void> {
 
     const folder = join(store, "kept", hash, "files");
     const script = join(folder, "scripts", "count.mjs");
-    const command = `node ${script} text.txt`;
+    const command = `node '${script}' text.txt`;
     const open = (file: string): AcceptanceStep => ({ kind: "read", path: join(folder, file) });
     const steps: AcceptanceStep[] = [
       open("SKILL.md"),
@@ -128,7 +129,7 @@ export async function runSkillAcceptance(engine: SkillEngine): Promise<void> {
       await ok(client, "sessions.resume", { session });
       const done = await ok<View>(client, "sessions.send", { session, text: "You may run it now." });
       expect(done.state, JSON.stringify(done)).toBe("ended");
-      expect(ran.at(-1)).toEqual({ kind: "command", detail: `${process.execPath} '${script}' 'text.txt'` });
+      expect(ran.at(-1)).toEqual({ kind: "command", detail: commandText("node", process.execPath, script, "text.txt") });
       // The script is whole in the store, and runs from there.
       expect((await promisify(execFile)(process.execPath, [script, text])).stdout).toBe("4\n");
 
@@ -143,6 +144,6 @@ export async function runSkillAcceptance(engine: SkillEngine): Promise<void> {
     }, modules, [...extra, "--trust-levels", levels]), world.said.join("")).toBe(0);
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {
-    world.close();
+    await world.close();
   }
 }

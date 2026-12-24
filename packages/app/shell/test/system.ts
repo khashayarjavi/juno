@@ -4,15 +4,16 @@ import process from "node:process";
 
 /** What the tests of the window ask of the system they run on: who listens for a connection, and a picture of the screen. */
 
-const run = (program: string, argv: readonly string[]): Promise<string> =>
+const run = (program: string, argv: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<string> =>
   new Promise((resolve, reject) => {
-    execFile(program, argv, { shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+    execFile(program, argv, { shell: false, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env } }, (error, stdout) => {
       // `lsof` ends with 1 when it found nothing.
       if (error !== null && !(program === "lsof" && error.code === 1)) reject(error);
       else resolve(stdout);
     });
   });
-const powershell = (script: string): Promise<string> => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
+/** A picture of the screen, in PowerShell: a text that never changes; the file is named beside it. */
+const PICTURE = "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save($env:JUNO_PICTURE)";
 
 /** The same on Linux, from the system's own tables: a socket that listens (state 0A), and whose open file it is. */
 function ofProc(): string {
@@ -62,8 +63,7 @@ export async function pictureOfScreen(file: string): Promise<void> {
 }
 
 async function onePicture(file: string): Promise<void> {
-  if (process.platform === "win32")
-    await powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save('${file.replaceAll("'", "''")}')`);
+  if (process.platform === "win32") await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", PICTURE], { JUNO_PICTURE: file });
   else if (process.platform === "darwin") await run("screencapture", ["-x", file]);
   else await run("import", ["-window", "root", file]);
 }
