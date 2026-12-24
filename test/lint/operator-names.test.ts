@@ -53,6 +53,7 @@ const ALLOWED: readonly { readonly file: string; readonly holds: string; readonl
   { file: "packages/platform/src/linux/places.ts", holds: 'previousCode: "/opt/juno.previous",', why: "THE install layout (D-552): the copy kept for a step back" },
   { file: "packages/platform/src/linux/places.ts", holds: 'node: "/opt/node22/bin/node",', why: "THE install layout (D-552): the node the guide installs (Part C)" },
   { file: "packages/platform/src/linux/places.ts", holds: 'serviceManager: "/usr/bin/systemctl",', why: "THE install layout (D-552): the program the installer runs for the units; never a message" },
+  { file: "packages/platform/src/windows/setup.ts", holds: "const node = (account: string, file: string)", why: "the Node.js of an earlier JUNO inside WSL (3A.7, D-736), which reads that JUNO; never a message" },
 ];
 
 /** Every package source file (`.ts`, `.mjs`, `.js` under a `src` folder; never `node_modules` or `test`), repository-relative
@@ -168,6 +169,8 @@ const COMMAND_SITES: readonly { readonly file: string; readonly holds: string; r
   { file: "packages/runner/src/doctor.ts", holds: 'commandText(launcherServiceCommand("restart", "extension"))', from: "the tool servers' launcher unit's fixed name (Phase 2 Increment 2.4)" },
   { file: "packages/runner/src/doctor.ts", holds: "commandText(JOURNAL_REPORT)", from: "the install layout's fixed journal, anchors and journal key (D-564)" },
   { file: "packages/runner/src/install.ts", holds: "`ExecStartPre=+/usr/bin/rm -f ${socket}`,", from: "a line of the launcher's systemd unit, not a message: the install layout's fixed launcher sockets (D-552)" },
+  { file: "packages/platform/src/posix-setup.ts", holds: 'rm -rf ${q("next")}', from: "a line of the `juno` command that JUNO Setup writes, not a message: JUNO's own folder, quoted (3A.7, D-734)" },
+  { file: "packages/platform/src/posix-setup.ts", holds: 'rm -rf ${q("node")} ${q("bin")} ${q("leave")}', from: "a line of the `juno` command that JUNO Setup writes, not a message: JUNO's own folder, quoted (3A.7, D-733)" },
 ];
 
 describe("no command a message gives holds a value from a workspace (operator ruling D-251)", () => {

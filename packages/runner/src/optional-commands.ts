@@ -99,7 +99,7 @@ export async function runProvider(args: readonly string[]): Promise<number> {
   }
   // The keys must be the service's own: only its account may write them (never root's, never the agent account's).
   const owner = statSync(INSTALL_LAYOUT.state, { throwIfNoEntry: false })?.uid;
-  if (owner === undefined || owner !== platform().accounts.self.started) {
+  if (owner === undefined || (platform().accounts.separate && owner !== platform().accounts.self.started)) {
     err(`juno provider: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as (in the JUNO command prompt, juno-prompt.cmd on Windows, which opens as that account), so that only the service can read your key\n`);
     return 1;
   }

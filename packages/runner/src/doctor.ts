@@ -201,7 +201,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
       const answered = await io.within(Promise.resolve().then(run), seconds);
       verdict = answered ?? { ok: false, problem: `the check did not answer within ${String(seconds)} s (the parameter doctor.check_seconds)`, fix: `run \`juno doctor\` again; if it repeats, ${commandText(serviceLogCommand())} shows what JUNO's service last did` };
     } catch (error: unknown) {
-      verdict = { ok: false, problem: message(error), fix: REINSTALL };
+      verdict = { ok: false, problem: message(error), fix: io.own === null ? REINSTALL : AGAIN };
     }
     results.push({ name, verdict });
     return verdict;

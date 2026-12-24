@@ -154,5 +154,6 @@ export const macos: Platform = Object.freeze({
   },
   approval: { ways: APPROVAL_WAYS },
   setup: macosSetup,
-  places: placesUnder(join(homedir(), "Library", "Application Support", "JUNO"), userInfo().username, join, "node"),
+  // Not in "Application Support": a command an AI runs may start only with a path of plain words (D-733).
+  places: placesUnder(join(homedir(), "Library", "JUNO"), userInfo().username, join, "node"),
 } satisfies Platform);

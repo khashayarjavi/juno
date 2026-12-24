@@ -1,4 +1,4 @@
-import { npmProgram } from "../programs-found.js";
+import { foundProgram, npmProgram } from "../programs-found.js";
 import { APPROVAL_WAYS } from "../approval-ways.js";
 import { closeSync, existsSync, fsyncSync, writeSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
@@ -40,7 +40,8 @@ const programs: PlatformPrograms = Object.freeze({
   refuse: "/bin/false",
   containers: "docker",
   searchPath: "/usr/bin:/bin",
-  find: (_name: string, written: string) => written,
+  // The accounts JUNO makes there have the programs its guide installs; a person has their own, and those JUNO brings.
+  find: (name: string, written: string) => (accountsOfItsOwn ? written : foundProgram(name, written, [""])),
   npm: () => npmProgram([""]),
   commandShell: null,
 });

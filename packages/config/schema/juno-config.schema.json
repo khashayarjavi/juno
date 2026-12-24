@@ -1640,6 +1640,36 @@
           "maximum": 99,
           "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
           "default": 5
+        },
+        "update": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "automatic": {
+              "type": "boolean",
+              "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+              "default": true
+            },
+            "check_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+              "default": 24
+            }
+          }
+        },
+        "update.automatic": {
+          "type": "boolean",
+          "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+          "default": true
+        },
+        "update.check_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8760,
+          "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+          "default": 24
         }
       },
       "description": "Parameter values, by their dotted ids."
@@ -3365,6 +3395,36 @@
             "maximum": 99,
             "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
             "default": 5
+          },
+          "update": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "automatic": {
+                "type": "boolean",
+                "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+                "default": true
+              },
+              "check_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8760,
+                "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+                "default": 24
+              }
+            }
+          },
+          "update.automatic": {
+            "type": "boolean",
+            "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+            "default": true
+          },
+          "update.check_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8760,
+            "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+            "default": 24
           }
         }
       },
