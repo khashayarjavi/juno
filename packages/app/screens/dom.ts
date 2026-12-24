@@ -66,6 +66,19 @@ export function fill(parent: Element, ...children: readonly Child[]): void {
   add(parent, children);
 }
 
+/**
+ * Lets an element hold these, in this order, and touches only what differs: one that stays is never taken out, so a click
+ * under way, the keyboard's place and how far he scrolled within it all stand.
+ */
+export function arrange(parent: Element, children: readonly Element[]): void {
+  for (const child of [...parent.children]) if (!children.includes(child)) child.remove();
+  let at = parent.firstElementChild;
+  for (const child of children) {
+    if (child === at) at = at.nextElementSibling;
+    else parent.insertBefore(child, at);
+  }
+}
+
 const SVG = "http://www.w3.org/2000/svg";
 export type Shape = readonly ["path", { readonly d: string }] | readonly ["circle", { readonly cx: number; readonly cy: number; readonly r: number; readonly class?: string }];
 

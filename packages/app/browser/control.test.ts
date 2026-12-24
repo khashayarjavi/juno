@@ -153,4 +153,47 @@ describe("the control room (3B.5)", () => {
     await page.keyboard.press("Enter");
     await page.locator(".his", { hasText: "build" }).waitFor();
   });
+
+  // proves the plan's "finished product": what he is about to press, or is reading, is not taken from under him
+  it("leaves in place what did not change when another one works on", async () => {
+    await stage.conversation(shop, "ask");
+    await stage.conversation(shop, "hello");
+    const id = await stage.begin(shop, "build");
+    await open({ look: { viewport: { width: 900, height: 420 } } });
+    await enter();
+    await page.locator(".held pre").selectText();
+    const chosen = (): Promise<string | undefined> => page.evaluate(() => document.getSelection()?.toString().trim());
+    expect(await chosen()).toBe("npm test");
+    const stop = page.getByRole("button", { name: "Stop build" });
+    // By the keyboard, so that what he marked stays marked.
+    await stop.focus();
+    await page.keyboard.down("Space");
+    const down = await page.locator("main .scroll").evaluate((element) => element.scrollTop);
+    expect(down).toBeGreaterThan(0);
+    await stage.engine.paused();
+    stage.engine.go();
+    await page.locator(".doing", { hasText: "later.html" }).waitFor();
+    expect(await chosen()).toBe("npm test");
+    expect(await page.locator("main .scroll").evaluate((element) => element.scrollTop)).toBe(down);
+    expect(await stop.evaluate((element) => element === document.activeElement)).toBe(true);
+    await page.keyboard.up("Space");
+    await page.locator(".at-work").waitFor({ state: "detached" });
+    expect(await stage.as((ask) => ask("sessions.show", { session: id }))).toMatchObject({ at_work: false });
+  });
+
+  // proves R4: what comes of an approval is said on the card he pressed, and a declined project is said here too
+  it("says here what came of a project he did not approve", async () => {
+    await stage.conversation(shop, "hello");
+    await open();
+    app.driver.folder = stage.folder("recipes");
+    let decline = (): void => undefined;
+    const asked = new Promise<void>((resolve) => {
+      app.driver.signs = () => (resolve(), new Promise<null>((done) => (decline = () => done(null))));
+    });
+    await press("New project");
+    await asked;
+    await enter();
+    decline();
+    await page.getByRole("dialog").getByText("Nothing was added, because it was not approved.").waitFor();
+  });
 });

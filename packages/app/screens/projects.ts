@@ -22,8 +22,9 @@ export async function addProject(state: State): Promise<Said> {
   try {
     const { folder } = await state.link.ask<{ folder: string | null }>("app.pick_folder");
     if (folder === null) return null;
-    const { project: known } = await state.link.ask<{ project: { readonly id: string } | null }>("projects.find", { path: folder });
-    if (known !== null) {
+    // This folder itself, and not one that holds it: a project within a project is one of its own (B-1016).
+    const known = state.projects.is === "here" ? state.projects.value.find(({ path }) => path === folder) : undefined;
+    if (known !== undefined) {
       await state.go({ project: known.id, session: null });
       return null;
     }

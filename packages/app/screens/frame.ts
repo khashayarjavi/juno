@@ -40,9 +40,9 @@ export class Frame {
 
   /** Adds a project, and says on the page what came of it. */
   async addProject(): Promise<void> {
-    const { state } = { state: this.#state };
-    const begins = state.library === null && !state.control && state.place.session === null;
+    const state = this.#state;
     const came = await addProject(state);
+    const begins = state.library === null && !state.control && state.place.session === null;
     // Where the page has no place for it, it is said in a window: he hears of it wherever he is.
     if (came !== null && !begins) return void dialog(state.words, state.words.text("project.new"), ["key" in came ? h("p", {}, state.words.say(came.key)) : problem(state.words, came.error)]);
     state.said = came;
@@ -78,7 +78,7 @@ export class Frame {
       projects.is === "here" && projects.value.length > 0 && h("div", { class: "add" }, button("quiet", words.text("project.new"), () => void this.addProject(), { icon: "plus" })),
       h("footer", {}, projects.is === "here" && projects.value.length > 0 && button("quiet", [words.say("control"), wanting > 0 && h("span", { class: "tag paid many" }, words.number(wanting), h("span", { class: "unseen" }, " ", words.say("state.parked")))], () => this.#state.openControl(), { icon: "control", id: "open-control", current: this.#state.control }), projects.is === "here" && button("quiet", words.text("library"), () => this.#state.openLibrary(), { icon: "library", id: "open-library", current: this.#state.library !== null }), button("quiet", words.text("settings"), () => openSettings(this.#state), { icon: "settings", keys: "Control+Comma", id: "open-settings" })),
     );
-    if (held !== "") this.#rail.querySelector<HTMLElement>(`[data-key="${CSS.escape(held)}"], #${CSS.escape(held)}`)?.focus();
+    if (held !== "") this.#rail.querySelector<HTMLElement>(`[data-key="${CSS.escape(held)}"], #${CSS.escape(held)}`)?.focus({ preventScroll: true });
   }
 
   #list(projects: State["projects"], conversations: State["conversations"]): Child {

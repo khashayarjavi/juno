@@ -17,7 +17,10 @@ export function heldCard(state: State, project: Project, detail: Detail, stop: (
   const { fix } = detail;
   const said = h("div", { aria: { live: "polite" } });
   const card = h("section", { class: "held", aria: { label: words.text("held") } });
-  const busy = (on: boolean): void => card.querySelectorAll("button").forEach((each) => void (each.disabled = on));
+  const busy = (on: boolean): void => {
+    card.setAttribute("aria-busy", String(on));
+    card.querySelectorAll("button").forEach((each) => void (each.disabled = on));
+  };
 
   /** Asks for the approval, and lets the conversation go on with it. */
   const allow = async (draft: () => Promise<ShownDraft>): Promise<void> => {
@@ -37,7 +40,7 @@ export function heldCard(state: State, project: Project, detail: Detail, stop: (
   const signed = (level: string) => (): Promise<ShownDraft> => link.ask<ShownDraft>("grants.draft", { project: project.id, trust: level });
 
   const value = fix?.value ?? null;
-  const what = fix === null ? words.say("held.unknown") : fix.what === "ability" ? words.say(words.has(`ability.${value ?? ""}`) ? `ability.${value ?? ""}` : "ability.other", { ability: value ?? "" }) : words.say(`held.${fix.what}`);
+  const what = fix === null ? words.say("held.unknown") : fix.what === "ability" ? words.say(words.has(`ability.${value ?? ""}`) ? `ability.${value ?? ""}` : "ability.other", { ability: fix.shown ?? value ?? "" }) : words.say(`held.${fix.what}`);
   const remedy = fix === null ? "held.way.none" : `held.way.${fix.way}`;
   const level = fix?.level ?? null;
   const act: Child =

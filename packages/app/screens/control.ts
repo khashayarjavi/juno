@@ -1,4 +1,4 @@
-import { type Child, fill, h } from "./dom.js";
+import { arrange, type Child, fill, h } from "./dom.js";
 import type { Frame } from "./frame.js";
 import { heldCard } from "./held.js";
 import { icon, orbit } from "./icons.js";
@@ -17,10 +17,12 @@ export function showControl(frame: Frame, state: State, threads: Threads): { rea
   const { words, link } = state;
   const said = h("div", { aria: { live: "polite" } });
   const column = h("div", { class: "column control" });
+  const scroll = h("div", { class: "scroll", tabindex: -1 }, column);
   let ended = false;
   let drawing = 0;
-  /** The details of those that wait for his answer, and a card for each: one he has his hands on is not made anew. */
-  const cards = new Map<string, { readonly of: string; readonly element: HTMLElement }>();
+  /** What stands in the room, by its key, with what it was made of: it is made anew only when that differs. */
+  const kept = new Map<string, { readonly of: string; readonly element: HTMLElement }>();
+  const used = new Set<string>();
   /** The choices of each project, to call a model what he calls it. */
   const choices = new Map<string, readonly Choice[]>();
   /** What stops hearing each conversation that is followed here. */
@@ -49,27 +51,47 @@ export function showControl(frame: Frame, state: State, threads: Threads): { rea
       ? words.say("used.nothing")
       : [words.say("used", { read: words.short(used.tokens_in), written: words.short(used.tokens_out) }), used.tokens_cached > 0 && [" ", words.say("used.again", { again: words.short(used.tokens_cached) })]];
 
-  const asks = (each: Conversation, project: Project, detail: Detail): HTMLElement => {
-    const of = JSON.stringify([detail.fix, detail.reason, detail.runs, detail.title, called(each), project]);
-    const had = cards.get(each.id);
-    if (had?.of === of) return had.element;
-    const element = heldCard(state, project, detail, () => void act(() => link.ask("queue.decide", { session: each.id, decision: "stop" })), h("header", { class: "whose" }, icon("hand"), h("div", {}, head(each, project))));
-    cards.set(each.id, { of, element });
+  /** The element of this key; `of` is all that it says. */
+  const keep = (key: string, of: unknown, make: () => HTMLElement): HTMLElement => {
+    used.add(key);
+    const text = JSON.stringify(of);
+    const had = kept.get(key);
+    // While the platform asks for his approval the card he pressed stands, so that what comes of it is said there.
+    if (had !== undefined && (had.of === text || had.element.querySelector("[aria-busy=true]") !== null)) return had.element;
+    const element = make();
+    kept.set(key, { of: text, element });
     return element;
   };
-  const working = (each: Conversation, project: Project): HTMLElement => {
-    const { doing } = each;
-    const target = doing?.target ?? null;
-    return h(
-      "li",
-      { class: "at-work" },
-      h("header", {}, orbit(1, "orbit small"), h("div", {}, head(each, project))),
-      h("p", { class: "doing" }, doing === null ? words.say("doing.thinking") : [toolWords(words, doing.tool), target !== null && [" ", h("code", { dir: "ltr", title: target }, within(project.shown, target))]]),
-      h("footer", {}, h("p", { class: "caption" }, uses(each)), button("quiet", words.say("stop"), () => void act(() => link.ask("sessions.stop", { session: each.id })), { icon: "stop", label: words.text("stop.named", { title: each.title ?? words.text("untitled") }) })),
+  /** The same element for as long as it stands, holding these. */
+  const holding = (key: string, make: () => HTMLElement, children: readonly HTMLElement[]): HTMLElement => {
+    const element = keep(key, null, make);
+    arrange(element, children);
+    return element;
+  };
+
+  const asks = (each: Conversation, project: Project, detail: Detail): HTMLElement =>
+    keep(`asks ${each.id}`, [detail.fix, detail.reason, detail.runs, detail.title, called(each), project.id, project.name], () =>
+      h("li", {}, heldCard(state, project, detail, () => void act(() => link.ask("queue.decide", { session: each.id, decision: "stop" })), h("header", { class: "whose" }, icon("hand"), h("div", {}, head(each, project))))),
     );
+  const working = (each: Conversation, project: Project): HTMLElement => {
+    const { id, doing, title } = each;
+    const target = doing?.target ?? null;
+    return holding(`work ${id}`, () => h("li", { class: "at-work" }), [
+      keep(`work head ${id}`, [title, project.name, called(each)], () => h("header", {}, orbit(1, "orbit small"), h("div", {}, head(each, project)))),
+      keep(`work doing ${id}`, [doing, project.shown], () => h("p", { class: "doing" }, doing === null ? words.say("doing.thinking") : [toolWords(words, doing.tool), target !== null && [" ", h("code", { dir: "ltr", title: target }, within(project.shown, target))]])),
+      holding(`work foot ${id}`, () => h("footer"), [
+        keep(`work uses ${id}`, each.used, () => h("p", { class: "caption" }, uses(each))),
+        keep(`work stop ${id}`, title, () => button("quiet", words.say("stop"), () => void act(() => link.ask("sessions.stop", { session: id })), { icon: "stop", label: words.text("stop.named", { title: title ?? words.text("untitled") }) })),
+      ]),
+    ]);
   };
   const line = (each: Conversation, project: Project): HTMLElement =>
-    h("li", {}, h("button", { type: "button", class: "package", data: { key: each.id }, on: { click: () => open(each) } }, h("span", { class: "title" }, titleOf(each)), h("span", { class: "caption" }, h("bdi", {}, project.name), " · ", h("bdi", {}, called(each)), " · ", uses(each)), each.wants === "look" && h("span", { class: "soft" }, words.has(`state.${each.state}`) && [words.say(`state.${each.state}`), each.reason !== null && ". "], each.reason !== null && reasonWords(words, each.reason)), icon("forward")));
+    keep(`line ${each.id}`, [each.title, project.name, called(each), each.used, each.wants, each.state, each.reason], () =>
+      h("li", {}, h("button", { type: "button", class: "package", data: { key: each.id }, on: { click: () => open(each) } }, h("span", { class: "title" }, titleOf(each)), h("span", { class: "caption" }, h("bdi", {}, project.name), " · ", h("bdi", {}, called(each)), " · ", uses(each)), each.wants === "look" && h("span", { class: "soft" }, words.has(`state.${each.state}`) && [words.say(`state.${each.state}`), each.reason !== null && ". "], each.reason !== null && reasonWords(words, each.reason)), icon("forward"))),
+    );
+  /** A group with its name and how many it holds; none is no group. */
+  const part = (name: string, className: string, rows: readonly HTMLElement[]): readonly HTMLElement[] =>
+    rows.length === 0 ? [] : [holding(name, () => h("section"), [keep(`${name} name`, rows.length, () => h("h2", {}, words.say(name), " ", h("span", { class: "many" }, words.number(rows.length)))), holding(`${name} list`, () => h("ul", { class: className }), rows)])];
 
   /** Hears each conversation that is at work or waits, so that the room is as things are; the list is read again when one moves. */
   const follow = (these: readonly Conversation[]): void => {
@@ -78,7 +100,7 @@ export function showControl(frame: Frame, state: State, threads: Threads): { rea
       off();
       followed.delete(id);
     }
-    for (const { id } of these) if (!followed.has(id)) followed.set(id, threads.get(id).on((view) => void (view?.kind === "tool_call" && state.look())));
+    for (const { id } of these) if (!followed.has(id)) followed.set(id, threads.get(id).on((view) => void ((view?.kind === "tool_call" || view?.kind === "usage") && state.look())));
   };
 
   const draw = async (): Promise<void> => {
@@ -96,35 +118,43 @@ export function showControl(frame: Frame, state: State, threads: Threads): { rea
     const works = newest.filter(({ each }) => each.at_work);
     const rest = newest.filter(({ each }) => each.wants === null && !each.at_work && each.title !== null);
     follow([...answers, ...works].map(({ each }) => each));
-    await Promise.all([...new Set(newest.map(({ project }) => project.id))].filter((id) => !choices.has(id)).map(async (id) => void choices.set(id, await readChoices(link, id).catch((): readonly Choice[] => []))));
+    await Promise.all([...new Set(newest.map(({ project }) => project.id))].filter((id) => !choices.has(id)).map(async (id) => {
+      // One that cannot be read is asked for again the next time; until then a model goes by the service's name for it.
+      const read = await readChoices(link, id).catch((error: unknown) => {
+        if (error instanceof Refused) return null;
+        throw error;
+      });
+      if (read !== null) choices.set(id, read);
+    }));
     const details = await Promise.all(answers.map(({ each }) => link.ask<Detail>("sessions.show", { session: each.id, screen: "page" }).catch((error: unknown) => {
       if (error instanceof Refused) return null;
       throw error;
     })));
     if (ended || mine !== drawing) return;
-    for (const id of cards.keys()) if (!answers.some(({ each }) => each.id === id)) cards.delete(id);
     const held = document.activeElement instanceof HTMLElement && column.contains(document.activeElement) ? document.activeElement : null;
-    const key = held?.dataset["key"] ?? "";
-    const part = (name: string, count: number, list: Child): Child => count > 0 && h("section", {}, h("h2", {}, words.say(name), " ", h("span", { class: "many" }, words.number(count))), list);
-    fill(
-      column,
+    if (column.firstChild !== said) fill(column);
+    used.clear();
+    arrange(column, [
       said,
-      answers.length + looks.length + works.length === 0 && notice(orbit(0, "orbit large"), words.say("control.quiet"), words.say("control.quiet.says"), button("main", words.say("untitled"), () => void state.go({ project: state.place.project, session: null }), { icon: "plus" })),
-      part("control.answer", answers.length, h("ul", { class: "asking" }, answers.map(({ each, project }, index) => {
+      ...(answers.length + looks.length + works.length > 0 ? [] : [keep("quiet", null, () => notice(orbit(0, "orbit large"), words.say("control.quiet"), words.say("control.quiet.says"), button("main", words.say("untitled"), () => void state.go({ project: state.place.project, session: null }), { icon: "plus" })))]),
+      ...part("control.answer", "asking", answers.map(({ each, project }, index) => {
         const detail = details[index];
         // One whose question cannot be read here is still named: it leads to the conversation.
-        return detail === null || detail === undefined || detail.next.resume !== "park" ? line(each, project) : h("li", {}, asks(each, project, detail));
-      }))),
-      part("control.work", works.length, h("ul", { class: "works" }, works.map(({ each, project }) => working(each, project)))),
-      part("control.look", looks.length, h("ul", {}, looks.map(({ each, project }) => line(each, project)))),
-      rest.length > 0 && h("details", { class: "rest", open: resting }, h("summary", {}, words.count("control.rest", rest.length)), h("ul", {}, rest.map(({ each, project }) => line(each, project)))),
-    );
-    column.querySelector("details.rest")?.addEventListener("toggle", (event) => void (resting = (event.currentTarget as HTMLDetailsElement).open));
-    if (held !== null && document.activeElement !== held) (held.isConnected ? held : key === "" ? null : column.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`))?.focus();
+        return detail === null || detail === undefined || detail.next.resume !== "park" ? line(each, project) : asks(each, project, detail);
+      })),
+      ...part("control.work", "works", works.map(({ each, project }) => working(each, project))),
+      ...part("control.look", "", looks.map(({ each, project }) => line(each, project))),
+      ...(rest.length === 0 ? [] : [holding("rest", () => h("details", { class: "rest" }), [keep("rest name", rest.length, () => h("summary", {}, words.count("control.rest", rest.length))), holding("rest list", () => h("ul"), rest.map(({ each, project }) => line(each, project)))])]),
+    ]);
+    for (const key of kept.keys()) if (!used.has(key)) kept.delete(key);
+    if (held === null || document.activeElement === held) return;
+    // What he was on moved, was made anew or is gone: he goes with it, or stays in the room.
+    const key = held.dataset["key"];
+    const to = held.isConnected ? held : key === undefined ? null : column.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+    (to ?? scroll).focus({ preventScroll: true });
   };
-  let resting = false;
 
-  fill(frame.main, h("header", { class: "bar titled" }, frame.menu(), h("div", { class: "names" }, h("h1", { class: "name", tabindex: -1 }, words.say("control")))), h("div", { class: "scroll", tabindex: -1 }, column));
+  fill(frame.main, h("header", { class: "bar titled" }, frame.menu(), h("div", { class: "names" }, h("h1", { class: "name", tabindex: -1 }, words.say("control")))), scroll);
   fill(column, waiting(words.text("loading"), ["title", "line", "short", "line", "short"]));
   const again = (): void =>
     void draw().catch((error: unknown) => {

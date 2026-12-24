@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type ScriptedChanges, Stage } from "../test/stage.js";
@@ -79,6 +80,18 @@ describe("a project (NS-8)", () => {
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByRole("heading", { name: "What should we do in shop?" }).waitFor();
     expect(app.driver.drafts).toEqual([]);
+  });
+
+  // proves R2 and R4: a folder within a project is one of its own when he picks it, and the wider one is not opened in its place
+  it("adds a folder that lies within a project", async () => {
+    await stage.project("shop");
+    app = await runApp(browser, stage);
+    page = app.page;
+    app.driver.folder = `${stage.folder("shop")}/sub`;
+    mkdirSync(app.driver.folder);
+    await page.getByRole("button", { name: "New project" }).click();
+    await page.getByRole("heading", { name: "What should we do in sub?" }).waitFor();
+    expect(app.driver.drafts).toHaveLength(1);
   });
 });
 

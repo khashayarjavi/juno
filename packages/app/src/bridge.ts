@@ -9,11 +9,9 @@
  *   page ← `{ "event": { "kind": "entry" | "service", ... } }` whenever something happens
  *
  * An operation is one of the Service API's (`SCREEN_OPERATIONS`), passed on as it is, or one of the app's own (`app.*`).
- * Version 1.1, only adding: `projects.find`.
- *
  * A version is MAJOR.MINOR.PATCH: the page names the major it speaks, and another major is refused.
  */
-export const BRIDGE_VERSION = "1.1.0";
+export const BRIDGE_VERSION = "1.0.0";
 export const BRIDGE_MAJOR = 1;
 
 /**
@@ -21,7 +19,7 @@ export const BRIDGE_MAJOR = 1;
  * a page cannot hand in an approval, it can only ask for the platform's own (`app.approve`, R4).
  */
 export const SCREEN_OPERATIONS = Object.freeze([
-  "projects.list", "projects.show", "projects.find", "profiles.list", "grants.levels", "grants.draft",
+  "projects.list", "projects.show", "profiles.list", "grants.levels", "grants.draft",
   "sessions.create", "sessions.next", "sessions.switch", "sessions.list", "sessions.show", "sessions.send", "sessions.watch", "sessions.unwatch", "sessions.stop", "sessions.resume", "sessions.changes", "sessions.undo", "sessions.history",
   "engines.list", "models.list", "providers.list", "providers.offer", "providers.add", "providers.test", "providers.remove",
   "extensions.list", "extensions.show", "extensions.install", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove",

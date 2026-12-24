@@ -80,6 +80,8 @@ From #156's review: what he set for a tool stands when the approval is declined;
 
 From #155's review: a first message goes once, however long the engine takes to start, and what he writes meanwhile stays; a change of model never says that he stopped something, and names the model as the picker does; the picker warns when a held call would be dropped.
 
+**Since D-1013** the service refuses a tool named `__proto__` itself, and the app's own rule for it is gone.
+
 ## D-1013: Service API 1.18, for the control room and the conversation's lines (2026-12-24, autopilot ruling)
 
 All of it is added; a client that asks for none of it is answered as before.
@@ -105,3 +107,5 @@ He answers there. The card is the conversation's own card for a held call, with 
 What a conversation uses is given in tokens, as the service counts them. No price is shown: JUNO does not know what he pays, and budgets are Phase 4's.
 
 The control room is a button in the side bar, one click from every screen, with the number of those that wait for him. R5's parameter `app.view` decides if the app opens there or on the last conversation.
+
+The room is changed in place: what did not change is not taken out and put back, so a click under way, the keyboard's place, what he marked and how far he scrolled all stand while others work (`arrange`, `dom.ts`). A card whose approval is open stands until he has answered.
