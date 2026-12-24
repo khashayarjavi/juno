@@ -4,3 +4,6 @@ From B-1000, so that they never meet Phase 3A's numbers in `BACKLOG.md`. Same co
 
 | ID | Date | From | Layer | Item |
 |---|---|---|---|---|
+| B-1001 | 2026-12-24 | 3B.1 (D-1005) | L8 | For the director: may JUNO ship Vazirmatn, a free Persian font under the Open Font License (OFL-1.1)? It is made for screens and would look the same on every system; today Farsi is in the font each system has. |
+| B-1002 | 2026-12-24 | 3B.1 | L6 | The service's own sentences (a refusal's reason, a grant's words) are English; the app shows them beneath its own Farsi sentence. Whole Farsi needs the service to give them as facts or by key. |
+| B-1003 | 2026-12-24 | 3B.0 | L6 | Text reaches a surface one finished note at a time, not word by word: the engines give whole messages. Streaming by the word needs a kind of event the journal does not keep. |

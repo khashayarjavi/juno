@@ -24,6 +24,7 @@ export class Frame {
     document.body.replaceChildren(this.#app);
     state.on("settings", () => this.#look());
     state.on("lists", () => this.#side());
+    state.on("service", () => this.#side());
     state.on("place", () => {
       this.showSide(false);
       this.#side();
@@ -68,6 +69,7 @@ export class Frame {
 
   #list(projects: State["projects"], conversations: State["conversations"]): Child {
     const { words, place } = this.#state;
+    if (projects.is === "waiting" && !this.#state.service.up) return null;
     if (projects.is === "waiting" || conversations.is === "waiting") return waiting(words.text("loading.list"), ["short", "line", "line", "short", "line"]);
     if (projects.is === "lost") return problem(words, projects.error);
     if (conversations.is === "lost") return problem(words, conversations.error);
