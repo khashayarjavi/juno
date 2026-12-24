@@ -419,7 +419,8 @@ jobs:
       - name: The real programs, and what the Windows sandbox needs, at exact versions
         run: |
           mkdir -p "$HOME/parts" "$HOME/programs"
-          mkdir -m 700 "$HOME/t"
+          mkdir "$HOME/t"
+          if [ "$RUNNER_OS" != Windows ]; then chmod 700 "$HOME/t"; fi
           cp docs/evidence/phase-3a-0/package.json docs/evidence/phase-3a-0/package-lock.json "$HOME/programs/"
           npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
           if [ "$RUNNER_OS" = Windows ]; then
@@ -480,7 +481,8 @@ jobs:
       - name: A temporary folder with no symbolic link on its path
         if: runner.os == 'macOS'
         run: |
-          mkdir -m 700 "$HOME/t"
+          mkdir "$HOME/t"
+          if [ "$RUNNER_OS" != Windows ]; then chmod 700 "$HOME/t"; fi
           echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
 
       - name: The core's suites

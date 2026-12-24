@@ -88,7 +88,7 @@ describe("Increment 0.5 item 1: what the engine starts OpenCode with", () => {
       expect(providers["scripted"]?.settings.apiKey).toMatch(/^juno-gateway-[0-9a-f]{48}$/);
       const request = openCodeAgentLaunch(launched);
       expect(request).toMatchObject({ program: platform().places.exampleOpenCode, args: ["serve", "--hostname", "127.0.0.1", "--port", "0"], home: "private" });
-      expect(Object.keys(request.env).sort()).toEqual(["OPENCODE_CONFIG_CONTENT", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_SERVER_PASSWORD"]);
+      expect(Object.keys(request.env).sort()).toEqual(["OPENCODE_CONFIG_CONTENT", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_FILEWATCHER", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_SERVER_PASSWORD"]);
       for (const secret of ["stand-in-key", "never-passed"]) expect(JSON.stringify({ launched, request })).not.toContain(secret);
       expect(launched.password).toMatch(/^[0-9a-f]{48}$/);
     } finally {

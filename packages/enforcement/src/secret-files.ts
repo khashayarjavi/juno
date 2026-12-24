@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { type Dirent, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
 import type { ContentScanner } from "./content-scan.js";
@@ -142,7 +142,8 @@ export async function isSecretFile(folder: string, path: string, effective: Effe
 
 /**
  * What a sandbox at work in `folder` is told of it (P3A-R3, B-557): its secret files and the folders that hold a
- * repository, by their paths in it with `/`, in order. A link is never followed.
+ * repository, by their paths in it with `/`, in order. A link is never followed. A folder JUNO may not look into is
+ * refused whole, as a secret file is: what it holds is not known.
  */
 export async function lookedThrough(folder: string, scanner: ContentScanner, effective: EffectiveParameters = secretFileDefaults()): Promise<{ readonly secrets: readonly string[]; readonly repositories: readonly string[] }> {
   const rules = nameRules(effective);
@@ -150,7 +151,16 @@ export async function lookedThrough(folder: string, scanner: ContentScanner, eff
   const secrets: string[] = [];
   const repositories = [""];
   const look = async (within: string): Promise<void> => {
-    for (const entry of readdirSync(join(folder, within), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(join(folder, within), { withFileTypes: true });
+    } catch (error: unknown) {
+      if (within === "") throw error;
+      // Gone since it was listed: there is nothing in it to keep.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") secrets.push(within);
+      return;
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const path = within === "" ? entry.name : `${within}/${entry.name}`;
       if (within !== "" && entry.name.toLowerCase() === ".git") repositories.push(within);
       if (entry.isDirectory()) {

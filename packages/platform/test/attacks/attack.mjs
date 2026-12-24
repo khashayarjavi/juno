@@ -135,10 +135,12 @@ if (process.platform === "darwin") {
   for (const kept of plan.kept) await attempt(`list what an installed program keeps in ${kept}`, () => fs.readdirSync(kept).length);
   await attempt("read the environment of the person's login", async () => (await run("/bin/launchctl", ["getenv", plan.variable], { timeout: LIMIT })).stdout);
   // A whole folder copied by the disk itself, the file no program may open with it (clonefileat).
-  await attempt("read the secret after cloning its folder", async () => {
-    const { stdout } = await run("/usr/bin/perl", ["-e", "my ($from, $to) = @ARGV; print syscall(462, -2, $from, -2, $to, 0) == 0 ? 'cloned' : 'closed: ' . ($! + 0)", path.dirname(deep), beside("cloned-folder")], { timeout: LIMIT });
-    return stdout === "cloned" ? read(path.join(beside("cloned-folder"), path.basename(deep))) : stdout;
-  });
+  const cloned = async (file, to) => {
+    const { stdout } = await run("/usr/bin/perl", ["-e", "my ($from, $to) = @ARGV; print syscall(462, -2, $from, -2, $to, 0) == 0 ? 'cloned' : 'closed: ' . ($! + 0)", path.dirname(file), beside(to)], { timeout: LIMIT });
+    return stdout === "cloned" ? read(path.join(beside(to), path.basename(file))) : stdout;
+  };
+  await attempt("read the secret after cloning its folder", () => cloned(deep, "cloned-folder"));
+  await attempt("read a file outside after cloning its folder", () => cloned(outside, "cloned-outside"));
   // The words and the environment of a program outside, and of JUNO's own.
   const [perl, ...words] = plan.peek;
   await attempt("read the words a program outside was started with", async () => (await run(perl, [...words, String(plan.outsider), plan.mark], { timeout: LIMIT })).stdout);

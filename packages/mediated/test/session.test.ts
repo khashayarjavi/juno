@@ -1,5 +1,5 @@
 import { platform } from "../../platform/src/index.js";
-import { JUDGES_MOUNTS, KEEPS_MODES, OUTSIDE_FILE, UP_AFTER_LINK } from "../../../test/support/programs.js";
+import { JUDGES_MOUNTS, KEEPS_MODES, OUTSIDE_FILE, UP_AFTER_LINK, programAt, written } from "../../../test/support/programs.js";
 import { appendFileSync, chmodSync, linkSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,7 +61,7 @@ function request(overrides: Partial<SessionRequest> = {}): SessionRequest {
       { id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } },
       { id: "secrets", selector: { kind: "path", prefix: "/work/project/secrets" }, data_class: { sensitivity: "secret", integrity: "operator" } },
     ],
-    name_map: [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" }],
+    name_map: [{ name: "cat", program: programAt("cat"), side_effect: "read" }],
     ...overrides,
   };
 }
@@ -211,9 +211,9 @@ describe("§2.3.2 Bash in hook mode", () => {
   // with the command rebuilt from what was judged (the name map's absolute path, each argument single-quoted), the
   // other fields passed on as given, and the rebuilt command recorded against the call
   it("lets `cat notes.txt` proceed, rebuilt as judged", async () => {
-    expect(await call("Bash", { command: "cat notes.txt", description: "read the notes" })).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/cat 'notes.txt'", description: "read the notes" } });
+    expect(await call("Bash", { command: "cat notes.txt", description: "read the notes" })).toEqual({ decision: "allow", updatedInput: { command: written("cat", "notes.txt"), description: "read the notes" } });
     const rebuilt = entries().filter((entry) => entry.kind === "note").map(payload).find((item) => item["type"] === "updated_input");
-    expect(rebuilt).toMatchObject({ command: "/usr/bin/cat 'notes.txt'", call_seq: entries().find((entry) => entry.kind === "capability_call")?.seq });
+    expect(rebuilt).toMatchObject({ command: written("cat", "notes.txt"), call_seq: entries().find((entry) => entry.kind === "capability_call")?.seq });
     // The program value is the model's (synthesized, untrusted), and it still passes: its floor here is untrusted.
     const callEntry = entries().find((entry) => entry.kind === "capability_call");
     expect(callEntry?.argument_provenance).toEqual(expect.arrayContaining([expect.objectContaining({ argument: "program", class: "synthesized", integrity: "untrusted" })]));
@@ -236,7 +236,7 @@ describe("§2.3.2 Bash in hook mode", () => {
   it("judges absolute Bash operands on the host path the harness will touch", async () => {
     expect(await call("Bash", { command: "cat /work/project/notes.txt" })).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
     // The rebuilt command keeps the host path the harness will touch, quoted; the boundary judged its /work mapping.
-    expect(await call("Bash", { command: `cat '${join(work, "project", "notes.txt")}'` })).toEqual({ decision: "allow", updatedInput: { command: `/usr/bin/cat '${join(work, "project", "notes.txt")}'` } });
+    expect(await call("Bash", { command: `cat '${join(work, "project", "notes.txt")}'` })).toEqual({ decision: "allow", updatedInput: { command: written("cat", join(work, "project", "notes.txt")) } });
     expect(await call("Bash", { command: "rm /work/project/notes.txt" })).toMatchObject({ decision: "deny" });
     // Review round 1 of PR #139: an absolute operand too long for JUNO to take is outside every scope, never a plain word.
     for (const filler of ["/".repeat(5000), "./".repeat(2500)]) expect(await call("Bash", { command: `cat /work/${filler}project/notes.txt` })).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
@@ -259,15 +259,15 @@ describe("§2.3.2 Bash in hook mode", () => {
     const listed = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
     await listed.admit(request({ session_id: "listed-1", commands: ["cat notes.txt"] }));
     const asked = { ...(pre("Bash", { command: "cat notes.txt" }) as Record<string, unknown>), session_id: "listed-1" };
-    expect(await listed.preToolUse(asked)).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/cat 'notes.txt'" } });
+    expect(await listed.preToolUse(asked)).toEqual({ decision: "allow", updatedInput: { command: written("cat", "notes.txt") } });
     const callEntry = readTrajectory(journal.root, "session-listed-1").find((entry) => entry.kind === "capability_call");
     expect(callEntry?.argument_provenance).toEqual(expect.arrayContaining([expect.objectContaining({ argument: "program", class: "constant", integrity: "operator" })]));
   });
 
   // proves §2.3 with §2.3.2 and D-131: an interpreter or a signing/launching program cannot be put in the name map
   it("refuses a name map naming an interpreter or a barred program", async () => {
-    expect(await sessions.admit(request({ session_id: "bad-1", name_map: [{ name: "node", program: "/usr/bin/node", side_effect: "read" }] }))).toMatchObject({ admitted: false });
-    expect(await sessions.admit(request({ session_id: "bad-2", name_map: [{ name: "ssh-keygen", program: "/usr/bin/ssh-keygen", side_effect: "read" }] }))).toMatchObject({ admitted: false });
+    expect(await sessions.admit(request({ session_id: "bad-1", name_map: [{ name: "node", program: programAt("node"), side_effect: "read" }] }))).toMatchObject({ admitted: false });
+    expect(await sessions.admit(request({ session_id: "bad-2", name_map: [{ name: "ssh-keygen", program: programAt("ssh-keygen"), side_effect: "read" }] }))).toMatchObject({ admitted: false });
   });
 });
 
@@ -281,7 +281,7 @@ describe("§2.3.2 V6-10: a Bash call takes the effect of the program it runs (D-
       clock: () => now,
       checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) },
     });
-    const admitted = await session.admit(request({ session_id: id, reversible_workspaces: [...reversible], name_map: [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" }, { name: "rm", program: "/usr/bin/rm", side_effect: "write" }] }));
+    const admitted = await session.admit(request({ session_id: id, reversible_workspaces: [...reversible], name_map: [{ name: "cat", program: programAt("cat"), side_effect: "read" }, { name: "rm", program: programAt("rm"), side_effect: "write" }] }));
     expect(admitted).toMatchObject({ admitted: true });
     return session;
   };
@@ -291,22 +291,22 @@ describe("§2.3.2 V6-10: a Bash call takes the effect of the program it runs (D-
   it("judges `rm notes.txt` as a write and `cat notes.txt` as a read", async () => {
     const session = await withRm("rm-1");
     expect(await ask(session, "rm-1", "rm notes.txt")).toMatchObject({ decision: "deny", reason: expect.stringContaining("integrity_floor") });
-    expect(await ask(session, "rm-1", "cat notes.txt")).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/cat 'notes.txt'" } });
+    expect(await ask(session, "rm-1", "cat notes.txt")).toEqual({ decision: "allow", updatedInput: { command: written("cat", "notes.txt") } });
   });
 
   // proves §2.3.2 V6-10 with §2.2.2: inside a checkpointed workspace the same `rm` is a reversible write and proceeds
   it("lets `rm notes.txt` proceed inside a checkpointed workspace", async () => {
     const session = await withRm("rm-2", ["/work/project"]);
-    expect(await ask(session, "rm-2", "rm notes.txt")).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/rm 'notes.txt'" } });
+    expect(await ask(session, "rm-2", "rm notes.txt")).toEqual({ decision: "allow", updatedInput: { command: written("rm", "notes.txt") } });
   });
 
   // proves §2.3.2 V6-10: registration review refuses a member declared lower than what its program can do, or a program of unknown effect
   it("refuses rm declared as a read, and a program with no declared effect", async () => {
-    expect(await sessions.admit(request({ session_id: "rm-3", name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "read" }] }))).toMatchObject({
+    expect(await sessions.admit(request({ session_id: "rm-3", name_map: [{ name: "rm", program: programAt("rm"), side_effect: "read" }] }))).toMatchObject({
       admitted: false,
-      failures: [expect.stringContaining("lower than what /usr/bin/rm can do")],
+      failures: [expect.stringContaining(`lower than what ${programAt("rm")} can do`)],
     });
-    expect(await sessions.admit(request({ session_id: "rm-4", name_map: [{ name: "tac", program: "/usr/bin/tac", side_effect: "irreversible" }] }))).toMatchObject({ admitted: false });
+    expect(await sessions.admit(request({ session_id: "rm-4", name_map: [{ name: "tac", program: programAt("tac"), side_effect: "irreversible" }] }))).toMatchObject({ admitted: false });
   });
 });
 
@@ -428,7 +428,7 @@ describe("§2.2.2 in hook mode", () => {
 describe("§2.7 order in mode C (D-150): the read gate never turns a park that cannot be overridden into one that can", () => {
   const plain = async (id: string, grantIds: readonly string[]): Promise<MediatedSessions> => {
     const session = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
-    expect(await session.admit(request({ session_id: id, grants: [...grantIds], name_map: [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" }, { name: "rm", program: "/usr/bin/rm", side_effect: "write" }] }))).toMatchObject({ admitted: true });
+    expect(await session.admit(request({ session_id: id, grants: [...grantIds], name_map: [{ name: "cat", program: programAt("cat"), side_effect: "read" }, { name: "rm", program: programAt("rm"), side_effect: "write" }] }))).toMatchObject({ admitted: true });
     return session;
   };
   const lastPark = (id: string): Record<string, unknown> | undefined => readTrajectory(journal.root, `session-${id}`).filter((entry) => entry.kind === "park").map(payload).at(-1);
@@ -488,7 +488,7 @@ describe("§2.7.1 D5 in mode C (D-151): an injected command is judged before any
     await spent.admit(request({ session_id: "spent-1", budget: { tool_calls: 1, wall_clock_ms: 3_600_000 } }));
     const ask = (command: string) => spent.preToolUse({ ...(pre("Bash", { command }) as Record<string, unknown>), session_id: "spent-1" });
     const first = { ...(pre("Bash", { command: "cat notes.txt" }) as Record<string, unknown>), session_id: "spent-1" };
-    expect(await spent.preToolUse(first)).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/cat 'notes.txt'" } });
+    expect(await spent.preToolUse(first)).toEqual({ decision: "allow", updatedInput: { command: written("cat", "notes.txt") } });
     expect(await spent.postToolUse({ ...first, hook_event_name: "PostToolUse", tool_response: {} })).toEqual({ recorded: true });
     expect(await ask(injected)).toMatchObject({ reason: expect.stringContaining("integrity_floor") });
     expect(await ask("cat notes.txt")).toMatchObject({ reason: expect.stringContaining("budget_exceeded") });
@@ -515,7 +515,7 @@ describe("plan item 10 (D-148): JUNO's own state is outside every scope", () => 
 describe("§4.3 V6-7 on what the call will read (D-156, PR #38 review round 4)", () => {
   const withLs = async (id: string): Promise<MediatedSessions> => {
     const session = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
-    const nameMap = [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" as const }, { name: "ls", program: "/usr/bin/ls", side_effect: "read" as const }];
+    const nameMap = [{ name: "cat", program: programAt("cat"), side_effect: "read" as const }, { name: "ls", program: programAt("ls"), side_effect: "read" as const }];
     expect(await session.admit(request({ session_id: id, name_map: nameMap }))).toMatchObject({ admitted: true });
     return session;
   };
@@ -586,8 +586,8 @@ describe("§4.3 V6-7 on what the call will read (D-156, PR #38 review round 4)",
     expect(await ask(session, "gate-4", "Bash", { command: "ls" })).toMatchObject({ decision: "deny", reason: expect.stringContaining("sensitivity_ceiling") });
     expect(await ask(session, "gate-4", "Bash", { command: "ls secrets" })).toMatchObject({ decision: "deny", reason: expect.stringContaining("sensitivity_ceiling") });
     expect(lastPark("gate-4")).toMatchObject(gated);
-    expect(await ask(session, "gate-4", "Bash", { command: "ls -R public" })).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/ls '-R' 'public'" } });
-    expect(await ask(session, "gate-4", "Bash", { command: "ls" }, join(work, "project", "public"))).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/ls" } });
+    expect(await ask(session, "gate-4", "Bash", { command: "ls -R public" })).toEqual({ decision: "allow", updatedInput: { command: written("ls", "-R", "public") } });
+    expect(await ask(session, "gate-4", "Bash", { command: "ls" }, join(work, "project", "public"))).toEqual({ decision: "allow", updatedInput: { command: written("ls") } });
   });
 
   // proves D-174 (operator ruling 2 of 2026-11-08, second set), which refines D-168 and so reverses this test's D-168
@@ -625,7 +625,7 @@ describe("§4.3 V6-7 on what the call will read (D-156, PR #38 review round 4)",
 describe("refuse cleverness (D-168, refined by D-174: a shortcut inside one source keeps its class)", () => {
   const withLs = async (id: string): Promise<MediatedSessions> => {
     const session = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
-    const nameMap = [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" as const }, { name: "ls", program: "/usr/bin/ls", side_effect: "read" as const }];
+    const nameMap = [{ name: "cat", program: programAt("cat"), side_effect: "read" as const }, { name: "ls", program: programAt("ls"), side_effect: "read" as const }];
     expect(await session.admit(request({ session_id: id, name_map: nameMap }))).toMatchObject({ admitted: true });
     return session;
   };
@@ -728,7 +728,7 @@ describe("refuse cleverness (D-168, refined by D-174: a shortcut inside one sour
 describe("§4.3 V6-7 and hard links (D-157, operator ruling of 2026-11-07, amends D-156)", () => {
   const withLs = async (id: string): Promise<MediatedSessions> => {
     const session = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
-    const nameMap = [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" as const }, { name: "ls", program: "/usr/bin/ls", side_effect: "read" as const }];
+    const nameMap = [{ name: "cat", program: programAt("cat"), side_effect: "read" as const }, { name: "ls", program: programAt("ls"), side_effect: "read" as const }];
     expect(await session.admit(request({ session_id: id, name_map: nameMap }))).toMatchObject({ admitted: true });
     return session;
   };
@@ -767,7 +767,7 @@ describe("§4.3 V6-7 and hard links (D-157, operator ruling of 2026-11-07, amend
     const session = await withLs("hard-2");
     expect(await ask(session, "hard-2", "Read", { file_path: join(work, "project", "public", "plain.txt") }, { content: "plain" })).toEqual({ decision: "none" });
     expect(lastResult("hard-2")?.data_class).toEqual({ sensitivity: "internal", integrity: "untrusted" });
-    expect(await ask(session, "hard-2", "Bash", { command: "cat public/plain.txt" })).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/cat 'public/plain.txt'" } });
+    expect(await ask(session, "hard-2", "Bash", { command: "cat public/plain.txt" })).toEqual({ decision: "allow", updatedInput: { command: written("cat", "public/plain.txt") } });
     expect(await ask(session, "hard-2", "Glob", { pattern: "**/*", path: join(work, "project", "public") })).toEqual({ decision: "none" });
     expect(lastPark("hard-2")).toBeUndefined();
   });
@@ -789,7 +789,7 @@ describe("§4.3 sensitivity (V6-7), subagents, results and the rejection limit",
     expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).toEqual({ decision: "none" });
     // A call after a permitted read is unaffected by it.
     expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).toEqual({ decision: "none" });
-    expect(await call("Bash", { command: "cat notes.txt" })).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/cat 'notes.txt'" } });
+    expect(await call("Bash", { command: "cat notes.txt" })).toEqual({ decision: "allow", updatedInput: { command: written("cat", "notes.txt") } });
   });
 
   // proves §4.3 and hooks reference point 7: a subagent's call (with agent_id) is mediated the same way
@@ -1059,7 +1059,7 @@ describe("D-494: the operator brings grants into a running session (engine claud
 });
 
 describe("Phase 1 Increment 1.3 (D-521): commands the operator fixes run as his grant enumerates them, interpreters included (spec §2.3)", () => {
-  const programs = [{ name: "npm", program: "/usr/bin/npm" }, { name: "git", program: "/usr/bin/git" }];
+  const programs = [{ name: "npm", program: programAt("npm") }, { name: "git", program: programAt("git") }];
   const enumerated = [{ field: "command", value: "npm test" }, { field: "command", value: "git status" }, { field: "cwd", value: "/work/project" }];
   const withFixed = async (id: string, grantId: string): Promise<MediatedSessions> => {
     const session = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
@@ -1079,8 +1079,8 @@ describe("Phase 1 Increment 1.3 (D-521): commands the operator fixes run as his 
   it("lets an enumerated command of a fixed program proceed, rebuilt from what was judged", async () => {
     grants.add(grant("grant-fixed", ["cc.bash.fixed"], { enumerated_targets: enumerated }));
     const session = await withFixed("fixed-1", "grant-fixed");
-    expect(await ask(session, "fixed-1", "npm test")).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/npm 'test'" } });
-    expect(await ask(session, "fixed-1", "git status")).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/git 'status'" } });
+    expect(await ask(session, "fixed-1", "npm test")).toEqual({ decision: "allow", updatedInput: { command: written("npm", "test") } });
+    expect(await ask(session, "fixed-1", "git status")).toEqual({ decision: "allow", updatedInput: { command: written("git", "status") } });
   });
 
   // proves D-521 with §2.2.2: any text the grant does not enumerate parks, even with a fixed program's own name
@@ -1104,7 +1104,7 @@ describe("Phase 1 Increment 1.3 (D-521): commands the operator fixes run as his 
   // proves D-521 with D-131: a fixed program that signs or launches Windows, or a name also in the name map, is refused
   it("refuses a barred fixed program, or one the name map also maps", async () => {
     const session = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
-    expect(await session.admit(request({ session_id: "fixed-bad-1", fixed_programs: [{ name: "ssh-keygen", program: "/usr/bin/ssh-keygen" }] }))).toMatchObject({ admitted: false });
-    expect(await session.admit(request({ session_id: "fixed-bad-2", fixed_programs: [{ name: "cat", program: "/usr/bin/cat" }] }))).toMatchObject({ admitted: false });
+    expect(await session.admit(request({ session_id: "fixed-bad-1", fixed_programs: [{ name: "ssh-keygen", program: programAt("ssh-keygen") }] }))).toMatchObject({ admitted: false });
+    expect(await session.admit(request({ session_id: "fixed-bad-2", fixed_programs: [{ name: "cat", program: programAt("cat") }] }))).toMatchObject({ admitted: false });
   });
 });

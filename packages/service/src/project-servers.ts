@@ -19,7 +19,7 @@ export type ProjectServerView = {
 
 export interface ProjectServers {
   /** Starts the project's server, and answers once it listens, has ended, or takes too long to say. One that runs stays. Throws, in plain words, when it cannot. */
-  start(project: { readonly id: string; readonly path: string }, script: string | null): Promise<ProjectServerView>;
+  start(project: { readonly id: string; readonly path: string }, script: string): Promise<ProjectServerView>;
   /** The project's server as it is now; null when none was started. */
   show(project: string): ProjectServerView | null;
   /** Ends the project's server, and resolves once nothing of it is alive. */

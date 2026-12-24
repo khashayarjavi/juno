@@ -91,7 +91,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
      */
     const made = ['/locks/locks.json {"owners":{},"held":[],"waits":{}}', "/tool-keys (not a file)"];
     const holds = async (client: ServiceClient): Promise<unknown> => ({
-      files: ["store", "etc", "state"].map((folder) => everything(join(world.dir, folder), [journal, join(world.dir, "state", "juno-anchors")]).filter((line) => !made.includes(line.trimEnd()))),
+      files: ["store", "etc", "state"].map((folder) => everything(join(world.dir, folder), [journal, join(world.dir, "state", "juno-anchors")]).filter((line) => !made.includes(line.trimEnd().replaceAll("\\", "/")))),
       says: await Promise.all([
         ...["extensions.list", "agents.list", "skills.list", "tools.list", "profiles.list", "projects.show", "models.list"].map((op) => ok(client, op, { project: "app" })),
         ok(client, "parameters.schema"),

@@ -1,3 +1,4 @@
+import { programOf } from "../../../test/support/programs.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type Protection, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { onThisSystem, type ChangeKeeper, type Protection, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -276,7 +277,7 @@ beforeEach(async () => {
     registry: REGISTRY,
     base: () => base,
     newId: () => `s${String((next += 1))}`,
-    trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal, anchorText: ANCHOR_TEXT },
+    trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]).map((level) => onThisSystem(level, programOf)), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal, anchorText: ANCHOR_TEXT },
     protection,
     clock: () => T0,
     models: () => (unusable ? new Map() : scriptModels("confidential", models.slice(1))()),
@@ -735,7 +736,7 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
 });
 
 describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
-  const loaded = (name: string, title: string, description: string): LoadedPackage => ({ name, title, description, kind: "skill", version: "1.0.0", hash: HASH("a"), folder: `/store/${name}` });
+  const loaded = (name: string, title: string, description: string): LoadedPackage => ({ name, title, description, kind: "skill", version: "1.0.0", hash: HASH("a"), folder: join("/store", name) });
 
   // proves items 2 and 3: /skill lists the skills on, he picks one by its number and says what to do; the model is told
   // of the list, whole or with what was left off said, and is asked to open the skill itself; nothing needs a name typed
@@ -744,7 +745,7 @@ describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
     packages.skills = [loaded("tidy-notes", "Tidy notes", "Keeps notes in order."), loaded("write-letters", "write-letters", "Writes letters.".repeat(20))];
     const { code, screen } = await juno(["/model script script-model", "/skill", "9", "1", "Tidy my notes", "/skill", "2", "", "/skill", "", "/quit"]);
     expect(code).toBe(0);
-    expect(engine.sent).toEqual([expect.stringMatching(/tidy-notes.*\/store\/tidy-notes\/SKILL\.md[^]*Tidy my notes$/), expect.stringMatching(/write-letters.*\/store\/write-letters\/SKILL\.md/)]);
+    expect(engine.sent).toEqual([expect.stringMatching(/tidy-notes.*[\\/]store[\\/]tidy-notes[\\/]SKILL\.md[^]*Tidy my notes$/), expect.stringMatching(/write-letters.*[\\/]store[\\/]write-letters[\\/]SKILL\.md/)]);
     expect(engine.told[0]).toContain("Keeps notes in order.");
     expect(engine.told[0]).not.toContain("Writes letters.");
     await expect(screen).toMatchFileSnapshot("__snapshots__/skill.txt");

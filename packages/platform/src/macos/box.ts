@@ -56,7 +56,10 @@ const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/
 /** The profile that holds one program: what it does not name is refused. `port`: the one the program's own bridge listens on. */
 export function profile(port: number, files: { readonly write: readonly string[]; readonly read: readonly string[]; readonly refuse: readonly string[]; readonly keep: readonly string[] }): string {
   // A refused or kept file stays where it is: no folder above it in a folder the program may change can be moved or removed.
-  const pinned = [...files.refuse, ...files.keep].flatMap((path) => above(path).filter((folder) => files.write.some((open) => folder === open || folder.startsWith(`${open}/`))));
+  const inside = (roots: readonly string[], paths: readonly string[]): string[] => [...new Set(paths.flatMap((path) => above(path).filter((folder) => roots.some((open) => folder === open || folder.startsWith(`${open}/`)))))];
+  const pinned = inside(files.write, [...files.refuse, ...files.keep]);
+  // The disk copies a whole folder in one step (clonefile) and asks of no file in it: none that holds a refused file is.
+  const whole = inside([...files.write, ...files.read], files.refuse);
   return [
     "(version 1)",
     "(deny default)",
@@ -89,7 +92,8 @@ export function profile(port: number, files: { readonly write: readonly string[]
     `(allow network-outbound (remote ip "localhost:${String(port)}"))`,
     ...(files.refuse.length === 0 ? [] : [`(deny file-read* file-write* ${files.refuse.map(under).join(" ")})`]),
     ...(files.keep.length === 0 ? [] : [`(deny file-write* ${files.keep.map(anyCase).join(" ")})`]),
-    ...(pinned.length === 0 ? [] : [`(deny file-write-unlink ${[...new Set(pinned)].map(exactly).join(" ")})`]),
+    ...(whole.length === 0 ? [] : [`(deny file-clone ${whole.map(exactly).join(" ")})`]),
+    ...(pinned.length === 0 ? [] : [`(deny file-write-unlink ${pinned.map(exactly).join(" ")})`]),
   ].join("\n");
 }
 

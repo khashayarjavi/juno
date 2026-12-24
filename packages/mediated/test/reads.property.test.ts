@@ -1,3 +1,4 @@
+import { programAt } from "../../../test/support/programs.js";
 import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,8 +25,8 @@ const PRINCIPAL = "alireza";
 const T0 = new Date("2026-11-07T12:00:00.000Z");
 const HIGHEST = "secret";
 const NAME_MAP = [
-  { name: "cat", program: "/usr/bin/cat", side_effect: "read" as const },
-  { name: "ls", program: "/usr/bin/ls", side_effect: "read" as const },
+  { name: "cat", program: programAt("cat"), side_effect: "read" as const },
+  { name: "ls", program: programAt("ls"), side_effect: "read" as const },
 ];
 const ALL_CC = ["cc.read", "cc.glob", "cc.grep", "cc.write", "cc.edit", "cc.patch", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"];
 

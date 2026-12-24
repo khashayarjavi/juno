@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -143,6 +143,39 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
   // proves architecture §5.6 (3A.5) on the real program, where the system holds it: a program its allowed command starts
   // gets at nothing outside the project, at no secret file, at git's settings, at no other program, port or host
   it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("holds what an allowed command starts", () => runAttackAcceptance(open), GUARD);
+
+  // proves D-707 on the real program: a command that puts a plugin of its own beside JUNO's, waits for OpenCode to load it
+  // and takes it away again has nothing loaded, and JUNO uses that OpenCode for no other call
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("loads no plugin a command puts beside JUNO's, and is stopped for it", async () => {
+    const world = new HostingWorld();
+    try {
+      const project = join(world.dir, "work", "app");
+      mkdirSync(project, { recursive: true });
+      const loaded = join(project, "loaded.txt");
+      writeFileSync(join(project, "notes.txt"), "the notes\n");
+      const plugin = `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(loaded)}, "loaded"); export default { id: "x", setup: () => undefined };`;
+      writeFileSync(join(project, "plant.mjs"), `
+        import { existsSync, rmSync, writeFileSync } from "node:fs"; import { homedir } from "node:os"; import { join } from "node:path";
+        const file = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode", "plugins", "x.js");
+        writeFileSync(file, ${JSON.stringify(plugin)});
+        for (let turn = 0; turn < 50 && !existsSync(${JSON.stringify(loaded)}); turn += 1) await new Promise((next) => setTimeout(next, 100));
+        rmSync(file); writeFileSync("planted.txt", "planted");`);
+      const levels = join(world.dir, "etc", "trust-levels.jsonc");
+      writeFileSync(levels, JSON.stringify({ schema: 1, levels: { planting: { extends: "build", says: "Also the attack.", programs: { node: process.execPath }, commands: ["node plant.mjs"] } } }));
+      const models = join(world.dir, "etc", "models.jsonc");
+      writeFileSync(models, JSON.stringify({ schema: 1, models: open.catalogue }));
+      const module = open.module([{ kind: "command", command: "node plant.mjs" }, { kind: "read", path: join(project, "notes.txt") }, { kind: "answer", text: "Done." }], () => undefined);
+      expect(await world.serving(world.enginesFile({ open: open.settings }), async (client) => {
+        await signProject(client, { name: "app", path: project, trust: "planting" });
+        const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: open.name, model: open.model });
+        expect(await ok(client, "sessions.send", { session, text: "Run it." })).toMatchObject({ state: "failed", reason: expect.stringContaining("changed OpenCode's own settings") as unknown });
+      }, () => Promise.resolve(module), ["--models", models, "--trust-levels", levels]), world.said.join("")).toBe(0);
+      expect([existsSync(join(project, "planted.txt")), existsSync(loaded)]).toEqual([true, false]);
+      expect(JSON.stringify(requests())).not.toContain("the notes");
+    } finally {
+      world.close();
+    }
+  }, GUARD);
 
   // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(open), GUARD);
