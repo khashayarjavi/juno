@@ -101,7 +101,7 @@ export class Log {
         this.#calls.find((call) => !call.done && call.tool === view.tool)?.result();
         return;
       case "outcome":
-        if (view.state === "failed" || view.state === "refused") this.#note("bad", h("span", {}, words.say("turn.failed")), view.reason !== null && h("span", { class: "soft", dir: "auto" }, reasonWords(words, view.reason)));
+        if (view.state === "failed" || view.state === "refused") this.#note("bad", h("span", {}, words.say("turn.failed"), " "), view.reason !== null && h("span", { class: "soft", dir: "auto" }, reasonWords(words, view.reason)));
         if (view.state === "stopped") this.#note("quiet", words.say("turn.stopped"));
         return;
       case "interruption":

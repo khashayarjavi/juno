@@ -134,6 +134,7 @@ export class Stage {
   readonly dir = mkdtempSync(join(tmpdir(), "juno-app-"));
   readonly work = join(this.dir, "work");
   readonly engine: StageEngine;
+  readonly keeper = new ScriptedChanges();
   readonly #options: StageOptions;
   readonly #socket = join(this.dir, "sock", "api.sock");
   #layer: SessionLayer | null = null;
@@ -165,6 +166,7 @@ export class Stage {
       base: () => base,
       trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: this.work, checkCommand: () => null },
       models: scriptModels("confidential", this.#options.models),
+      changes: this.keeper,
       ...this.#options.manager,
     });
     this.#server = new ServiceApiServer(layer, { manager, parameters: () => store.current });

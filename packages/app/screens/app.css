@@ -153,9 +153,12 @@
   .prose :is(p, li):dir(ltr), .his :dir(ltr) { line-height: 1.6; }
   .prose :is(h3, h4) { font: var(--type-strong); font-family: var(--family); margin-block-start: var(--space-2); }
   .prose h3 { font: var(--type-title); font-family: var(--family); }
-  .prose :is(ul, ol) { display: grid; gap: var(--space-1); padding-inline-start: var(--space-6); }
+  .prose :is(ul, ol) { display: grid; gap: var(--space-1); }
+  /* Each item has the direction of its own words, and its mark stands on that side. */
+  .prose li { margin-inline-start: var(--space-6); }
   .prose ul { list-style: disc; }
   .prose ol { list-style: decimal; }
+  .prose ol > li:dir(rtl) { list-style: persian; }
   .prose li::marker { color: var(--ink-faint); }
   .prose blockquote { padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--line-strong); color: var(--ink-soft); }
   .prose hr { inline-size: 100%; margin: 0; border: 0; border-block-start: 1px solid var(--line); }

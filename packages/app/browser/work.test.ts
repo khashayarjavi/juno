@@ -1,7 +1,6 @@
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { ChangeKeeper } from "../../service/src/index.js";
-import { ScriptedChanges, Stage } from "../test/stage.js";
+import { type ScriptedChanges, Stage } from "../test/stage.js";
 import { type Running, runApp } from "./app.js";
 import { startBrowser } from "./shell.js";
 
@@ -18,8 +17,8 @@ beforeAll(async () => {
 });
 afterAll(() => browser.close());
 beforeEach(async () => {
-  keeper = new ScriptedChanges();
-  stage = new Stage({ manager: { changes: keeper satisfies ChangeKeeper } });
+  stage = new Stage();
+  ({ keeper } = stage);
   await stage.up();
 });
 afterEach(async () => {

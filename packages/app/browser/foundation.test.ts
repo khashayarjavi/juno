@@ -127,8 +127,9 @@ describe("the app's frame", () => {
       expect(await page.evaluate(() => document.activeElement === document.body || document.querySelector("dialog")?.contains(document.activeElement))).toBe(true);
     }
     await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe("open-settings");
+    // Back to what opened it: the browser tells the page of the close a moment after the window is gone.
+    await page.waitForFunction(() => document.activeElement?.id === "open-settings");
+    expect(await dialog.count()).toBe(0);
   });
 
   // proves R5: light, dark, and his system's choice, followed while the app is open

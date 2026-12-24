@@ -18,13 +18,13 @@ export class Composer {
     };
     this.#text = h("textarea", {
       rows: 1,
-      dir: "auto",
       placeholder: given.placeholder,
       value: given.draft,
       aria: { label: given.placeholder },
       on: {
         input: () => {
           given.wrote(this.#text.value);
+          this.#side();
           this.#fit();
         },
         keydown: (event) => {
@@ -37,7 +37,14 @@ export class Composer {
     this.#send = h("button", { type: "button", class: "send", title: words.text("send"), aria: { label: words.text("send") }, on: { click: send } }, icon("send"));
     this.#stop = h("button", { type: "button", class: "send stop", hidden: true, title: words.text("stop"), aria: { label: words.text("stop") }, on: { click: () => given.stop?.() } }, icon("stop"));
     this.element = h("div", { class: "composer" }, h("div", { class: "box" }, this.#text, h("div", { class: "row-end" }, this.#under, this.#send, this.#stop)));
+    this.#side();
     this.#fit();
+  }
+
+  /** What he writes has its own direction; while there is nothing, the placeholder has the app's. */
+  #side(): void {
+    if (this.#text.value === "") this.#text.removeAttribute("dir");
+    else this.#text.dir = "auto";
   }
 
   /** What stands beside the button: the model, or why nothing can be sent. */
@@ -55,6 +62,7 @@ export class Composer {
 
   write(text: string): void {
     this.#text.value = text;
+    this.#side();
     this.#fit();
   }
 
