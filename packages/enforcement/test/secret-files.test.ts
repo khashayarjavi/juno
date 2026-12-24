@@ -1,8 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { platform } from "../../platform/src/index.js";
 import { loadSecretPatterns, lookedThrough, ContentScanner } from "../src/index.js";
 
@@ -32,5 +34,28 @@ describe("what a sandbox refuses of a project (P3A-R3)", () => {
   // proves: with every folder open, the secret file alone is refused
   it("refuses a secret file by its path, and no file beside it", async () => {
     expect((await lookedThrough(folder, new ContentScanner(loadSecretPatterns()))).secrets).toEqual([".env", "closed/.env"]);
+  });
+
+  // proves P3A-R3 (3A.7's third review): a program that puts a pipe in a file's place at the very moment JUNO opens it
+  // makes JUNO wait for nobody (this test would never end), and what is there then is refused
+  it.runIf(platform().system !== "Windows")("waits for no pipe that takes a file's place, and refuses it", async () => {
+    const notes = join(folder, "open", "password.md");
+    writeFileSync(notes, "how to choose one");
+    const scanner = new ContentScanner(loadSecretPatterns());
+    expect((await lookedThrough(folder, scanner)).secrets).toEqual([".env", "closed/.env"]);
+    const pipe = join(folder, "pipe");
+    await promisify(execFile)("mkfifo", [pipe]);
+    const { files } = platform();
+    const { open } = files;
+    const opened = vi.spyOn(files, "open").mockImplementation((path, use, mode) => {
+      if (path === notes) renameSync(pipe, notes);
+      return open(path, use, mode);
+    });
+    try {
+      expect((await lookedThrough(folder, scanner)).secrets).toEqual([".env", "closed/.env", "open/password.md"]);
+      expect(opened).toHaveBeenCalledWith(notes, "read-at-once");
+    } finally {
+      opened.mockRestore();
+    }
   });
 });
