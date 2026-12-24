@@ -124,9 +124,11 @@ describe("Increment 0.5 item 1: what the engine starts OpenCode with", () => {
   it("goes on in a box made anew when what it may read of the packages changed", async () => {
     let changed = false;
     const removed: string[] = [];
+    let gone: () => void = () => undefined;
+    const cleaned = new Promise<void>((resolve) => (gone = resolve));
     const boxes: EngineBoxes = async (cwd) => {
       const first = await standInBoxes(cwd);
-      const box = (which: string): EngineBox => ({ ...first, renewed: () => Promise.resolve(changed ? box("second") : null), remove: () => { removed.push(which); first.remove(); } });
+      const box = (which: string): EngineBox => ({ ...first, renewed: () => Promise.resolve(changed ? box("second") : null), remove: () => { removed.push(which); first.remove(); gone(); } });
       return box("first");
     };
     const world = await OpenWorld.open({ granted: true, turns: [1, 2, 3].map(() => ({ calls: [], usage })) }, { environment: ENVIRONMENT, host: inBox, boxes });
@@ -141,7 +143,8 @@ describe("Increment 0.5 item 1: what the engine starts OpenCode with", () => {
       expect(host.asked).toEqual(["ses_fake_1", "ses_fake_1", "ses_fake_1"]);
       expect(removed).toEqual([]);
       await world.session.stop();
-      await vi.waitFor(() => expect(removed).toEqual(["second"]));
+      await cleaned;
+      expect(removed).toEqual(["second"]);
     } finally {
       world.close();
     }

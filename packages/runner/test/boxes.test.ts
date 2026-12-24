@@ -27,8 +27,8 @@ let boxes: EngineBoxes;
 beforeEach(() => {
   folder = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-boxes-")));
   project = join(folder, "shop");
-  store = join(folder, "packages");
-  for (const each of ["exchange", "shop/.git/hooks", "packages/on", "packages/another"]) mkdirSync(join(folder, each), { recursive: true });
+  store = join(folder, "kept");
+  for (const each of ["exchange", "shop/.git/hooks", "kept/on", "kept/another"]) mkdirSync(join(folder, each), { recursive: true });
   writeFileSync(join(project, ".git", "HEAD"), "ref: refs/heads/main\n");
   writeFileSync(join(project, ".git", "config"), "[core]\n");
   writeFileSync(join(project, ".env"), "PAY_KEY=decoy");
