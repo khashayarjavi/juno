@@ -144,6 +144,6 @@ export async function runSkillAcceptance(engine: SkillEngine): Promise<void> {
     }, modules, [...extra, "--trust-levels", levels]), world.said.join("")).toBe(0);
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {
-    world.close();
+    await world.close();
   }
 }

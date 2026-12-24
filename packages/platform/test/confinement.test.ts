@@ -1,6 +1,7 @@
+import { folderRemoved } from "../../../test/support/programs.js";
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { closeSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { closeSync, mkdtempSync, realpathSync, statSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   // Windows lets go of an ended program's folder a moment after the program (seen in run 51360834618).
-  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  return folderRemoved(folder);
 });
 
 /** Where the programs JUNO brings for its boxes are; and the level a CI machine must give, so none is skipped unseen. */

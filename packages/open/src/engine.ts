@@ -46,10 +46,11 @@ export const OPEN_PLUGIN_FOLDER = fileURLToPath(new URL("../plugin/", import.met
  * Configuration the engine always sets, whatever the operator's: OpenCode features that would act without a tool call
  * JUNO judges (formatters and language servers run programs after an edit; automations run work on a timer; sharing
  * uploads a session), or that reach the network on their own (update checks). Not parameters: each would open a way
- * around the kernel (North Star P4). `policies`: OpenCode's own skills, its built-in ones too, are not used; JUNO loads
+ * around the kernel (North Star P4). A folder that rests is never put aside, for OpenCode would read settings and plugins
+ * anew when it takes it up again (`experimental.location_idle_timeout`; D-722). `policies`: OpenCode's own skills, its built-in ones too, are not used; JUNO loads
  * skills (P2-R1).
  */
-export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false, policies: Object.freeze([Object.freeze({ action: "skill.use", resource: "*", effect: "deny" })]), permissions: Object.freeze([Object.freeze({ action: "skill", resource: "*", effect: "deny" })]) });
+export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false, experimental: Object.freeze({ location_idle_timeout: false }), policies: Object.freeze([Object.freeze({ action: "skill.use", resource: "*", effect: "deny" })]), permissions: Object.freeze([Object.freeze({ action: "skill", resource: "*", effect: "deny" })]) });
 
 /**
  * D-505: the variables of OpenCode's own process that no command it starts may see: the server's password (with it a
@@ -377,6 +378,11 @@ class OpenSession implements EngineSession {
    */
   async #ensureServer(): Promise<void> {
     const running = this.#server;
+    // OpenCode reads its settings again when it takes up a folder it had put aside: never ones a command left there (D-722).
+    if (running?.opencode.untouched() === false) {
+      await this.#undermined(running.opencode);
+      throw new EngineError(this.#halted ?? "");
+    }
     // A package turned on or off since: OpenCode goes on with the same conversation in a box that reads what is on now.
     const renewed = (await running?.made?.renewed()) ?? null;
     if (running !== null) {
@@ -503,6 +509,7 @@ class OpenSession implements EngineSession {
       const instructions = [platform().programs.commandShell === null ? "" : PROMPTS.own_shell, this.#instructions()].filter((text) => text !== "").join("\n\n");
       if (instructions !== this.#instructed) await server.opencode.setInstructions(this.#conversation, instructions);
       this.#instructed = instructions;
+      if (!server.opencode.untouched()) throw new EngineError(await this.#undermined(server.opencode));
       await server.opencode.prompt(this.#conversation, text);
       await server.opencode.wait(this.#conversation);
       // D-504: the agent has stopped, so no command of this input may run on: any still running is stopped.

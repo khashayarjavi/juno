@@ -12,8 +12,8 @@ beforeEach(() => {
   world = new HostingWorld();
 });
 
-afterEach(() => {
-  world.close();
+afterEach(async () => {
+  await world.close();
 });
 
 async function listed(client: ServiceClient): Promise<unknown> {

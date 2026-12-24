@@ -130,6 +130,6 @@ export async function runPluginAcceptance(engine: SkillEngine): Promise<void> {
     expect(new Set(launcher.launches.map(({ env, home }) => JSON.stringify({ env, home })))).toEqual(new Set(HostingWorld.box === null ? [JSON.stringify({ env: {}, home: "private" })] : []));
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {
-    world.close();
+    await world.close();
   }
 }

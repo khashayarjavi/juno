@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type LayerInput, ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
@@ -29,7 +29,7 @@ const extensions = {
   profiles: () => profiles,
   plugins: () => [],
   skillAt: (_project: string, path: string) => {
-    const skill = skills.find(({ folder }) => path.startsWith(`${folder}/`));
+    const skill = skills.find(({ folder }) => path.startsWith(`${folder}${sep}`));
     return skill === undefined ? null : { ok: true, skill: skill.name, version: skill.version, hash: skill.hash, file: "SKILL.md" };
   },
 } as unknown as ExtensionControl;

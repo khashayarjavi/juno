@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { folderRemoved } from "../../../test/support/programs.js";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -37,7 +38,7 @@ beforeEach(() => {
   on = [join(store, "on")];
   boxes = engineBoxes(join(folder, "exchange"), parameters, (cwd) => (cwd === project ? on : []));
 });
-afterEach(() => rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+afterEach(() => folderRemoved(folder));
 
 const own = { read: [], keep: [], address: new Door({ hosts: [] }).open };
 

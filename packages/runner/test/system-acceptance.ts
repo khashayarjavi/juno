@@ -146,6 +146,6 @@ export async function runSystemAcceptance(engine: SkillEngine): Promise<void> {
     }, modules, extra), world.said.join("")).toBe(0);
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {
-    world.close();
+    await world.close();
   }
 }

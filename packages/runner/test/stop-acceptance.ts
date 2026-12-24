@@ -271,6 +271,6 @@ export async function runStopAcceptance(engine: AcceptanceEngine): Promise<void>
       expect(now(), "another AI's edit, after that").toBe("four");
     }, (name) => Promise.resolve(name === engine.name ? hosting : null), ["--models", models]), world.said.join("")).toBe(0);
   } finally {
-    world.close();
+    await world.close();
   }
 }

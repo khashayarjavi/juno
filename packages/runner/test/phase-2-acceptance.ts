@@ -202,6 +202,6 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
     const report = journalReport(journal, (digest) => [...world.anchors.stored.entries()].filter(([path]) => path.startsWith(`${digest}/`)).map(([, anchor]) => ({ ...anchor })), world.journalKey.publicKey, "not_checked");
     expect(report.ok, JSON.stringify(report).slice(0, 2000)).toBe(true);
   } finally {
-    world.close();
+    await world.close();
   }
 }

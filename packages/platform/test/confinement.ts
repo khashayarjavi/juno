@@ -1,8 +1,9 @@
+import { folderRemoved } from "../../../test/support/programs.js";
 import { type ChildProcess, execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { type AddressInfo, type Server, connect, createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -273,6 +274,6 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
       await program("reg.exe", "delete", registry, "/f");
       await program("schtasks.exe", "/delete", "/f", "/tn", `juno-attack-${run}`);
     }
-    rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    await folderRemoved(base);
   }
 }

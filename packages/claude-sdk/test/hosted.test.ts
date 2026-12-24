@@ -11,8 +11,8 @@ let world: HostingWorld;
 beforeEach(() => {
   world = new HostingWorld();
 });
-afterEach(() => {
-  world.close();
+afterEach(async () => {
+  await world.close();
 });
 
 describe("Increment 1.8: the service registers engine claude-sdk at its start (D-549)", () => {

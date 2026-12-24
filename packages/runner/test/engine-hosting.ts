@@ -1,8 +1,8 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, folderRemoved } from "../../../test/support/programs.js";
 import process from "node:process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../enforcement/test/index.js";
@@ -93,13 +93,13 @@ export class HostingWorld {
     writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { readFileSync } from "node:fs";\nimport { connect } from "node:net";\n// On Windows the file at the path names the pipe.\nconst socket = connect(process.platform === "win32" ? readFileSync(process.argv[3], "utf8") : process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
   }
 
-  close(): void {
+  async close(): Promise<void> {
     chmodSync(join(this.dir, "anchor"), 0o755);
     // A test that failed before it removed its packages: the store's folders are read-only, and would hide its own error.
     const kept = join(this.dir, "store", "kept");
     if (lstatSync(kept, { throwIfNoEntry: false })?.isDirectory() === true) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
     // Windows lets go of an ended program's files a moment after it.
-    rmSync(this.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    await folderRemoved(this.dir);
   }
 
   /** The operator's engines file, with `engines` as its engines' sections. */

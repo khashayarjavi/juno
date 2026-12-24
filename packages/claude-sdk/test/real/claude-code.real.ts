@@ -171,7 +171,7 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
       await drive({ client, project, session, byHand, conversation: () => conversation });
     }, () => Promise.resolve(module)), world.said.join("")).toBe(0);
   } finally {
-    world.close();
+    await world.close();
   }
 }
 /** The kernel, with `heard` told of each call it is asked about, and of each that has run. */
@@ -258,7 +258,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
         expect(await decisions(client, session)).toEqual(["cc.read:allow", "cc.read:allow"]);
       }, () => Promise.resolve(module)), world.said.join("")).toBe(0);
     } finally {
-      world.close();
+      await world.close();
     }
     const [late, ...others] = results();
     expect(late).toMatchObject({ error: true, text: expect.stringContaining("the JUNO service did not answer within") as unknown });
@@ -288,7 +288,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       expect(said).toMatch(/https:\/\/claude\.ai\/oauth\/authorize\?/);
       expect([code === 0, /Couldn't log in|failed/i.test(said)], said).toEqual([false, true]);
     } finally {
-      world.close();
+      await world.close();
     }
   }, GUARD);
 

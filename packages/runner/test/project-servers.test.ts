@@ -1,6 +1,7 @@
+import { folderRemoved } from "../../../test/support/programs.js";
 import { execFile } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import { connect } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -65,7 +66,7 @@ afterEach(async () => {
   await servers.stop(project.id);
   // What JUNO itself held open for the box is let go of as it ends.
   await endBoxes();
-  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await folderRemoved(folder);
 });
 
 const asked = async (address: string): Promise<{ page: string; secret: string; asked: string }> => {
