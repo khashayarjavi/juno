@@ -71,11 +71,20 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   // Layer and North Star lines, again whenever it is edited, by the script and its self-test, never by interpolating it
   it("runs the North Star check on every pull request, edits included", () => {
     const text = readFileSync(join(DIR, "north-star.yml"), "utf8");
-    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a]\n    types: [opened, edited, reopened, synchronize]\n");
+    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a, phase-3b]\n    types: [opened, edited, reopened, synchronize]\n");
     expect(text).toContain("\n  north-star:\n");
     expect(text).toContain("run: node tools/check-north-star.mjs --self-test\n");
     expect(text).toContain("run: node tools/check-north-star.mjs\n");
     expect(text).not.toMatch(/pull_request\.body|continue-on-error|if:\s*false/);
+  });
+
+  // proves D-1001 (the plan of Phase 3B): four jobs stand aside for phase-3b alone, so every job runs before it goes into
+  // phase-3a; no other job has a condition
+  it("lets only the four jobs on Windows and macOS stand aside, and only for phase-3b", () => {
+    const text = readFileSync(join(DIR, "verify.yml"), "utf8");
+    const conditions = [...text.matchAll(/^ {2}([a-z-]+):\n {4}if: (.*)$/gm)].map(([, job, condition]) => [job, condition]);
+    expect(conditions).toEqual(["verify-windows", "verify-windows-app", "verify-confinement", "verify-native"].map((job) => [job, "github.base_ref != 'phase-3b' && github.ref != 'refs/heads/phase-3b'"]));
+    expect(text.match(/^ {4}if:/gm)).toHaveLength(4);
   });
 
   // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the jobs the merge gate reads still run their
@@ -83,7 +92,7 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   // checks at the end that the limit held; verify-removal (R1, D-509) runs the core with each optional engine removed
   it("keeps the verify jobs and the commands the merge gate reads", () => {
     const text = readFileSync(join(DIR, "verify.yml"), "utf8");
-    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a]\n  push:\n    branches: [main, phase-3a]\n");
+    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a, phase-3b]\n  push:\n    branches: [main, phase-3a, phase-3b]\n");
     for (const [job, command] of [
       ["verify", "run: make verify"],
       ["verify-rootless", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],

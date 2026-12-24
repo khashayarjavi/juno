@@ -1,0 +1,63 @@
+name: shell-proof
+# Throwaway: Phase 3B Increment 3B.0. Removed before the pull request.
+on: { push: { branches: ["claude/phase-3b-0-shell"] } }
+permissions: { contents: read }
+concurrency: { group: shell-proof, cancel-in-progress: true }
+jobs:
+  proof:
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest, macos-15, ubuntu-24.04] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: docs/evidence/phase-3b-0 } }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: "22" }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libwebkit2gtk-4.1-dev xvfb imagemagick librsvg2-dev libxdo-dev libayatana-appindicator3-dev > /dev/null; sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Electron
+        if: always()
+        run: |
+          mkdir -p /tmp/e && cd /tmp/e && npm init -y > /dev/null && npm i --no-audit --no-fund electron@45.8.2 > /dev/null && node node_modules/electron/install.js; cd - > /dev/null
+          rm -rf built-electron && cp -R /tmp/e/node_modules/electron/dist built-electron
+          if [ "$RUNNER_OS" = macOS ]; then R=built-electron/Electron.app/Contents/Resources; X=built-electron/Electron.app/Contents/MacOS/Electron; else R=built-electron/resources; X=built-electron/electron; [ "$RUNNER_OS" = Windows ] && X=built-electron/electron.exe; fi
+          rm -f $R/default_app.asar; mkdir -p $R/app; cp electron/* $R/app/; cp -R page $R/app/page
+          tar -czf /tmp/e.tgz built-electron; echo "PACKED electron $(wc -c < /tmp/e.tgz)"
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs electron built-electron $X; else node run.mjs electron built-electron $X; fi
+      - name: The system's own web view
+        if: always()
+        run: |
+          mkdir -p built-webview
+          case "$RUNNER_OS" in
+            Windows) dotnet build webview/windows/proof.csproj -c Release -o built-webview | tail -3; X=built-webview/proof.exe;;
+            macOS) swiftc -O webview/macos/main.swift -o built-webview/proof; X=built-webview/proof;;
+            Linux) gcc -O2 webview/linux/main.c -o built-webview/proof $(pkg-config --cflags --libs webkit2gtk-4.1); X=built-webview/proof;;
+          esac
+          cp webview/shim.js built-webview/; cp -R page built-webview/page; tar -czf /tmp/w.tgz built-webview; echo "PACKED webview $(wc -c < /tmp/w.tgz)"
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs webview built-webview $PWD/$X; else node run.mjs webview built-webview $X; fi
+      - name: Tauri
+        if: always()
+        run: |
+          cp -R page tauri/page; mkdir -p tauri/icons
+          node -e '
+            const z=require("zlib"),fs=require("fs");const crc=b=>{let c=~0;for(const x of b){c^=x;for(let k=0;k<8;k++)c=c&1?(c>>>1)^0xedb88320:c>>>1}return ~c>>>0};
+            const chunk=(t,d)=>{const h=Buffer.alloc(4);h.writeUInt32BE(d.length);const b=Buffer.concat([Buffer.from(t),d]);const e=Buffer.alloc(4);e.writeUInt32BE(crc(b));return Buffer.concat([h,b,e])};
+            const n=64,i=Buffer.alloc(13);i.writeUInt32BE(n,0);i.writeUInt32BE(n,4);i[8]=8;i[9]=6;const row=Buffer.concat([Buffer.from([0]),Buffer.alloc(n*4,200)]);
+            const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",i),chunk("IDAT",z.deflateSync(Buffer.concat(Array(n).fill(row)))),chunk("IEND",Buffer.alloc(0))]);
+            fs.writeFileSync("tauri/icons/icon.png",png);const h=Buffer.alloc(22);h.writeUInt16LE(1,2);h.writeUInt16LE(1,4);h[6]=n;h[7]=n;h.writeUInt16LE(1,10);h.writeUInt16LE(32,12);h.writeUInt32LE(png.length,14);h.writeUInt32LE(22,18);fs.writeFileSync("tauri/icons/icon.ico",Buffer.concat([h,png]))'
+          (cd tauri && cargo build --release --features tauri/custom-protocol 2>&1 | tail -5)
+          mkdir -p built-tauri; X=built-tauri/juno-proof; [ "$RUNNER_OS" = Windows ] && X=$X.exe; cp tauri/target/release/$(basename $X) built-tauri/
+          tar -czf /tmp/t.tgz built-tauri; echo "PACKED tauri $(wc -c < /tmp/t.tgz)"
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1200x800x24" node run.mjs tauri built-tauri $PWD/$X; else node run.mjs tauri built-tauri $X; fi
+      - name: What the system says of them unsigned
+        if: always()
+        run: |
+          case "$RUNNER_OS" in
+            Windows) powershell.exe -NoProfile -Command "Get-ChildItem built-electron/electron.exe,built-webview/proof.exe,built-tauri/juno-proof.exe | Get-AuthenticodeSignature | Format-Table Status,Path -Auto; (Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv; (Get-MpComputerStatus).SmartAppControlState";;
+            macOS) for x in built-electron/Electron.app built-webview/proof built-tauri/juno-proof; do codesign -dv $x 2>&1 | grep -i 'signature\|TeamId'; spctl -a -vv $x 2>&1; done || true;;
+            Linux) ldd built-webview/proof | wc -l; ldd built-tauri/juno-proof | grep -c webkit; dpkg-query -W -f='${Installed-Size} ${Package}\n' libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: "shots-${{ matrix.os }}", path: docs/evidence/phase-3b-0/shot-*.png }

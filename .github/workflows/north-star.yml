@@ -8,7 +8,7 @@ name: north-star
 
 on:
   pull_request:
-    branches: [main, phase-3a]
+    branches: [main, phase-3a, phase-3b]
     types: [opened, edited, reopened, synchronize]
 
 permissions:

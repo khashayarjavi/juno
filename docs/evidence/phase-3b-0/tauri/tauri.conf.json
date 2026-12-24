@@ -1,0 +1,4 @@
+{ "productName": "juno-proof", "version": "0.0.0", "identifier": "app.juno.proof",
+  "build": { "frontendDist": "./page" },
+  "app": { "withGlobalTauri": true, "windows": [{ "title": "JUNO shell proof", "width": 1100, "height": 700 }], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] } }

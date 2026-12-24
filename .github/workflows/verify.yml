@@ -2,12 +2,15 @@ name: verify
 
 # Runs `make verify` on every pull request into main (DECISIONS.md D-007).
 # A missing Makefile fails loudly: there is no "green by absence".
+# Phase 3B (docs/plans/phase-3b-desktop-app.md): a pull request into phase-3b, and phase-3b itself, run the Linux jobs and
+# the app's own. The four jobs on Windows and macOS stand aside there (`if:` on each); all of them run on the pull
+# request that takes phase-3b into phase-3a (D-1001).
 
 on:
   pull_request:
-    branches: [main, phase-3a]
+    branches: [main, phase-3a, phase-3b]
   push:
-    branches: [main, phase-3a]
+    branches: [main, phase-3a, phase-3b]
   workflow_dispatch:
 
 # The repository is public (the operator's choice, D-251; D-260). Every job runs with a read-only token: no step can
@@ -316,6 +319,7 @@ jobs:
   # a shell command, as on the operator's PC), with real git, OpenSSH, Task Scheduler, shortcuts, Windows Forms and WinRT;
   # Windows Hello's gesture, the windows' answers and GitHub are stood in for. No Node and no npm: it stays short.
   verify-windows:
+    if: github.base_ref != 'phase-3b' && github.ref != 'refs/heads/phase-3b'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -334,6 +338,7 @@ jobs:
   # are real too; behind them JUNO's own code runs with systemd, Docker, GitHub, OpenCode and the AI provider stood in for
   # (packages/open/test/windows-real/far-juno.ts). Measured: 2 min (119 s in run 50945826278); the hang guard is 5 times that.
   verify-windows-app:
+    if: github.base_ref != 'phase-3b' && github.ref != 'refs/heads/phase-3b'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -353,6 +358,7 @@ jobs:
   # Windows' temporary folder is in the user's profile, because JUNO counts any other folder there as open to all (D-682).
   # Measured: 3 min of tests on Windows 11 ARM64; the hang guard is over five times that.
   verify-confinement:
+    if: github.base_ref != 'phase-3b' && github.ref != 'refs/heads/phase-3b'
     strategy:
       fail-fast: false
       matrix:
@@ -394,6 +400,7 @@ jobs:
   # there as open to all; the profile is moved to D:, where a file is flushed over ten times faster than on C: (the queue's
   # tests: 15 s against 162 s). The suites of the engines and of the installation follow with 3A.5 to 3A.7.
   verify-native:
+    if: github.base_ref != 'phase-3b' && github.ref != 'refs/heads/phase-3b'
     strategy:
       fail-fast: false
       matrix:
