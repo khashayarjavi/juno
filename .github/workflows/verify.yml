@@ -130,9 +130,8 @@ jobs:
       - name: make verify-rootless (in the runner's login shell, umask 0002)
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh --login-shell
 
-      # The director's ruling on Phase 2's report, item 4 (D-655): the operator's PC has 779df61. What is real here and
-      # what is stood in for: docs/evidence/phase-2-upgrade.md.
-      - name: JUNO Setup upgrades an install at 779df61 to this commit
+      # The operator's PC has 87be211. What is real here and what is stood in for: the script's own first lines (D-736).
+      - name: The JUNO on the operator's PC is read whole, and taken away
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/upgrade-check.sh
 
   # Director ruling D-465 item 4: the suites run on a slow machine. Every test process (every step, the unit suite and

@@ -1,33 +1,33 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT } from "../support/source-tree.js";
 
 /**
- * Phase 1 Increment 1.12 item 6 (D-579): the operator's guide is one page, "Using JUNO", with no commands for daily use:
- * JUNO Setup once, then the JUNO shortcut. The technical guide stays, for support, and points to it.
+ * The operator's guide is one page for Windows, macOS and Linux (Phase 1 Increment 1.12 item 6, D-579; Phase 3A Increment
+ * 3A.8 item 3, D-739): one pasted line sets JUNO up, and after that JUNO is clicked.
  */
 const GUIDE = readFileSync(join(ROOT, "docs", "using-juno.md"), "utf8");
-const TECHNICAL = readFileSync(join(ROOT, "docs", "operator-install.md"), "utf8");
 
-describe("Increment 1.12 item 6: one page, Using JUNO (D-579)", () => {
-  // proves item 6: no command line, no terminal, no USB key or passphrase, in a page (under 70 lines)
-  it("is one page and asks for no command", () => {
+describe("Increment 3A.8 item 3: one page, Using JUNO, for all three systems (D-579, D-739)", () => {
+  // proves item 3: one page (under 70 lines), and no program to install first
+  it("is one page, and names every system", () => {
     expect(GUIDE.split("\n").length).toBeLessThan(70);
-    expect(GUIDE).not.toContain("```");
-    expect(GUIDE).not.toMatch(/\.cmd\b|\.ps1\b|\bwsl\b|\bsudo\b|PowerShell|ssh-add|USB|passphrase|terminal/i);
-    expect(GUIDE).not.toMatch(/\bjuno [a-z]/);
-    expect(GUIDE).toContain("double-click **JUNO Setup**");
+    for (const system of ["**Windows 11:**", "**macOS and Linux:**"]) expect(GUIDE).toContain(system);
+    expect(GUIDE).not.toMatch(/\.ps1\b|\bsudo\b|\bnpm\b|docker|PowerShell|ssh-add|USB|passphrase/i);
+  });
+
+  // proves item 3 and NS-9: the only lines typed outside JUNO are the setup line of each system, once, and the uninstall
+  it("asks for one line for each system, and for the uninstall", () => {
+    expect([...GUIDE.matchAll(/`([^`]*)`/g)].map((match) => match[1])).toEqual([
+      'cmd /c "curl -fsSLo %TEMP%\\juno.cmd https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.cmd && %TEMP%\\juno.cmd"',
+      "curl -fsSL https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.sh | sh",
+      ".env",
+      "juno uninstall",
+    ]);
     expect(GUIDE).toContain("Click **JUNO**");
-    expect(existsSync(join(ROOT, "JUNO Setup.cmd"))).toBe(true);
   });
 
   // (every /command the guide names is one the app has: packages/tui/test/using-juno-commands.test.ts, so this test
   // holds without the optional tui package, architecture §5.3)
-
-  // proves item 6: the technical guide stays, for support, and sends daily use to this page
-  it("keeps the technical guide for support, pointing here", () => {
-    expect(TECHNICAL.split("\n")[0]).toContain("the technical guide, for support");
-    expect(TECHNICAL.slice(0, 600)).toContain("`docs/using-juno.md`");
-  });
 });

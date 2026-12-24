@@ -29,7 +29,7 @@ export type ProviderCliIo = {
 
 const USAGE = `usage: ${junoProgramText()} provider add <name> --model <id> [--model <id> ...] --ceiling public|internal | ${junoProgramText()} provider list | ${junoProgramText()} provider remove <name>\n`;
 
-const RESTART = `Restart JUNO for it to take effect: ${commandText(serviceCommand("restart"))} (docs/operator-install.md).\n`;
+const RESTART = `Restart JUNO for it to take effect: ${commandText(serviceCommand("restart"))}.\n`;
 
 async function add(args: readonly string[], io: ProviderCliIo): Promise<number> {
   const name = args[0];

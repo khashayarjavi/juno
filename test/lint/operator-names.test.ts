@@ -35,7 +35,6 @@ const ALLOWED: readonly { readonly file: string; readonly holds: string; readonl
   { file: "packages/platform/src/linux/files.ts", holds: "held: (folder, name) =>", why: "the Linux driver names an entry of a held folder (D-213, D-228); messages go through withNames" },
   { file: "packages/platform/src/linux/index.ts", holds: "command: (verb) =>", why: "THE service commands of the Linux driver (architecture §5.6); the helper gives them to messages" },
   { file: "packages/platform/src/linux/index.ts", holds: "logCommand: () =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
-  { file: "packages/platform/src/linux/index.ts", holds: "launcherCommand: (verb, which) =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
   { file: "packages/platform/src/linux/index.ts", holds: "asAdministrator: (argv) =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
   { file: "packages/platform/src/linux/index.ts", holds: "findPrograms: (pattern) =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
   { file: "packages/platform/src/linux/index.ts", holds: "removeFiles: (paths) =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
 import type { DraftAnswer, EntryView, ProjectServerView, ServiceClient } from "../../service/src/index.js";
-import { type TuiAction, type TuiConfig, TuiConfigError, commandFor, fill, loadTuiConfig } from "./config.js";
+import { type TuiAction, type TuiConfig, TuiConfigError, commandFor, loadTuiConfig } from "./config.js";
 import { type At, installPackage, manageExtensions, pickAgent, pickSkill, pick as pickNumber, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
 import { CommandTyped, Lines, type TerminalOutput } from "./lines.js";

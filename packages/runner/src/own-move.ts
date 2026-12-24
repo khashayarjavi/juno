@@ -124,7 +124,7 @@ async function move(io: MoveIo, earlier: EarlierJuno): Promise<number> {
   } finally {
     client.close();
   }
-  if (held.packages.length > 0) talk.say("Packages with tools of their own ask for their keys, and for your approval, once more: /tools in JUNO.");
+  if (held.packages.length > 0) talk.say("Packages with tools of their own ask for their keys, and for your approval, once more: /extensions in JUNO.");
 
   if (!(await io.tried())) {
     talk.say(`The JUNO in ${earlier.where} stays until an AI has done its real task here. Then \`juno move\` offers to take it away.`);
@@ -152,7 +152,9 @@ async function settingsMoved({ places: at, talk, settingsRefused }: MoveIo, held
     else {
       if (before === null) rmSync(at.operatorConfig);
       else put(at.operatorConfig, before);
-      talk.say(`Your settings did not come over, because this JUNO does not take them as they are (${why}). /config in JUNO shows and changes them.`);
+      const kept = join(at.etc, "settings-of-the-earlier-juno.jsonc");
+      put(kept, held.settings);
+      talk.say(`Your settings did not come over, because this JUNO does not take them as they are (${why}). They are kept in ${kept}.`);
     }
   }
   if (held.models !== null && !set(at.models, "models")) put(at.models, held.models);

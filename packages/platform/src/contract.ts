@@ -194,8 +194,6 @@ export interface PlatformService {
   command(verb: "start" | "stop" | "restart" | "status"): readonly string[];
   /** The last lines of what it said. */
   logCommand(): readonly string[];
-  /** The program that starts AI programs, or tool servers, under their own account. */
-  launcherCommand(verb: "restart" | "status", which: "agent" | "extension"): readonly string[];
   /** `argv` as the machine's administrator (D-249). */
   asAdministrator(argv: readonly string[]): readonly string[];
   /** Lists running programs whose command line matches; prints nothing when none does. */
