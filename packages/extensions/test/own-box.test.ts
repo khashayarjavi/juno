@@ -6,7 +6,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { platform } from "../../platform/src/index.js";
+import { endBoxes, platform } from "../../platform/src/index.js";
 import { packagePrograms } from "../../runner/src/index.js";
 import type { LoadedPlugin, LoadedServer, ToolConnection } from "../../service/src/index.js";
 import { type LocalHost, ServerKeys, connectPlugin, connectServer } from "../src/index.js";
@@ -44,8 +44,9 @@ beforeEach(async () => {
   listener.listen(0, "127.0.0.1");
   await once(listener, "listening");
 });
-afterEach(() => {
+afterEach(async () => {
   for (const each of open.splice(0)) each.close();
+  await endBoxes();
   listener.close();
   // Windows lets go of an ended program's folder a moment after the program.
   rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });

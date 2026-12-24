@@ -41,6 +41,8 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   readonly stdout: Readable;
   readonly started: Promise<{ readonly pid: number; readonly uid: number }>;
   readonly gone: Promise<void>;
+  /** The box is over and JUNO holds nothing for it any more, whether or not it could see that all of it has ended. */
+  readonly over: Promise<void>;
   killed = false;
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
@@ -79,6 +81,7 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
         resolve();
       });
     });
+    this.over = ended;
     this.started = Promise.race([
       end.started.then(() => ({ pid: child.pid ?? 0, uid })),
       ended.then(() => Promise.reject(new Error(`the confined program did not start: ${said.trim().slice(0, 500) || "nothing was said"}`))),
@@ -100,13 +103,26 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   }
 }
 
+/** Every box this JUNO started that is not over. */
+const boxes = new Set<BoxedProcess>();
+
+/** JUNO stops: each box still there is ended, and what JUNO holds open or keeps on the disk for it is let go of. */
+export async function endBoxes(): Promise<void> {
+  // A box told to end already is only waited for: a second word would end it before it has said that all of it is over.
+  for (const box of boxes) if (!box.killed) box.kill("SIGTERM");
+  await Promise.all([...boxes].map(({ over }) => over));
+}
+
 export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines): AgentProcess {
   // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
   const child = execFile(made.program, [...made.args], { cwd: launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
-  return new BoxedProcess(child, uid, confines, boxer, made.release);
+  const box = new BoxedProcess(child, uid, confines, boxer, made.release);
+  boxes.add(box);
+  void box.over.then(() => boxes.delete(box));
+  return box;
 }
 
 /** The launcher of a system's own box (level Strong): every process it starts is held, or it starts none. */

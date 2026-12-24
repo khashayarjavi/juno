@@ -1,12 +1,12 @@
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { closeSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type Boxer, foundBox, startBoxed } from "../src/box/boxed.js";
+import { type Boxer, endBoxes, foundBox, startBoxed } from "../src/box/boxed.js";
 import { platform } from "../src/index.js";
 import type { AgentProcess } from "../src/linux/agent-account.js";
 import { WARDEN, profile } from "../src/macos/box.js";
@@ -89,6 +89,22 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
     expect((await text(one.stdout)) === sent).toBe(true);
     await one.gone;
     expect(one.exitCode).toBe(7);
+  });
+
+  // proves §5.6 (3A.5): when JUNO stops it ends every box still there, and lets go of what it held for each
+  it("ends every box when it stops, and keeps nothing of one", async () => {
+    let held = 0;
+    const holding: Boxer = { ...open, box: (...asked) => ({ ...open.box(...asked), release: () => void (held -= 1) }) };
+    const boxes = await Promise.all([1, 2].map(async () => {
+      held += 1;
+      const one = startBoxed(holding, 0, { program: process.execPath, args: ["-e", "setInterval(() => undefined, 1000)"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
+      await one.started;
+      return one;
+    }));
+    boxes[0]?.kill("SIGTERM");
+    await endBoxes();
+    expect(held).toBe(0);
+    await Promise.all(boxes.map((one) => one.gone));
   });
 });
 
@@ -189,13 +205,20 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     if (mine === null) throw new Error("the sign could not be held");
     closeSync(mine.fd);
     const open = platform().system === "Windows" ? "0x10000002" : "0x0004";
-    const program = `require("node:fs").openSync("alive.sign", ${open}); process.stdout.write("began\\n"); setInterval(() => undefined, 1000);`;
+    // The box's first program starts another, which writes without end while it holds the sign.
+    const writes = `const fs = require("node:fs"); fs.openSync("alive.sign", ${open}); const fd = fs.openSync("written", "a"); fs.writeSync(1, "began\\n"); for (;;) fs.writeSync(fd, "x");`;
+    const program = `const { execFile } = require("node:child_process"); execFile(process.execPath, ["-e", ${JSON.stringify(writes)}]).stdout.pipe(process.stdout);`;
     const one = found.start?.({ program: process.execPath, args: ["-e", program], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
     if (one === undefined) throw new Error("unreachable");
     await new Promise<void>((resolve) => one.stdout.once("data", () => resolve()));
     expect(platform().liveness.held(folder, "alive.sign", mine.pipe)).toBe(true);
     one.kill(signal);
     await one.gone;
+    const written = statSync(join(folder, "written")).size;
+    // Windows closes what an ended program had open a moment after it has ended: nothing was written in that moment.
+    while (platform().liveness.held(folder, "alive.sign", mine.pipe) === true) await new Promise((resolve) => setImmediate(resolve));
     expect(platform().liveness.held(folder, "alive.sign", mine.pipe)).toBe(false);
+    expect(written).toBeGreaterThan(0);
+    expect(statSync(join(folder, "written")).size).toBe(written);
   });
 });
