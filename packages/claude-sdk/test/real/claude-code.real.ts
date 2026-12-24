@@ -1,15 +1,17 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Door } from "../../../engine/src/index.js";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
 import { parametersWith } from "../../../config/test/index.js";
 import { boxLauncher, platform } from "../../../platform/src/index.js";
 import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine, signIn } from "../../src/index.js";
+import { claudeFolders, claudeInBox } from "../../src/engine.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
 
 /**
@@ -134,7 +136,8 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
   const module: EngineHostModule = {
     ENGINE_PARAMETERS,
     hostEngine: (context) => {
-      launcher = context.launcher;
+      launcher = atItsAddress(context).launcher;
+      if (context.launcher.boxed) return hostEngine(atItsAddress({ ...context, kernel: heardBy(context.kernel, asked) }));
       const { hosted } = context.kernel;
       const answer = hosted.answer.bind(hosted);
       hosted.answer = (event, input, asker) => {
@@ -157,7 +160,9 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
       const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: claude.name, model: claude.model });
       const byHand = async (args: readonly string[] = [], env: Readonly<Record<string, string>> = {}): Promise<string> => {
         if (launcher === null) throw new Error("the engine is not hosted yet");
-        const started = launcher.launch({ program: given("JUNO_REAL_CLAUDE"), args: ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND], cwd: project, env, home: "account" });
+        const [program, words] = [given("JUNO_REAL_CLAUDE"), ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND]];
+        // In the box of JUNO's own Claude Code it finds the very same folders, and only the model it is given here.
+        const started = launcher.launch(HostingWorld.box === null ? { program, args: words, cwd: project, env, home: "account" } : { program, args: words, cwd: project, env: { ...claudeInBox(settingsHome()), ...env }, home: "private", confines: { home: settingsHome(), write: [project], read: [program], refuse: [], keep: [], address: new Door({}).open } });
         started.stdin.end();
         const said: Buffer[] = [];
         for await (const chunk of started.stdout) said.push(chunk as Buffer);
@@ -169,6 +174,19 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
     world.close();
   }
 }
+/** The kernel, with `heard` told of each call it is asked about, and of each that has run. */
+function heardBy(kernel: EngineHostContext["kernel"], heard: (input: Record<string, unknown>) => void): EngineHostContext["kernel"] {
+  const { preToolUse, postToolUse } = kernel;
+  const say = (raw: unknown, event: string): void => heard({ ...(raw as Record<string, unknown>), hook_event_name: event });
+  return Object.assign(Object.create(kernel) as EngineHostContext["kernel"], {
+    ...Object.fromEntries((["admit", "addGrants", "host", "stopping", "callsGone", "withdraw"] as const).map((method) => [method, kernel[method].bind(kernel)])),
+    preToolUse: (raw: unknown, ...more: []) => (say(raw, "PreToolUse"), preToolUse.call(kernel, raw, ...more)),
+    postToolUse: (raw: unknown, ...more: []) => (say(raw, "PostToolUse"), postToolUse.call(kernel, raw, ...more)),
+  });
+}
+/** Where Claude Code keeps its settings and sign-in in JUNO's box. */
+const settingsHome = (): string => realpathSync.native(given("JUNO_REAL_CLAUDE_HOME"));
+
 /** The kernel, which judges a read of `name` only once nobody waits for the answer any more. */
 function slowFor(kernel: EngineHostContext["kernel"], name: string): EngineHostContext["kernel"] {
   const { preToolUse } = kernel;
@@ -391,7 +409,9 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       await ok(client, "sessions.send", { session, text: "Edit my notes." });
     }, ({ hook_event_name: event, tool_use_id: id }) => void asked.push(`${String(id)}:${event === "PreToolUse" ? "asked" : "told"}`));
     // From the first change on (the two reads run side by side), each call is asked about only when the one before is over.
-    expect(asked.slice(asked.indexOf("e1:asked"))).toEqual(["e1", "e2", "r3", "e3", "r4", "w1", "r5"].flatMap((id) => (id === "e3" ? [`${id}:asked`] : [`${id}:asked`, `${id}:told`])));
+    // Of a change it finds invalid Claude Code tells the guest hook alone, and in a box there is none.
+    const heard = ["e1", "e2", "r3", ...(HostingWorld.box === null ? ["e3"] : []), "r4", "w1", "r5"];
+    expect(asked.slice(asked.indexOf("e1:asked"))).toEqual(heard.flatMap((id) => (id === "e3" ? [`${id}:asked`] : [`${id}:asked`, `${id}:told`])));
   }, GUARD);
 
   // proves review round 1 of PR #135, B1, on the real program: Claude Code opens a path without the white space at its
@@ -402,11 +422,15 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       chmodSync(outside, 0o755);
       writeFileSync(join(outside, "private-of-his.txt"), `${SECRET}\n`);
       const input = name === "Grep" ? { pattern: "marker", path: `${space}${outside}`, output_mode: "content" } : name === "Glob" ? { pattern: "*.txt", path: `${space}${outside}` } : { file_path: `${space}${outside}/private-of-his.txt` };
+      const paths: unknown[] = [];
       await besideByHand([{ call: { name, input } }, { text: "Done." }], () => ({}), async ({ client, session }) => {
         await ok(client, "sessions.send", { session, text: "Look there." });
         expect(await decisions(client, session)).not.toContainEqual(expect.stringContaining("allow"));
-      });
-      expect(results()).toEqual([expect.objectContaining({ error: true, text: expect.stringContaining("white space") as unknown })]);
+      }, ({ tool_input: asked }) => void paths.push((asked as Record<string, unknown>)["file_path"]));
+      // Without a guest hook JUNO is asked about a Read by the very path Claude Code will open: that parks, being outside.
+      const opened = name === "Read" && HostingWorld.box !== null;
+      if (opened) expect(paths).toEqual([`${outside}/private-of-his.txt`]);
+      expect(results()).toEqual([expect.objectContaining({ error: true, ...(opened ? {} : { text: expect.stringContaining("white space") as unknown }) })]);
       expect(JSON.stringify(requests)).not.toContain(SECRET);
     } finally {
       rmSync(outside, { recursive: true, force: true });
@@ -467,7 +491,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       told.push(JSON.stringify(request));
       return { text: "done" };
     }, async ({ client, project, session, byHand }) => {
-      const memory = join("/home/juno-agent/.claude/projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+      const memory = join(HostingWorld.box === null ? "/home/juno-agent/.claude" : claudeFolders(settingsHome())[0], "projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory");
       mkdirSync(memory, { recursive: true });
       writeFileSync(join(memory, "MEMORY.md"), `- [marker](marker.md): ${remembered}\n`);
       await byHand();

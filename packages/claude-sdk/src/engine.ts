@@ -119,6 +119,8 @@ const inTable = (input: Readonly<Record<string, unknown>>): Readonly<Record<stri
 
 /** The name of JUNO's tool server at JUNO's address of a box. */
 const TOOLS_SERVICE = "tools";
+/** The variable that holds JUNO's address in the box: the SDK tells Claude Code of its tool servers over its input, where no address is put in. */
+const DOOR_VARIABLE = "JUNO_DOOR";
 /** One Claude Code at work in a box: JUNO's one address of it, and what the box may use. */
 type Boxed = { readonly door: Door; readonly made: EngineBox };
 
@@ -174,7 +176,7 @@ export function claudeInBox(home: string): Readonly<Record<string, string>> {
   const [settings, temporary] = claudeFolders(home);
   return {
     ...{ CLAUDE_CONFIG_DIR: settings, CLAUDE_CODE_TMPDIR: temporary },
-    ...{ HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "localhost,127.0.0.1,::1" },
+    ...{ [DOOR_VARIABLE]: "JUNO_ADDRESS", HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "localhost,127.0.0.1,::1" },
     ...{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" },
     ...(platform().programs.commandShell === null ? {} : { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1" }),
   };
@@ -425,8 +427,9 @@ class ClaudeSdkSession implements EngineSession {
       disallowedTools: [...CLAUDE_SDK_DISABLED_TOOLS],
       settingSources: [],
       strictMcpConfig: true,
-      // Contract 1.4: JUNO's own tool server alone. Claude Code gets it on its command line, so it names no key.
-      mcpServers: this.#tools === undefined ? {} : { [this.#tools.name]: { type: "stdio", ...(this.#box === null ? { command: this.#tools.command, args: [...this.#tools.args] } : { command: process.execPath, args: [RELAY, "JUNO_ADDRESS", TOOLS_SERVICE] }) } },
+      // Contract 1.4: JUNO's own tool server alone. Claude Code gets it on its command line, so it names no key. It waits
+      // for it at its start (`alwaysLoad`): else a model asked before the tools are there is not told of them.
+      mcpServers: this.#tools === undefined ? {} : { [this.#tools.name]: { type: "stdio", alwaysLoad: true, ...(this.#box === null ? { command: this.#tools.command, args: [...this.#tools.args] } : { command: process.execPath, args: [RELAY, DOOR_VARIABLE, TOOLS_SERVICE] }) } },
       includePartialMessages: true,
       permissionMode: "default",
       canUseTool: (_tool, _input, options) => Promise.resolve(this.#permission(options.toolUseID)),
