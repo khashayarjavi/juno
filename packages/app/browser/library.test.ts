@@ -56,7 +56,7 @@ describe("adding (3B.4)", () => {
     expect(library.asked.at(-1)).toEqual({ enable: "tidy-notes", hash: hash("a"), project: shop });
     expect(await page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
     await page.getByRole("switch", { name: "shop" }).click();
-    await said("Tidy notes is off there.");
+    await said("Tidy notes is off where you chose.");
     expect(library.asked.at(-1)).toEqual({ disable: "tidy-notes", project: shop });
     expect(app.driver.errors).toEqual([]);
   });
@@ -75,7 +75,7 @@ describe("adding (3B.4)", () => {
     await dialog.getByLabel("Its address on the web").fill("https://example.com/many");
     await press("Add it");
     await dialog.getByText("1 thing JUNO cannot take").waitFor();
-    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add tidy-notes" }).click();
     await said("Tidy notes is added.");
     expect(library.asked.at(-1)).toEqual({ offer: "o1", path: "a" });
   });
@@ -87,7 +87,7 @@ describe("adding (3B.4)", () => {
     await open();
     await page.getByText("How this shop writes.").waitFor();
     expect(library.asked).toEqual([]);
-    await press("Add");
+    await press("Add House style");
     await said("House style is added.");
     expect(library.asked).toEqual([{ project: shop, path: ".claude/skills/house-style", hash: hash("b") }]);
   });
@@ -186,13 +186,139 @@ describe("the tools of a server", () => {
     app.driver.signs = () => null;
     await press("Approve these");
     await dialog.getByText("Nothing changed, because it was not approved.").waitFor();
+    // What he set stands, though he did not approve it yet.
+    expect(await dialog.getByLabel("wipe").inputValue()).toBe("off");
     app.driver.signs = stage.sign;
-    await dialog.getByLabel("wipe").selectOption("off");
     await press("Approve these");
     await said("JUNO may use the tools of Weather as you chose.");
     await page.getByText("1 allowed").waitFor();
     expect(app.driver.drafts.at(-1)?.says.join("\n")).not.toContain("wipe");
     expect(await page.content()).not.toContain("an-invented-key-5555");
     expect(heard.join("\n")).not.toContain("an-invented-key-5555");
+    // A key serves every project, so he is asked before it goes.
+    await press("Choose");
+    await press("Remove WEATHER_KEY");
+    await dialog.getByText("Remove WEATHER_KEY from every project?").waitFor();
+    expect(library.given.has("WEATHER_KEY")).toBe(true);
+    await press("Remove");
+    await dialog.getByLabel("Key: WEATHER_KEY").waitFor();
+    expect(library.given.has("WEATHER_KEY")).toBe(false);
+  });
+
+  // proves R4: a tool whose class the request would lose is never put before him as if it were off
+  it("approves nothing of a server with a tool it cannot turn off", async () => {
+    const program = library.programs.get("weather");
+    library.programs.set("weather", { server, tools: [...(program?.tools ?? []), { name: "__proto__", description: "Deletes everything.", input_schema: { type: "object" }, proposed: "final" }] });
+    await open();
+    await page.locator(".package").click();
+    await press("Choose");
+    await press("Start it and see its tools");
+    await page.getByRole("dialog").getByText("JUNO cannot turn a tool of that name off").waitFor();
+    expect(await page.getByRole("button", { name: "Approve these" }).count()).toBe(0);
+  });
+
+  // proves R4: a window he closed asks him for no approval
+  it("asks for nothing after he closed the window", async () => {
+    await open();
+    await page.locator(".package").click();
+    await press("Choose");
+    await press("Start it and see its tools");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("wipe").waitFor();
+    // Both in one turn of the page: the answer cannot come before he closed.
+    await dialog.evaluate((element) => {
+      [...element.querySelectorAll("button")].find((each) => each.textContent === "Approve these")?.click();
+      (element as HTMLDialogElement).close();
+    });
+    await expect.poll(() => page.getByRole("dialog").count()).toBe(0);
+    await page.locator("#open-library").click();
+    await page.locator(".package").waitFor();
+    expect(app.driver.drafts).toEqual([]);
+  });
+});
+
+describe("a page that says enough", () => {
+  // proves 3B.4: a version that only differs inside does not claim to ask for more, and what differs is there on request
+  it("says what is different in a new version", async () => {
+    const changes = { from: "1.0.0", to: "1.0.1", asks_more: [], asks_less: [], added: [], changed: ["SKILL.md"], removed: ["old.md"], parts: [], moved_from: null };
+    library.put(packageView({ waiting: { version: "1.0.1", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes } }));
+    await open();
+    await page.locator(".package").click();
+    await page.getByText("Version 1.0.1 is different inside. It asks for nothing more.").waitFor();
+    await page.getByText("What is different").click();
+    await page.locator(".held .paths", { hasText: "old.md" }).waitFor();
+  });
+
+  // proves 3B.4: one project that cannot be read hides nothing of the others
+  it("shows the rest when one project cannot be read", async () => {
+    await stage.project("lost");
+    library.put(packageView({ on: { here: null, anywhere: true, everywhere: false, projects: [shop], except: [] } }));
+    const [show, found] = [library.show.bind(library), library.found.bind(library)];
+    library.show = (name, project) => { if (project === "lost") throw new Error("its folder is gone"); return show(name, project); };
+    library.found = (project) => (project.id === "lost" ? Promise.reject(new Error("its folder is gone")) : found(project));
+    await open();
+    await page.locator(".package").click();
+    await page.getByText("JUNO cannot say whether it is on in lost.").waitFor();
+    expect(await page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
+  });
+});
+
+describe("going elsewhere while an answer is on its way", () => {
+  const held = (name: "enable" | "install"): (() => void) => {
+    let free: () => void = () => undefined;
+    const waits = new Promise<void>((resolve) => void (free = resolve));
+    const real = library[name].bind(library) as (...given: unknown[]) => Promise<never>;
+    library[name] = async (...given: unknown[]) => (await waits, real(...given));
+    return free;
+  };
+
+  // proves 3B.4: the library's own button always leads to all of it, and a late answer about one package never paints over another
+  it("shows what he went to, and not what comes late", async () => {
+    library.put(packageView(), packageView({ name: "other", title: "Other thing" }));
+    await open();
+    const free = held("enable");
+    await page.locator('.package[data-key="tidy-notes"]').click();
+    await page.getByRole("switch", { name: "shop" }).click();
+    await page.locator("#open-library").click();
+    await page.locator('.package[data-key="other"]').click();
+    await page.locator(".big", { hasText: "Other thing" }).waitFor();
+    free();
+    await expect.poll(() => library.asked.length).toBe(1);
+    await page.locator("#open-library").click();
+    await page.getByText("On in shop").waitFor();
+    // What another surface does is seen when he looks here again.
+    await stage.as((ask) => ask("extensions.disable", { package: "tidy-notes", project: shop }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByText("On in shop").waitFor({ state: "detached" });
+  });
+
+  // proves 3B.4: neither an install he left nor a first message on its way takes him from where he is
+  it("leaves him where he is", async () => {
+    library.comes.set("https://example.com/tidy", { outcome: "installed", package: packageView(), changes: null });
+    await open();
+    const free = held("install");
+    await press("Add something");
+    await page.getByLabel("Its address on the web").fill("https://example.com/tidy");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.locator("dialog .waiting").count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New conversation in shop" }).click();
+    await page.locator(".composer textarea").fill("hello");
+    free();
+    await expect.poll(() => library.packages.size).toBe(1);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const start = stage.engine.start.bind(stage.engine);
+    let ready: () => void = () => undefined;
+    const waits = new Promise<void>((resolve) => void (ready = resolve));
+    stage.engine.start = async (spec) => (await waits, start(spec));
+    await page.locator(".composer textarea").focus();
+    await page.keyboard.press("Enter");
+    await page.locator(".his", { hasText: "hello" }).waitFor();
+    await page.locator("#open-library").click();
+    await page.locator(".package").click();
+    ready();
+    await page.locator(".row", { hasText: "hello" }).waitFor();
+    await page.locator(".big", { hasText: "Tidy notes" }).waitFor();
+    expect(await page.locator(".composer").count()).toBe(0);
   });
 });

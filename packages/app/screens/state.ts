@@ -31,8 +31,8 @@ export class State {
   settings: AppSettings;
   words: Words;
   place: Place;
-  /** Set while the library is on the screen: the package he looks at, or none. */
-  library: { readonly package: string | null } | null = null;
+  /** Set while the library is on the screen: the package he looks at, or none. The library changes it within; a new one begins the library anew. */
+  library: { package: string | null } | null = null;
   readonly settingsRefused: string | null;
   /** What he has written for a conversation that is not begun, by the project. */
   readonly drafts = new Map<string, string>();

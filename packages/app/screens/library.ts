@@ -1,4 +1,4 @@
-import type { Found, FoundSkill, InstallResult, PackageView } from "../../service/src/index.js";
+import type { Found, FoundSkill, InstallResult, PackageChanges, PackageView } from "../../service/src/index.js";
 import { type Opened, dialog } from "./dialog.js";
 import { type Child, fill, h } from "./dom.js";
 import type { Frame } from "./frame.js";
@@ -14,19 +14,34 @@ const SHORT = 4;
 /** What a package's own text is shown as: text, in its own direction. */
 const own = (text: string): HTMLElement => h("bdi", {}, text);
 
+/** One project beside a package: whether it is on there, or why JUNO cannot say. */
+interface Here {
+  readonly project: Project;
+  readonly on: boolean;
+  readonly servers: readonly Server[];
+  readonly why: string | null;
+}
+
 const kindWords = (words: State["words"], kind: PackageView["kind"]): Child => words.say(`kind.${kind.replace("-", "_")}`);
 
 /**
  * The library (3B.4): what he added, what waits for him, and what his projects bring. A package's words are its maker's:
  * they are shown and never followed. Every fact, and every refusal, is the service's.
  */
-export function showLibrary(frame: Frame, state: State): () => void {
+export function showLibrary(frame: Frame, state: State): { readonly end: () => void; readonly again: () => void } {
   const { words, link } = state;
   const projects: readonly Project[] = state.projects.is === "here" ? state.projects.value : [];
   const said = h("div", { aria: { live: "polite" } });
   const column = h("div", { class: "column library" });
   const bar = h("header", { class: "bar titled" });
+  const place = state.library ?? { package: null };
   let ended = false;
+  /** Counts what he looks at: an answer that comes after he went on changes nothing on the page. */
+  let looks = 0;
+  /** How many things he asked for are on their way. */
+  let busy = 0;
+  /** What the page was last made of. */
+  let made = "";
   fill(frame.main, bar, h("div", { class: "scroll", tabindex: -1 }, column));
 
   const kindOf = ({ kind, version }: Pick<PackageView, "kind" | "version">): Child => [kindWords(words, kind), " · ", h("bdi", { dir: "ltr" }, version)];
@@ -42,44 +57,80 @@ export function showLibrary(frame: Frame, state: State): () => void {
   const act = async (doing: () => Promise<unknown>, then: () => Promise<void> | void): Promise<void> => {
     for (const each of column.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input")) each.disabled = true;
     fill(said);
+    busy += 1;
+    const look = looks;
+    const gone = (): boolean => ended || look !== looks;
     try {
       await doing();
-      if (!ended) await then();
+      if (!gone()) await then();
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      if (ended) return;
-      const { package: at } = state.library ?? { package: null };
-      await (at === null ? list(problem(words, error)) : page(at, problem(words, error)));
+      if (!gone()) await go(place.package, problem(words, error));
+    } finally {
+      busy -= 1;
     }
   };
   const good = (key: string, title: string): HTMLElement => h("p", { class: "note good", role: "status" }, words.say(key, { title }));
   const go = (name: string | null, message: Child = null): Promise<void> => {
-    state.library = { package: name };
+    place.package = name;
+    looks += 1;
     return name === null ? list(message) : page(name, message);
   };
   const loading = (): void => fill(column, said, waiting(words.text("loading"), ["title", "line", "short", "line", "short"]));
   /** What an install came to, on the package's own page. */
   const added = (result: InstallResult): void => {
-    if (result.outcome !== "choose") void go(result.package.name, good(`added.${result.outcome}`, result.package.title));
+    if (!ended && result.outcome !== "choose") void go(result.package.name, good(`added.${result.outcome}`, result.package.title));
   };
   const add = (): void => void openAdd(state, added);
 
+  const readList = async (): Promise<{ readonly packages: readonly PackageView[]; readonly found: readonly (Found & { readonly project: Project })[] }> => ({
+    packages: (await link.ask<{ packages: readonly PackageView[] }>("extensions.list")).packages,
+    found: await Promise.all(
+      projects.map(async (project) => {
+        try {
+          return { project, ...(await link.ask<Found>("skills.found", { project: project.id })) };
+        } catch (error) {
+          // One project that cannot be read hides nothing of the others.
+          if (!(error instanceof Refused)) throw error;
+          return { project, skills: [], refused: [{ path: project.name, reason: error.message }] };
+        }
+      }),
+    ),
+  });
+  /** A package, and for each project whether it is on there and which of its tool servers are. */
+  const readPage = async (name: string): Promise<{ readonly view: PackageView; readonly here: readonly Here[] }> => {
+    const view = await link.ask<PackageView>("extensions.show", { package: name });
+    const mine = [name, ...view.parts.map((part) => part.name)];
+    const here = projects.map(async (project): Promise<Here> => {
+      try {
+        const on = (await link.ask<PackageView>("extensions.show", { package: name, project: project.id })).on.here === true;
+        const servers = on ? (await link.ask<{ servers: readonly Server[] }>("tools.list", { project: project.id })).servers.filter((server) => mine.includes(server.package)) : [];
+        return { project, on, servers, why: null };
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        return { project, on: false, servers: [], why: error.message };
+      }
+    });
+    return { view, here: await Promise.all(here) };
+  };
+
   /** Everything there is. */
   const list = async (message: Child = null): Promise<void> => {
+    const look = looks;
     fill(bar, frame.menu(), h("div", { class: "names" }, h("h1", { class: "name", tabindex: -1 }, words.say("library"))));
     fill(said, message);
     loading();
-    let packages: readonly PackageView[];
-    let found: readonly (Found & { readonly project: Project })[];
+    let read: Awaited<ReturnType<typeof readList>>;
     try {
-      ({ packages } = await link.ask<{ packages: readonly PackageView[] }>("extensions.list"));
-      found = await Promise.all(projects.map(async (project) => ({ project, ...(await link.ask<Found>("skills.found", { project: project.id })) })));
+      read = await readList();
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      if (!ended) fill(column, problem(words, error, button("plain", words.say("retry"), () => void list())));
+      if (!ended && look === looks) fill(column, problem(words, error, button("plain", words.say("retry"), () => void go(null))));
       return;
     }
-    if (ended || state.library?.package !== null) return;
+    if (ended || look !== looks) return;
+    made = JSON.stringify(read);
+    const { packages, found } = read;
     const wants = packages.filter(({ waiting: next, damaged }) => next !== null || damaged !== null);
     const skills = found.flatMap(({ project, skills: these }) => these.map((skill) => ({ project, skill })));
     const refused = found.flatMap(({ refused: these }) => these);
@@ -100,32 +151,26 @@ export function showLibrary(frame: Frame, state: State): () => void {
   const row = (view: PackageView, tag: Child): HTMLElement =>
     h("li", {}, h("button", { type: "button", class: "package", data: { key: view.name }, on: { click: () => void go(view.name) } }, h("span", { class: "title" }, own(view.title)), h("span", { class: "soft" }, own(view.description)), h("span", { class: "caption" }, kindWords(words, view.kind), " · ", onIn(view)), tag, icon("forward")));
   const offered = (project: Project, { title, description, path, hash, changed }: FoundSkill): HTMLElement =>
-    h("li", { class: "offered" }, h("span", { class: "title" }, own(title)), h("span", { class: "soft" }, own(description)), h("span", { class: "caption" }, own(project.name)), button("plain", words.say(changed ? "found.take" : "found.add"), () => void act(async () => added(await link.ask<InstallResult>("extensions.install", { project: project.id, path, hash })), () => undefined)));
+    h("li", { class: "offered" }, h("span", { class: "title" }, own(title)), h("span", { class: "soft" }, own(description)), h("span", { class: "caption" }, own(project.name)), button("plain", words.say(changed ? "found.take" : "found.add"), () => void act(async () => added(await link.ask<InstallResult>("extensions.install", { project: project.id, path, hash })), () => undefined), { label: words.text(changed ? "found.take.named" : "found.add.named", { title }) }));
 
   /** One package: what it is, what it asks for and where it is on. The rest comes when he asks for it (B-572). */
   const page = async (name: string, message: Child = null): Promise<void> => {
+    const look = looks;
     fill(bar, frame.menu(), iconButton("back", words.text("library.back"), () => void go(null)), h("div", { class: "names" }, h("h1", { class: "name", tabindex: -1 }, words.say("library"))));
     fill(said, message);
     loading();
-    let view: PackageView;
-    let here: readonly { readonly project: Project; readonly on: boolean; readonly servers: readonly Server[] }[];
+    let read: Awaited<ReturnType<typeof readPage>>;
     try {
-      view = await link.ask<PackageView>("extensions.show", { package: name });
-      const mine = [name, ...view.parts.map((part) => part.name)];
-      here = await Promise.all(
-        projects.map(async (project) => {
-          const on = (await link.ask<PackageView>("extensions.show", { package: name, project: project.id })).on.here === true;
-          const servers = on ? (await link.ask<{ servers: readonly Server[] }>("tools.list", { project: project.id })).servers.filter((server) => mine.includes(server.package)) : [];
-          return { project, on, servers };
-        }),
-      );
+      read = await readPage(name);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      if (!ended) fill(column, problem(words, error, button("plain", words.say("library.back"), () => void go(null))));
+      if (!ended && look === looks) fill(column, problem(words, error, button("plain", words.say("library.back"), () => void go(null))));
       return;
     }
-    if (ended || state.library?.package !== name) return;
-    const again = (key: string) => (): Promise<void> => page(name, good(key, view.title));
+    if (ended || look !== looks) return;
+    made = JSON.stringify(read);
+    const { view, here } = read;
+    const again = (key: string) => (): Promise<void> => go(name, good(key, view.title));
     const turn = (label: Child, on: boolean, project: string | null): HTMLElement => {
       const where = project === null ? {} : { project };
       const box = h("input", { type: "checkbox", role: "switch", checked: on, on: { change: () => void act(() => (box.checked ? link.ask("extensions.enable", { package: name, hash: view.hash, ...where }) : link.ask("extensions.disable", { package: name, ...where })), again(box.checked ? "turned.on" : "turned.off")) } });
@@ -139,17 +184,24 @@ export function showLibrary(frame: Frame, state: State): () => void {
       said,
       h("header", { class: "head" }, h("p", { class: "caption" }, kindOf(view)), h("h2", { class: "big", tabindex: -1 }, own(view.title)), h("p", { class: "soft" }, own(view.description))),
       view.damaged !== null && problem(words, new Refused({ code: "package", message: view.damaged })),
+      view.parts.filter(({ off_in }) => off_in.length > 0).map((each) => h("p", { class: "note" }, own(each.title), ": ", words.say("parts.off_in", { projects: each.off_in.map(nameOf).join(", ") }))),
       view.not_yet !== null && h("p", { class: "note" }, own(view.not_yet)),
       next !== null &&
-        h("section", { class: "held" }, h("header", {}, icon("hand"), h("h2", {}, words.say("update"))), h("p", { class: "strong" }, words.say("update.says", { version: next.version })), next.changes.asks_more.length > 0 && h("ul", { class: "asks" }, next.changes.asks_more.map((ask) => h("li", {}, own(ask)))), next.changes.moved_from !== null && h("p", {}, words.say("update.moved", { from: next.changes.moved_from, to: next.source.place })), h("p", { class: "soft" }, words.say("update.until")),
+        h("section", { class: "held" }, h("header", {}, icon("hand"), h("h2", {}, words.say("update"))), h("p", { class: "strong" }, words.say(next.changes.asks_more.length > 0 ? "update.says" : "update.changed", { version: next.version })), next.changes.asks_more.length > 0 && h("ul", { class: "asks" }, next.changes.asks_more.map((ask) => h("li", {}, own(ask)))), next.changes.moved_from !== null && h("p", {}, words.say("update.moved", { from: next.changes.moved_from, to: next.source.place })), h("p", { class: "soft" }, words.say("update.until")), changed(next.changes),
           h("div", { class: "actions" }, button("main", words.say("update.take"), () => void act(() => link.ask("extensions.decide", { package: name, hash: next.hash, decision: "accept" }), again("updated"))), button("plain", words.say("update.keep"), () => void act(() => link.ask("extensions.decide", { package: name, hash: next.hash, decision: "refuse" }), again("update.kept"))))),
       h("section", {}, h("h3", {}, words.say("asks")), asks.length === 0 ? h("p", { class: "soft" }, words.say("asks.none")) : [h("ul", { class: "asks" }, asks.slice(0, SHORT).map((ask) => h("li", {}, own(ask)))), h("p", { class: "caption" }, words.say("asks.says"))]),
-      h("section", {}, h("h3", {}, words.say("on")), h("div", { class: "switches" }, turn(words.say("on.all"), view.on.everywhere, null), here.map(({ project, on }) => turn(own(project.name), on, project.id)))),
+      h("section", {}, h("h3", {}, words.say("on")), h("div", { class: "switches" }, turn(words.say("on.all"), view.on.everywhere, null), here.map(({ project, on, why }) => (why === null ? turn(own(project.name), on, project.id) : h("p", { class: "note" }, words.say("on.unknown", { project: project.name }), " ", own(why)))))),
       servers.length > 0 &&
-        h("section", {}, h("h3", {}, words.say("tools")), h("ul", { class: "files" }, servers.map(({ project, server }) => h("li", {}, h("span", {}, own(server.title), " · ", own(project.name)), h("span", { class: "caption" }, server.tools === 0 ? words.say("tools.unused") : words.count("tools.used", server.tools)), button(server.tools === 0 ? "main" : "plain", words.say("tools.choose"), () => openTools(state, project.id, server, () => void page(name, good("tools.ready", server.title)))))))),
+        h("section", {}, h("h3", {}, words.say("tools")), h("ul", { class: "files" }, servers.map(({ project, server }) => h("li", {}, h("span", {}, own(server.title), " · ", own(project.name)), h("span", { class: "caption" }, server.tools === 0 ? words.say("tools.unused") : words.count("tools.used", server.tools)), button(server.tools === 0 ? "main" : "plain", words.say("tools.choose"), () => openTools(state, project, server, () => void (!ended && look === looks && go(name, good("tools.ready", server.title))))))))),
       more(view, asks.slice(SHORT), again),
     );
     if (message === null) column.querySelector<HTMLElement>(".big")?.focus();
+  };
+
+  /** What a new version brings, file by file and part by part, on request. */
+  const changed = ({ added: more, changed: other, removed: gone, parts }: PackageChanges): HTMLElement => {
+    const of = (label: string, all: readonly string[]): Child => all.length > 0 && [h("p", { class: "caption" }, words.say(label)), h("ul", { class: "paths" }, all.map((each) => h("li", {}, own(each))))];
+    return h("details", {}, h("summary", {}, words.say("update.what")), of("update.parts", parts.map(({ title, from, to }) => `${title}: ${from ?? "–"} → ${to ?? "–"}`)), of("update.added", more), of("update.other", other), of("update.gone", gone));
   };
 
   /** The rest of a package's page. */
@@ -181,9 +233,18 @@ export function showLibrary(frame: Frame, state: State): () => void {
     );
   };
 
-  void go(state.library?.package ?? null);
-  return () => {
-    ended = true;
+  void go(place.package);
+  return {
+    end: () => void (ended = true),
+    /** What another surface did meanwhile is shown, once nothing is under his hands. */
+    again: () => {
+      const [look, was] = [looks, made];
+      const under = (): boolean => busy > 0 || document.querySelector("dialog") !== null;
+      if (was === "" || under()) return;
+      void (place.package === null ? readList() : readPage(place.package)).then((read) => {
+        if (!ended && look === looks && was === made && JSON.stringify(read) !== was && !under()) void go(place.package);
+      }, () => undefined);
+    },
   };
 }
 
@@ -217,7 +278,7 @@ function openAdd(state: State, added: (result: InstallResult) => void): Opened {
       holder,
       message,
       h("p", { class: "strong" }, words.say("add.which")),
-      h("ul", { class: "files" }, packages.map(({ path, name, kind, description }) => h("li", {}, h("span", { class: "both" }, h("span", { class: "strong" }, own(name)), h("span", { class: "soft" }, own(description))), h("span", { class: "caption" }, kindWords(words, kind)), button("plain", words.say("found.add"), () => void install({ offer, path }, (why) => choose(result, why)))))),
+      h("ul", { class: "files" }, packages.map(({ path, name, kind, description }) => h("li", {}, h("span", { class: "both" }, h("span", { class: "strong" }, own(name)), h("span", { class: "soft" }, own(description))), h("span", { class: "caption" }, kindWords(words, kind)), button("plain", words.say("found.add"), () => void install({ offer, path }, (why) => choose(result, why)), { label: words.text("found.add.named", { title: name }) })))),
       refused.length > 0 && h("details", {}, h("summary", {}, words.count("library.not_taken", refused.length)), h("ul", { class: "plain" }, refused.map(({ path, reason }) => h("li", {}, h("code", { dir: "ltr" }, path), " ", own(reason))))),
     );
     holder.querySelector<HTMLElement>("button")?.focus();

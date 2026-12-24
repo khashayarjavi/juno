@@ -131,7 +131,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
 /** Begins a conversation with his first message, once, wherever he looks meanwhile; a refusal gives him his words back. */
 async function begin(state: State, threads: Threads, project: Project, text: string): Promise<void> {
   const chosen = state.choices.get(project.id);
-  const here = (): boolean => state.place.session === null && (state.place.project ?? project.id) === project.id;
+  const here = (): boolean => state.library === null && state.place.session === null && (state.place.project ?? project.id) === project.id;
   const draw = (said: Said): void => {
     if (!here()) return;
     state.said = said;
@@ -150,8 +150,8 @@ async function begin(state: State, threads: Threads, project: Project, text: str
     const { id } = await state.link.ask<{ id: string }>("sessions.create", { project: project.id, ...(chosen === undefined ? {} : asked(chosen)) });
     const thread = threads.get(id);
     const sent = thread.send(text);
-    thread.draft = since();
     await state.refresh();
+    thread.draft = joined(thread.draft, since());
     // Where he went meanwhile, he stays.
     if (here()) await state.go({ project: project.id, session: id });
     await sent;

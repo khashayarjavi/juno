@@ -18,20 +18,23 @@ if (state.settings.opens_on === "new_conversation") state.place = { project: sta
 /** What is on the screen now, so that a list read again does not draw it anew under his hands; and what ends it. */
 let shown = "";
 let end: () => void = () => undefined;
+let library: { readonly of: State["library"]; readonly again: () => void } | null = null;
 const show = (again: boolean): void => {
   const { service, projects, conversations, place, said } = state;
   const here = projects.is === "here" && conversations.is === "here" && service.up;
   const placed = here ? conversations.value.find(({ id }) => id === place.session) : undefined;
   const conversation = here && placed !== undefined ? lastOf(conversations.value, placed) : undefined;
   const project = here ? (projects.value.find(({ id }) => id === (conversation?.project ?? place.project)) ?? projects.value.at(-1)) : undefined;
-  const library = here && state.library !== null;
-  const next = library ? "library" : project === undefined ? "none" : (conversation?.id ?? `new in ${project.id}`);
-  if (!again && next === shown && next !== "none") return;
+  const next = here && state.library !== null ? "library" : project === undefined ? "none" : (conversation?.id ?? `new in ${project.id}`);
+  if (!again && next === shown && next !== "none" && (next !== "library" || library?.of === state.library)) return;
   shown = next;
   end();
   end = () => undefined;
-  if (library) {
-    end = showLibrary(frame, state);
+  library = null;
+  if (next === "library") {
+    const shelf = showLibrary(frame, state);
+    end = shelf.end;
+    library = { of: state.library, again: shelf.again };
     return;
   }
   if (project === undefined) return showWelcome(frame, state);
@@ -40,7 +43,10 @@ const show = (again: boolean): void => {
 state.on("settings", () => show(true));
 state.on("service", () => show(true));
 state.on("said", () => show(true));
-state.on("lists", () => show(false));
+state.on("lists", () => {
+  show(false);
+  library?.again();
+});
 state.on("place", () => {
   state.said = null;
   show(false);
