@@ -72,9 +72,12 @@ export class PackageStore {
       mkdirSync(join(making, "files"), { recursive: true });
       writeFileSync(join(making, "index.json"), index, { flag: "wx" });
       chmodSync(join(making, "index.json"), 0o444);
+      folders.delete(making);
       for (const folder of folders) chmodSync(folder, SEALED_FOLDER);
       this.drop(hash);
       renameSync(making, this.folder(hash));
+      // Last: macOS moves no folder that is sealed itself. Nothing names the package before `put` answers.
+      chmodSync(this.folder(hash), SEALED_FOLDER);
     } catch (error: unknown) {
       remove(making);
       throw error;

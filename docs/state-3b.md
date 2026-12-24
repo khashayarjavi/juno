@@ -17,6 +17,7 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 | Date | phase-3a at |
 |---|---|
 | 2026-12-24 | `52b1034` (the start) |
+| 2026-12-24 | `9367021` (3A.5 and 3A.6; D-1016) |
 
 ## Merge records
 
@@ -29,4 +30,4 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 | 154 (3B.2) | `56f8ad9` | `68b96cc` | green, 8 jobs | run 51526550785, green | MERGE, round 1 |
 | 155 (3B.3) | `b831a14` | `de8dc9b` | green (run 51521617100) | run 51565086756 | MERGE, round 1 |
 
-On a pull request into `phase-3b` four jobs stand aside by D-1001 (`verify-windows`, `verify-windows-app`, `verify-confinement`, `verify-native`); they run before `phase-3b` goes into `phase-3a`.
+On a pull request into `phase-3b` five jobs stand aside by D-1001 (`verify-windows`, `verify-windows-app`, `verify-confinement`, `verify-engines-native`, `verify-native`); they run before `phase-3b` goes into `phase-3a`.

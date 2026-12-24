@@ -22,6 +22,7 @@ Protection: Medium. Here every AI program runs as juno-agent, an account of its 
   /skill  use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder
   /agent  start a session as one of your agents: pick it from the list; also goes back to working without one
   /approve  allow the one call this session waits on, exactly as it is, once (you approve it on Windows)
+  /server  run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it
 Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
@@ -60,6 +61,16 @@ The engine started a run (created).
   project.draft.minutes = 10  (defaults)
   project.grant.days = 30  (defaults)
   project.grant.warn_days = 3  (defaults)
+  project.import.scan_bytes = 5242880  (defaults)
+  project.import.secret_names = ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"  (defaults)
+  project.import.source_names = "*.ts *.tsx *.mts *.cts *.js *.jsx *.mjs *.cjs *.vue *.svelte *.astro *.html *.htm *.css *.scss *.sass *.less *.md *.mdx *.py *.go *.rs *.java *.kt *.swift *.dart *.rb *.php *.cs *.c *.h *.cc *.cpp *.hpp *.sql *.prisma *.graphql *.gql *.snap *.svg *.png *.jpg *.jpeg *.gif *.webp *.avif *.ico *.woff *.woff2 *.ttf *.otf"  (defaults)
+  project.import.template_names = ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"  (defaults)
+  project.kept_paths = ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"  (defaults)
+  project.secrets.skipped_folders = "node_modules .git .venv venv .next .turbo __pycache__"  (defaults)
+  project.server.hosts = ""  (defaults)
+  project.server.lines = 20  (defaults)
+  project.server.script = "dev"  (defaults)
+  project.server.start_seconds = 60  (defaults)
   router.default.engine = "claude-sdk"  (defaults)
   router.default.model = "claude"  (defaults)
   router.default.profile = ""  (defaults)

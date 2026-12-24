@@ -44,6 +44,7 @@ const EXCEPTIONS: readonly { readonly file: string; readonly rule: string; reado
   { file: "packages/enforcement/test/queue.test.ts", rule: "elapsed time", text: "performance.now() - started", why: "measured and returned beside the step's counted work, never compared with a limit: D-322 is proven by the counts" },
   { file: "packages/mediated/test/queue-beside-hook.test.ts", rule: "elapsed time", text: "performance.now() - started", why: "D-323's latency, compared as that ruling says only with the same calls on the same machine with no step running, never with a fixed time" },
   { file: "test/containers/remedies-systemd.test.ts", rule: "turn loop", text: "while (!(await check())) await turnOfLoop();", why: "systemd's user manager gives this test no event for a unit's state: read again as each read returns, with no limit of its own (D-465)" },
+  { file: "packages/platform/test/confinement.test.ts", rule: "turn loop", text: 'while (platform().liveness.held(folder, "alive.sign", mine.pipe) === true)', why: "Windows gives no event for the moment it closes what an ended program had open (D-720): asked again each turn, with no limit of its own (the test's own is the guard)" },
 ];
 
 describe("D-465: no test waits on a clock", () => {

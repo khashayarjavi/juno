@@ -51,7 +51,7 @@ test-watch:
 # The sealed workspace copy (`workspace-copy.mjs`, plain JavaScript so its text runs unchanged in the sealed container,
 # DECISIONS.md D-228) goes beside the code that reads it.
 # The desktop app's screens are compiled for a page, beside their markup, style, design and words (docs/decisions-3b.md D-1004).
-# `box/bridge.mjs` runs inside a sandbox, beside the program it serves (DECISIONS.md D-688).
+# `box/bridge.mjs` and `box/relay.mjs` run inside a sandbox, beside the program they serve (DECISIONS.md D-688).
 # `macos/warden.pl` is the first program of a macOS sandbox (DECISIONS.md D-704).
 # `juno-anchor-ssh.js` is run by git itself as GIT_SSH, so it is made executable (DECISIONS.md D-208).
 # The last step makes everything built writable by its owner only, whatever the umask of whoever runs make: Ubuntu's
@@ -71,7 +71,7 @@ build:
 	if [ -d packages/app ]; then npx tsc -p packages/app/tsconfig.json; cp packages/app/screens/*.html packages/app/screens/*.css dist/app/screens/; cp -R packages/app/design dist/app/design; cp -R packages/app/words dist/app/words; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	cp packages/platform/src/linux/agent-launcher.mjs dist/platform/src/linux/agent-launcher.mjs
-	cp packages/platform/src/box/bridge.mjs dist/platform/src/box/bridge.mjs
+	cp packages/platform/src/box/bridge.mjs packages/platform/src/box/relay.mjs dist/platform/src/box/
 	cp packages/platform/src/macos/warden.pl dist/platform/src/macos/warden.pl
 	cp packages/platform/src/linux/agent-launcher.mjs dist/engine/src/agent-launcher.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js

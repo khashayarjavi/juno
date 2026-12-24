@@ -188,6 +188,14 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
     },
   },
   {
+    name: "it finds a program where it is, and says so when it is nowhere",
+    run: ({ programs, files }) => {
+      const node = programs.find("node", process.execPath);
+      must(node === process.execPath && files.refusal(node) === null, "it does not find the program JUNO runs on");
+      must(process.platform === "linux" || programs.find("juno-no-such-program", "/juno/no/such/program") === null, "it finds a program that is not there");
+    },
+  },
+  {
     name: "a secret is kept from every other account, and never over another file",
     run: ({ secrets, files }, folder) => {
       const at = join(made(folder, "secrets"), "secret");

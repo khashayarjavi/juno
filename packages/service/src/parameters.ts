@@ -110,7 +110,7 @@ export const SERVICE_VIEW_DIFF_LINES = defineParameter({
   doc: "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown.",
 });
 
-/** The longest title a list shows for a session (Service API 1.16). */
+/** The longest title a list shows for a session (D-1003). */
 export const SERVICE_VIEW_TITLE_CHARACTERS = defineParameter({
   id: "service.view.title_characters",
   type: "integer",
@@ -314,5 +314,61 @@ export const SERVICE_DOCUMENTS_WORKING_TOKENS = defineParameter({
   doc: "How many tokens JUNO keeps free for the work itself when it checks that a reference document fits the model.",
 });
 
+/** A project's own web server (Phase 3A Increment 3A.5): the script that runs it, when he names none. */
+export const PROJECT_SERVER_SCRIPT = defineParameter({
+  id: "project.server.script",
+  type: "string",
+  pattern: "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+  max_length: 128,
+  default: "dev",
+  scope: ["operator", "project"],
+  governance: "free",
+  hot: false,
+  owner: "service",
+  doc: "Which script of a project's package.json runs its web server when you type /server without a name.",
+});
+
+/** The hosts a project's own web server may reach from the sandbox, over TLS alone. */
+export const PROJECT_SERVER_HOSTS = defineParameter({
+  id: "project.server.hosts",
+  type: "string",
+  pattern: "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+  max_length: 4096,
+  default: "",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "service",
+  doc: "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all.",
+});
+
+/** How long `/server` waits for the server to say where it listens. */
+export const PROJECT_SERVER_START_SECONDS = defineParameter({
+  id: "project.server.start_seconds",
+  type: "integer",
+  range: { min: 1, max: 600 },
+  default: 60,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "service",
+  doc: "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting.",
+});
+
+/** How many of the server's last lines JUNO keeps to show. */
+export const PROJECT_SERVER_LINES = defineParameter({
+  id: "project.server.lines",
+  type: "integer",
+  range: { min: 1, max: 1_000 },
+  default: 20,
+  unit: "count",
+  scope: ["operator"],
+  governance: "free",
+  hot: false,
+  owner: "service",
+  doc: "How many of the last lines a project's web server printed JUNO shows.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_VIEW_TITLE_CHARACTERS, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_VIEW_TITLE_CHARACTERS, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_HOSTS, PROJECT_SERVER_START_SECONDS, PROJECT_SERVER_LINES]);

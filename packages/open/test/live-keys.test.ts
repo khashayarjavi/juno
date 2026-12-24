@@ -1,6 +1,7 @@
+import { modeKept } from "../../../test/support/programs.js";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { type IncomingMessage, createServer } from "node:http";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_OPERATOR_KEY } from "../../enforcement/test/index.js";
@@ -33,6 +34,8 @@ let answers: string[];
 beforeEach(() => {
   world = new HostingWorld();
   fake = new FakeOpenCode(Array.from({ length: 12 }, () => ({ calls: [], tokens: USAGE, text: "done" })), () => undefined);
+  // The world holds its programs by an account's launcher, on every system: this suite is about keys, not about boxes.
+  Object.assign(fake, { boxed: false });
   good = [FIRST];
   models = ["model-a", "model-b", "whisper-large"];
   answers = [];
@@ -40,8 +43,8 @@ beforeEach(() => {
   writeFileSync(join(world.dir, "state", "providers", "providers.jsonc"), JSON.stringify({ schema: 1, providers: {}, keys: {} }), { mode: 0o600 });
   writeFileSync(join(world.dir, "state", "models.jsonc"), JSON.stringify({ schema: 1, models: {} }), { mode: 0o600 });
 });
-afterEach(() => {
-  world.close();
+afterEach(async () => {
+  await world.close();
 });
 
 const groq: ReachFetch = (url, headers) => {
@@ -54,7 +57,7 @@ const groq: ReachFetch = (url, headers) => {
 /** The service, until `drive` ends. */
 async function serving(drive: (client: ServiceClient) => Promise<void>): Promise<void> {
   const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, groq, fake) };
-  const file = world.enginesFile({ open: { program: "/opt/opencode/bin/opencode", providers: join(world.dir, "state", "providers", "providers.jsonc") } });
+  const file = world.enginesFile({ open: { program: resolve("/opt/opencode/bin/opencode"), providers: join(world.dir, "state", "providers", "providers.jsonc") } });
   expect(await world.serving(file, drive, () => Promise.resolve(module), ["--models", join(world.dir, "state", "models.jsonc")]), world.said.join("")).toBe(0);
 }
 
@@ -92,6 +95,8 @@ function filesUnder(folder: string): { readonly path: string; readonly text: str
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
+    // Windows lets nobody open the service's sign of life while it holds it: a file of no bytes.
+    .filter((path) => !path.endsWith(".lock.pipe"))
     .map((path) => ({ path, text: readFileSync(path).toString("latin1") }));
 }
 /** The files that hold a key, in any of the forms a leak would take. */
@@ -216,8 +221,8 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
     const places: Record<string, string> = { answers: answers.join("\n"), said: world.said.join("\n"), journal: journal.map(({ text }) => text).join("\n"), "the AI process": JSON.stringify(fake.launched), "a command line": process.argv.join(" ") };
     for (const [place, text] of Object.entries(places)) for (const key of [FIRST, SECOND]) expect(text.includes(key), `${place} holds a key`).toBe(false);
     const keys = join(world.dir, "state", "providers", "keys");
-    expect(statSync(join(keys, "groq.key")).mode & 0o777).toBe(0o600);
-    expect(statSync(keys).mode & 0o777).toBe(0o700);
+    expect(statSync(join(keys, "groq.key")).mode & 0o777).toBe(modeKept(0o600));
+    expect(statSync(keys).mode & 0o777).toBe(modeKept(0o700));
   }, 60_000);
 
   // proves item 2 (existing keys are kept): a key added before this ruling, with `juno provider add` or JUNO Setup, is

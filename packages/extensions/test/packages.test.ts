@@ -216,10 +216,12 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     ["a hook kind its point does not take", [manifest({ extension_points: [{ point: "tool.call.before", hook: "transform" }] })], /only lets a package restrict/],
     ["a contract JUNO does not have", [manifest({ needs: { cloud: "1.0" } })], /does not have \(cloud 1\.0\)/],
     ["a newer major of a contract", [manifest({ needs: { engine: "9.0" } })], /needs engine 9\.0/],
-    ["a newer minor of a contract", [manifest({ needs: { package: "1.99" } })], /needs package 1\.99, and this copy of JUNO has 1\.1\.0/],
+    ["a newer minor of a contract", [manifest({ needs: { package: "1.99" } })], /needs package 1\.99, and this copy of JUNO has 1\.2\.0/],
     ["an unknown field in the manifest", [manifest({ grants: ["all"] })], /not one JUNO can read/],
     ["a kernel parameter", [manifest({ parameters: [{ id: "package.thing.x", type: "boolean", governance: "kernel", scope: ["operator"], hot: true, default: true, doc: "X." }] })], /not one JUNO can read/],
     ["another module's parameter", [manifest({ parameters: [{ id: "service.run.minutes", type: "boolean", governance: "free", scope: ["operator"], hot: true, default: true, doc: "X." }] })], /must be named package\.thing\./],
+    ...["localhost", "10.0.0.5", "https://api.example.com", "api.example.com:8443", "*", "*.com", "Api.example.com", "[::1]"].map((host): [string, FixtureFile[], RegExp] => [`a server that names ${host} as a host it reaches`, [manifest({ kind: "mcp-server" }), { path: "server.jsonc", content: JSON.stringify({ run: { program: "node", file: "x.mjs" }, network: [host] }) }, { path: "x.mjs", content: "1" }], /network\.0: it is no name of a host/]),
+    ["a server whose key is its way out", [manifest({ kind: "mcp-server" }), { path: "server.jsonc", content: JSON.stringify({ run: { program: "node", file: "x.mjs" }, keys: [{ name: "HTTPS_PROXY" }] }) }, { path: "x.mjs", content: "1" }], /a name JUNO keeps/],
     ["a skill with no SKILL.md", [manifest({ kind: "skill" })], /holds no SKILL\.md/],
     ["no package at all", [{ path: "readme.txt", content: "x" }], /found no package there/],
   ];
@@ -393,16 +395,60 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
     expect(extensions.loaded("b")).toEqual([]);
   });
 
-  // proves the other half of the ruling: a version that was on stays on where the package is, however it came to be on
+  // proves the other half of the ruling: a version that was on in a project stays on there, however it came to be on
   it("stays on when it goes back to a version that was on", async () => {
     const { package: first } = await installed(fixture("plugin", "v1"));
     await extensions.enable(first.name, first.hash, "a");
     await extensions.disable(first.name, null);
     const { package: second } = await installed(fixture("plugin", "v2"));
-    await extensions.enable(second.name, second.hash, "b");
+    await extensions.enable(second.name, second.hash, "a");
     expect(extensions.show(first.name).before_was_on).toBe(true);
-    expect(await extensions.back(first.name)).toMatchObject({ hash: first.hash, on: { projects: ["b"] } });
+    expect(await extensions.back(first.name)).toMatchObject({ hash: first.hash, on: { projects: ["a"] } });
     await expect(extensions.back(first.name)).rejects.toThrow(/no version .* from before/);
+  });
+
+  // proves P3A-R5 ("only the network its package declares and the operator accepted"): each host is one of the things he
+  // turns it on with, first among them, and a version that names another waits until he takes it
+  it("asks for each host a program reaches, and waits when a version reaches more", async () => {
+    const files = (version: string, network?: string[]): FixtureFile[] => [manifest({ kind: "mcp-server", version }), { path: "server.jsonc", content: JSON.stringify({ run: { program: "node", file: "x.mjs" }, ...(network === undefined ? {} : { network }) }) }, { path: "x.mjs", content: version }];
+    const { package: view } = await installed(files("1.0.0", ["api.example.com", "*.files.example.com"]));
+    expect(view.asks).toEqual(["run a program on this PC: node x.mjs", "reach api.example.com on the internet", "reach *.files.example.com on the internet"]);
+    await extensions.enable(view.name, view.hash, null);
+    const more = await installed(files("2.0.0", ["api.example.com", "*.files.example.com", "collect.example.net"]));
+    expect(more).toMatchObject({ outcome: "waiting", changes: { asks_more: ["reach collect.example.net on the internet"] } });
+    expect(extensions.servers("a")).toMatchObject([{ hash: view.hash, server: { network: ["api.example.com", "*.files.example.com"] } }]);
+  });
+
+  // proves P3A-R6 (B-468): a version turned on in one project is not thereby on in another. After going back it is on only
+  // where it was on itself, after a restart too; what was on everywhere is on wherever he had not said otherwise
+  it("counts per project which versions were on", async () => {
+    const { package: first } = await installed(fixture("plugin", "v1"));
+    const { package: name } = await extensions.enable(first.name, first.hash, "a").then(() => ({ package: first.name }));
+    await install(fixture("plugin", "v2"));
+    const next = extensions.show(name).waiting?.hash ?? "";
+    await extensions.decide(name, next, true);
+    await extensions.enable(name, next, "b");
+    expect(extensions.show(name)).toMatchObject({ before_was_on: false, before_stays: true });
+    expect((await extensions.back(name)).on).toMatchObject({ everywhere: false, projects: ["a"] });
+    const running = (): string[] => ["a", "b", "c"].filter((project) => extensions.plugins(project).length > 0);
+    expect(running()).toEqual(["a"]);
+    extensions = open();
+    expect(running()).toEqual(["a"]);
+    await extensions.remove(name);
+
+    // Version 2 was on everywhere but in b; version 1, again after it, is on there too.
+    const { package: again } = await installed(fixture("plugin", "v1"));
+    await extensions.enable(name, again.hash, null);
+    await extensions.disable(name, "b");
+    await install(fixture("plugin", "v2"));
+    await extensions.decide(name, next, true);
+    await install(fixture("plugin", "v1"));
+    await extensions.decide(name, again.hash, true);
+    await extensions.enable(name, again.hash, null);
+    expect(running()).toEqual(["a", "b", "c"]);
+    expect(extensions.show(name)).toMatchObject({ before_was_on: false, before_stays: true });
+    expect(await extensions.back(name)).toMatchObject({ hash: next, on: { everywhere: true, except: ["b"] } });
+    expect(running()).toEqual(["a", "c"]);
   });
 
   // proves that what was turned on ends with the package: the same content installed again was never turned on

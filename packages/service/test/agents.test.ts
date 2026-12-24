@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type LayerInput, ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
@@ -14,7 +14,7 @@ import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 const HASH = (digit: string): string => digit.repeat(64);
-const packed = (name: string, kind: LoadedPackage["kind"], version = "1.0.0"): LoadedPackage => ({ name, title: `The ${name}`, description: `Does ${name}.`, kind, version, hash: HASH("a"), folder: `/store/${name}` });
+const packed = (name: string, kind: LoadedPackage["kind"], version = "1.0.0"): LoadedPackage => ({ name, title: `The ${name}`, description: `Does ${name}.`, kind, version, hash: HASH("a"), folder: join("/store", name) });
 const agent = (name: string, over: Partial<AgentDefinition> = {}, version?: string): LoadedAgent => ({ ...packed(name, "agent", version), agent: { role: "Reads notes", prompt: "Read the notes, then say what they hold.", prefers: null, tools: null, skills: null, parameters: {}, ...over } });
 const profile = (name: string, values: Record<string, unknown>): LoadedProfile => ({ ...packed(name, "profile"), values });
 
@@ -29,7 +29,7 @@ const extensions = {
   profiles: () => profiles,
   plugins: () => [],
   skillAt: (_project: string, path: string) => {
-    const skill = skills.find(({ folder }) => path.startsWith(`${folder}/`));
+    const skill = skills.find(({ folder }) => path.startsWith(`${folder}${sep}`));
     return skill === undefined ? null : { ok: true, skill: skill.name, version: skill.version, hash: skill.hash, file: "SKILL.md" };
   },
 } as unknown as ExtensionControl;
@@ -204,11 +204,11 @@ describe("Increment 2.3 item 1: an agent only narrows", () => {
     const made = await create({ agent: "reader" });
     await expect(ok("sessions.send", { session: made.id, text: "", skill: "count" })).rejects.toThrow(/does not work with the skill count/);
     await ok("sessions.send", { session: made.id, text: "", skill: "tidy" });
-    expect(script.told.at(-1)).toContain("/store/tidy/SKILL.md");
-    expect(script.told.at(-1)).not.toContain("/store/count/");
+    expect(script.told.at(-1)).toContain(join("/store", "tidy", "SKILL.md"));
+    expect(script.told.at(-1)).not.toContain(join("/store", "count"));
     const [run = ""] = (await ok("sessions.show", { session: made.id })).runs;
-    expect(manager.skillRead(run, "/store/tidy/SKILL.md")).toMatchObject({ ok: true });
-    expect(manager.skillRead(run, "/store/count/SKILL.md")).toMatchObject({ ok: false });
+    expect(manager.skillRead(run, join("/store", "tidy", "SKILL.md"))).toMatchObject({ ok: true });
+    expect(manager.skillRead(run, join("/store", "count", "SKILL.md"))).toMatchObject({ ok: false });
   });
 });
 
