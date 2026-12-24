@@ -378,25 +378,29 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     expect(readFileSync(join(home, "tmp", "own"), "utf8")).toBe("made");
   });
 
-  // proves D-744: Windows PowerShell has a folder for its own files in the box, so it leaves none in the project; and what
-  // an earlier box left is out of the box's reach before its program starts, so nothing in it steers JUNO's clearing away.
+  // proves D-744: Windows PowerShell has a folder for its own files in the box, so it leaves none in the project, and the box
+  // takes it away again. A program of an earlier box led the way there elsewhere: nothing is made or deleted there.
   // Guard (D-471): 23 s measured on Windows 11 ARM64, times about 4.
-  it.runIf(platform().system === "Windows")("gives Windows PowerShell a folder of its own, outside the project", { timeout: 90_000 }, async () => {
-    const [shop, home] = [join(folder, "shop"), join(folder, "home")];
-    const packages = join(home, "AppData", "Local", "Packages");
-    mkdirSync(shop);
-    mkdirSync(join(packages, "sandbox.earlier", "AC"), { recursive: true });
-    writeFileSync(join(packages, "sandbox.earlier", "AC", "left"), "by an earlier box");
-    const words = "[Environment]::GetFolderPath('LocalApplicationData') + '|' + $env:PSModuleAnalysisCachePath + '|' + @(Get-ChildItem (Join-Path $env:USERPROFILE 'AppData\\Local\\Packages')).Count";
+  it.runIf(platform().system === "Windows").each([false, true])("gives Windows PowerShell a folder of its own, outside the project (led elsewhere: %s)", { timeout: 90_000 }, async (led) => {
+    const [shop, home, other] = [join(folder, "shop"), join(folder, "home"), join(folder, "other")];
+    for (const each of [shop, home, join(other, "Packages")]) mkdirSync(each, { recursive: true });
+    writeFileSync(join(other, "Packages", "own"), "the person's");
+    if (led) {
+      mkdirSync(join(home, "AppData"));
+      symlinkSync(other, join(home, "AppData", "Local"), "junction");
+    }
+    const words = "[Environment]::GetFolderPath('LocalApplicationData') + '|' + $env:PSModuleAnalysisCachePath";
     const shell = join(process.env["SystemRoot"] ?? "", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     const one = found.start?.({ program: shell, args: ["-NoProfile", "-NonInteractive", "-Command", words], cwd: shop, env: {}, home: "private" }, { home, write: [shop], read: [], refuse: [], keep: [], address: null });
     if (one === undefined) throw new Error("unreachable");
     let said = "";
     one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
     await one.gone;
-    const [own = "", cache = "", boxes] = said.trim().split("|");
-    expect([own.startsWith(packages), cache.startsWith(home), boxes], said).toEqual([true, true, "1"]);
-    expect(readdirSync(shop)).toEqual([]);
+    const [own = "", cache = ""] = said.trim().split("|");
+    const packages = join(home, "AppData", "Local", "Packages");
+    expect([own.startsWith(packages), cache.startsWith(home)], said).toEqual([true, true]);
+    expect(readdirSync(packages)).toEqual([]);
+    expect([readdirSync(other), readdirSync(join(other, "Packages")), readdirSync(shop)]).toEqual([["Packages"], ["own"], []]);
   });
 
   // proves the same where nothing can hold the link in its place: no program is started

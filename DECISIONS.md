@@ -8723,8 +8723,12 @@ A file's times move without a change of what it holds: `touch` does it. D-558 co
 
 ## D-744 — A program held on Windows has the folders Windows names for it (autopilot ruling)
 
-Windows' sandbox points each held program at folders for its own files, under a name of that box alone, and nobody makes them. A program that wrote a temporary file failed; and Windows PowerShell, finding no folder for its own files, wrote its list of modules into the project, where the next undo took that back instead of the AI's edit. JUNO now makes the folders inside the box, gives temporary files and that list a lasting place in the box's own folder, and takes what earlier boxes left out of the box's folder, in one step, before a program starts there.
+Windows' sandbox points each held program at folders for its own files, under a name of that box alone, and nobody makes them. A program that wrote a temporary file failed; and Windows PowerShell, finding no folder for its own files, wrote its list of modules into the project, where the next undo took that back instead of the AI's edit. JUNO now makes the folders inside the box, gives temporary files and that list a lasting place in the box's own folder, and the box itself takes its own away when its program ended (D-746).
 
 ## D-745 — On Windows JUNO's files are put in place again for up to 5 s (autopilot ruling)
 
 Windows lets nobody replace a file, or rename a folder, that another program reads without sharing it, as virus scanners and indexers do with every new file. One such moment made a write of the journal fail, and with it an engine's registration (CI, 2026-12-24). Every place where JUNO puts a file or folder of its own in place now asks the platform, and on Windows that tries again for up to 5 s, a fifth of what the hook waits for an answer. Then it fails as before: closed.
+
+## D-746 — JUNO itself makes and deletes nothing below a held program's folders (autopilot ruling)
+
+3A.7's sixth review: every Claude box shares one folder of its own, and `juno doctor` starts one from another process, so JUNO cannot know that no held program is alive there. Tried on Windows 11: a held program can rename `AppData\Local`, and where the person may make links (developer mode), put a link to a folder outside in its place; JUNO's clearing away would then have deleted what it leads to. So JUNO makes only folders right in the box's own folder, one name at a time, and deletes none. What lies deeper the bridge makes and takes away inside the box, with no more rights than the program it holds. A box that is cut off leaves an empty folder of its own behind.
