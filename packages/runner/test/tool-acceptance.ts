@@ -162,7 +162,7 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
       for (const server of ["notebook", "weather"] as const) await ok(client, "tools.key", { project: "app", package: server, key: KEYS[server][0], value: KEYS[server][1] });
       const notebook = await look(client, "notebook");
       expect(notebook.listed.map(({ name, class: as, state }) => [name, as, state])).toEqual([["read_note", "reads", "new"], ["write_note", "changes", "new"], ["send_note", "final", "new"], ["set_words", "reads", "new"]]);
-      expect(notebook.says.join(" ")).toContain("JUNO does NOT control");
+      expect(notebook.says.join(" ")).toContain(HostingWorld.box === null ? "JUNO does NOT control" : "in a box of its own");
       await sign(client, await ok<DraftAnswer>(client, "tools.draft", { project: "app", package: "notebook", seen: notebook.seen, classes: {} }));
       const weather = await look(client, "weather");
       expect(weather.listed.map(({ name, proposed }) => [name, proposed])).toEqual([["forecast", "final"]]);
@@ -214,7 +214,7 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
     // Step 5.
     const seen = `${before}\n${everyFile(world.dir, "/none")}\n${world.said.join("")}\n${engine.given()}\n${JSON.stringify(launcher.launches.map(({ args, cwd, program }) => ({ args, cwd, program })))}`;
     for (const [, key] of Object.values(KEYS)) expect(seen.includes(key), key).toBe(false);
-    expect(new Set(launcher.launches.map(({ env }) => JSON.stringify(env)))).toEqual(new Set([JSON.stringify({ NOTEBOOK_KEY: KEYS.notebook[1] })]));
+    expect(new Set(launcher.launches.map(({ env }) => JSON.stringify(env)))).toEqual(new Set(HostingWorld.box === null ? [JSON.stringify({ NOTEBOOK_KEY: KEYS.notebook[1] })] : []));
     expect(new Set(asked.map(({ url, headers }) => `${url} ${String(headers.get("authorization"))}`))).toEqual(new Set([`https://weather.example/mcp Bearer ${KEYS.weather[1]}`]));
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {

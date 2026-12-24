@@ -8618,6 +8618,19 @@ What the kernel allowed until now (B-123): a write to `.git/config` or `.git/hoo
 
 At level Basic, with neither a sandbox nor an account of JUNO's own, no engine is registered, and JUNO says why. 3A.7 asks an administrator once there.
 
+## D-717 — Each tool server and each plugin runs in a box of its own (P3A-R5; closes B-375 and B-401 where the system makes a box)
+
+At level Strong its program reads its own package's folder and nothing else of the person's or of JUNO's, writes only in a folder made for it that goes when it ends, and has its own key alone. A package names the hosts it reaches (`network` in `server.jsonc` and `plugin.jsonc`; package contract 1.2.0). Each is among the things he turns the package on with, and a version that names more waits for him. A name that leads to this computer or its own network leads nowhere.
+At Medium (WSL, Linux) all of them share one account as before, and JUNO says so. At Basic none starts, and JUNO says why. A server at an https address runs nowhere on this computer, so it is offered at every level.
+
+## D-718 — What holds a package's program is said from the level in force (autopilot ruling)
+
+One function says it (`holdWords`), from what starts the programs here. The package's page shows it before he turns it on, and so do the words he approves a server's tools with. What a package asks for no longer says it, because that is recorded when it is installed and the level can change.
+
+## D-719 — A version is on only where he turned it on (P3A-R6; closes B-468, narrows D-653)
+
+JUNO keeps, for each version, the places it was on. Going back leaves a package on in the projects where it is on now and that version was too, and off in every other, until he turns it on there. An upgrade he accepts is accepted wherever the package is on, because he is shown it for the whole package.
+
 ## D-720 — A box is over once its program has ended, and JUNO's stop ends every box (autopilot ruling)
 
 Found on real Windows (run 51472993886): the sign a held program had open stays shut for up to a tenth of a second after Windows ended the whole box. A lock may be let go of then if nothing of the box ran any more, so the test asks that of a program that writes without end: on macOS it has written nothing since; on Windows at most the one write it had already handed to the system lands after the sign (1 of 50 tries on real Windows), and none after that (B-627). JUNO's stop now ends every box still there and waits for it, so the files it held open and the box's request file are not left behind.

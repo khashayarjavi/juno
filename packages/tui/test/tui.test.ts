@@ -123,6 +123,8 @@ const packageView = (over: Partial<PackageView> = {}): PackageView => ({
   waiting: null,
   before: null,
   before_was_on: null,
+  before_stays: false,
+  holds: [],
   files: ["SKILL.md"],
   ...over,
 });
@@ -175,7 +177,7 @@ class ScriptedExtensions implements ExtensionControl {
   back(name: string): Promise<PackageView> {
     this.asked.push({ back: name });
     const [had] = this.packages;
-    this.packages = [packageView({ ...had, version: "1.0.0", before: null, before_was_on: null, ...(had?.before_was_on === false ? { hash: HASH("e"), on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] } } : {}) })];
+    this.packages = [packageView({ ...had, version: "1.0.0", before: null, before_was_on: null, before_stays: false, ...(had?.before_was_on === false && !had.before_stays ? { hash: HASH("e"), on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] } } : {}) })];
     return Promise.resolve(this.show());
   }
   remove(name: string): Promise<void> {
@@ -707,6 +709,23 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
     await expect(screen).toMatchFileSnapshot("__snapshots__/extensions-back.txt");
   });
 
+  // proves P3A-R6 on his screen: a version turned on in another project alone stays on there, and is off here until he turns it on
+  it("says that a version stays on only where he turned it on", async () => {
+    const on = { here: false, anywhere: true, everywhere: false, projects: ["app", "shop"], except: [] };
+    packages.packages = [packageView({ on, version: "2.0.0", before: "1.0.0", before_was_on: false, before_stays: true })];
+    const { screen } = await juno(["/extensions", "1", "4", "1", "/quit"]);
+    expect(packages.asked).toEqual([{ back: "tidy-notes" }, { enable: "tidy-notes", hash: HASH("a"), project: "app" }]);
+    expect(screen).toContain("go back to version 1.0.0: it stays on only where you turned that version on");
+    expect(screen).toContain("Where you never turned that version on, it is off and nothing of it runs.");
+  });
+
+  // proves P3A-R5 ("and says why"): what holds a package's programs here is said before he turns it on
+  it("says what holds a package's programs", async () => {
+    packages.packages = [packageView({ kind: "plugin", holds: ["It does not run here: nothing would hold it."] })];
+    const { screen } = await juno(["/extensions", "1", "", "/quit"]);
+    expect(screen).toContain("  It does not run here: nothing would hold it.");
+  });
+
   // proves item 3 ("the operator is told"): a package whose content changed, and one that waits, are said as JUNO opens
   it("says as it opens which packages need him", async () => {
     packages.packages = [packageView({ damaged: "its content is not what was installed", waiting })];
@@ -843,7 +862,7 @@ describe("Phase 2 Increment 2.3: agents in the app, /agent", () => {
 });
 
 describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the app", () => {
-  const server = (over: Partial<LoadedServer> = {}): LoadedServer => ({ name: "notebook", title: "Notebook", description: "Keeps notes.", kind: "mcp-server", version: "1.0.0", hash: HASH("a"), folder: "/store/notebook", source: { kind: "folder", place: "C:\\notes" }, server: { url: "https://notes.example/mcp", keys: [{ name: "NOTES_KEY", says: "Make one at notes.example.", header: "Authorization", prefix: "Bearer " }], tools: {} } as never, ...over });
+  const server = (over: Partial<LoadedServer> = {}): LoadedServer => ({ name: "notebook", title: "Notebook", description: "Keeps notes.", kind: "mcp-server", version: "1.0.0", hash: HASH("a"), folder: "/store/notebook", source: { kind: "folder", place: "C:\\notes" }, server: { url: "https://notes.example/mcp", keys: [{ name: "NOTES_KEY", says: "Make one at notes.example.", header: "Authorization", prefix: "Bearer " }], tools: {} } as never, holds: [], ...over });
   const tool = (name: string, description: string, proposed: ServerTool["proposed"]): ServerTool => ({ name, description, input_schema: { type: "object" }, proposed });
   const KEY = "not-a-real-key-31337";
 

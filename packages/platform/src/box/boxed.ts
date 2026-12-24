@@ -24,8 +24,11 @@ export interface Boxer {
   readonly how: string;
   /** Whether a box shares this machine's own loopback, and so may use one port of it alone. */
   readonly sharesLoopback: boolean;
-  /** The program that makes the box and the words it takes; `release` is called once the box has ended. */
-  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly release: () => void };
+  /**
+   * The program that makes the box and the words it takes; `release` is called once the box has ended. `cwd`: the folder
+   * that program itself starts in, where it takes the held one's from its words.
+   */
+  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly cwd?: string; readonly release: () => void };
   /** What tries, in the box, to read what another program was started with: it takes that program's number and a word, and says "closed" (macOS). */
   readonly peek?: readonly string[];
   /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
@@ -57,10 +60,7 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
     this.#child = child;
     this.#endsWhole = endsWhole;
     const { address } = confines;
-    const end = outside(child, () => {
-      if (address === null) throw new Error("this program has no address");
-      return address();
-    });
+    const end = outside(child, () => (address === null ? null : address()));
     this.reach = sharesLoopback ? loopback : end.reach;
     this.stdin = end.stdin;
     this.stdout = end.stdout;
@@ -122,7 +122,7 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
-  const child = execFile(made.program, [...made.args], { cwd: launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
+  const child = execFile(made.program, [...made.args], { cwd: made.cwd ?? launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
   const box = new BoxedProcess(child, uid, confines, boxer, made.release);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));

@@ -15,7 +15,7 @@ import { ScriptEngine, scriptModels, scriptRegistry } from "./script-engine.js";
  */
 const T0 = new Date("2026-12-22T09:00:00.000Z");
 const READ: ServerTool = { name: "read", description: "Reads.", input_schema: { type: "object" }, proposed: "reads" };
-const at = (url: string, hash = "a", place = "C:\\notes"): LoadedServer => ({ name: "notes", title: "Notes", description: "", kind: "mcp-server", version: "1.0.0", hash: hash.repeat(64), folder: "/store/notes", source: { kind: "folder", place }, server: { url, keys: [] } });
+const at = (url: string, hash = "a", place = "C:\\notes"): LoadedServer => ({ name: "notes", title: "Notes", description: "", kind: "mcp-server", version: "1.0.0", hash: hash.repeat(64), folder: "/store/notes", source: { kind: "folder", place }, server: { url, keys: [] }, holds: [] });
 
 let dir: string;
 let layer: SessionLayer;

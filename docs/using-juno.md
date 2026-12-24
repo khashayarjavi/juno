@@ -36,7 +36,7 @@ Type **/keys** to add, replace, test or remove an API key. Pick the provider by 
 ## Installing and removing
 
 - **Install:** type **/install** and pick a folder (or **/install zip** for a zip file, or **/install** and an https address for a git project). JUNO shows what it asks for. Nothing in it runs, and it stays off until you type **1**: in this project, or in every project if you are in the project list. Installing a newer version keeps where it is on and shows what changed; one that asks for more waits for your yes.
-- **Turn off, go back a version, remove:** type **/extensions**, the package's number, then the number of what you want. Going back to a version you never turned on leaves the package off, and JUNO shows what it is and asks you to turn it on. After "remove it", only JUNO's record that it was there stays.
+- **Turn off, go back a version, remove:** type **/extensions**, the package's number, then the number of what you want. Going back leaves the package off in every project where you never turned that version on, and JUNO shows what it is and asks you to turn it on. After "remove it", only JUNO's record that it was there stays.
 
 What a package can be:
 
@@ -45,7 +45,7 @@ What a package can be:
 - A **plugin** can watch a session, add to the AI's instructions, and stop or hold a call; it can never allow one. If one that checks calls fails, those calls are denied until you turn it off.
 - A **system** brings several of these at once, and perhaps a long document. The AI gets all of it or none: if it does not fit the model, JUNO names one it fits (**/model** changes it). What JUNO cannot use yet is listed as "not active yet".
 
-JUNO does not control what a server's or a plugin's own program does on your PC: install only ones you trust.
+On Windows and macOS each server's and plugin's own program runs in a sandbox of its own: it reads none of your files and reaches only the internet addresses its package names, which you see before you turn it on. JUNO as it runs inside Linux today does not control what it does: install only ones you trust. The package's page says which of the two it is on your PC.
 
 ## Approving
 

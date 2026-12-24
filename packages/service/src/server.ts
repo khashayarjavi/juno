@@ -84,10 +84,13 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.16 (Phase 3A Increment 3A.5), additive: `projects.closed` names a project's files no AI may open (P3A-R3),
  * and `projects.serve`, `projects.served` and `projects.unserve` run its own web server in the sandbox for his browser.
  *
+ * Version 1.17 (Phase 3A Increment 3A.6), additive: a package's view says what holds its programs here (`holds`), and
+ * whether going back leaves it on anywhere (`before_stays`): a version turned on in one project is on in no other.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.16.0";
+export const SERVICE_API_VERSION = "1.17.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */

@@ -88,7 +88,7 @@ export async function runPluginAcceptance(engine: SkillEngine): Promise<void> {
       await signProject(client, { name: "app", path: project, trust: "build" });
 
       // Step 1.
-      expect(await install(client, "guard")).toMatchObject({ kind: "plugin", not_yet: null, asks: ["look at a tool call before it runs, and stop it or hold it for you", "add to the model's standing instructions", "change how a tool's result is shown to you", "run a program on this PC: node guard.mjs (JUNO does not control what the program itself does there)"] });
+      expect(await install(client, "guard")).toMatchObject({ kind: "plugin", not_yet: null, asks: ["look at a tool call before it runs, and stop it or hold it for you", "add to the model's standing instructions", "change how a tool's result is shown to you", "run a program on this PC: node guard.mjs"] });
       await install(client, "hostile");
       expect((await ok<{ packages: PackageView[] }>(client, "extensions.list", { project: "app" })).packages.map(({ name, order }) => [name, order])).toEqual([["guard", { at: 1, of: 2 }], ["hostile", { at: 2, of: 2 }]]);
       expect(launcher.launches).toEqual([]);
@@ -127,7 +127,7 @@ export async function runPluginAcceptance(engine: SkillEngine): Promise<void> {
     }, modules, ["--models", models, "--extensions", store]), world.said.join("")).toBe(0);
     // The extensions package is removed (verify-removal): there is no plugin.
     if (!there) return;
-    expect(new Set(launcher.launches.map(({ env, home }) => JSON.stringify({ env, home })))).toEqual(new Set([JSON.stringify({ env: {}, home: "private" })]));
+    expect(new Set(launcher.launches.map(({ env, home }) => JSON.stringify({ env, home })))).toEqual(new Set(HostingWorld.box === null ? [JSON.stringify({ env: {}, home: "private" })] : []));
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {
     await world.close();

@@ -5,6 +5,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentAccountLauncher } from "../../engine/src/index.js";
+import { inOneAccount } from "../../runner/src/index.js";
 import type { LoadedPlugin, LoadedServer } from "../../service/src/index.js";
 import { ServerKeys, connectPlugin, connectServer } from "../src/index.js";
 
@@ -59,7 +60,7 @@ describe("P2-R4 (Phase 2 Increment 2.4): a local tool server runs as its own acc
     const kept = join(dir, "state", "tool-keys", "probe", "PROBE_KEY.key");
     expect(readFileSync(kept, "utf8")).toContain(KEY);
     const launcher = agentAccountLauncher({ socket: env("JUNO_EXTENSION_LAUNCHER_SOCKET"), account: Number(env("JUNO_EXTENSION_UID")) });
-    const connection = connectServer(loaded, { local: { launcher, programs: { node: env("JUNO_EXTENSION_NODE") } }, remote: () => Promise.reject(new Error("no remote server here")), keys, limits: () => ({ startMs: 30_000, callMs: 30_000, bytes: 1_048_576, tools: 10 }) });
+    const connection = connectServer(loaded, { local: inOneAccount(launcher, { node: env("JUNO_EXTENSION_NODE") }), remote: () => Promise.reject(new Error("no remote server here")), keys, limits: () => ({ startMs: 30_000, callMs: 30_000, bytes: 1_048_576, tools: 10 }) });
     try {
       const { tools: [tool] } = await connection.tools();
       if (tool === undefined) throw new Error("the probe lists no tool");
@@ -84,7 +85,7 @@ describe("P2-R4 (Phase 2 Increment 2.4): a local tool server runs as its own acc
     keys.keep({ name: "probe", server: { url: "https://probe.example/mcp", keys: [{ name: "PROBE_KEY" }] }, source: { kind: "folder", place: "C:\\notes" } }, "PROBE_KEY", KEY);
     const loaded = { name: "probe", hash: "0".repeat(64), folder, plugin: { run: { program: "node", file: "plugin.mjs", args: ["reach"] } }, points: ["prompt.system"], broken: null } as unknown as LoadedPlugin;
     const launcher = agentAccountLauncher({ socket: env("JUNO_EXTENSION_LAUNCHER_SOCKET"), account: Number(env("JUNO_EXTENSION_UID")) });
-    const connection = connectPlugin(loaded, { local: { launcher, programs: { node: env("JUNO_EXTENSION_NODE") } }, limits: () => ({ startMs: 30_000, answerMs: 30_000, bytes: 1_048_576 }), order: () => [] }, { project: "app", broke: () => undefined });
+    const connection = connectPlugin(loaded, { local: inOneAccount(launcher, { node: env("JUNO_EXTENSION_NODE") }), limits: () => ({ startMs: 30_000, answerMs: 30_000, bytes: 1_048_576 }), order: () => [] }, { project: "app", broke: () => undefined });
     try {
       const read = [...ours, join(dir, "state", "tool-keys", "probe", "PROBE_KEY.key"), `/proc/${String(process.pid)}/environ`, signIn, `${env("JUNO_ENGINE_EXCHANGE")}/.`, env("JUNO_AGENT_LAUNCHER_SOCKET")];
       const write = [join(dir, "state", "journal", "record"), join(dir, "state", "planted"), join(env("JUNO_AGENT_HOME"), "planted"), join(env("JUNO_ENGINE_EXCHANGE"), "planted"), join(folder, "planted"), join(folder, "plugin.mjs")];

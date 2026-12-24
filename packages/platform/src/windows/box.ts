@@ -61,6 +61,8 @@ export function windowsBoxer(program: string): Boxer {
       return {
         program,
         args: [request, "--", ...words],
+        // Never the held program's own folder: MXC's program is held by nothing, and Windows looks for its parts there too.
+        cwd: win32.join(root, "System32"),
         env: { SystemRoot: root, PATH: win32.join(root, "System32"), TEMP: env("TEMP") ?? "", TMP: env("TMP") ?? "", LOCALAPPDATA: env("LOCALAPPDATA") ?? "", USERPROFILE: env("USERPROFILE") ?? "" },
         release: () => {
           for (const fd of held) closeSync(fd);

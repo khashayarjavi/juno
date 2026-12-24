@@ -439,7 +439,7 @@ jobs:
       - name: The engine's own suites, and a project's own web server in the box
         env:
           JUNO_TEST_LEVEL: strong
-        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts --reporter=verbose
+        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose
 
       - name: The real program, held and driven through JUNO
         run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.engine }} --reporter=verbose

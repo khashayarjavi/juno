@@ -1,11 +1,19 @@
 import { rm } from "node:fs/promises";
 
 /**
- * Removes a folder an ended program worked in, or kept its own files in; whether it is gone. Windows lets go of it up to
- * 0.1 s after the program, and `rmSync` does not try such a folder again, whatever it is told: Node.js tries only one
- * that was not empty (lib/internal/fs/rimraf.js). This tries for 5.5 s in all, over fifty times that. It never throws:
- * what stays is an ended program's own, which no other program is given.
+ * Removes the folder of a program that has ended, and says whether it is gone. Windows lets go of such a program's
+ * folder up to 0.1 s after it ended; what still stays after 55 tries (5.5 s between them) is an ended program's own
+ * folder, which no other program is given: never a reason to stop JUNO's service. The tries are counted here, as Node's
+ * own count starts again for every folder within a folder.
  */
-export function folderRemoved(path: string): Promise<boolean> {
-  return rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).then(() => true, () => false);
+export async function folderRemoved(path: string): Promise<boolean> {
+  for (let left = 55; ; left -= 1) {
+    try {
+      await rm(path, { recursive: true, force: true });
+      return true;
+    } catch {
+      if (left === 0) return false;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
 }

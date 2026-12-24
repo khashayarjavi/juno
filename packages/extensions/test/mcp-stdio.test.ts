@@ -41,7 +41,7 @@ const SERVER = { name: "notes", title: "Notes", description: "", kind: "mcp-serv
 const launches: AgentLaunch[] = [];
 const connect = (program: Program): ReturnType<typeof connectServer> =>
   connectServer(SERVER, {
-    local: { launcher: { account: 1, launch: (spec: AgentLaunch) => (launches.push(spec), program as unknown as AgentProcess) } as never, programs: { node: "/opt/node" } },
+    local: { hold: "shared", programs: { node: "/opt/node" }, start: (_own, spec) => (launches.push(spec), program as unknown as AgentProcess) },
     remote: () => Promise.reject(new Error("no address is asked")),
     keys: new ServerKeys("/nowhere"),
     limits: () => ({ startMs: 60_000, callMs: 60_000, bytes: 1_000, tools: 10 }),
