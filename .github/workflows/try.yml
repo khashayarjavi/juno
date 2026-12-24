@@ -96,4 +96,5 @@ jobs:
       - name: On Windows
         if: runner.os == 'Windows'
         shell: cmd
-        run: scripts\clean-machine\run.cmd "%CD%\juno-download"
+        # Windows Server has no sandbox for an AI's program (level Basic); Windows 11 has.
+        run: scripts\clean-machine\run.cmd "%CD%\juno-download" ${{ matrix.os == 'windows-latest' && 'basic' || '' }}
