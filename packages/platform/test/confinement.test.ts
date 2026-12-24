@@ -1,7 +1,7 @@
 import { folderRemoved } from "../../../test/support/programs.js";
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { chmodSync, closeSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { type Boxer, endBoxes, foundBox, startBoxed } from "../src/box/boxed.js"
 import { platform } from "../src/index.js";
 import type { AgentProcess } from "../src/linux/agent-account.js";
 import { WARDEN, profile } from "../src/macos/box.js";
+import { keptOnWindows } from "../src/windows/box.js";
 import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
 
 let folder: string;
@@ -99,6 +100,18 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
     expect(await text(one.stdout)).toBe("closed");
     await one.gone;
     expect(asked).toEqual([]);
+  });
+
+  // proves B-557 (3A.7's third review): bubblewrap finds a place by its name, so the box's first program looks whether each
+  // is the one JUNO meant, and starts nothing when another program has put something else there meanwhile
+  it.each([true, false])("starts the program only where every place is the one meant (%s)", async (same) => {
+    const { dev, ino } = lstatSync(folder);
+    const list = join(folder, "meant.json");
+    writeFileSync(list, JSON.stringify({ [folder]: `${String(dev)}:${String(same ? ino : ino + 1)}` }));
+    const one = startBoxed(open, 0, { program: process.execPath, args: ["-e", "process.stdout.write(String(process.env.JUNO_MEANT))"], cwd: folder, env: { JUNO_MEANT: list }, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
+    if (!same) await expect(one.started).rejects.toThrow(/was changed while its sandbox was made/);
+    expect(await text(one.stdout)).toBe(same ? "undefined" : "");
+    await one.gone;
   });
 
   // proves the same where what is held writes to JUNO in the bridge's place: a frame no bridge sends ends the box
@@ -195,6 +208,25 @@ describe("macOS's profile, for what may be read and never changed", () => {
  */
 const MAY_FAIL_FREE = [/internet/, /look a name up/, /::1/, /local network/, /short name/, /moving the project/, /device path/, /way to JUNO/, ...(platform().files.folds ? [] : [/letter case/])];
 
+describe.runIf(platform().system === "Windows")("a kept path said to Windows (3A.7's third review)", () => {
+  // proves B-557: a path opened for reading is opened wherever a link in it leads, so one that is a link, or that a program
+  // alive could make one, is refused and never opened
+  it("opens a kept path only where no program can have put a link", () => {
+    const [shop, hooks, moved] = [join(folder, "shop"), join(folder, "shop", ".git", "hooks"), join(folder, "shop", "moved")];
+    mkdirSync(hooks, { recursive: true });
+    const other = (closed: readonly string[]) => [{ write: [shop], closed }];
+    expect(keptOnWindows(hooks, [shop], [])).toEqual({ how: "read", path: hooks });
+    expect(keptOnWindows(hooks, [shop], other([join(shop, ".git")]))).toEqual({ how: "read", path: hooks });
+    expect(keptOnWindows(hooks, [shop], other([]))).toEqual({ how: "refuse", path: hooks });
+    expect(keptOnWindows(join(folder, "own"), [shop], other([]))).toEqual({ how: "read", path: join(folder, "own") });
+    symlinkSync(join(shop, ".git"), moved, "junction");
+    expect(keptOnWindows(join(moved, "hooks"), [shop], [])).toEqual({ how: "refuse", path: join(moved, "hooks") });
+    symlinkSync(folder, join(shop, ".git", "config"), "junction");
+    expect(keptOnWindows(join(shop, ".git", "config"), [shop], [])).toEqual({ how: "refuse", path: join(shop, ".git") });
+    expect(() => keptOnWindows(moved, [shop], [])).toThrow(/is a link/);
+  });
+});
+
 describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong", () => {
   let listeners: Listeners;
   let free: Attacked;
@@ -281,6 +313,54 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     await one.gone;
     chmodSync(above, 0o700);
     expect(said).toBe("closed");
+  });
+
+  // proves B-557 (3A.7's third review): a link that a program put in the place of a kept path opens nothing outside to the
+  // next program, which cannot put its own in the link's place either
+  it("opens nothing that a link in a kept path's place leads to", async () => {
+    const [git, outside] = [join(folder, "shop", ".git"), join(folder, "outside")];
+    for (const each of [git, outside]) mkdirSync(each, { recursive: true });
+    writeFileSync(join(outside, "secret"), "decoy");
+    symlinkSync(outside, join(git, "hooks"), "junction");
+    const tries = `const fs = require("node:fs"); const can = (work) => { try { work(); return "open"; } catch { return "closed"; } }; process.stdout.write([() => fs.readFileSync(".git/hooks/secret"), () => fs.readFileSync(${JSON.stringify(join(outside, "secret"))}), () => fs.renameSync(".git/hooks", ".git/moved"), () => fs.writeFileSync(".git/hooks/pre-commit", "planted"), () => fs.writeFileSync("own", "made")].map(can).join(" "));`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", tries], cwd: join(folder, "shop"), env: {}, home: "private" }, { home: join(folder, "home"), write: [join(folder, "shop")], read: [], refuse: [], keep: [join(git, "hooks")], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toBe("closed closed closed closed open");
+    expect(readdirSync(outside)).toEqual(["secret"]);
+  });
+
+  // proves the same where nothing can hold the link in its place: no program is started
+  it.runIf(platform().system !== "macOS")("starts nothing where the kept path at the top of the project is a link", () => {
+    const [shop, outside] = [join(folder, "shop"), join(folder, "outside")];
+    for (const each of [shop, outside]) mkdirSync(each);
+    symlinkSync(outside, join(shop, ".git"), "junction");
+    expect(() => found.start?.({ program: process.execPath, args: [], cwd: shop, env: {}, home: "private" }, { home: join(folder, "home"), write: [shop], read: [], refuse: [], keep: [join(shop, ".git")], address: null })).toThrow(/is a link/);
+  });
+
+  // proves D-730 (3A.7's third review): a pipe in the place of what JUNO put there makes JUNO wait for nobody: this test
+  // would never end
+  it.runIf(platform().system === "Linux")("ends a box, and makes the next, beside a pipe in a stand-in's place", async () => {
+    const git = join(folder, ".git");
+    mkdirSync(git);
+    const held = (): AgentProcess => {
+      const one = found.start?.({ program: process.execPath, args: ["-e", 'process.stdin.resume(); process.stdout.write("began")'], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [], keep: [join(git, "commondir")], address: null });
+      if (one === undefined) throw new Error("unreachable");
+      return one;
+    };
+    const first = held();
+    await new Promise<void>((resolve) => first.stdout.once("data", () => resolve()));
+    unlinkSync(join(git, "commondir"));
+    await new Promise<void>((resolve, reject) => execFile("mkfifo", [join(git, "commondir")], (error) => (error === null ? resolve() : reject(error))));
+    first.kill("SIGKILL");
+    await first.gone;
+    expect(statSync(join(git, "commondir")).isFIFO()).toBe(true);
+    const next = held();
+    await new Promise<void>((resolve) => next.stdout.once("data", () => resolve()));
+    next.kill("SIGKILL");
+    await next.gone;
   });
 
   // proves D-710 closes no more than it must: a program that makes a terminal of its own works in it

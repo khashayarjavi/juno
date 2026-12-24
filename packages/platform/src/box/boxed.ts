@@ -136,13 +136,23 @@ export async function endBoxes(): Promise<void> {
   await Promise.all([...boxes].map(({ over }) => over));
 }
 
+/** Starts the program that makes the box; what JUNO keeps for the box is let go of when that cannot even be tried. */
+function begun(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines, made: ReturnType<Boxer["box"]>): BoxedProcess {
+  try {
+    const child = execFile(made.program, [...made.args], { cwd: made.cwd ?? launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
+    return new BoxedProcess(child, uid, confines, boxer, made);
+  } catch (error) {
+    made.release();
+    throw error;
+  }
+}
+
 export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines): AgentProcess {
   // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
-  const child = execFile(made.program, [...made.args], { cwd: made.cwd ?? launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
-  const box = new BoxedProcess(child, uid, confines, boxer, made);
+  const box = begun(boxer, uid, launch, confines, made);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));
   box.started.then(({ pid }) => {

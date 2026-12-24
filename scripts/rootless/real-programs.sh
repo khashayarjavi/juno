@@ -57,7 +57,8 @@ chmod -R u+w,go+rX,go-w "$CHECKOUT"
 
 echo "real-programs: 3. the guest hook, as operator-setup.md Part E step 15 installs it"
 install -d -o "$RUNNER_USER" -g "$HOOK_GROUP" -m 2750 "$HOOK_FOLDER"
-"$node_bin/node" "$CHECKOUT/dist/runner/src/juno.js" hook install --socket "$HOOK_FOLDER/hook.sock" --client "$CHECKOUT/dist/mediated/src/juno-hook.js" --node "$node_bin/node" --claude "$CLAUDE" > /tmp/juno-real-hook-install.log
+# The one installation with accounts of its own is this one: the hook lies in the computer's own managed settings (D-729).
+JUNO_TEST_ACCOUNTS=1 "$node_bin/node" "$CHECKOUT/dist/runner/src/juno.js" hook install --socket "$HOOK_FOLDER/hook.sock" --client "$CHECKOUT/dist/mediated/src/juno-hook.js" --node "$node_bin/node" --claude "$CLAUDE" > /tmp/juno-real-hook-install.log
 head -n 1 /tmp/juno-real-hook-install.log
 ls -l /etc/claude-code/managed-settings.json
 
@@ -74,7 +75,7 @@ setfacl -m "u:$RUNNER_USER:rwx" -m "d:u:$RUNNER_USER:rwx" -m "d:u:$AGENT_USER:rw
 echo "real-programs: 5. the tests, as $RUNNER_USER"
 cd "$CHECKOUT"
 status=0
-runuser -u "$RUNNER_USER" -- env -i HOME=/home/juno-runner PATH="$node_bin:/usr/bin:/bin" \
+runuser -u "$RUNNER_USER" -- env -i HOME=/home/juno-runner PATH="$node_bin:/usr/bin:/bin" JUNO_TEST_ACCOUNTS=1 \
   JUNO_AGENT_LAUNCHER_SOCKET=/run/juno-agent-launcher/launcher.sock JUNO_AGENT_UID="$(id -u "$AGENT_USER")" JUNO_ENGINE_EXCHANGE=/var/lib/juno-engines \
   JUNO_REAL_HOOK_SOCKET="$HOOK_FOLDER/hook.sock" JUNO_REAL_SHIM="$CHECKOUT/dist/mediated/src/juno-mcp.js" JUNO_REAL_MODEL_PORT="$MODEL_PORT" \
   JUNO_REAL_CLAUDE_SDK="$programs/claude-agent-sdk/lib/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs" JUNO_REAL_CLAUDE="$CLAUDE" \
