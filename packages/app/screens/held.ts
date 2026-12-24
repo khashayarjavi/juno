@@ -18,7 +18,7 @@ export function heldCard(state: State, project: Project, detail: Detail, stop: (
   const said = h("div", { aria: { live: "polite" } });
   const card = h("section", { class: "held", aria: { label: words.text("held") } });
   const busy = (on: boolean): void => {
-    card.setAttribute("aria-busy", String(on));
+    card.ariaBusy = String(on);
     card.querySelectorAll("button").forEach((each) => void (each.disabled = on));
   };
 
