@@ -65,15 +65,15 @@ describe("the app's window (D-1015)", () => {
     await new Promise<void>((resolve) => known.listen(0, "127.0.0.1", resolve));
     const stage = new Stage();
     try {
-      await stage.up();
-      await stage.conversation(await stage.project("flower-shop"), language === "fa" ? "رنگ دکمه در `styles/checkout.css` را سبز کن" : "Make the checkout button easier to find");
-      const before = await listeners();
+      await stage.up(); process.stderr.write(`STEP 1 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
+      await stage.conversation(await stage.project("flower-shop"), language === "fa" ? "رنگ دکمه در `styles/checkout.css` را سبز کن" : "Make the checkout button easier to find"); process.stderr.write(`STEP 2 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
+      const before = await listeners(); process.stderr.write(`STEP 3 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
       // A port that is open is seen, so that seeing none says something.
       expect(before.some((line) => line.includes(`:${String((known.address() as AddressInfo).port)}`))).toBe(true);
       const window = new Heard();
       const kept = new Map([["app.jsonc", JSON.stringify({ schema: 1, parameters: { "app.language": language } })]]);
-      const opened = await openApp(window, { connect: stage.connect, settings: new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => kept.get(path) ?? null, write: (path, text) => void kept.set(path, text) }), read: sourcePages });
-      await window.asked("sessions.history");
+      const opened = await openApp(window, { connect: stage.connect, settings: new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => kept.get(path) ?? null, write: (path, text) => void kept.set(path, text) }), read: sourcePages }); process.stderr.write(`STEP 4 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
+      await window.asked("sessions.history"); process.stderr.write(`STEP 5 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
       const ours = /juno|webkit|edge|webview/i;
       expect((await listeners()).filter((line) => ours.test(line) && !before.includes(line))).toEqual([]);
       if (pictures !== undefined) {
@@ -82,10 +82,10 @@ describe("the app's window (D-1015)", () => {
         await pictureOfScreen(at);
         expect(existsSync(at)).toBe(true);
       }
-      await opened.close();
+      await opened.close(); process.stderr.write(`STEP 6 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
     } finally {
       known.close();
-      await stage.close();
+      await stage.close(); process.stderr.write(`STEP 7 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
     }
   });
 
