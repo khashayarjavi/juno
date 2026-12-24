@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
@@ -65,13 +65,31 @@ const LEAVES_ONE_IN_A_BOX = `import { spawn } from "node:child_process";
 spawn(process.execPath, ["left.mjs"], { detached: true, stdio: "ignore" }).unref();
 `;
 
+/**
+ * The process a program in the sandbox calls `id`, as this machine numbers it. Linux's sandbox counts its processes anew:
+ * the system says both numbers of each, the sandbox's own last. A program already gone keeps the number it said.
+ */
+function numbered(id: number): number {
+  if (process.platform !== "linux") return id;
+  for (const entry of readdirSync("/proc").filter((name) => /^[0-9]+$/.test(name))) {
+    let numbers: string[];
+    try {
+      numbers = /^NSpid:\s+(.*)$/m.exec(readFileSync(`/proc/${entry}/status`, "utf8"))?.[1]?.split(/\s+/) ?? [];
+      if (numbers.length > 1 && numbers.at(-1) === String(id) && /\0(?:hold|left)\.mjs\0/.test(readFileSync(`/proc/${entry}/cmdline`, "utf8"))) return Number(entry);
+    } catch {
+      // It ended while it was looked at.
+    }
+  }
+  return id;
+}
+
 /** What a program in the sandbox said in its file, once it is there. */
 function said(folder: string, name: string): Promise<number> {
   return new Promise((resolve) => {
     const look = (): void => {
       if (!existsSync(join(folder, name))) return;
       looking.close();
-      resolve(Number(readFileSync(join(folder, name), "utf8")));
+      resolve(numbered(Number(readFileSync(join(folder, name), "utf8"))));
     };
     const looking = watch(folder, look);
     look();
