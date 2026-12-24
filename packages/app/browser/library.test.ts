@@ -186,7 +186,10 @@ describe("the tools of a server", () => {
     app.driver.signs = () => null;
     await press("Approve these");
     await dialog.getByText("Nothing changed, because it was not approved.").waitFor();
-    // What he set stands, though he did not approve it yet.
+    // What he set stands, though he did not approve it yet, and also when he goes back and looks again.
+    expect(await dialog.getByLabel("wipe").inputValue()).toBe("off");
+    await press("Back");
+    await press("Start it and see its tools");
     expect(await dialog.getByLabel("wipe").inputValue()).toBe("off");
     app.driver.signs = stage.sign;
     await press("Approve these");

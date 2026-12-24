@@ -7,12 +7,10 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 
 ## Now
 
-- 3B.1, pull request 152: merged.
-- 3B.2, pull request 154: reviewed, MERGE on `68b96cc`; its findings are mended in 3B.3's branch.
-- Service API 1.17, pull request 153: second review, MERGE on `e873a21`; merges after 154.
-- 3B.3, pull request 155: reviewed, MERGE on `de8dc9b9`; merges after 153 and 154.
-- 3B.4, branch `claude/phase-3b-4-library`: written and tested; its pull request follows 155.
-- 3B.5, the control room: next.
+- 3B.4, pull request 156: second review, MERGE on `54a0ebdf`; its first run failed on macOS on two tests that looked too early, mended in 157's branch.
+- Service API 1.18, pull request 157: merges after 156.
+- 3B.5, the control room, pull request 159 (158 until its branch took in compiled files by mistake): rounds 1 and 2 said DO NOT MERGE (a folder within a project could not be added; the side list jumped to its top), both mended; round 3 said MERGE on `9813f94`, whose Windows job then failed on a test that wrote a path the wrong way, mended; merges after 157.
+- 3B.6: next, only what does not wait for 3A.7 (B-1000, B-1010, B-1018).
 
 ## Taken in from phase-3a
 
@@ -26,6 +24,9 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 |---|---|---|---|---|---|
 | 150 (3B.0) | `d8ba76b` | `6733f22` | green, 8 jobs | run 51516904496 | MERGE, round 1 |
 | 151 (Service API 1.16) | `a589ef4` | `99d2f39` | green, 8 jobs | run 51516927183 | MERGE, round 1 |
-| 152 (3B.1) | `aa22b22` | `30b6ea6` | green (run 51494171746) | run 51520040201 | MERGE, round 1 |
+| 152 (3B.1) | `aa22b22` | `30b6ea6` | green (run 51494171746) | run 51520040201, green | MERGE, round 1 |
+| 153 (Service API 1.17) | `106553a` | `e873a21` | green (run 51520112376) | run 51529108134, green | MERGE, round 2 |
+| 154 (3B.2) | `56f8ad9` | `68b96cc` | green, 8 jobs | run 51526550785, green | MERGE, round 1 |
+| 155 (3B.3) | `b831a14` | `de8dc9b` | green (run 51521617100) | run 51565086756 | MERGE, round 1 |
 
 On a pull request into `phase-3b` four jobs stand aside by D-1001 (`verify-windows`, `verify-windows-app`, `verify-confinement`, `verify-native`); they run before `phase-3b` goes into `phase-3a`.

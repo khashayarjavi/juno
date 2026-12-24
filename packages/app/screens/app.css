@@ -116,11 +116,11 @@
   .row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row[aria-current="page"] { background: var(--accent-soft); font-weight: 600; }
   .dot { inline-size: 0.5rem; block-size: 0.5rem; border-radius: var(--corner-round); }
-  .row[data-state="running"] .dot { background: var(--accent); }
-  .row[data-state="parked"] .dot { background: var(--attention); }
+  .row[data-wants="work"] .dot { background: var(--accent); }
+  .row[data-wants="answer"] .dot { background: var(--attention); }
   .row .caption { grid-column: 2; color: var(--refused); }
-  .row[data-state="parked"] .caption { color: var(--attention); }
-  .row:is([data-state="failed"], [data-state="damaged"], [data-state="interrupted"]) .dot { background: var(--refused); }
+  .row[data-wants="answer"] .caption { color: var(--attention); }
+  .row[data-wants="look"] .dot { background: var(--refused); }
 
   main { display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow-y: auto; background: var(--surface); }
   .column { inline-size: 100%; max-inline-size: var(--space-column); margin-inline: auto; padding: var(--space-8) var(--space-6); }
@@ -286,6 +286,28 @@
   .library .notice { min-block-size: 60vh; }
   .library .notice .icon { color: var(--accent); }
   .library .notice .button .icon { inline-size: 1.125rem; block-size: 1.125rem; color: inherit; stroke-width: 1.6; }
+  /* The control room: what needs him in full, what is at work side by side, the rest in lines. */
+  .control { display: grid; align-content: start; gap: var(--space-8); max-inline-size: calc(var(--space-column) + var(--space-rail)); }
+  .control section, .control > .rest[open] { display: grid; gap: var(--space-3); min-inline-size: 0; }
+  .control > [aria-live]:empty { display: none; }
+  .control > section > h2 { font: var(--type-label); font-family: var(--family); letter-spacing: 0; color: var(--ink-soft); }
+  .control h3 { font: var(--type-strong); font-family: var(--family); overflow-wrap: anywhere; }
+  .to:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+  .many { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+  .tag.many { margin-inline-start: var(--space-1); color: var(--attention); }
+  .asking { display: grid; gap: var(--space-4); }
+  .held header.whose { align-items: start; gap: var(--space-3); }
+  .held header.whose h3 { color: var(--ink); }
+  .held header.whose > .icon { margin-block-start: 0.2rem; }
+  .works { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--space-rail)), 1fr)); gap: var(--space-4); }
+  .at-work { display: grid; grid-template-rows: auto 1fr auto; gap: var(--space-3); min-inline-size: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--corner-large); }
+  .at-work header { display: flex; gap: var(--space-3); }
+  .at-work header > div { min-inline-size: 0; }
+  .doing { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+  .at-work footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .at-work footer .button { flex: none; }
+  .control li + li:has(> .package) { border-block-start: 1px solid var(--line); }
+
   .lead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
   .lead p { flex: 1 1 16rem; }
   .lead .button { flex: none; }

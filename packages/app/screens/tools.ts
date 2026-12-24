@@ -58,27 +58,27 @@ export function openTools(state: State, { id: project, name: named }: Project, s
     holder.querySelector<HTMLElement>("input, button")?.focus();
   };
 
-  /** `chosen`: what he set already, by the tool's name; without it, what he approved before or the service proposes. */
-  const tools = (look: ToolLook, message: Child = null, chosen: ReadonlyMap<string, string> = new Map()): void => {
+  /** What he set in this window, by the tool's name; until then, what he approved before or the service proposes. */
+  const chosen = new Map<string, string>();
+  const tools = (look: ToolLook, message: Child = null): void => {
     const picks = look.listed.map((tool) => {
-      const choice = h("select", { aria: { label: tool.name } }, [...Object.keys(look.classes), "off"].map((each) => h("option", { value: each }, words.has(`class.${each}`) ? words.text(`class.${each}`) : each)));
+      const choice = h("select", { aria: { label: tool.name }, on: { change: () => void chosen.set(tool.name, choice.value) } }, [...Object.keys(look.classes), "off"].map((each) => h("option", { value: each }, words.has(`class.${each}`) ? words.text(`class.${each}`) : each)));
       choice.value = chosen.get(tool.name) ?? tool.class;
       return { tool, choice };
     });
     const use = (): void => {
-      const set = new Map(picks.map(({ tool, choice }) => [tool.name, choice.value]));
       void attempt(
         async () => {
-          const draft = await link.ask<ShownDraft>("tools.draft", { ...at, seen: look.seen, classes: Object.fromEntries(set) });
+          const draft = await link.ask<ShownDraft>("tools.draft", { ...at, seen: look.seen, classes: Object.fromEntries(picks.map(({ tool, choice }) => [tool.name, choice.value])) });
           // He closed the window: he is asked for nothing more.
           return !opened.element.open ? null : approve(state, draft);
         },
         (approved) => {
-          if (approved === null) return tools(look, h("p", { class: "soft" }, words.say("tools.not_approved")), set);
+          if (approved === null) return tools(look, h("p", { class: "soft" }, words.say("tools.not_approved")));
           opened.close();
           ready();
         },
-        (why) => tools(look, why, set),
+        (why) => tools(look, why),
       );
     };
     fill(

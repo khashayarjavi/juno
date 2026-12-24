@@ -66,6 +66,57 @@ export function fill(parent: Element, ...children: readonly Child[]): void {
   add(parent, children);
 }
 
+/** Lets an element hold these, in this order, and touches only what differs: one that stays is never taken out. */
+function arrange(parent: Element, children: readonly Element[]): void {
+  for (const child of [...parent.children]) if (!children.includes(child)) child.remove();
+  let at = parent.firstElementChild;
+  for (const child of children) {
+    if (child === at) at = at.nextElementSibling;
+    else parent.insertBefore(child, at);
+  }
+}
+
+/**
+ * What stands on a part of the screen that changes while he uses it, each by its key and with all that it says. One is
+ * made anew only when it says something else, so a click under way, the keyboard's place, what he marked and how far he
+ * scrolled all stand while the rest moves (D-1014).
+ */
+export class Kept {
+  readonly #all = new Map<string, { readonly of: string; readonly element: HTMLElement }>();
+  readonly #used = new Set<string>();
+
+  /** The element of this key; `of` is all that it says, and all that its buttons act on. */
+  keep(key: string, of: unknown, make: () => HTMLElement): HTMLElement {
+    this.#used.add(key);
+    const text = JSON.stringify(of);
+    const had = this.#all.get(key);
+    // While the platform asks for his approval the card he pressed stands, so that what comes of it is said there.
+    if (had !== undefined && (had.of === text || had.element.querySelector("[aria-busy=true]") !== null)) return had.element;
+    const element = make();
+    this.#all.set(key, { of: text, element });
+    return element;
+  }
+
+  /** The same element for as long as it stands, holding these. */
+  holding(key: string, make: () => HTMLElement, children: readonly HTMLElement[]): HTMLElement {
+    const element = this.keep(key, null, make);
+    arrange(element, children);
+    return element;
+  }
+
+  /** Draws the part: `make` answers what it holds now. Where he was goes with what he was on, or to `otherwise`. */
+  draw(root: Element, make: () => readonly HTMLElement[], otherwise?: HTMLElement): void {
+    const held = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement : null;
+    this.#used.clear();
+    arrange(root, make());
+    for (const key of this.#all.keys()) if (!this.#used.has(key)) this.#all.delete(key);
+    if (held === null || document.activeElement === held) return;
+    const key = CSS.escape(held.dataset["key"] ?? held.id);
+    const to = held.isConnected ? held : key === "" ? null : root.querySelector<HTMLElement>(`[data-key="${key}"], #${key}`);
+    (to ?? otherwise)?.focus({ preventScroll: true });
+  }
+}
+
 const SVG = "http://www.w3.org/2000/svg";
 export type Shape = readonly ["path", { readonly d: string }] | readonly ["circle", { readonly cx: number; readonly cy: number; readonly r: number; readonly class?: string }];
 

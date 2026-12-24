@@ -42,7 +42,7 @@ export class BrowserShell implements Shell {
   readonly drafts: DraftAnswer[] = [];
   folder: string | null = null;
   /** The platform's approval: his signature, or null when he does not agree. */
-  signs: (draft: DraftAnswer) => string | null = () => null;
+  signs: (draft: DraftAnswer) => string | null | Promise<string | null> = () => null;
   page: Page | null = null;
   /** Hears all that the page is told. */
   told: (text: string) => void = () => undefined;

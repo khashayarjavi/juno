@@ -16,3 +16,6 @@ Thumbs.db
 
 # TypeScript build state
 *.tsbuildinfo
+
+# What the window of the desktop app is compiled into (packages/app/shell).
+/packages/app/shell/target/

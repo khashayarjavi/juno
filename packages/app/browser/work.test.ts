@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type ScriptedChanges, Stage } from "../test/stage.js";
@@ -79,6 +81,18 @@ describe("a project (NS-8)", () => {
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByRole("heading", { name: "What should we do in shop?" }).waitFor();
     expect(app.driver.drafts).toEqual([]);
+  });
+
+  // proves R2 and R4: a folder within a project is one of its own when he picks it, and the wider one is not opened in its place
+  it("adds a folder that lies within a project", async () => {
+    await stage.project("shop");
+    app = await runApp(browser, stage);
+    page = app.page;
+    app.driver.folder = join(stage.folder("shop"), "sub");
+    mkdirSync(app.driver.folder);
+    await page.getByRole("button", { name: "New project" }).click();
+    await page.getByRole("heading", { name: "What should we do in sub?" }).waitFor();
+    expect(app.driver.drafts).toHaveLength(1);
   });
 });
 
@@ -337,7 +351,8 @@ describe("a call that may not run", () => {
     await open();
     await write("go");
     await page.getByText("a rule of yours").waitFor();
-    expect(await page.locator(".call[data-at=refused]").innerText()).toMatch(/secret\.env\s+Not allowed/);
+    // Two waited at once: the ability named says which of them was refused.
+    expect(await page.locator(".call[data-at=refused]").allInnerTexts()).toEqual([expect.stringMatching(/secret\.env\s+Not allowed/), expect.stringMatching(/two\.txt\s+Not allowed/)]);
     expect(await page.locator(".call[data-at=done]").innerText()).toContain("notes.txt");
     expect(await page.locator(".call[data-at=done]").count()).toBe(1);
   });
