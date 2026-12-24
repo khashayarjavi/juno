@@ -144,6 +144,10 @@ function inside(port, words) {
     return;
   }
   delete process.env.JUNO_MEANT;
+  // Windows points a program it holds at a folder for what it writes for a while that nobody made; JUNO's own is there.
+  const { JUNO_TEMP } = process.env;
+  if (JUNO_TEMP !== undefined) Object.assign(process.env, { TEMP: JUNO_TEMP, TMP: JUNO_TEMP });
+  delete process.env.JUNO_TEMP;
   // Node.js opens itself to a debugger on this signal unless a program takes it.
   if (process.platform === "darwin") process.on("SIGUSR1", () => undefined);
   const sockets = new Map();
