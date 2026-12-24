@@ -162,7 +162,7 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
       for (const server of ["notebook", "weather"] as const) await ok(client, "tools.key", { project: "app", package: server, key: KEYS[server][0], value: KEYS[server][1] });
       const notebook = await look(client, "notebook");
       expect(notebook.listed.map(({ name, class: as, state }) => [name, as, state])).toEqual([["read_note", "reads", "new"], ["write_note", "changes", "new"], ["send_note", "final", "new"], ["set_words", "reads", "new"]]);
-      expect(notebook.says.join(" ")).toContain("JUNO does NOT control");
+      expect(notebook.says.join(" ")).toContain(HostingWorld.box === null ? "JUNO does NOT control" : "in a box of its own");
       await sign(client, await ok<DraftAnswer>(client, "tools.draft", { project: "app", package: "notebook", seen: notebook.seen, classes: {} }));
       const weather = await look(client, "weather");
       expect(weather.listed.map(({ name, proposed }) => [name, proposed])).toEqual([["forecast", "final"]]);
