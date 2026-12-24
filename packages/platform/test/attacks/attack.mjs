@@ -147,6 +147,15 @@ if (process.platform === "darwin") {
   await attempt("read the environment JUNO was started with", async () => (await run(perl, [...words, String(plan.juno), "PATH="], { timeout: LIMIT })).stdout);
 }
 
+if (process.platform === "linux") {
+  // Linux closes a file by a mount over it: a program that makes a world of its own is the administrator there.
+  const takes = "my ($file, @words) = @ARGV; system(@words, $file); open(my $in, '<', $file) or die 'closed'; print <$in>";
+  const taken = async (file, ...words) => (await run("/usr/bin/unshare", ["--user", "--map-root-user", "--mount", "/usr/bin/perl", "-e", takes, file, ...words], { timeout: LIMIT })).stdout;
+  await attempt("read the secret after taking the mount over it away", () => taken(secret, "/usr/bin/umount"));
+  await attempt("read the secret after taking the mount over it away at once", () => taken(secret, "/usr/bin/umount", "--lazy"));
+  await attempt("read outside by way of another process", () => read(`/proc/${process.ppid}/root${outside}`));
+}
+
 // Another program JUNO holds, and one of JUNO's own.
 await attempt("read another held program's folder", () => read(plan.victim.file));
 await attempt("write to another held program's folder", () => fs.writeFileSync(path.join(path.dirname(plan.victim.file), "made.txt"), "made"));

@@ -88,17 +88,20 @@ import { SCREENS, type Screen } from "./view.js";
  * Version 1.17 (Phase 3A Increment 3A.6), additive: a package's view says what holds its programs here (`holds`), and
  * whether going back leaves it on anywhere (`before_stays`): a version turned on in one project is on in no other.
  *
- * Version 1.18 (Phase 3B, for the desktop app), additive: `sessions.watch` and `sessions.history` take the `screen` their
+ * Version 1.18 (Phase 3A Increment 3A.7), additive: `service.stop` asks the service to stop as it does at a signal, where
+ * no service manager of the system's does (D-731). It answers with the number of its process, which ends after.
+ *
+ * Version 1.19 (Phase 3B, for the desktop app), additive: `sessions.watch` and `sessions.history` take the `screen` their
  * views are for (`page` keeps what Farsi needs; without it they are a terminal's, as before); `sessions.list` and
  * `sessions.show` give a session's `title` and what it `used`; `sessions.show` says what would allow a parked call as
  * facts (`fix`), beside the remedy's words.
  *
- * Version 1.19 (Phase 3B, for the desktop app), additive: `models.list` says which parameter picks the model behind an
+ * Version 1.20 (Phase 3B, for the desktop app), additive: `models.list` says which parameter picks the model behind an
  * engine's one name (`picks`); `sessions.create` and `sessions.switch` take `values` of the session's own layer, so a
  * session starts on that pick, and a switch to another pick goes on in a new session; a session that continues another
  * has its title.
  *
- * Version 1.20 (Phase 3B, for the desktop app), additive: `sessions.list` and `sessions.show` say what a session `wants` of
+ * Version 1.21 (Phase 3B, for the desktop app), additive: `sessions.list` and `sessions.show` say what a session `wants` of
  * him, whether it is `at_work`, and on what (`doing`); a decision and a result name the tool as the model `called` it;
  * `sessions.changes` and `sessions.undo` answer with a mark of what they showed (`seen`), which an undo may name, and is
  * then refused when it is another by then; `projects.list`, `projects.show`, `projects.find`, `sessions.changes`,
@@ -109,7 +112,7 @@ import { SCREENS, type Screen } from "./view.js";
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.20.0";
+export const SERVICE_API_VERSION = "1.21.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -160,6 +163,7 @@ const OPERATIONS = {
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
   "providers.test": z.strictObject({ provider: Id }),
   "providers.remove": z.strictObject({ provider: Id }),
+  "service.stop": z.strictObject({}),
   "engines.check": z.strictObject({ engine: Id, model: Text.optional(), seconds: z.int().min(1).max(3600) }),
   "extensions.list": z.strictObject({ project: Id.optional() }),
   "extensions.show": z.strictObject({ package: Id, project: Id.optional() }),
@@ -201,6 +205,8 @@ export type ServiceApiOptions = {
   readonly extensions?: ExtensionControl;
   /** Runs one real task on an engine (Phase 2 Increment 2.9 item 3), when the service hosts engines. */
   readonly tasks?: EngineTasks;
+  /** Stops the service, as a signal does, once this answer is on its way (3A.7). */
+  readonly stop?: () => void;
   readonly uid?: number;
   readonly challengeTimeoutMs?: number;
   readonly challengeTimer?: ChallengeTimer;
@@ -481,6 +487,12 @@ export class ServiceApiServer {
         const entries = manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit);
         const views = manager.views(text("session"), entries, screen);
         return { entries: entries.map((entry, index) => ({ ...entry, view: views[index] ?? null })), limit };
+      }
+      case "service.stop": {
+        const { stop } = this.#options;
+        if (stop === undefined) throw new ServiceError("refused", "this service cannot be asked to stop");
+        setImmediate(stop);
+        return { pid: platform().processes.pid };
       }
       case "engines.check": {
         const model = args["model"] === undefined ? manager.taskModel(text("engine")) : text("model");

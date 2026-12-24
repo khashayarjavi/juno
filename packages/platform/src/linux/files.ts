@@ -1,4 +1,4 @@
-import { closeSync, constants, fsyncSync, openSync, readlinkSync } from "node:fs";
+import { closeSync, constants, fsyncSync, openSync, readlinkSync, renameSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import process from "node:process";
 import type { FileUse, PlatformFiles } from "../contract.js";
@@ -42,6 +42,7 @@ export const files: PlatformFiles = {
   holdBy: () => undefined,
   held: (folder, name) => `/proc/self/fd/${String(folder)}${name === undefined ? "" : `/${name}`}`,
   withNames: (text) => text.replace(DESCRIPTOR, (prefix: string, fd: string) => heldFolder(prefix, fd) ?? `(a folder JUNO held open as descriptor ${fd} and has closed)`),
+  replace: renameSync,
   syncFolder: (path) => {
     const fd = openSync(path, "r");
     try {

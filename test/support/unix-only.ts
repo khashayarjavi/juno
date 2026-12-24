@@ -14,7 +14,6 @@ export const UNIX_ONLY: readonly { readonly file: string; readonly linux: boolea
   { file: "packages/enforcement/test/sealed-kill.test.ts", linux: false, why: "ends a container, with a stand-in for docker started by its first line" },
   { file: "packages/registry/test/fs-write.test.ts", linux: true, why: "the writer that runs in the workload container" },
   { file: "packages/platform/test/agent-launcher.test.ts", linux: true, why: "the launcher of the separate Unix account" },
-  { file: "packages/extensions/test/windows-install.test.ts", linux: false, why: "JUNO's window over WSL, with a stand-in for wsl.exe started by its first line" },
 ];
 
 /** THE test files that `system` does not run (D-413, D-686). */

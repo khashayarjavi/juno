@@ -77,6 +77,13 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "approval_pause_seconds": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 0.7
+            },
             "language": {
               "type": "string",
               "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
@@ -129,22 +136,15 @@
               ],
               "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
               "default": "calm"
-            },
-            "windows_link_poll_ms": {
-              "type": "integer",
-              "minimum": 20,
-              "maximum": 5000,
-              "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
-              "default": 200
-            },
-            "windows_link_seconds": {
-              "type": "integer",
-              "minimum": 5,
-              "maximum": 600,
-              "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
-              "default": 60
             }
           }
+        },
+        "app.approval_pause_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 0.7
         },
         "app.language": {
           "type": "string",
@@ -199,20 +199,6 @@
           "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
           "default": "calm"
         },
-        "app.windows_link_poll_ms": {
-          "type": "integer",
-          "minimum": 20,
-          "maximum": 5000,
-          "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
-          "default": 200
-        },
-        "app.windows_link_seconds": {
-          "type": "integer",
-          "minimum": 5,
-          "maximum": 600,
-          "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
-          "default": 60
-        },
         "approval": {
           "type": "object",
           "additionalProperties": false,
@@ -221,9 +207,10 @@
               "enum": [
                 "auto",
                 "hello",
-                "device"
+                "device",
+                "kept"
               ],
-              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
               "default": "auto"
             }
           }
@@ -232,9 +219,10 @@
           "enum": [
             "auto",
             "hello",
-            "device"
+            "device",
+            "kept"
           ],
-          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
           "default": "auto"
         },
         "checkpoint": {
@@ -867,26 +855,6 @@
           "description": "How long a tool server may take to start, or to say which tools it has the first time. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 30
         },
-        "install": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "service_start_seconds": {
-              "type": "integer",
-              "minimum": 10,
-              "maximum": 3600,
-              "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
-              "default": 300
-            }
-          }
-        },
-        "install.service_start_seconds": {
-          "type": "integer",
-          "minimum": 10,
-          "maximum": 3600,
-          "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
-          "default": 300
-        },
         "kernel": {
           "type": "object",
           "additionalProperties": false,
@@ -1000,20 +968,6 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "git_seconds": {
-                  "type": "integer",
-                  "minimum": 10,
-                  "maximum": 86400,
-                  "description": "How long one git step of bringing a project in, or sending it back, may run. Governance: operator. Layers: operator. Unit: seconds.",
-                  "default": 1800
-                },
-                "max_bytes": {
-                  "type": "integer",
-                  "minimum": 1048576,
-                  "maximum": 68719476736,
-                  "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
-                  "default": 8589934592
-                },
                 "scan_bytes": {
                   "type": "integer",
                   "minimum": 1024,
@@ -1120,20 +1074,6 @@
           "maximum": 60,
           "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
           "default": 3
-        },
-        "project.import.git_seconds": {
-          "type": "integer",
-          "minimum": 10,
-          "maximum": 86400,
-          "description": "How long one git step of bringing a project in, or sending it back, may run. Governance: operator. Layers: operator. Unit: seconds.",
-          "default": 1800
-        },
-        "project.import.max_bytes": {
-          "type": "integer",
-          "minimum": 1048576,
-          "maximum": 68719476736,
-          "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
-          "default": 8589934592
         },
         "project.import.scan_bytes": {
           "type": "integer",
@@ -1349,7 +1289,7 @@
               "type": "integer",
               "minimum": 30,
               "maximum": 3600,
-              "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "description": "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not. Governance: operator. Layers: operator. Unit: seconds.",
               "default": 180
             },
             "documents": {
@@ -1397,6 +1337,13 @@
                   "default": 16384
                 }
               }
+            },
+            "log_lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+              "default": 40
             },
             "plugins": {
               "type": "object",
@@ -1474,6 +1421,13 @@
                 }
               }
             },
+            "stop_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 120
+            },
             "tools": {
               "type": "object",
               "additionalProperties": false,
@@ -1537,7 +1491,7 @@
           "type": "integer",
           "minimum": 30,
           "maximum": 3600,
-          "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "description": "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 180
         },
         "service.documents.bytes_per_token": {
@@ -1567,6 +1521,13 @@
           "maximum": 1048576,
           "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
           "default": 16384
+        },
+        "service.log_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+          "default": 40
         },
         "service.plugins.max_failures": {
           "type": "integer",
@@ -1625,6 +1586,13 @@
           ],
           "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
           "default": "internal"
+        },
+        "service.stop_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 120
         },
         "service.tools.call_minutes": {
           "type": "integer",
@@ -1730,6 +1698,36 @@
           "maximum": 99,
           "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
           "default": 5
+        },
+        "update": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "automatic": {
+              "type": "boolean",
+              "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+              "default": true
+            },
+            "check_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+              "default": 24
+            }
+          }
+        },
+        "update.automatic": {
+          "type": "boolean",
+          "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+          "default": true
+        },
+        "update.check_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8760,
+          "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+          "default": 24
         }
       },
       "description": "Parameter values, by their dotted ids."
@@ -1892,6 +1890,13 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "approval_pause_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10,
+                "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 0.7
+              },
               "language": {
                 "type": "string",
                 "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
@@ -1944,22 +1949,15 @@
                 ],
                 "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
                 "default": "calm"
-              },
-              "windows_link_poll_ms": {
-                "type": "integer",
-                "minimum": 20,
-                "maximum": 5000,
-                "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
-                "default": 200
-              },
-              "windows_link_seconds": {
-                "type": "integer",
-                "minimum": 5,
-                "maximum": 600,
-                "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
-                "default": 60
               }
             }
+          },
+          "app.approval_pause_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 0.7
           },
           "app.language": {
             "type": "string",
@@ -2014,20 +2012,6 @@
             "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
             "default": "calm"
           },
-          "app.windows_link_poll_ms": {
-            "type": "integer",
-            "minimum": 20,
-            "maximum": 5000,
-            "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
-            "default": 200
-          },
-          "app.windows_link_seconds": {
-            "type": "integer",
-            "minimum": 5,
-            "maximum": 600,
-            "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
-            "default": 60
-          },
           "approval": {
             "type": "object",
             "additionalProperties": false,
@@ -2036,9 +2020,10 @@
                 "enum": [
                   "auto",
                   "hello",
-                  "device"
+                  "device",
+                  "kept"
                 ],
-                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
                 "default": "auto"
               }
             }
@@ -2047,9 +2032,10 @@
             "enum": [
               "auto",
               "hello",
-              "device"
+              "device",
+              "kept"
             ],
-            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
             "default": "auto"
           },
           "checkpoint": {
@@ -2682,26 +2668,6 @@
             "description": "How long a tool server may take to start, or to say which tools it has the first time. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 30
           },
-          "install": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "service_start_seconds": {
-                "type": "integer",
-                "minimum": 10,
-                "maximum": 3600,
-                "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
-                "default": 300
-              }
-            }
-          },
-          "install.service_start_seconds": {
-            "type": "integer",
-            "minimum": 10,
-            "maximum": 3600,
-            "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
-            "default": 300
-          },
           "kernel": {
             "type": "object",
             "additionalProperties": false,
@@ -2815,20 +2781,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "git_seconds": {
-                    "type": "integer",
-                    "minimum": 10,
-                    "maximum": 86400,
-                    "description": "How long one git step of bringing a project in, or sending it back, may run. Governance: operator. Layers: operator. Unit: seconds.",
-                    "default": 1800
-                  },
-                  "max_bytes": {
-                    "type": "integer",
-                    "minimum": 1048576,
-                    "maximum": 68719476736,
-                    "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
-                    "default": 8589934592
-                  },
                   "scan_bytes": {
                     "type": "integer",
                     "minimum": 1024,
@@ -2935,20 +2887,6 @@
             "maximum": 60,
             "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
             "default": 3
-          },
-          "project.import.git_seconds": {
-            "type": "integer",
-            "minimum": 10,
-            "maximum": 86400,
-            "description": "How long one git step of bringing a project in, or sending it back, may run. Governance: operator. Layers: operator. Unit: seconds.",
-            "default": 1800
-          },
-          "project.import.max_bytes": {
-            "type": "integer",
-            "minimum": 1048576,
-            "maximum": 68719476736,
-            "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
-            "default": 8589934592
           },
           "project.import.scan_bytes": {
             "type": "integer",
@@ -3164,7 +3102,7 @@
                 "type": "integer",
                 "minimum": 30,
                 "maximum": 3600,
-                "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "description": "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not. Governance: operator. Layers: operator. Unit: seconds.",
                 "default": 180
               },
               "documents": {
@@ -3212,6 +3150,13 @@
                     "default": 16384
                   }
                 }
+              },
+              "log_lines": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+                "default": 40
               },
               "plugins": {
                 "type": "object",
@@ -3289,6 +3234,13 @@
                   }
                 }
               },
+              "stop_seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 3600,
+                "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 120
+              },
               "tools": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3352,7 +3304,7 @@
             "type": "integer",
             "minimum": 30,
             "maximum": 3600,
-            "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "description": "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 180
           },
           "service.documents.bytes_per_token": {
@@ -3382,6 +3334,13 @@
             "maximum": 1048576,
             "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
             "default": 16384
+          },
+          "service.log_lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+            "default": 40
           },
           "service.plugins.max_failures": {
             "type": "integer",
@@ -3440,6 +3399,13 @@
             ],
             "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
             "default": "internal"
+          },
+          "service.stop_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3600,
+            "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 120
           },
           "service.tools.call_minutes": {
             "type": "integer",
@@ -3545,6 +3511,36 @@
             "maximum": 99,
             "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
             "default": 5
+          },
+          "update": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "automatic": {
+                "type": "boolean",
+                "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+                "default": true
+              },
+              "check_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8760,
+                "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+                "default": 24
+              }
+            }
+          },
+          "update.automatic": {
+            "type": "boolean",
+            "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+            "default": true
+          },
+          "update.check_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8760,
+            "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+            "default": 24
           }
         }
       },

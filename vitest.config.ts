@@ -1,10 +1,12 @@
 import process from "node:process";
 import { configDefaults, defineConfig } from "vitest/config";
+import { installation } from "./test/support/which-installation.js";
 import { notRunOn } from "./test/support/unix-only.js";
 
 // Unit tests: fast, no Docker. `npm run test:watch` gives watch mode.
 export default defineConfig({
   test: {
+    env: installation,
     // D-465 item 3: every test awaits or cancels every run it starts; no test ends with a run still writing.
     setupFiles: ["test/support/runs-settled.ts"],
     // D-468 item 5: the structural tests' one parse of the test tree, once for the run.

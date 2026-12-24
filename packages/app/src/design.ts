@@ -12,6 +12,7 @@ export const TOKENS_FILE = new URL("../design/tokens.jsonc", import.meta.url);
 const Colour = z.string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/);
 const Length = z.string().regex(/^[0-9.]+(?:rem|px|ch|em)?$/);
 const Name = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
+const Size = z.strictObject({ width: z.number().int().min(320).max(4000), height: z.number().int().min(240).max(4000) });
 const Tokens = z.strictObject({
   schema: z.literal(1),
   colours: z.record(Name, z.strictObject({ light: Colour, dark: Colour })),
@@ -23,6 +24,7 @@ const Tokens = z.strictObject({
   corner: z.record(Name, Length),
   shadow: z.record(Name, z.strictObject({ light: z.string().regex(/^[a-z0-9 #.,()-]+$/), dark: z.string().regex(/^[a-z0-9 #.,()-]+$/) })),
   time: z.record(Name, z.string().regex(/^[0-9]+ms$/)),
+  windows: z.strictObject({ app: Size, least: Size, approval: Size }),
 });
 export type Tokens = z.infer<typeof Tokens>;
 

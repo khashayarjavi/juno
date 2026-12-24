@@ -1,5 +1,5 @@
 import { APPROVAL_WAYS } from "../approval-ways.js";
-import { closeSync, constants, fstatSync, fsyncSync, openSync, realpathSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, fsyncSync, openSync, realpathSync, renameSync, writeSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -7,6 +7,7 @@ import { PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contrac
 import { holdPipe, makePipe, pipeHasReader } from "../linux/liveness.js";
 import { paths, socketChannels } from "../posix.js";
 import { placesUnder } from "../places.js";
+import { macosSetup } from "./setup.js";
 import { BASIC, foundBox } from "../box/boxed.js";
 import { foundProgram, npmProgram } from "../programs-found.js";
 import { spellingRefusals } from "../stored-names.js";
@@ -56,6 +57,7 @@ export const files: PlatformFiles = {
         return "(a folder JUNO held open, which is gone)";
       }
     }),
+  replace: renameSync,
   syncFolder: (path) => {
     const fd = openSync(path, "r");
     try {
@@ -126,9 +128,10 @@ export const macos: Platform = Object.freeze({
     unit: "juno",
     command: (verb: string) => ["juno", "service", verb],
     logCommand: () => ["juno", "service", "log"],
-    launcherCommand: (verb: string) => ["juno", "service", verb],
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: (pattern: string) => ["pgrep", "-lf", pattern],
+    // macOS has no program for this; its own Perl has the call, as the sandbox's first program uses it (D-704).
+    background: (argv: readonly string[]) => ({ argv: ["/usr/bin/perl", "-MPOSIX", "-e", "POSIX::setsid(); exec { $ARGV[0] } @ARGV or die $!", ...argv], through: null }),
     removeFiles: (paths: readonly string[]) => ["rm", ...paths],
   },
   confinement: {
@@ -150,5 +153,7 @@ export const macos: Platform = Object.freeze({
     },
   },
   approval: { ways: APPROVAL_WAYS },
-  places: placesUnder(join(homedir(), "Library", "Application Support", "JUNO"), userInfo().username, join, "node"),
+  setup: macosSetup,
+  // Not in "Application Support": a command an AI runs may start only with a path of plain words (D-733).
+  places: placesUnder(join(homedir(), "Library", "JUNO"), userInfo().username, join, "node"),
 } satisfies Platform);

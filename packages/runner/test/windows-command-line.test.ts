@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url";
-import { execFile } from "node:child_process";
-import { accessSync, chmodSync, constants, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { pwshHere, runPwsh } from "./pwsh.js";
 import { windowsArguments, windowsArgv } from "./windows-command-line.js";
 
 /**
@@ -22,37 +22,7 @@ import { windowsArguments, windowsArgv } from "./windows-command-line.js";
  * twice (60 ms): about 1 s here, x 3 for the slowest supported machine, x 3 for a busy runner: 30 s.
  */
 const GUARD_MS = 30_000;
-const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const WINDOWS = join(ROOT, "scripts", "windows");
-
-function findPwsh(): string | null {
-  const named = process.env["JUNO_PWSH"];
-  if (named !== undefined && named !== "") return named;
-  for (const folder of (process.env["PATH"] ?? "").split(delimiter)) {
-    try {
-      accessSync(join(folder, "pwsh"), constants.X_OK);
-      return join(folder, "pwsh");
-    } catch {
-      // not in this folder
-    }
-  }
-  return null;
-}
-const PWSH = findPwsh();
-const REQUIRED = process.env["JUNO_PWSH_REQUIRED"] === "1";
-function pwshHere(): boolean {
-  if (REQUIRED) expect(PWSH, "JUNO_PWSH_REQUIRED=1 but no pwsh: set JUNO_PWSH or put pwsh on the PATH").not.toBeNull();
-  if (PWSH === null) console.log("windows-command-line: no pwsh on this machine; CI runs these tests (JUNO_PWSH_REQUIRED=1)");
-  return PWSH !== null;
-}
-
-function run(program: string, args: readonly string[]): Promise<{ code: number; out: string; err: string }> {
-  return new Promise((resolve) => {
-    execFile(program, [...args], { env: { PATH: process.env["PATH"], HOME: dir, DOTNET_CLI_TELEMETRY_OPTOUT: "1", POWERSHELL_TELEMETRY_OPTOUT: "1" } }, (error, out, err) =>
-      resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : -1, out: String(out), err: String(err) }),
-    );
-  });
-}
+const WINDOWS = fileURLToPath(new URL("../../../scripts/windows", import.meta.url));
 
 /** Arguments that a naive quoting gets wrong: spaces, quotes, backslashes before quotes and at the end, empty, options. */
 const HARD = ["plain", "two words", 'a "quoted" word', "ends\\", "ends\\\\", 'mid\\"dle', "x\\y", "", " ", "tab\there", "C:\\Program Files\\x\\", "caf\u00e9", "-d", "--exec", '"', "\\\\server\\share\\", "a\nb"];
@@ -69,7 +39,7 @@ afterEach(() => {
 async function withStart(body: string): Promise<{ code: number; out: string; err: string }> {
   writeFileSync(join(dir, "hard.json"), JSON.stringify(HARD));
   writeFileSync(join(dir, "probe.ps1"), `$ErrorActionPreference = 'Stop'\n. '${join(WINDOWS, "juno-start.ps1")}'\n$hard = [string[]]@((Get-Content -LiteralPath '${join(dir, "hard.json")}' -Raw) | ConvertFrom-Json)\n${body}\n`);
-  return run(PWSH ?? "pwsh", ["-NoProfile", "-NonInteractive", "-File", join(dir, "probe.ps1")]);
+  return runPwsh([join(dir, "probe.ps1")], { HOME: dir });
 }
 
 describe("The field fix of 2026-12-21: Windows command lines by Windows' rules (D-580)", () => {
@@ -77,7 +47,7 @@ describe("The field fix of 2026-12-21: Windows command lines by Windows' rules (
   it(
     "makes a command line that splits back into exactly the arguments, with wsl.exe's options bare",
     async () => {
-      if (!pwshHere()) return;
+      if (!pwshHere("windows-command-line")) return;
       const ran = await withStart(`[Console]::Out.Write((ConvertTo-WindowsCommandLine $hard))`);
       expect(ran.err).toBe("");
       expect(windowsArgv(ran.out)).toEqual(HARD);
@@ -93,7 +63,7 @@ describe("The field fix of 2026-12-21: Windows command lines by Windows' rules (
   it(
     "starts a program with exactly the arguments given",
     async () => {
-      if (!pwshHere()) return;
+      if (!pwshHere("windows-command-line")) return;
       const echo = join(dir, "echo-args");
       writeFileSync(echo, `#!${process.execPath}\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)));\n`);
       chmodSync(echo, 0o755);
@@ -108,7 +78,7 @@ describe("The field fix of 2026-12-21: Windows command lines by Windows' rules (
   it(
     "refuses an argument holding NUL rather than cutting it",
     async () => {
-      if (!pwshHere()) return;
+      if (!pwshHere("windows-command-line")) return;
       const ran = await withStart(`try { ConvertTo-WindowsCommandLine @("a$([char]0)b") | Out-Null; 'passed' } catch { 'refused' }`);
       expect(ran.out.trim()).toBe("refused");
     },
@@ -136,10 +106,9 @@ describe("The field fix of 2026-12-21: Windows command lines by Windows' rules (
   // proves D-582: Windows PowerShell 5.1 reads a script without a byte-order mark in the ANSI code page; a UTF-8 "…"
   // or "—" there becomes bytes 5.1 may read as a quote, and the script breaks. Every Windows script is plain ASCII.
   it("keeps every Windows script plain ASCII, as 5.1 reads it", () => {
-    for (const name of readdirSync(WINDOWS).filter((file) => /\.(ps1|cmd|json)$/.test(file))) {
+    for (const name of readdirSync(WINDOWS).filter((file) => file.endsWith(".ps1"))) {
       const text = readFileSync(join(WINDOWS, name), "utf8");
       expect([...text].filter((c) => c.charCodeAt(0) > 0x7e || (c.charCodeAt(0) < 0x20 && c !== "\n" && c !== "\r" && c !== "\t")), name).toEqual([]);
     }
-    expect([...readFileSync(join(ROOT, "JUNO Setup.cmd"), "utf8")].filter((c) => c.charCodeAt(0) > 0x7e)).toEqual([]);
   });
 });

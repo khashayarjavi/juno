@@ -56,7 +56,8 @@ describe("the words (D-1005)", () => {
   // proves D-1005: every key a screen names is a word, and a word nothing uses is not kept
   it("are the ones the screens use", () => {
     const words = Object.keys(loadLanguages()[0]?.words ?? {});
-    const text = own.map((script) => script.text).join("\n");
+    // A Mac's menu and what a window that did not open says are words too, and no screen shows them.
+    const text = [...own.map((script) => script.text), ...["menu.ts", "run.ts"].map((file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"))].join("\n");
     const named = [...text.matchAll(/words\.(?:say|text|count|has)\(\s*"([a-z][\w.]*)"/g)].map(([, key]) => key ?? "");
     for (const key of named) expect(words.some((word) => word === key || word === `${key}.other`), key).toBe(true);
     const starts = [...text.matchAll(/`([a-z][\w.]*\.)\$\{/g)].map(([, start]) => start ?? "");
@@ -105,7 +106,7 @@ describe("the shell's contract (R1; D-1004)", () => {
     const closed = new Promise<void>((resolve) => (close = resolve));
     const no = (): Promise<never> => Promise.reject(new Error("not asked here"));
     if (ends === "closes") close();
-    return { version: SHELL_CONTRACT_VERSION, name: ends, open: () => Promise.resolve({ send: () => undefined, closed, close: () => Promise.resolve(close()) }), openLink: no, pickFolder: no, approve: no };
+    return { version: SHELL_CONTRACT_VERSION, name: ends, open: () => Promise.resolve({ send: () => undefined, closed, close: () => Promise.resolve(close()) }), openLink: no, over: no, pickFolder: no, pickFile: no };
   };
 
   // proves D-1015: a driver whose window closes, or whose page went elsewhere, fails the suite and does not hang it

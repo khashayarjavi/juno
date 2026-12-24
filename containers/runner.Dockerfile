@@ -5,6 +5,9 @@
 FROM node:22-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d
 
 ENV NODE_ENV=production
+# This image is JUNO's test stack for the installation with separate accounts (D-729): the code here lies in /app, not where
+# an administrator installs it.
+ENV JUNO_TEST_ACCOUNTS=1
 WORKDIR /app
 
 # Owned by root and read-only to the runtime user: the runner cannot rewrite its own code.

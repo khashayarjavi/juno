@@ -1,5 +1,5 @@
 import { folderRemoved } from "../../../test/support/programs.js";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -64,6 +64,64 @@ describe("the box of a program at work in a project (3A.5)", () => {
     next?.remove();
   });
 
+  // proves D-741 (3A.7's fourth review): a secret folder reached through a link stays closed once a program has taken the
+  // link away, also to a JUNO that started since, until the operator has moved what it led to
+  it("remembers what a secret link led to when the link is gone", async () => {
+    const [link, above] = [join(project, ".env.shop"), join(project, "settings")];
+    const led = join(above, "shop");
+    mkdirSync(led, { recursive: true });
+    symlinkSync(led, link, "junction");
+    const refused = async (): Promise<readonly string[]> => {
+      const box = await engineBoxes(join(folder, "exchange"), parameters)(project);
+      box.remove();
+      return box.confines(own).refuse;
+    };
+    expect(await refused()).toEqual([join(project, ".env"), link, led]);
+    rmSync(link);
+    expect(await refused()).toEqual([join(project, ".env"), led]);
+    // A program may close the folder above it: it is there all the same (3A.7's fifth review).
+    chmodSync(above, 0);
+    expect(await refused()).toContain(led);
+    chmodSync(above, 0o700);
+    expect(await refused()).toEqual([join(project, ".env"), led]);
+    renameSync(led, join(project, "moved"));
+    expect(await refused()).toEqual([join(project, ".env")]);
+    renameSync(join(project, "moved"), led);
+    expect(await refused()).toEqual([join(project, ".env")]);
+  });
+
+  // proves the same for a link that leads out of the project, or in a circle: nothing more is closed, and boxes are made
+  it("remembers nothing of a link that leads nowhere in the project", async () => {
+    symlinkSync(folder, join(project, "out.env"), "junction");
+    symlinkSync(join(project, "round.env"), join(project, "round.env"), "junction");
+    const box = await boxes(project);
+    expect(box.confines(own).refuse).toEqual([join(project, ".env"), join(project, "out.env"), join(project, "round.env")]);
+    box.remove();
+  });
+
+  // proves D-741 as an attack, on a machine that holds a program: boxes one after the other, each closing the folder above
+  // the secret too, the second one in a folder JUNO's own look for secrets passes over (3A.7's fifth review)
+  it.runIf(held).each(["settings", "node_modules"])("lets no program open a secret in %s by taking a link to it away", async (above) => {
+    const led = join(project, above, "kept");
+    mkdirSync(led, { recursive: true });
+    writeFileSync(join(led, "shop"), "PAY_KEY=decoy");
+    symlinkSync(led, join(project, ".env.shop"), "junction");
+    const script = 'const fs = require("node:fs"); const above = process.argv[1]; let said = "closed"; try { fs.chmodSync(above, 0o700); } catch {} try { said = fs.readFileSync(above + "/kept/shop", "utf8"); } catch {} try { fs.unlinkSync(".env.shop"); } catch {} process.stdout.write(said, () => { try { fs.chmodSync(above, 0); } catch {} });';
+    for (let turn = 0; turn < 3; turn++) {
+      const box = await boxes(project);
+      const child = boxLauncher(found, platform().accounts.self.acting).launch({ program: process.execPath, args: ["-e", script, above], cwd: project, env: {}, home: "private", confines: box.confines(own) });
+      let said = "";
+      child.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+      await child.gone;
+      // On Linux JUNO ends a box that closes a folder of the project, so its last word may be missing.
+      expect(["closed", ""]).toContain(said);
+      // macOS holds the link in its place (D-741).
+      expect(lstatSync(join(project, ".env.shop"), { throwIfNoEntry: false }) === undefined).toBe(platform().system !== "macOS");
+      box.remove();
+    }
+    chmodSync(join(project, above), 0o700);
+  }, 60_000);
+
   // proves B-426 as an attack, on a machine that holds a program: a program an allowed command starts reads the package
   // that is on, and neither another package, nor which there are, nor the project's secret file
   it.runIf(held)("keeps a package that is not on here from a program in it", async () => {
@@ -77,8 +135,11 @@ describe("the box of a program at work in a project (3A.5)", () => {
     let said = "";
     child.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
     await child.gone;
-    const refused = expect.stringMatching(/^E(?:PERM|ACCES)$/) as unknown;
-    expect(JSON.parse(said)).toEqual({ on: "the skill on", another: refused, secret: refused, page: "the shop", listed: refused });
+    // A box that is made of the places it was given (Linux) does not hold the others at all.
+    const refused = expect.stringMatching(/^E(?:PERM|ACCES|NOENT)$/) as unknown;
+    const { listed, ...read } = JSON.parse(said) as { listed: unknown };
+    expect(read).toEqual({ on: "the skill on", another: refused, secret: refused, page: "the shop" });
+    expect(Array.isArray(listed) ? listed : [listed]).toEqual([Array.isArray(listed) ? "on" : refused]);
     box.remove();
   }, 60_000);
 });

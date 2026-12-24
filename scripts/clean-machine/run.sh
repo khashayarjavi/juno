@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# JUNO Setup, and the installed JUNO in use, on a machine made clean (Phase 3A Increment 3A.8 item 1), on Linux and macOS.
+# Only for a machine that is thrown away: it takes git, Docker and Node.js away and closes Anthropic's addresses.
+#
+#   bash scripts/clean-machine/run.sh <folder made by tools/pack.mjs, with the certificate>
+set -euo pipefail
+pack=$1
+here=$(cd "$(dirname "$0")" && pwd)
+export JUNO_SETUP_ONLY=1 JUNO_SETUP_FROM="file://$pack"
+# As a login shell of a person has it, without what the machine's own tools added.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+if [ "$(uname -s)" = Linux ]; then
+  juno="$HOME/.local/share/juno"
+  # Setup asks an administrator for it once (D-682), where the distribution has none.
+  sudo apt-get remove --yes --quiet bubblewrap >/dev/null
+  for program in git docker node; do
+    if [ -e "/usr/bin/$program" ]; then sudo mv "/usr/bin/$program" "/usr/bin/$program.not-here"; fi
+  done
+else
+  juno="$HOME/Library/JUNO"
+fi
+echo "127.0.0.1 api.anthropic.com console.anthropic.com platform.claude.com claude.ai" | sudo tee -a /etc/hosts >/dev/null
+
+# The person's part: an own sign-in to Claude and settings, with scripted words, by the Node.js of the download.
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) target=linux-x64 ;;
+  Linux-*) target=linux-arm64 ;;
+  *-x86_64) target=macos-x64 ;;
+  *) target=macos-arm64 ;;
+esac
+scratch=$(mktemp -d)
+tar -xzf "$pack"/juno-"$target"-*.tar.gz -C "$scratch" node/node
+"$scratch/node/node" "$here/drive.mjs" before
+
+echo yes | sh "$pack/juno-setup.sh"
+
+# JUNO opens in its own window by a click on it, and a second click opens no second one (Phase 3B, D-1021). A machine
+# without a screen shows none, which is Linux here: the window's own tests are in verify-app.
+if [ "$(uname -s)" = Darwin ]; then
+  windows() { pgrep -f 'juno-window --page' || true; }
+  open "$HOME/Applications/JUNO.app"
+  for _ in $(seq 60); do
+    if [ -n "$(windows)" ]; then break; fi
+    sleep 1
+  done
+  one=$(windows)
+  open "$HOME/Applications/JUNO.app"
+  "$juno/bin/juno" app
+  if [ -z "$one" ] || [ "$(windows)" != "$one" ]; then
+    echo "JUNO's window: first \"$one\", and after a second start \"$(windows)\"" >&2
+    exit 1
+  fi
+  echo "JUNO opened in its own window, once."
+  kill "$one"
+fi
+"$scratch/node/node" "$here/drive.mjs" after "$pack/certificate"
+
+for left in "$juno" "$HOME/.local/bin/juno" "$HOME/.local/share/applications/juno.desktop" "$HOME/Applications/JUNO.command" "$HOME/Applications/JUNO.app"; do
+  if [ -e "$left" ]; then
+    echo "the uninstall left $left:" >&2
+    ls -la "$left" >&2
+    exit 1
+  fi
+done
+echo "JUNO is gone, and left nothing."

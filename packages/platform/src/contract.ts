@@ -76,6 +76,8 @@ export interface PlatformFiles {
   readonly heldPaths: readonly string[];
   /** `text` with every path of a held folder in it replaced by the folder's own name (D-243, D-247). */
   withNames(text: string): string;
+  /** Gives what lies at `from` the name `to`, in place of a file there, in one step. Where another program can stand in the way for a moment (a virus scanner on Windows), it is tried again for a short time. */
+  replace(from: string, to: string): void;
   /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
   syncFolder(path: string): void;
   /**
@@ -194,12 +196,12 @@ export interface PlatformService {
   command(verb: "start" | "stop" | "restart" | "status"): readonly string[];
   /** The last lines of what it said. */
   logCommand(): readonly string[];
-  /** The program that starts AI programs, or tool servers, under their own account. */
-  launcherCommand(verb: "restart" | "status", which: "agent" | "extension"): readonly string[];
   /** `argv` as the machine's administrator (D-249). */
   asAdministrator(argv: readonly string[]): readonly string[];
   /** Lists running programs whose command line matches; prints nothing when none does. */
   findPrograms(pattern: string): readonly string[];
+  /** `argv` in a session of its own, where neither a closed window nor Ctrl+C reaches it: how JUNO's service goes on (D-731). */
+  background(argv: readonly string[]): BackgroundStart;
   /** Removes exactly these files. */
   removeFiles(paths: readonly string[]): readonly string[];
 }
@@ -266,6 +268,75 @@ export interface PlatformApproval {
   readonly ways: readonly ApprovalWay[];
 }
 
+/** A file JUNO Setup writes outside JUNO's own folders, or to start JUNO: what it says, or the file it is a copy of. */
+export type SetupFile = { readonly path: string; readonly mode: number } & ({ readonly text: string } | { readonly from: string });
+
+/** What opens when the person opens JUNO: its window, or the terminal app on a system that cannot show the window. */
+export type OpensIn = "window" | "terminal";
+
+/** What JUNO Setup needs to know of the system it sets JUNO up on, for one person (Phase 3A Increment 3A.7; D-733). */
+export interface PlatformSetup {
+  /** What the download for this machine is called. */
+  readonly target: string;
+  /** Why JUNO does not run on this version of the system, in one sentence (P3A-R1); null when it does. */
+  refusal(): string | null;
+  /** What the person must know before anything is installed, one paragraph each. */
+  readonly before: readonly string[];
+  /**
+   * What an administrator does once, so that this machine holds an AI's program at Strong (D-682), in plain words and as
+   * argument vectors; null when nothing JUNO knows of would change it. Asked only of a machine that gave less.
+   */
+  administrator(at: PlatformPlaces): { readonly says: string; readonly steps: readonly (readonly string[])[] } | null;
+  /** Where the JUNO in `code` has the program of its window, which opens JUNO when it is started alone. A copy of JUNO without the app has none there. */
+  window(code: string): string;
+  /** The files that start JUNO, and that put it among the person's programs. */
+  files(at: PlatformPlaces, opens: OpensIn): readonly SetupFile[];
+  /** Every file and folder outside JUNO's own folder that `files` may have written, whatever opened then. */
+  outside(at: PlatformPlaces): readonly string[];
+  /** The program that puts JUNO in the system's menu, or takes it out; null where `files` do it all. `instead`: the files where it does not run. */
+  menu(at: PlatformPlaces, opens: OpensIn): { readonly add: readonly string[]; readonly remove: readonly string[]; readonly instead: readonly SetupFile[] } | null;
+  /** The program that makes and uses an approval key the system itself holds; null where the system has none (D-732). */
+  approver(at: PlatformPlaces): ApproverPrograms | null;
+  /** Takes a `.tar.gz` apart into a folder that is there, with the system's own program. */
+  unpack(archive: string, folder: string): readonly string[];
+  /** The JUNO this one takes the place of, installed another way on this computer (3A.7 item 5; D-736); null when there never was one. */
+  earlier(at: PlatformPlaces): EarlierJuno | null;
+  /** How the person opens JUNO from now on, in plain words. */
+  readonly opens: Readonly<Record<OpensIn, string>>;
+}
+
+/** `through` null: `argv` becomes the program itself. Else `argv` ends once it has started it, and prints its number. */
+export type BackgroundStart = { readonly argv: readonly string[]; readonly through: "starter" | null };
+
+/** How what an earlier installation holds is reached. A program with an `input` is given that file's text on its standard input. */
+export type EarlierJuno = {
+  /** Where it is, as the person knows it. */
+  readonly where: string;
+  /** Its own list of the folders its projects came from: `{ [project]: { windows } }`. */
+  readonly projects: string;
+  /** Starts its service, and waits until it answers. */
+  readonly start: readonly string[];
+  /** Prints all it holds as one JSON object. */
+  readonly read: { readonly argv: readonly string[]; readonly input: string };
+  /** Sends its commits in a project back to the folder the project came from; prints `{ status, text }`. */
+  sendBack(project: string): readonly string[];
+  /** Writes its journal and anchors into the archive `file`. */
+  journal(file: string): readonly string[];
+  /** Takes it away; prints `{ left }`, the places that stayed. */
+  readonly remove: { readonly argv: readonly string[]; readonly input: string };
+  /** Takes away what it set up on this system beside itself. */
+  readonly forget: readonly string[];
+};
+
+export type ApproverPrograms = {
+  /** Prints the key as one JSON object `{ method, line }`, made when it is missing; `setting` is approval.method. */
+  key(setting: string): readonly string[];
+  /** Signs what `request`, a file, holds; prints the signature. Exit 11: the person did not allow it. */
+  sign(method: string, request: string): readonly string[];
+  /** Removes the keys. */
+  readonly forget: readonly string[];
+};
+
 /** Where an installed JUNO keeps each thing (D-552). */
 export type PlatformPlaces = { readonly [Place in keyof typeof import("./linux/places.js").INSTALL_LAYOUT]: string };
 
@@ -283,5 +354,6 @@ export interface Platform {
   readonly confinement: PlatformConfinement;
   readonly secrets: PlatformSecrets;
   readonly approval: PlatformApproval;
+  readonly setup: PlatformSetup;
   readonly places: PlatformPlaces;
 }

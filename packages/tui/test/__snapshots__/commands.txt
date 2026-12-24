@@ -11,17 +11,17 @@ Protection: Medium. Here every AI program runs as juno-agent, an account of its 
   /grant  show what this project's grant allows, and how you approve
   /new  start a new session
   /quit  leave (the session goes on in the service)
-  /add  add a project: choose a folder on Windows, its trust level, then approve
-  /send-back  put this project's commits into your Windows copy, as a new branch juno/<project>-<date>
-  /renew  renew this project's grant at the same trust level (you approve it on Windows)
-  /trust  /trust <level>: a new grant for this project at another trust level (you approve it on Windows)
+  /add  add a project: choose its folder and its trust level, then approve
+  /send-back  no longer needed: JUNO works in the project's own folder, so its changes are there already
+  /renew  renew this project's grant at the same trust level (you approve it)
+  /trust  /trust <level>: a new grant for this project at another trust level (you approve it)
   /projects  go to the project list: another project, or add one
   /keys  your AI providers: add, replace, test or remove an API key, and choose their models
-  /install  install a skill or another package: choose its folder on Windows; /install zip for a zip file; /install <https address>
+  /install  install a skill or another package: choose its folder; /install zip for a zip file; /install <https address>
   /extensions  your installed packages: what each may do, where it is on; turn on or off, go back, remove
   /skill  use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder
   /agent  start a session as one of your agents: pick it from the list; also goes back to working without one
-  /approve  allow the one call this session waits on, exactly as it is, once (you approve it on Windows)
+  /approve  allow the one call this session waits on, exactly as it is, once (you approve it)
   /server  run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it
 Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).

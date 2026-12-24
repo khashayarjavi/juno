@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Settings, type Shell, WindowShell, openApp, shellConformance } from "../../src/index.js";
+import type { DraftAnswer } from "../../../service/src/index.js";
+import { OpenElsewhere, START_PAGE, Settings, type Shell, type WindowOptions, WindowShell, type WindowStood, approvalIn, loadLanguages, openApp, pageFile, runDesktop, shellConformance } from "../../src/index.js";
 import { sourcePages } from "../../browser/shell.js";
 import { Stage } from "../../test/stage.js";
 import { listeners, pictureOfScreen } from "./system.js";
@@ -16,7 +17,7 @@ import { listeners, pictureOfScreen } from "./system.js";
 const program = process.env["JUNO_WINDOW"] ?? "";
 const pictures = process.env["JUNO_APP_PICTURES"];
 let data: string;
-const shell = (more: { readonly program?: string } = {}): WindowShell => new WindowShell({ program, data, title: "JUNO", size: { width: 1000, height: 700 }, approve: () => Promise.resolve(null), ...more });
+const shell = (more: Partial<WindowOptions> = {}): WindowShell => new WindowShell({ program, data, title: "JUNO", size: { width: 1000, height: 700 }, least: { width: 300, height: 200 }, ...more });
 
 beforeEach(() => {
   data = mkdtempSync(join(tmpdir(), "juno-window-"));
@@ -27,6 +28,8 @@ afterEach(async () => {
   // those programs never go.
   while (existsSync(data)) await rm(data, { recursive: true, force: true }).catch(() => undefined);
 });
+
+const bare = (window: WindowShell): Shell => ({ version: window.version, name: window.name, open: (page) => window.open(page), over: (page) => window.over(page), openLink: (address) => window.openLink(address), pickFolder: () => window.pickFolder(), pickFile: (kind) => window.pickFile(kind) });
 
 /** The window, and what its page asked for: how a test knows how far it is. */
 class Heard implements Shell {
@@ -46,7 +49,8 @@ class Heard implements Shell {
     });
   readonly openLink: Shell["openLink"] = (address) => this.#window.openLink(address);
   readonly pickFolder: Shell["pickFolder"] = () => this.#window.pickFolder();
-  readonly approve: Shell["approve"] = (draft) => this.#window.approve(draft);
+  readonly pickFile: Shell["pickFile"] = (kind) => this.#window.pickFile(kind);
+  readonly over: Shell["over"] = (page) => this.#window.over(page);
 
   async asked(op: string): Promise<void> {
     while (!this.#asked.includes(op)) await new Promise<void>((resolve) => (this.#wake = resolve));
@@ -72,8 +76,8 @@ describe("the app's window (D-1015)", () => {
       expect(before.some((line) => line.includes(`:${String((known.address() as AddressInfo).port)}`))).toBe(true);
       const window = new Heard();
       const kept = new Map([["app.jsonc", JSON.stringify({ schema: 1, parameters: { "app.language": language } })]]);
-      const opened = await openApp(window, { connect: stage.connect, settings: new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => kept.get(path) ?? null, write: (path, text) => void kept.set(path, text) }), read: sourcePages }); process.stderr.write(`STEP 4 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
-      await window.asked("sessions.history"); process.stderr.write(`STEP 5 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
+      const opened = await openApp(window, { connect: stage.connect, approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), claude: { signedIn: () => Promise.resolve(null), signIn: () => Promise.resolve(1) }, settings: new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => kept.get(path) ?? null, write: (path, text) => void kept.set(path, text) }), read: sourcePages });
+      await window.asked("sessions.history");
       const ours = /juno|webkit|edge|webview/i;
       expect((await listeners()).filter((line) => ours.test(line) && !before.includes(line))).toEqual([]);
       if (pictures !== undefined) {
@@ -92,9 +96,9 @@ describe("the app's window (D-1015)", () => {
   // proves D-1015: a window whose starter is gone does not stay behind
   it("closes when its starter is gone", async () => {
     const ended = new Promise<void>((resolve) => {
-      const window = execFile(program, [], { shell: false }, () => resolve());
+      const window = execFile(program, ["--page"], { shell: false }, () => resolve());
       window.stdout?.once("data", () => window.stdin?.end());
-      window.stdin?.write(`${JSON.stringify({ open: { start: "/", title: "JUNO", width: 400, height: 300, data } })}\n`);
+      window.stdin?.write(`${JSON.stringify({ open: { start: "/", title: "JUNO", width: 400, height: 300, data: join(data, "app"), least: [300, 200], stood: null, alone: join(data, "open"), menu: [] } })}\n`);
     });
     await ended;
   });
@@ -104,5 +108,97 @@ describe("the app's window (D-1015)", () => {
     const page = { start: "/", file: () => null, heard: () => undefined };
     await expect(shell({ program: join(data, "none") }).open(page)).rejects.toThrow("the window did not open");
     await expect(shell().pickFolder()).rejects.toThrow("the window is not open");
+    await expect(shell().over({ ...page, title: "JUNO", size: { width: 300, height: 200 } })).rejects.toThrow("the window is not open");
+  });
+
+  // proves R4 and D-1018: the approval stands in a window of its own over the app's, and closing the app is a no
+  it.each(["en", "fa"] as const)("asks in a window of its own (%s)", async (language) => {
+    const settings = new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => (path === "app.jsonc" ? JSON.stringify({ schema: 1, parameters: { "app.language": language } }) : null), write: () => undefined });
+    const window = shell();
+    const opened = await window.open({ start: START_PAGE, file: (address) => pageFile(address, sourcePages), heard: () => undefined });
+    let shown: () => void = () => undefined;
+    const there = new Promise<void>((resolve) => (shown = resolve));
+    const signed: string[] = [];
+    const over: Shell["over"] = async (page) => {
+      const made = await window.over(page);
+      shown();
+      return made;
+    };
+    const approve = approvalIn({ ...bare(window), over }, { approver: { ready: () => undefined, sign: (draft) => Promise.resolve(void signed.push(draft.draft)).then(() => "signature") }, settings, languages: loadLanguages(), read: sourcePages });
+    const answer = approve({ draft: "d1", project: { id: "p1", name: "flower-shop", path: join(data, "flower-shop") }, trust: "edit", says: ["Read files in this folder", "Change files in this folder"], expires_at: "2026-12-24T00:00:00Z", approval: "kept", signing_bytes: "" } as unknown as DraftAnswer);
+    await there;
+    await expect(window.over({ start: "/", file: () => null, heard: () => undefined, title: "JUNO", size: { width: 300, height: 200 } })).rejects.toThrow("open over it already");
+    await opened.close();
+    expect(await answer).toBeNull();
+    expect(signed).toEqual([]);
+  });
+
+  // proves D-1021 (B-1033): JUNO is open once. A second start opens no window: it asks for the one that is there, and ends
+  it("opens once, and a second start asks for the window that is there", async () => {
+    const page = { start: "/", file: () => null, heard: () => undefined };
+    const first = shell({ data: join(data, "app-window") });
+    const opened = await first.open(page);
+    first.front();
+    await expect(shell({ data: join(data, "app-window") }).open(page)).rejects.toThrow(OpenElsewhere);
+    mkdirSync(join(data, "app-window", "asks"));
+    const asked = new Promise<void>((resolve) => {
+      const watched = watch(join(data, "app-window", "asks"), () => {
+        watched.close();
+        resolve();
+      });
+    });
+    const never = (): Promise<never> => Promise.reject(new Error("a second JUNO went to work"));
+    const said: string[] = [];
+    expect(await runDesktop([], { program, folder: data, connect: never, approver: { ready: () => undefined, sign: never }, take: never, claude: { signedIn: never, signIn: never }, err: (text) => void said.push(text) }), said.join("")).toBe(0);
+    await asked;
+    await opened.close();
+    // Once it is closed the next one opens.
+    await (await shell({ data: join(data, "app-window") }).open(page)).close();
+  });
+
+  // proves D-1021 (B-1027): it opens as large as it was and where it was, and never where no screen is
+  it("opens where it stood", async () => {
+    const page = { start: "/", file: () => null, heard: () => undefined };
+    const stands = async (last: WindowStood | null): Promise<WindowStood | undefined> => {
+      const kept: WindowStood[] = [];
+      await (await shell({ stood: { last, keep: (stood) => void kept.push(stood) } }).open(page)).close();
+      expect(kept).toHaveLength(1);
+      return kept[0];
+    };
+    const there = { x: 90, y: 80, width: 640, height: 480, maximized: false };
+    expect(await stands(there)).toEqual(there);
+    const gone = await stands({ ...there, x: -20_000, y: -20_000 });
+    expect(gone).toMatchObject({ width: 640, height: 480 });
+    expect(gone?.x).toBeGreaterThan(-20_000);
+  });
+
+  // proves D-1021: the program opened alone, as by a click, opens the JUNO it lies in, or the one a Mac's copy names, and
+  // leaves it to itself; it says whether this system can show the window
+  it("opens JUNO when it is opened alone", async () => {
+    const windows = process.platform === "win32";
+    const ran = (file: string, words: readonly string[]): Promise<number> => new Promise((resolve) => execFile(file, words, { shell: false }, (error) => resolve(error === null ? 0 : Number(error.code))));
+    const root = join(data, "my JUNO");
+    const [inside, copy] = [join(root, "app", "dist", "app", "window"), join(data, "JUNO.app", "Contents", "MacOS")];
+    const name = windows ? "juno-window.exe" : "juno-window";
+    for (const folder of [inside, copy, join(copy, "..", "Resources"), join(root, "bin"), join(root, "said")]) mkdirSync(folder, { recursive: true });
+    const juno = join(root, "bin", windows ? "juno.cmd" : "juno");
+    writeFileSync(juno, windows ? '@echo off\r\necho %*>"%~dp0said"\r\nmove "%~dp0said" "%~dp0..\\said\\%~1" >nul\r\n' : '#!/bin/sh\ncd "$(dirname "$0")" && echo "$*" > said && mv said "../said/$1"\n', { mode: 0o755 });
+    writeFileSync(join(copy, "..", "Resources", "command"), `${juno}\n`);
+    for (const folder of [inside, copy]) {
+      copyFileSync(program, join(folder, name));
+      const said = join(root, "said", "app");
+      const told = new Promise<void>((resolve) => {
+        const watched = watch(join(root, "said"), () => {
+          if (!existsSync(said)) return;
+          watched.close();
+          resolve();
+        });
+      });
+      expect(await ran(join(folder, name), [])).toBe(0);
+      await told;
+      expect(readFileSync(said, "utf8").trim()).toBe("app --opened");
+      await rm(said);
+    }
+    expect([await ran(program, ["--check"]), await ran(program, ["--other"])]).toEqual([0, 1]);
   });
 });

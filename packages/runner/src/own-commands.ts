@@ -1,0 +1,153 @@
+import process from "node:process";
+import { homedir } from "node:os";
+import { dirname } from "node:path";
+import { runMachineProgram, runProgramWithInput } from "../../mediated/src/index.js";
+import { type EarlierJuno, platform, temporaryFolder } from "../../platform/src/index.js";
+import { type SessionView, connectService } from "../../service/src/index.js";
+import { approvalState } from "./approval-cli.js";
+import { heldClaudeSignedIn, runClaudeLoginCli } from "./claude-login.js";
+import { ownCode } from "./own-code.js";
+import { keptKeyLine } from "./kept-key.js";
+import { INSTALL_LAYOUT } from "./layout.js";
+import { type Talk, ownDesk, systemDeskIo } from "./own-desk.js";
+import { inBackground, runOwnService, systemOwnServiceIo } from "./own-service.js";
+import { type MoveIo, runMove } from "./own-move.js";
+import { type SetupIo, runSetup, runUninstall, started, tried } from "./own-setup.js";
+import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, fromNetwork, runUpdate, updateDue } from "./own-update.js";
+import { operatorSettings } from "./settings.js";
+
+/** `juno setup`, `juno update` and `juno uninstall` on this machine (Phase 3A Increment 3A.7; D-733, D-734). */
+
+const say = (line: string): void => {
+  process.stdout.write(`${line}\n`);
+};
+
+/** The person at this terminal, or what stands in for them on the input: one line for each answer. */
+function terminalTalk(): Talk & { readonly close: () => void } {
+  const { stdin } = process;
+  let kept = "";
+  return {
+    say,
+    answer: () =>
+      new Promise((resolve) => {
+        const look = (): boolean => {
+          const end = kept.indexOf("\n");
+          if (end < 0) return false;
+          const line = kept.slice(0, end).replace(/\r$/, "");
+          kept = kept.slice(end + 1);
+          stdin.pause();
+          stdin.off("data", onData);
+          stdin.off("end", onEnd);
+          resolve(line);
+          return true;
+        };
+        const onData = (chunk: Buffer): void => {
+          kept += chunk.toString("utf8");
+          look();
+        };
+        const onEnd = (): void => {
+          stdin.off("data", onData);
+          resolve(kept === "" ? null : kept);
+          kept = "";
+        };
+        process.stdout.write("> ");
+        if (look()) return;
+        if (stdin.readableEnded) {
+          onEnd();
+          return;
+        }
+        stdin.on("data", onData);
+        stdin.once("end", onEnd);
+        stdin.resume();
+      }),
+    close: () => stdin.pause(),
+  };
+}
+
+/** The sessions of JUNO's running service; none when it does not run. */
+async function sessions(): Promise<readonly SessionView[]> {
+  const client = await connectService(INSTALL_LAYOUT.apiSocket).catch(() => null);
+  if (client === null) return [];
+  try {
+    return ((await client.request("sessions.list"))["result"] ?? []) as readonly SessionView[];
+  } finally {
+    client.close();
+  }
+}
+
+const service = (): ReturnType<typeof systemOwnServiceIo> => systemOwnServiceIo(() => Promise.resolve(1));
+
+function systemSetupIo(talk: Talk): SetupIo {
+  return {
+    places: INSTALL_LAYOUT,
+    setup: platform().setup,
+    // `app` lies in the download's folder, or in JUNO's own.
+    from: dirname(ownCode()),
+    talk,
+    run: runMachineProgram,
+    confinement: (parts) => platform().confinement.find(parts, temporaryFolder()),
+    stop: async () => (await runOwnService(["stop"], service())) === 0,
+    busy: async () => (await sessions()).some(({ state }) => state === "running"),
+    approvalSetting: async () => (await approvalState()).setting,
+    keptKeyLine: () => keptKeyLine(INSTALL_LAYOUT),
+    signedIn: () => heldClaudeSignedIn(),
+    signIn: () => runClaudeLoginCli([]),
+    move: earlier() === null ? null : () => runMove([], systemMoveIo(talk)),
+    now: () => new Date(),
+  };
+}
+
+const earlier = (): EarlierJuno | null => platform().setup.earlier(INSTALL_LAYOUT);
+
+function systemMoveIo(talk: Talk): MoveIo {
+  const desk = systemDeskIo();
+  const own = { places: INSTALL_LAYOUT, run: runMachineProgram, talk };
+  return {
+    ...own,
+    earlier: earlier(),
+    give: runProgramWithInput,
+    connect: () => connectService(INSTALL_LAYOUT.apiSocket),
+    desk: (request) => ownDesk(desk)(request, new AbortController().signal, talk),
+    take: desk.take,
+    settingsRefused: () => operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines }).then(() => null, (error: unknown) => (error instanceof Error ? error.message : String(error))),
+    restart: async () => ((await runOwnService(["stop"], service())) === 0 ? started(own) : "its service is still stopping"),
+    tried: () => tried(own),
+    home: homedir(),
+  };
+}
+
+/** Refuses where JUNO has accounts of its own, as CI's machines give it: nothing of a person's own installation is there. */
+async function own(command: string, run: () => Promise<number>): Promise<number> {
+  if (!platform().accounts.separate) return run();
+  process.stderr.write(`juno ${command}: this JUNO has accounts of its own, so it is not one person's installation\n`);
+  return 2;
+}
+
+const withTalk = async (run: (io: SetupIo) => Promise<number>): Promise<number> => {
+  const talk = terminalTalk();
+  try {
+    return await run(systemSetupIo(talk));
+  } finally {
+    talk.close();
+  }
+};
+export const runSetupCommand = (args: readonly string[]): Promise<number> => own("setup", () => withTalk((io) => runSetup(args, io)));
+export const runUninstallCommand = (args: readonly string[]): Promise<number> => own("uninstall", () => withTalk((io) => runUninstall(args, io)));
+export const runMoveCommand = (args: readonly string[]): Promise<number> => own("move", async () => {
+  const talk = terminalTalk();
+  try {
+    return await runMove(args, systemMoveIo(talk));
+  } finally {
+    talk.close();
+  }
+});
+
+const systemUpdateIo = (): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, get: fromNetwork, run: runMachineProgram, now: () => Date.now(), pid: process.pid });
+export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(), say));
+
+/** Has a program of its own look for a newer JUNO, when it is time to. JUNO's window never waits for it (P3A-R7). */
+export async function lookForUpdate(): Promise<void> {
+  const parameters = await operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines }).catch(() => null);
+  if (parameters === null || !parameters.read(UPDATE_AUTOMATIC) || !updateDue(INSTALL_LAYOUT, parameters.read(UPDATE_CHECK_HOURS), Date.now())) return;
+  await inBackground(["update", "--fetch"]);
+}

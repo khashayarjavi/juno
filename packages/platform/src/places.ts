@@ -15,7 +15,7 @@ export function placesUnder(base: string, user: string, join: (...parts: string[
     etc: at("settings"), operatorKey: at("settings", "operator.pub"), anchorPin: at("settings", "anchors.json"), engines: at("settings", "engines.jsonc"),
     operatorConfig: at("settings", "operator.jsonc"), launcherConfig: at("settings", "agent-launcher.json"), extensionLauncherConfig: at("settings", "extension-launcher.json"),
     state: at("state"), journal: at("state", "journal"), journalKey: at("state", "journal-key"), grants: at("state", "grants"), checkpoints: at("state", "checkpoints"), anchors: at("state", "juno-anchors"),
-    admitSocket: at("state", "admit.sock"), apiSocket: at("state", "api.sock"), keepUp: at("state", "keep-up.json"),
+    admitSocket: at("state", "admit.sock"), apiSocket: at("state", "api.sock"),
     providers: at("state", "providers", "providers.jsonc"), providerKeys: at("state", "providers", "keys"), models: at("state", "models.jsonc"),
     hookFolder: at("hook"), hookSocket: at("hook", "hook.sock"), workspace: at("projects"), exchange: at("engines", "exchange"), agentHomes: at("engines", "homes"), extensions: at("extensions"),
     launcherSocket: at("engines", "launcher.sock"), launcherUnit: at("engines", "launcher"), extensionLauncherSocket: at("extension-home", "launcher.sock"), extensionLauncherUnit: at("extension-home", "launcher"), extensionHomes: at("extension-homes"),

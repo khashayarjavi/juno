@@ -19,7 +19,7 @@ export type At = {
   readonly lines: Lines;
   /** The project he is in, or null at the project list. */
   readonly project: string | null;
-  /** Asks him to approve a draft on Windows; null when he did not. */
+  /** Asks him to approve a draft; null when he did not. */
   readonly approve: (draft: string) => Promise<unknown>;
 };
 type Role = Parameters<Painter["say"]>[0];
@@ -162,7 +162,7 @@ function showChanges(at: At, changes: PackageChanges): void {
   if (files.length > page) say("dim", "diff_hidden", { count: files.length - page });
 }
 
-/** `/install`: a folder or a zip file picked in Windows (`ask`), or an https address; then whether to turn it on. */
+/** `/install`: a folder or a zip file on this computer (`ask`), or an https address; then whether to turn it on. */
 export async function installPackage(at: At, word: string, args: readonly string[], ask: (kind: "folder" | "zip") => Promise<{ readonly upload?: string | null } | null>): Promise<void> {
   const say = saying(at);
   const [first] = args;

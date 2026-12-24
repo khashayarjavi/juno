@@ -9,16 +9,20 @@ import { linux } from "./linux/index.js";
 import { macos } from "./macos/index.js";
 import { windows } from "./windows/index.js";
 
-export { temporaryFolder } from "./places.js";
-export { folderRemoved } from "./removed.js";
+export { placesUnder, temporaryFolder } from "./places.js";
+export { folderRemoved, sealedFolderRemoved } from "./removed.js";
 export {
   type ApprovalWay,
+  type ApproverPrograms,
+  type BackgroundStart,
+  type EarlierJuno,
   type Confines,
   type FileHolder,
   type FileIdentity,
   type FileUse,
   type FoundConfinement,
   type NamedPath,
+  type OpensIn,
   PLATFORM_CONTRACT,
   PROTECTION_LEVELS,
   type Platform,
@@ -33,7 +37,9 @@ export {
   type PlatformPrograms,
   type PlatformSecrets,
   type PlatformService,
+  type PlatformSetup,
   type ProtectionLevel,
+  type SetupFile,
 } from "./contract.js";
 export { type PlatformProperty, type PlatformResult, runPlatformConformance } from "./conformance.js";
 export { POSIX_FORM_RULE, posixFormRefusal } from "./posix.js";
@@ -55,6 +61,8 @@ export function platform(system: NodeJS.Platform = process.platform): Platform {
 
 // The Linux driver's own parts that JUNO's Linux service is built from: the launcher of the separate accounts (R2), and
 // the judgements of a Linux file system, whose view of the machine a test can stand in for.
+export { type Led, ledTo } from "./box/links.js";
+export { ownFolder } from "./box/own-folder.js";
 export { BRIDGE, RELAY, boxLauncher, endBoxes } from "./box/boxed.js";
 export { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError, LaunchedProcess, agentAccountLauncher, isolationRefusal, processUids } from "./linux/agent-account.js";
 export { RESERVED_VARIABLES as AGENT_RESERVED_VARIABLES, accountHome, parseConfig as parseLauncherConfig, readConfigFile as readLauncherConfig, serve as serveLauncher } from "./linux/agent-launcher.mjs";

@@ -63,7 +63,7 @@ beforeAll(async () => {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the console socket", path: socketPath, kind: "socket" }], clock: () => T0 });
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(grant());
-  sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0 });
+  sessions = new MediatedSessions({ layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0 });
   service = new ConsoleService(layer, { challengeTimeoutMs: 1_000, challengeTimer: NEVER });
   await service.listen(socketPath);
 });

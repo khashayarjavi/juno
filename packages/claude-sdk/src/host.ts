@@ -43,16 +43,24 @@ export async function hostEngine(context: EngineHostContext): Promise<HostedEngi
  * pastes the code the page gives, and Claude Code keeps the sign-in in the folder only its own box reads. It reaches the
  * addresses Claude Code's work reaches, and works in no project.
  */
-export async function signIn({ settings, parameters, launcher, input, output }: SignInContext): Promise<number> {
+export const signIn = (context: SignInContext): Promise<number> => auth("login", context, context);
+
+/** Whether Claude Code is signed in: its own word, by its exit code. What it prints, the account's details, is read by nobody. */
+export const signedIn = async (context: Omit<SignInContext, "input" | "output">): Promise<boolean> => (await auth("status", context, null)) === 0;
+
+async function auth(what: "login" | "status", { settings, parameters, launcher }: Omit<SignInContext, "input" | "output">, person: Pick<SignInContext, "input" | "output"> | null): Promise<number> {
   const { program, home: folder } = settingsIn(settings);
   if (folder === undefined) throw new Error(NO_HOME);
   for (const each of claudeFolders(folder)) mkdirSync(each, { recursive: true, mode: 0o700 });
   const home = realpathSync.native(folder);
   const door = new Door({ hosts: parameters.read(CLAUDE_SDK_HOSTS).split(" ") });
-  const child = launcher.launch({ program, args: ["auth", "login"], cwd: home, env: claudeInBox(home), home: "private", confines: { home, write: [], read: [program], refuse: [], keep: [], address: door.open } });
-  child.stdout.pipe(output, { end: false });
-  child.stderr?.pipe(output, { end: false });
-  input.pipe(child.stdin);
+  const child = launcher.launch({ program, args: ["auth", what], cwd: home, env: claudeInBox(home), home: "private", confines: { home, write: [], read: [program], refuse: [], keep: [], address: door.open } });
+  for (const said of [child.stdout, child.stderr]) {
+    if (person === null) said?.resume();
+    else said?.pipe(person.output, { end: false });
+  }
+  if (person === null) child.stdin.end();
+  else person.input.pipe(child.stdin);
   // Claude Code may end before the person has answered.
   child.stdin.on("error", () => undefined);
   try {
@@ -63,7 +71,7 @@ export async function signIn({ settings, parameters, launcher, input, output }: 
     await child.gone;
     return code ?? 1;
   } finally {
-    input.unpipe(child.stdin);
+    person?.input.unpipe(child.stdin);
     door.close();
   }
 }

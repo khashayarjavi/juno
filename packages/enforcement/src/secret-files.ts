@@ -1,6 +1,7 @@
-import { type Dirent, lstatSync, readFileSync, readdirSync } from "node:fs";
+import { type Dirent, closeSync, fstatSync, readSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import type { ContentScanner } from "./content-scan.js";
 
 /**
@@ -130,10 +131,21 @@ export async function isSecretFile(folder: string, path: string, effective: Effe
   const verdict = nameVerdict(path, rules);
   if (verdict !== "read") return verdict === "secret";
   try {
-    const whole = join(folder, path);
-    const facts = lstatSync(whole);
-    // What is no ordinary file, or too large to read, is not known to be harmless.
-    return !facts.isFile() || facts.size > effective.read(IMPORT_SCAN_BYTES) || (await holdsSecret(scanner, readFileSync(whole)));
+    const most = effective.read(IMPORT_SCAN_BYTES);
+    // One handle for the look and the reading, which waits for nobody: an AI's program may be changing the file meanwhile.
+    const fd = platform().files.open(join(folder, path), "read-at-once");
+    let content: Buffer | null = null;
+    try {
+      if (fstatSync(fd).isFile()) {
+        const room = Buffer.alloc(Math.min(fstatSync(fd).size, most) + 1);
+        const length = readSync(fd, room, 0, room.length, 0);
+        if (length < room.length) content = room.subarray(0, length);
+      }
+    } finally {
+      closeSync(fd);
+    }
+    // What is no ordinary file, is too large to read or grows meanwhile, is not known to be harmless.
+    return content === null || (await holdsSecret(scanner, content));
   } catch (error: unknown) {
     // Not there: there is nothing in it to keep.
     return (error as NodeJS.ErrnoException).code !== "ENOENT";

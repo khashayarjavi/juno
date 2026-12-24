@@ -1,6 +1,8 @@
 import { z } from "zod";
-import type { DraftAnswer, ServiceClient } from "../../service/src/index.js";
-import { APP_OPERATIONS, type AppOperation, BRIDGE_MAJOR, BRIDGE_VERSION, type BridgeAnswer, type BridgeEvent, type Language, type Opened, SCREEN_OPERATIONS, type ShownDraft } from "./bridge.js";
+import { type DraftAnswer, type ServiceClient, freeProjectName, projectNameOf } from "../../service/src/index.js";
+import { APP_OPERATIONS, type AppOperation, BRIDGE_MAJOR, BRIDGE_VERSION, type BridgeAnswer, type BridgeEvent, type Language, type PackageKind, type Opened, PACKAGE_KINDS, SCREEN_OPERATIONS } from "./bridge.js";
+import { shownDraft } from "./approval.js";
+import { type ClaudeAccount, ClaudeSignIn } from "./claude.js";
 import type { Settings } from "./settings.js";
 import type { Shell } from "./shell.js";
 
@@ -11,7 +13,12 @@ import type { Shell } from "./shell.js";
  */
 export type HostOptions = {
   readonly connect: () => Promise<ServiceClient>;
-  readonly driver: Pick<Shell, "openLink" | "pickFolder" | "approve">;
+  readonly driver: Pick<Shell, "openLink" | "pickFolder" | "pickFile">;
+  /** The platform's own approval (R4): shows him the draft's words and answers his signature, or null when he did not approve. */
+  readonly approve: (draft: DraftAnswer) => Promise<string | null>;
+  /** Takes a folder or a zip file he picked into JUNO, as a package to be; answers the id it arrived under. */
+  readonly take: (kind: PackageKind, place: string) => Promise<string>;
+  readonly claude: ClaudeAccount;
   readonly settings: Settings;
   readonly languages: readonly Language[];
   /** To the page. */
@@ -32,6 +39,11 @@ const ARGS = {
   "app.remember": z.strictObject({ project: z.string().max(64).nullable(), session: z.string().max(64).nullable() }),
   "app.open_link": z.strictObject({ address: z.string().max(4096) }),
   "app.pick_folder": z.strictObject({}),
+  "app.pick_package": z.strictObject({ kind: z.enum(PACKAGE_KINDS) }),
+  "app.claude": z.strictObject({}),
+  "app.claude_sign_in": z.strictObject({}),
+  // One line of what a keyboard writes, and nothing a terminal would act on.
+  "app.claude_code": z.strictObject({ code: z.string().trim().min(1).max(4096).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u) }),
   "app.approve": z.strictObject({ draft: z.string().max(64) }),
 } as const satisfies Record<AppOperation, z.ZodType>;
 
@@ -59,6 +71,7 @@ export function webAddress(text: string): string | null {
 export class BridgeHost {
   readonly #options: HostOptions;
   readonly #drafts = new Map<string, DraftAnswer>();
+  readonly #claude: ClaudeSignIn;
   #client: ServiceClient | null = null;
   #connecting: Promise<void> | null = null;
   #why: string | null = null;
@@ -68,6 +81,7 @@ export class BridgeHost {
 
   constructor(options: HostOptions) {
     this.#options = options;
+    this.#claude = new ClaudeSignIn(options.claude, (address) => this.#tell({ kind: "sign_in", address }));
   }
 
   /** One text from the page. Whatever it is, it is answered or left; it never ends the bridge. */
@@ -88,6 +102,7 @@ export class BridgeHost {
   close(): void {
     this.#closed = true;
     this.#cancel?.();
+    this.#claude.end();
     this.#client?.close();
     this.#client = null;
   }
@@ -110,12 +125,11 @@ export class BridgeHost {
       .then(
         (client) => {
           if (this.#closed) return client.close();
-          const wasDown = this.#why !== null;
           this.#client = client;
           this.#why = null;
           client.onStream((watch, _entry, view) => this.#tell({ kind: "entry", watch, view }));
           client.onClose(() => this.#lost("JUNO's service ended the connection"));
-          if (wasDown) this.#tell({ kind: "service", up: true, why: null });
+          this.#tell({ kind: "service", up: true, why: null });
         },
         (error: unknown) => this.#lost(wordsOf(error)),
       )
@@ -126,12 +140,12 @@ export class BridgeHost {
   }
 
   #lost(why: string): void {
-    const was = this.#client !== null;
+    const news = this.#client !== null || this.#why === null;
     this.#client = null;
     this.#drafts.clear();
     if (this.#closed) return;
     this.#why = why;
-    if (was) this.#tell({ kind: "service", up: false, why });
+    if (news) this.#tell({ kind: "service", up: false, why });
     this.#cancel = (this.#options.after ?? realAfter)(this.#options.settings.reconnectSeconds, () => {
       this.#cancel = null;
       void this.#reach();
@@ -156,8 +170,7 @@ export class BridgeHost {
     const draft = answer.result as DraftAnswer;
     for (const [id, { expires_at }] of this.#drafts) if (Date.parse(expires_at) <= Date.now()) this.#drafts.delete(id);
     this.#drafts.set(draft.draft, draft);
-    const { project, trust, says, expires_at, approval } = draft;
-    return { ok: true, result: { draft: draft.draft, project, trust, says, expires_at, approval } satisfies ShownDraft };
+    return { ok: true, result: shownDraft(draft) };
   }
 
   async #own(op: AppOperation, given: Record<string, unknown>): Promise<BridgeAnswer> {
@@ -166,7 +179,8 @@ export class BridgeHost {
     if (!read.success) return no("bad_request", `the arguments of ${op} are not valid`);
     switch (op) {
       case "app.open": {
-        await this.#reach();
+        // The window shows itself at once: a service that has to be started first takes its time.
+        void this.#reach();
         return { ok: true, result: { bridge: BRIDGE_VERSION, settings: settings.shown, languages, place: settings.place, settings_refused: settings.refused, service: { up: this.#client !== null, why: this.#why } } satisfies Opened };
       }
       case "app.set": {
@@ -181,8 +195,24 @@ export class BridgeHost {
         await driver.openLink(address);
         return { ok: true, result: { opened: address } };
       }
-      case "app.pick_folder":
-        return { ok: true, result: { folder: await driver.pickFolder() } };
+      case "app.pick_folder": {
+        const folder = await driver.pickFolder();
+        if (folder === null) return { ok: true, result: { folder, name: null } };
+        const projects = await this.#service("projects.list", {});
+        return projects.ok ? { ok: true, result: { folder, name: freeProjectName(projectNameOf(folder), (projects.result as readonly { readonly id: string }[]).map(({ id }) => id)) } } : projects;
+      }
+      case "app.pick_package": {
+        const { kind } = read.data as z.infer<(typeof ARGS)["app.pick_package"]>;
+        const place = await (kind === "folder" ? driver.pickFolder() : driver.pickFile({ name: "ZIP", endings: ["zip"] }));
+        return { ok: true, result: { upload: place === null ? null : await this.#options.take(kind, place) } };
+      }
+      case "app.claude":
+        return { ok: true, result: { signed_in: await this.#claude.signedIn() } };
+      case "app.claude_sign_in":
+        await this.#claude.signIn();
+        return { ok: true, result: { signed_in: true } };
+      case "app.claude_code":
+        return this.#claude.give((read.data as z.infer<(typeof ARGS)["app.claude_code"]>).code) ? { ok: true, result: {} } : no("not_found", "no sign-in waits for a code any more; begin it again");
       case "app.approve":
         return this.#approve((read.data as z.infer<(typeof ARGS)["app.approve"]>).draft);
     }
@@ -195,7 +225,7 @@ export class BridgeHost {
     if (this.#approving) return no("refused", "another approval is open; finish it first");
     this.#approving = true;
     try {
-      const signature = await this.#options.driver.approve(draft);
+      const signature = await this.#options.approve(draft);
       if (signature === null) return { ok: true, result: { approved: false } };
       const signed = await this.#service("grants.sign", { draft: id, signature });
       if (!signed.ok) return signed;

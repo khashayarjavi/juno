@@ -61,6 +61,27 @@ describe("adding (3B.4)", () => {
     expect(app.driver.errors).toEqual([]);
   });
 
+  // proves B-1018 and R3: from this computer the system's own window picks, and what arrives is added as from an address
+  it("adds a folder or a zip file he picks in the system's window", async () => {
+    library.comes.set("upload-1", { outcome: "installed", package: packageView(), changes: null });
+    await open();
+    await press("Add something");
+    const dialog = page.getByRole("dialog");
+    await press("A zip file");
+    expect(app.driver.kinds).toEqual([{ name: "ZIP", endings: ["zip"] }]);
+    // He closed the system's window: nothing happened, and he is where he was.
+    expect([app.driver.taken, library.asked]).toEqual([[], []]);
+    app.driver.take = () => Promise.reject(new Error("the folder holds no package"));
+    app.driver.folder = "/picked/tidy";
+    await press("A folder");
+    await dialog.getByText("the folder holds no package").waitFor();
+    app.driver.take = (kind, place) => Promise.resolve(`upload-${String(app.driver.taken.push(`${kind} ${place}`))}`);
+    await press("A folder");
+    await said("Tidy notes is added. It does nothing until you turn it on.");
+    expect(app.driver.taken).toEqual(["folder /picked/tidy"]);
+    expect(library.asked).toEqual([{ upload: "upload-1" }]);
+  });
+
   // proves 3B.4: an address with several packages lets him choose, and a refusal keeps what he wrote and says why
   it("lets him choose among several, and says why an address is refused", async () => {
     library.comes.set("https://example.com/many", { outcome: "choose", offer: "o1", packages: [{ path: "a", name: "tidy-notes", kind: "skill", description: "Keeps notes in order." }], refused: [{ path: "b", reason: "it has no name" }] });

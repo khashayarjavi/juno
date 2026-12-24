@@ -1,4 +1,5 @@
 import { programOf } from "../../../test/support/programs.js";
+import { WorkFolders } from "../../contracts/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -12,6 +13,7 @@ import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js
 import {
   type DraftAnswer,
   INDEX_RECORD,
+  PROJECT_DRAFT_MINUTES,
   PROJECT_GRANT_DAYS,
   PROJECT_GRANT_WARN_DAYS,
   type Protection,
@@ -36,7 +38,7 @@ import { ENFORCEMENT_PARAMETERS, checkpointIgnore } from "../../enforcement/src/
 /**
  * Phase 1 Increment 1.3 (D-519 to D-523): projects and grants without hand-writing, over the real Service API socket,
  * on a real (test) journal and grant store. The operator's signature is made in memory with the test operator key, over
- * exactly the bytes the service hands out, as the Windows command (`juno-project.ps1`) signs them through Windows' agent (D-568). Each test names its item.
+ * exactly the bytes the service hands out, as JUNO's own window has them signed (D-568, D-732). Each test names its item.
  */
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
@@ -103,7 +105,7 @@ async function refusal(op: string, args: Record<string, unknown> = {}): Promise<
   return answer["error"] as { code: string; message: string };
 }
 
-/** The operator's signature over exactly the bytes the service handed out (what the Windows command asks Windows' agent for). */
+/** The operator's signature over exactly the bytes the service handed out (what JUNO's own window has signed). */
 function sign(draft: DraftAnswer, key = TEST_OPERATOR_KEY): string {
   return sshsigSign(new Uint8Array(Buffer.from(draft.signing_bytes, "base64")), key);
 }
@@ -237,6 +239,16 @@ describe("Increment 1.3 items 1 and 2: `project add` drafts a grant from a level
     expect(grants.ids()).toEqual([]);
   });
 
+  // proves D-568: a signature made for another draft, or for one that expired, is refused, and nothing changes
+  it("refuses a signature made for another draft, or handed back too late", async () => {
+    const [first, second] = [await ok<DraftAnswer>("grants.draft", { name: "app", path: join(work, "app"), trust: "read" }), await ok<DraftAnswer>("grants.draft", { name: "other", path: join(work, "other"), trust: "read" })];
+    expect((await refusal("grants.sign", { draft: second.draft, signature: sign(first) })).message).toMatch(/does not verify/);
+    now = new Date(T0.getTime() + EffectiveParameters.defaults(REGISTRY).read(PROJECT_DRAFT_MINUTES) * 60_000);
+    expect((await refusal("grants.sign", { draft: first.draft, signature: sign(first) })).message).toContain(`draft ${first.draft} expired at ${now.toISOString()}`);
+    expect((await refusal("grants.sign", { draft: first.draft, signature: sign(first) })).message).toContain(`no draft ${first.draft} is waiting`);
+    expect(grants.ids()).toEqual([]);
+  });
+
   // proves item 2: a changed trust level is a new grant, signed the same way; the old one is revoked at once
   it("makes a new signed grant for a changed trust level and revokes the old one", async () => {
     await addProject("build");
@@ -293,7 +305,7 @@ describe("Increment 1.3 item 3: grants expire after project.grant.days; JUNO war
     now = new Date(T0.getTime() + 7 * DAY + 1);
     const expiring = await ok<{ grant_status: { state: string; warning: string } }>("projects.show", { project: "app" });
     expect(expiring.grant_status).toMatchObject({ state: "expiring", days_left: 2 });
-    expect(expiring.grant_status.warning).toContain("in the JUNO app, on project app, type /renew");
+    expect(expiring.grant_status.warning).toContain("in JUNO, on project app, type /renew");
     now = new Date(T0.getTime() + 10 * DAY);
     expect((await ok<{ grant_status: { state: string } }>("projects.show", { project: "app" })).grant_status.state).toBe("expired");
     const renewal = await ok<DraftAnswer>("grants.draft", { project: "app" });
@@ -321,7 +333,7 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: the level whose allowlist holds the command, and the command that moves the project to it
   it("names the trust level whose allowlist holds a parked command", async () => {
     await addProject("edit");
-    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in the JUNO app, on project app, type /trust build');
+    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in JUNO, on project app, type /trust build');
   });
 
   // proves item 4: a command no level lists names the allowlist to add it to
@@ -333,7 +345,7 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: a capability the project's level lacks names the first level that has it
   it("names the first trust level with a parked capability", async () => {
     await addProject("read");
-    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: in the JUNO app, on project app, type /trust edit');
+    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: in JUNO, on project app, type /trust edit');
   });
 });
 
@@ -345,7 +357,7 @@ describe("Increment 1.8: each run of a project's session brings the request the 
     await addProject("edit");
     const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
     const [listed] = await ok<{ grant: { grant: { id: string } } }[]>("projects.list");
-    const request = runRequest("medium", project, { attended: true }, work, { minutes: 30, toolCalls: 40, internet: "public" });
+    const request = runRequest("medium", project, { attended: true }, WorkFolders.of(work), { minutes: 30, toolCalls: 40, internet: "public" });
     expect(request.cwd).toBe(join(work, "app"));
     expect(request.session).toMatchObject({
       principal: "operator",
@@ -360,14 +372,14 @@ describe("Increment 1.8: each run of a project's session brings the request the 
       reversible_workspaces: ["/work/app"],
     });
     expect(SessionRequest.safeParse({ ...request.session, session_id: "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab" }).success).toBe(true);
-    expect(runRequest("medium", project, { attended: false }, work, { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
+    expect(runRequest("medium", project, { attended: false }, WorkFolders.of(work), { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
   });
 
   // proves D-550: a project with no valid grant brings none (every call parks), never a grant a client named
   it("brings no grant for a project without one", async () => {
     await ok("projects.add", { name: "other", path: join(work, "other") });
     const { project } = await ok<{ project: never }>("projects.show", { project: "other" });
-    expect(runRequest("medium", project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
+    expect(runRequest("medium", project, { attended: true }, WorkFolders.of(work), { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
   });
 });
 
@@ -398,7 +410,7 @@ describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §
     levels = shipped().map((level) => ({ ...onThisSystem(level, programOf), names: level.names }));
     await addProject("build");
     const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
-    const at = (level: "medium" | "basic"): Readonly<Record<string, unknown>> => runRequest(level, project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session;
+    const at = (level: "medium" | "basic"): Readonly<Record<string, unknown>> => runRequest(level, project, { attended: true }, WorkFolders.of(work), { minutes: 1, toolCalls: 1, internet: "public" }).session;
     expect(at("medium")["name_map"]).not.toEqual([]);
     expect(at("basic")).toEqual({ ...at("medium"), name_map: [] });
   });

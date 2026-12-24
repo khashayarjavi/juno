@@ -1,4 +1,5 @@
 import type { Found, FoundSkill, InstallResult, PackageChanges, PackageView } from "../../service/src/index.js";
+import { PACKAGE_KINDS, type PackageKind } from "../src/bridge.js";
 import { type Opened, dialog } from "./dialog.js";
 import { type Child, fill, h } from "./dom.js";
 import type { Frame } from "./frame.js";
@@ -262,8 +263,18 @@ function openAdd(state: State, added: (result: InstallResult) => void): Opened {
       if (field.value.trim() !== "") void install({ address: field.value.trim() }, (why) => ask(why, field.value));
     }, { disabled: address.trim() === "" });
     const field = h("input", { type: "text", id: "address", dir: "ltr", value: address, autocomplete: "off", spellcheck: "false", placeholder: "https://", on: { input: () => void (go.disabled = field.value.trim() === ""), keydown: (event) => void (event.key === "Enter" && go.click()) } });
-    fill(holder, message, h("div", { class: "field" }, h("label", { for: "address" }, words.say("add.address")), field, h("p", { class: "caption" }, words.say("add.says"))), h("div", { class: "actions" }, go));
+    fill(holder, message, h("div", { class: "field" }, h("label", { for: "address" }, words.say("add.address")), field, h("p", { class: "caption" }, words.say("add.says"))), h("div", { class: "actions" }, go), h("div", { class: "field" }, h("p", { class: "soft" }, words.say("add.here")), h("div", { class: "actions" }, PACKAGE_KINDS.map((kind) => button("plain", words.say(`add.${kind}`), () => void pick(kind), { icon: kind === "folder" ? "folder" : "package" })))));
     field.focus();
+  };
+  /** The system's own window for a folder or a file; what he picks there is taken in and added. */
+  const pick = async (kind: PackageKind): Promise<void> => {
+    try {
+      const { upload } = await link.ask<{ upload: string | null }>("app.pick_package", { kind });
+      if (upload !== null) await install({ upload }, (why) => ask(why));
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      ask(problem(words, error));
+    }
   };
   const install = async (from: Readonly<Record<string, unknown>>, otherwise: (why: Child) => void): Promise<void> => {
     fill(holder, waiting(words.text("add.going"), ["line", "short", "line"]));

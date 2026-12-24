@@ -2,7 +2,7 @@ import { platform } from "../../platform/src/index.js";
 import { createHash } from "node:crypto";
 import { realpathSync, statSync, unlinkSync } from "node:fs";
 import { entriesFile } from "../../journal/src/index.js";
-import { type AbsolutePath, type Budget, type DataClass, type TrajectoryEntry, hostPathResolved, hostPathWithin } from "../../contracts/src/index.js";
+import { type AbsolutePath, type Budget, type DataClass, type TrajectoryEntry, hostPathResolved, hostPathWithin, hostPathsOverlap } from "../../contracts/src/index.js";
 import {
   type RunnerLock,
   RunnerLockRefused,
@@ -46,7 +46,7 @@ import type { GrantStore } from "./grants.js";
 import { type VerifiedPin, recoveryEpochOf } from "./anchor-pin.js";
 import { AnchorCopier, type AnchorCopies } from "./anchor-copy.js";
 import { type TrustAnchor, anchorKeys, sameAnchor } from "./signature.js";
-import { type HostIo, type ServiceName, type StartupSpec, StartupRefused, laterFileRefusals, socketRefusals, startupCheck, systemHostIo } from "./startup.js";
+import { type HostIo, type ServiceName, type StartupSpec, StartupRefused, laterFileRefusals, socketRefusals, startupCheck, systemHostIo, workspaceOverlapRefusals } from "./startup.js";
 import { type RecoveredEntry, type RejectionMark, type SessionReplay, grantUseOf, ownStopStep, replaySession } from "./replay.js";
 
 /**
@@ -381,7 +381,7 @@ export class SessionLayer {
   readonly #host: HostIo;
   readonly #clock: () => Date;
   readonly #sessions = new Map<string, GovernedSession>();
-  readonly #workspaces: readonly { readonly path: string; readonly real: string }[];
+  readonly #workspaces: { readonly path: string; readonly real: string }[];
   /** The journal's one-writer lock, held by the hook and gateway services while they run (D-221). */
   #lock: RunnerLock | null = null;
   /** D-221, D-445 (review round 5): this layer held the journal's lock and has released it: it writes nothing more. */
@@ -1145,6 +1145,25 @@ export class SessionLayer {
     }
   }
 
+  /**
+   * Why a project may not be worked on in the folder `path` of its owner (P3A-R3): JUNO's own state overlaps it (D-148,
+   * D-194), a link leads to it, or it is, by its real place, one with a folder that is a workspace already.
+   */
+  workspaceRefusals(path: string): readonly string[] {
+    const refusals = workspaceOverlapRefusals(this.#spec, path, this.#host);
+    if (refusals.length > 0) return refusals;
+    const real = realOrGiven(path);
+    if (!hostPathWithin(real, path) || !hostPathWithin(path, real)) return [`${path} is reached through a link; the folder itself is ${real}`];
+    return this.#workspaces.filter((root) => root.path !== path && hostPathsOverlap(root.real, real)).map((root) => `${path} and the workspace ${root.path} are one inside the other`);
+  }
+
+  /** From now on `path` is a workspace too, judged by the start-up check's own rule. */
+  addWorkspace(path: string): void {
+    const refusals = this.workspaceRefusals(path);
+    if (refusals.length > 0) throw new SessionLayerError(refusals.join("; "));
+    if (!this.#workspaces.some((root) => root.path === path)) this.#workspaces.push({ path, real: realOrGiven(path) });
+  }
+
   /** Throws unless `path` is state the start-up check judged, or inside it (D-194). */
   requireState(what: string, path: string): void {
     const items = [this.#spec.journal, ...this.#spec.state.map((item) => item.path), ...(this.#spec.anchor === null ? [] : [this.#spec.anchor])];
@@ -1190,7 +1209,7 @@ export class SessionLayer {
    * check's own rules, against this layer's workspaces and host (D-196). Empty when it may be read.
    */
   fileRefusals(what: string, path: string): string[] {
-    return laterFileRefusals(what, path, this.#spec.workspaces, this.#host);
+    return laterFileRefusals(what, path, this.#workspaces.map((root) => root.path), this.#host);
   }
 
   /** Reads a file `fileRefusals` accepted, through this layer's host. */

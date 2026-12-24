@@ -1,12 +1,14 @@
 import { APPROVAL_WAYS } from "../approval-ways.js";
 import { randomBytes } from "node:crypto";
-import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeSync } from "node:fs";
+import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { type Server, Socket, connect } from "node:net";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { win32 } from "node:path";
+import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
 import { placesUnder } from "../places.js";
+import { windowsSetup } from "./setup.js";
 import { foundProgram, npmProgram } from "../programs-found.js";
 import { BASIC, foundBox } from "../box/boxed.js";
 import { spellingRefusals } from "../stored-names.js";
@@ -177,12 +179,24 @@ export const files: PlatformFiles = {
   },
   held: (folder, name) => (name === undefined ? heldPath(folder) : win32.join(heldPath(folder), name)),
   withNames: (text) => text,
+  replace: (from, to) => {
+    for (const until = Date.now() + HELD_MS; ; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)) {
+      try {
+        renameSync(from, to);
+        return;
+      } catch (error: unknown) {
+        if (!isCode(error, "EPERM", "EACCES", "EBUSY") || Date.now() >= until) throw error;
+      }
+    }
+  },
   // Windows writes a folder's own entries down with the file's, and lets nobody flush a folder.
   syncFolder: () => undefined,
   letterCaseRefusals: (paths) => Promise.resolve(spellingRefusals(paths)),
   // Names always fold here, and the kernel is built for it: nothing can be switched on later.
   fixedLetterCaseRefusals: () => [],
 };
+/** How long a virus scanner or an indexer may keep a new file from its place: a fifth of the 25 s the hook waits for JUNO's answer. */
+const HELD_MS = 5_000;
 /** JUNO's own numbers for who a file belongs to, since Windows has none. */
 const ADMINISTRATORS = 0, PERSON = 1, OTHERS = 2;
 
@@ -337,9 +351,10 @@ export const windows: Platform = Object.freeze({
     unit: "juno",
     command: (verb: string) => ["juno", "service", verb],
     logCommand: () => ["juno", "service", "log"],
-    launcherCommand: (verb: string) => ["juno", "service", verb],
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: () => ["tasklist", "/fi", "imagename eq node.exe"],
+    // Node.js ends what it started when it ends itself: juno-background.ps1 stands between.
+    background: (argv: readonly string[]) => ({ argv: [win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("../../../../scripts/windows/juno-background.ps1", import.meta.url)), ...argv], through: "starter" as const }),
     removeFiles: (paths: readonly string[]) => ["del", ...paths],
   },
   confinement: {
@@ -364,5 +379,6 @@ export const windows: Platform = Object.freeze({
     },
   },
   approval: { ways: APPROVAL_WAYS },
+  setup: windowsSetup,
   places: placesUnder(win32.join(env("LOCALAPPDATA") ?? win32.join(homedir(), "AppData", "Local"), "JUNO"), userInfo().username, win32.join, "node.exe"),
 } satisfies Platform);

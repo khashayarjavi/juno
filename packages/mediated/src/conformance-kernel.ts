@@ -99,7 +99,7 @@ export class ConformanceKernel {
     const work = scratch.work;
     this.#reversible = sealed !== null && scratch.checkpoints !== null;
     const checkpoints = sealed !== null && scratch.checkpoints !== null ? { checkpoints: { workspace: new SealedWorkspace(work, sealed), store: new CheckpointStore(scratch.checkpoints) } } : {};
-    this.kernel = new MediatedSessions({ layer: scratch.layer, grants: this.#grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => CONFORMANCE_T0, ...checkpoints, ...(hosted === undefined ? {} : { hosted }) });
+    this.kernel = new MediatedSessions({ layer: scratch.layer, grants: this.#grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => CONFORMANCE_T0, ...checkpoints, ...(hosted === undefined ? {} : { hosted }) });
     // The kernel's own record: every judgement THE replay's call rule reads in the session's journal, as it is written.
     this.#unobserve = scratch.layer.observeEntries((entry, bytes) => {
       const text = new TextDecoder().decode(bytes);

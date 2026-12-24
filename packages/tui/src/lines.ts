@@ -10,7 +10,9 @@ import { Writable } from "node:stream";
 export type TerminalOutput = NodeJS.WritableStream & { readonly isTTY?: boolean; readonly columns?: number };
 
 /** He typed a command where a question waited: the question is left as if he went back, and the command is the next line. */
-export class CommandTyped extends Error {}
+export class CommandTyped extends Error {
+  override readonly name = "CommandTyped";
+}
 
 export class Lines {
   #lines: Interface;
@@ -104,7 +106,7 @@ export class Lines {
   /** A line that is not shown as it is typed or pasted. On a terminal, lines typed before the question are not it. */
   async secret(): Promise<string | null> {
     if (!this.#terminal) return this.next();
-    this.forget();
+    this.#forget();
     this.#muted = true;
     try {
       const line = await this.next("");
@@ -127,8 +129,13 @@ export class Lines {
     }
   }
 
+  /** Goes back from the question that waits, as Enter alone does. */
+  back(): void {
+    this.#give("");
+  }
+
   /** On a terminal, drops what was typed while nothing was asked. */
-  forget(): void {
+  #forget(): void {
     if (this.#terminal) this.#waiting.length = 0;
   }
 

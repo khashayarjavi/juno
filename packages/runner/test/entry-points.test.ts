@@ -497,7 +497,7 @@ type ClassProbe = {
 };
 
 function sessionsOn(layer: unknown, work = fx.work): MediatedSessions {
-  return new MediatedSessions({ layer: layer as SessionLayer, grants: grantsOf(), paths: new PathMap([work]), resolver: new HostPathResolver(work), view: view(work), filesystem: systemFilesystemIo() });
+  return new MediatedSessions({ layer: layer as SessionLayer, grants: grantsOf(), paths: new PathMap(work), resolver: new HostPathResolver(work), view: view(work), filesystem: systemFilesystemIo() });
 }
 function gatewayOn(layer: unknown, work = fx.work): McpGateway {
   return new McpGateway({ layer: layer as SessionLayer, grants: grantsOf(gatewayGrant()), resolver: new HostPathResolver(work), view: view(work), filesystem: systemFilesystemIo(), upstream });

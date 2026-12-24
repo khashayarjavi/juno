@@ -84,5 +84,7 @@
     "middle": { "light": "0 6px 20px rgba(23, 32, 29, 0.09)", "dark": "0 6px 20px rgba(0, 0, 0, 0.45)" },
     "high": { "light": "0 24px 64px rgba(23, 32, 29, 0.22)", "dark": "0 24px 64px rgba(0, 0, 0, 0.6)" }
   },
-  "time": { "quick": "120ms", "calm": "220ms" }
+  "time": { "quick": "120ms", "calm": "220ms", "late": "600ms" },
+  // The size each window opens with the first time, and the smallest the app's can be made, in the system's own points.
+  "windows": { "app": { "width": 1180, "height": 760 }, "least": { "width": 360, "height": 480 }, "approval": { "width": 560, "height": 600 } }
 }

@@ -89,3 +89,12 @@ export function shellChange(root: string, before: Before, after: readonly { read
   }
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
+
+/**
+ * D-743: `moved` without the files that hold what they held before the command. A fingerprint moves too when a file is
+ * only touched; an undo would take that for the last change and give back nothing. `now`: what those files hold; one that could not be read stays a change.
+ */
+export function trueChange(root: string, moved: readonly ChangeFile[], now: readonly { readonly path: string; readonly sha256: string | null }[]): ChangeFile[] {
+  const holds = new Map(now.map(({ path, sha256 }) => [`${root}/${path}`, sha256]));
+  return moved.filter(({ path, before }) => before === null || holds.get(path) !== before);
+}

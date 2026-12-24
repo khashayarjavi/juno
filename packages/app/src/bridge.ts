@@ -11,7 +11,7 @@
  * An operation is one of the Service API's (`SCREEN_OPERATIONS`), passed on as it is, or one of the app's own (`app.*`).
  * A version is MAJOR.MINOR.PATCH: the page names the major it speaks, and another major is refused.
  */
-export const BRIDGE_VERSION = "1.0.0";
+export const BRIDGE_VERSION = "1.2.0";
 export const BRIDGE_MAJOR = 1;
 
 /**
@@ -40,6 +40,14 @@ export const APP_OPERATIONS = Object.freeze([
   "app.open_link",
   /** Shows the system's folder window. */
   "app.pick_folder",
+  /** Shows the system's window for a folder or a zip file, and takes what he picks into JUNO; adding it is another step (B-1018). */
+  "app.pick_package",
+  /** Whether he is signed in to Claude; null where this JUNO has none. */
+  "app.claude",
+  /** Claude Code's own sign-in: answers once he is signed in. The address he opens comes as an event (D-1020). */
+  "app.claude_sign_in",
+  /** The code that address gave him. */
+  "app.claude_code",
   /** Opens the platform's own approval for a draft the service made (R4). */
   "app.approve",
 ] as const);
@@ -51,6 +59,8 @@ export type BridgeAnswer = { readonly ok: true; readonly result: unknown } | { r
 export type BridgeEvent =
   /** A note of a watched session, as its view; null for one that shows nothing. */
   | { readonly kind: "entry"; readonly watch: string; readonly view: unknown }
+  /** The address of Claude's sign-in, for him to open. */
+  | { readonly kind: "sign_in"; readonly address: string }
   /** The service answers now, or does not and why. After `up`, every watch is gone: the page asks again. */
   | { readonly kind: "service"; readonly up: boolean; readonly why: string | null };
 
@@ -82,9 +92,33 @@ export type Opened = {
   readonly place: Place;
   /** Why the settings file was not used, or null: he sees the defaults, and his file is as it was. */
   readonly settings_refused: string | null;
-  /** Whether the service answers, and its own words when it does not. */
+  /** Whether the service answers, and its own words when it does not; without words it is being started, and an event says what comes of it. */
   readonly service: { readonly up: boolean; readonly why: string | null };
 };
 
+/** A folder or a zip file with a package in it. */
+export const PACKAGE_KINDS = Object.freeze(["folder", "zip"] as const);
+export type PackageKind = (typeof PACKAGE_KINDS)[number];
+
 /** A draft as a page is given it: the words to show, never the bytes that are signed. */
 export type ShownDraft = { readonly draft: string; readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly trust: string; readonly says: readonly string[]; readonly expires_at: string; readonly approval: string | null };
+
+/** What the approval's own window is told, once: what he approves, how the system then asks him, and how it looks (D-1018). */
+export type AskedApproval = {
+  readonly draft: ShownDraft;
+  readonly settings: AppSettings;
+  readonly languages: readonly Language[];
+  /** The seconds before Approve can be pressed, so that a click meant for something else approves nothing. */
+  readonly pause: number;
+};
+/** What it says, once. A window that is closed says nothing, and that is a no. */
+export type ApprovalAnswer = { readonly approved: boolean };
+
+/** THE language the app speaks (D-1005): the one he chose, or the first of his system's it has words for; else English. */
+export function spoken(languages: readonly Language[], chosen: string, system: readonly string[]): Language {
+  const named = (code: string | undefined): Language | undefined => languages.find((language) => language.code === code);
+  const english = named("en");
+  if (english === undefined) throw new Error("the app has no English words");
+  const wanted = chosen === "system" ? system.map((tag) => tag.toLowerCase().split("-")[0]) : [chosen];
+  return wanted.map(named).find((language) => language !== undefined) ?? english;
+}

@@ -55,18 +55,10 @@ const REMAINING: readonly { readonly file: string; readonly left: number; readon
   { file: "packages/runner/src/restore.ts", left: 2, why: "the undo's usage and remedy, which name the container setup", goes: "3A.3" },
   { file: "packages/mediated/src/install.ts", left: 4, why: "what JUNO says it does not control, about Claude Code under WSL", goes: "3A.5" },
   { file: "packages/mediated/src/preflight.ts", left: 1, why: "what `juno hook check` proved of the Linux accounts and file system", goes: "3A.5" },
-  { file: "packages/runner/src/claude-login.ts", left: 7, why: "signs Claude Code in as the separate account", goes: "3A.5" },
   { file: "packages/extensions/src/conformance.ts", left: 1, why: "a tool server's description, checked as it stands", goes: "3A.6" },
   { file: "packages/extensions/src/host.ts", left: 1, why: "usage: where the operator picked a package on Windows", goes: "3A.6" },
   { file: "packages/service/src/tools.ts", left: 1, why: "what a tool server can reach, in the words the operator accepts", goes: "3A.6" },
   { file: "packages/runner/src/runner-main.ts", left: 4, why: "the name the Slice 1 runner gives itself in its messages", goes: "3A.7" },
-  { file: "packages/runner/src/doctor.ts", left: 21, why: "the checks and remedies of the Linux installation", goes: "3A.7" },
-  { file: "packages/runner/src/entry-points.ts", left: 6, why: "the commands of the Linux and WSL installation, described", goes: "3A.7" },
-  { file: "packages/runner/src/install.ts", left: 69, why: "the installer of the Linux installation: 3A.7 replaces it whole, so 3A.1 does not move it", goes: "3A.7" },
-  { file: "packages/runner/src/optional-commands.ts", left: 6, why: "keeps the Linux installation running and asks its state", goes: "3A.7" },
-  { file: "packages/runner/src/project-cli.ts", left: 1, why: "says where the operator approves", goes: "3A.7" },
-  { file: "packages/runner/src/project-import.ts", left: 3, why: "brings a Windows folder into WSL, which 3A.7 ends (P3A-R3, P3A-R8)", goes: "3A.7" },
-  { file: "packages/runner/src/windows-link.ts", left: 4, why: "the link between the terminal app in WSL and the Windows app", goes: "3A.7" },
   { file: "packages/service/src/parameters.ts", left: 1, why: "the description of approval.method, which is part of the published schema", goes: "3A.7" },
 ];
 
