@@ -3,7 +3,7 @@ import { commandText, serviceLogCommand } from "../../journal/src/index.js";
 import { type UpIo, runUp, startingLine } from "../src/up.js";
 
 /**
- * Phase 1 Increment 1.11 item 2 (D-569): `juno up`, starts the service when
+ * Phase 1 Increment 1.11 item 2 (D-569): `juno up` starts the service when
  * it is down and waits for it, within `service.cold_start_seconds`, showing "starting JUNO… (N s)". Its clock is a
  * stand-in that advances when asked (D-465: no test waits on time); "the service answers after N ticks" is the event.
  */

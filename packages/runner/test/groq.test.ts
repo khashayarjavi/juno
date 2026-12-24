@@ -123,9 +123,17 @@ describe("the one host (D-072, D-073)", () => {
       const unixSocketOnly = UNIX_SOCKET_FILES.has(name) && !/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/.test(source);
       // Slice 2 Increment 5 (plan §2, D-286): the guard gains exactly one more network file, the Telegram relay's.
       // Phase 0 Increment 0.5 (D-503): engine open's two files, held to the loopback and to a Unix socket below.
-      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name) && name !== TRIAL_FILE && name !== DOOR_FILE && name !== SERVERS_FILE) offenders.push(name);
+      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name) && name !== TRIAL_FILE && name !== DOOR_FILE && name !== SERVERS_FILE && name !== UPDATE_FILE) offenders.push(name);
     }
     expect(offenders).toEqual([]);
+  });
+
+  // proves D-734: JUNO's own update asks only the address its release names, and nothing else in its file reaches out
+  it("has the update reach only the address the release names", () => {
+    const source = sharedSources().get(`packages/${UPDATE_FILE.replace("/", "/src/")}`) ?? "";
+    expect(source).not.toMatch(/node:https?\b|node:net\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket|https?:\/\//);
+    expect(source.match(/\bfetch\([^)]*/g)).toEqual(["fetch(url"]);
+    expect(source.match(/await answered\([^)]*/g)).toEqual(["await answered(io, `${here.from}/juno.json`", "await answered(io, `${here.from}/${target.file}`"]);
   });
 
   // proves D-073 with D-709: a project's own web server is listened for on this machine's loopback alone, and reached only inside its box
@@ -185,6 +193,9 @@ const TRIAL_FILE = "platform/box/boxed.ts";
 
 /** Phase 3A Increment 3A.5: JUNO's one address of a box, which listens nowhere and connects only to a host the engine opened; held to that below and by packages/engine/test/door.test.ts. */
 const DOOR_FILE = "engine/door.ts";
+
+/** Phase 3A Increment 3A.7 (D-734): JUNO's own update, from the address its release names; held to that above. */
+const UPDATE_FILE = "runner/own-update.ts";
 
 /** Phase 3A Increment 3A.5 (D-709): a project's own web server, carried from its box to this machine's loopback; held to that above. */
 const SERVERS_FILE = "runner/project-servers.ts";

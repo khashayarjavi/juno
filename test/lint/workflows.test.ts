@@ -113,9 +113,9 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // D-581: the Windows scripts on a real Windows, under Windows PowerShell 5.1 (powershell.exe, never pwsh).
       ["verify-windows", "runs-on: windows-latest\n"],
       ["verify-windows", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\runner\\test\\windows-native\\run.ps1\n"],
-      // D-598: JUNO from its shortcut on a real Windows, with real windows and a real WSL.
+      // D-598, D-740: the installed JUNO in a real window of a real Windows, answered from the keyboard.
       ["verify-windows-app", "runs-on: windows-latest\n"],
-      ["verify-windows-app", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\\clean-machine\\window.ps1 "%CD%\\juno-download"\n"],
+      ["verify-windows-app", 'run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\\clean-machine\\window.ps1 "%CD%\\juno-download"\n'],
       // D-688: the attacks on a held program, on a real Windows 11 and a real macOS, at level Strong or red.
       ["verify-confinement", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n"],
       ["verify-confinement", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/platform --reporter=verbose\n"],

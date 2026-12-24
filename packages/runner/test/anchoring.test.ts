@@ -108,6 +108,9 @@ describe("§3.4.1 C1: the runner anchors journal heads", () => {
     for (const [path, source] of files) {
       const file = path.slice("packages/runner/src/".length);
       if (file === "grant-cli.ts") continue;
+      // D-732: where the system keeps no approval key, JUNO keeps one, and only his own desk signs with it, after his yes.
+      expect(source.includes("signKept"), file).toBe(["kept-key.ts", "own-desk.ts"].includes(file));
+      if (file === "kept-key.ts") continue;
       expect(source, file).not.toMatch(/signGrant|createPrivateKey|PRIVATE KEY/);
     }
   });
