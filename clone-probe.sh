@@ -10,9 +10,12 @@ try() {
   echo "=== $1"
   n=$((n+1)); o="$P/out$n"; mkdir "$o"
   for what in a/b a a/b/.env a/b/ok.txt plain; do
-    printf '%s: ' "$what"; sandbox-exec -p "$2" perl /tmp/c.pl "$P/$what" "$o/$(echo $what | tr / _)" 2>&1
+    printf '%s: ' "$what"; sandbox-exec -p "$2" /usr/bin/perl /tmp/c.pl "$P/$what" "$o/$(echo $what | tr / _)" 2>&1
   done
   find "$o" -name '*env' -exec sh -c 'printf "through %s: " "$1"; sandbox-exec -p "$2" cat "$1"' _ {} "$2" \;
+  sandbox-exec -p "$2" /usr/bin/ditto "$P/plain" "$o/ditto"; echo "ditto: $?"
+  sandbox-exec -p "$2" /usr/bin/python3 -c "import ctypes,sys;l=ctypes.CDLL(None,use_errno=True);print('fclonefileat',(lambda fd:l.fclonefileat(fd,-2,sys.argv[2].encode(),0))(__import__('os').open(sys.argv[1],0)),ctypes.get_errno())" "$P/a/b" "$o/fclone"
+  sandbox-exec -p "$2" /usr/bin/python3 -c "import ctypes,sys;l=ctypes.CDLL(None,use_errno=True);print('copyfile',l.copyfile(sys.argv[1].encode(),sys.argv[2].encode(),None,(1<<24)|(1<<15)|15),ctypes.get_errno())" "$P/a/b" "$o/copyfile"
   sandbox-exec -p "$2" cp -c "$P/a/b/ok.txt" "$o/cpc" ; echo "cp -c file: $?"
   sandbox-exec -p "$2" cp -c -R "$P/plain" "$o/cpr" ; echo "cp -cR plain: $?"
   sandbox-exec -p "$2" cp -c -R "$P/a" "$o/cpa" ; echo "cp -cR with secret: $?"
@@ -20,13 +23,7 @@ try() {
 }
 try none "$base"
 try "file-clone literal" "$base(deny file-clone $pin)"
+try "file-clone literal, write" "$base(deny file-clone file-write-unlink $pin)"
 try "file-clone all" "$base(deny file-clone)"
-try "file-link literal" "$base(deny file-link $pin)"
 try "read-data literal" "$base(deny file-read-data $pin)"
-try "read-xattr literal" "$base(deny file-read-xattr $pin)"
-try "write literal" "$base(deny file-write* $pin)"
-try "write-create vnode dir" "$base(deny file-write-create (vnode-type DIRECTORY))"
-strings -a /usr/lib/libsandbox.1.dylib | grep -i 'clone\|copy' | head
-strings -a /usr/libexec/sandboxd 2>/dev/null | grep -i clone | head
-grep -rhoE 'file-(clone|link|copy)[a-z-]*' /System/Library/Sandbox/Profiles /usr/share/sandbox 2>/dev/null | sort | uniq -c
 exit 0
