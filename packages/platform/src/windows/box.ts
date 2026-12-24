@@ -1,4 +1,5 @@
-import { closeSync, existsSync, mkdtempSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { cpus } from "node:os";
 import { win32 } from "node:path";
 import process from "node:process";
@@ -68,9 +69,12 @@ export function windowsBoxer(program: string): Boxer {
       const roots = [home, ...write].filter((each) => existsSync(each)).map((each) => realpathSync.native(each));
       const refuse = named.filter((path) => !existsSync(path) || !holdsRoot(realpathSync.native(path), roots));
       const folders = { TEMP: ownFolder(home, "tmp"), APPDATA: ownFolder(home, "AppData", "Roaming"), LOCALAPPDATA: ownFolder(home, "AppData", "Local") };
+      // Windows names a folder there for each box, and nobody takes it away: those of boxes that are gone go now.
+      const packages = ownFolder(home, "AppData", "Local", "Packages");
+      if (![...alive].some(({ write: [other] }) => other === home)) for (const name of readdirSync(packages)) void rm(win32.join(packages, name), { recursive: true, force: true }).catch(() => undefined);
       const variables = {
         ...{ SystemRoot: root, windir: root, SystemDrive: root.slice(0, 2), COMSPEC: win32.join(root, "System32", "cmd.exe"), PATHEXT: ".COM;.EXE;.BAT;.CMD" },
-        ...{ PATH: [win32.dirname(process.execPath), win32.join(root, "System32"), root, shell].join(";"), PSModulePath: win32.join(shell, "Modules") },
+        ...{ PATH: [win32.dirname(process.execPath), win32.join(root, "System32"), root, shell].join(";"), PSModulePath: win32.join(shell, "Modules"), PSModuleAnalysisCachePath: win32.join(folders.LOCALAPPDATA, "ModuleAnalysisCache") },
         ...{ ...folders, TMP: folders.TEMP, JUNO_TEMP: folders.TEMP, USERPROFILE: home, HOME: home },
         ...{ PROCESSOR_ARCHITECTURE: env("PROCESSOR_ARCHITECTURE") ?? "", NUMBER_OF_PROCESSORS: String(cpus().length) },
         ...given,
