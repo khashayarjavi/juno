@@ -104,6 +104,22 @@ describe("Service API 1.16: a list's facts about a session (D-1003)", () => {
   });
 });
 
+describe("Service API 1.16: a client is told when the connection ends (D-1003)", () => {
+  // proves D-1003: a stopped service is told to every listener once, a late one included
+  it("tells each listener once, at once when it already ended", async () => {
+    const told: string[] = [];
+    const ended = new Promise<void>((resolve) => client.onClose(() => {
+      told.push("first");
+      resolve();
+    }));
+    await server.close();
+    await ended;
+    client.onClose(() => told.push("late"));
+    expect(told).toEqual(["first", "late"]);
+    expect(await client.request("projects.list")).toMatchObject({ ok: false, error: { code: "closed" } });
+  });
+});
+
 describe("Service API 1.16: what would allow a parked call, as facts (D-1003)", () => {
   // proves R2 and D-413: the fix says what stopped the call and what he can do; the remedy's words come from the same one
   it("says what stopped it, and the way out", async () => {

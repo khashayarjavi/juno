@@ -506,6 +506,8 @@ export type ServiceClient = {
   readonly request: (op: string, args?: Record<string, unknown>, v?: number) => Promise<Record<string, unknown>>;
   /** Called with every streamed entry, and its view (version 1.1). */
   readonly onStream: (listener: (stream: string, entry: unknown, view: unknown) => void) => void;
+  /** Called once when the connection ends, whoever ended it (version 1.16). */
+  readonly onClose: (listener: () => void) => void;
   readonly close: () => void;
 };
 
@@ -521,6 +523,8 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
     let next = 0;
     const waiting = new Map<string, (answer: Record<string, unknown>) => void>();
     const listeners: ((stream: string, entry: unknown, view: unknown) => void)[] = [];
+    const ends: (() => void)[] = [];
+    let ended = false;
     socket.on("error", (error) => {
       if (!opened) reject(error);
     });
@@ -528,6 +532,8 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
       if (!opened) reject(new Error("the service closed the connection"));
       for (const waiter of waiting.values()) waiter({ ok: false, error: { code: "closed", message: "the service closed the connection" } });
       waiting.clear();
+      ended = true;
+      for (const end of ends.splice(0)) end();
     });
     socket.on("data", (chunk: Buffer) => {
       buffered += chunk.toString("utf8");
@@ -566,12 +572,20 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
             api: message["api"] as ServiceClient["api"],
             request: (op, args = {}, v = MAJOR) =>
               new Promise((answer) => {
+                if (ended) {
+                  answer({ ok: false, error: { code: "closed", message: "the service closed the connection" } });
+                  return;
+                }
                 next += 1;
                 const id = `r${String(next)}`;
                 waiting.set(id, answer);
                 socket.write(`${JSON.stringify({ v, id, op, args })}\n`);
               }),
             onStream: (listener) => listeners.push(listener),
+            onClose: (listener) => {
+              if (ended) listener();
+              else ends.push(listener);
+            },
             close: () => socket.end(),
           });
           continue;

@@ -9,3 +9,12 @@ The director's plan, quoting the operator: "instruct it to start another part to
 ## D-1001: which jobs run for phase-3b (2026-12-24)
 
 After the plan: a pull request into `phase-3b`, and each push to it, run the seven Linux jobs and the app's own (`verify-app`, from 3B.1). `verify-windows`, `verify-windows-app`, `verify-confinement` and `verify-native` stand aside there with an `if:` each. The pull request that takes `phase-3b` into `phase-3a` has `phase-3a` as its base, so every job runs on it. `test/lint/workflows.test.ts` holds the four conditions to exactly these words, and holds that no other job has one.
+
+## D-1003: Service API 1.16, what the app needs of the service (2026-12-24, autopilot ruling)
+
+R2 says a fact the app needs comes from the Service API. Four were missing, and each is only added:
+
+1. **Text for a page.** The service escapes every character a terminal may act on (D-249), and Farsi's zero-width non-joiner is one, so a Farsi answer read as `\u{200c}` in the middle of words. `sessions.watch` and `sessions.history` take `screen: "page"`: a tab, a non-joiner between two Arabic letters and the joiner inside one emoji stay; everywhere else, and every direction override, stays escaped. Without `screen` the answer is a terminal's, as before.
+2. **A session's title and use** in `sessions.list` and `sessions.show`: the start of his first words, and the sum of the tokens its runs reported. New parameter: `service.view.title_characters`.
+3. **A park's fix as facts** (`fix` in `sessions.show`): what stopped the call, and the way out. The remedy's English words are now made from it, so one function decides (D-413).
+4. **`ServiceClient.onClose`**: a surface is told when the service goes away, and a request on an ended connection is answered `closed` at once; until now it was never answered.
