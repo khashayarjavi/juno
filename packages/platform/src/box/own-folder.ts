@@ -2,7 +2,8 @@ import { chmodSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 /** Opens a folder to its own account again; what others may do there stays. */
-function opened(folder: string, mode: number): void {
+function opened(folder: string): void {
+  const { mode } = lstatSync(folder);
   if ((mode & 0o700) !== 0o700) chmodSync(folder, (mode & 0o777) | 0o700);
 }
 
@@ -12,13 +13,13 @@ function opened(folder: string, mode: number): void {
  */
 export function ownFolder(home: string, ...parts: readonly string[]): string {
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  opened(home, lstatSync(home).mode);
+  opened(home);
   let at = home;
   for (const part of parts) {
     at = join(at, part);
     const there = lstatSync(at, { throwIfNoEntry: false });
     if (there?.isDirectory() === true) {
-      opened(at, there.mode);
+      opened(at);
       continue;
     }
     if (there !== undefined) unlinkSync(at);
