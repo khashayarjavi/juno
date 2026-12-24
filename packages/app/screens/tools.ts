@@ -58,40 +58,37 @@ export function openTools(state: State, { id: project, name: named }: Project, s
     holder.querySelector<HTMLElement>("input, button")?.focus();
   };
 
-  /** `chosen`: what he set already, by the tool's name; without it, what he approved before or the service proposes. */
-  const tools = (look: ToolLook, message: Child = null, chosen: ReadonlyMap<string, string> = new Map()): void => {
+  /** What he set in this window, by the tool's name; until then, what he approved before or the service proposes. */
+  const chosen = new Map<string, string>();
+  const tools = (look: ToolLook, message: Child = null): void => {
     const picks = look.listed.map((tool) => {
-      const choice = h("select", { aria: { label: tool.name } }, [...Object.keys(look.classes), "off"].map((each) => h("option", { value: each }, words.has(`class.${each}`) ? words.text(`class.${each}`) : each)));
+      const choice = h("select", { aria: { label: tool.name }, on: { change: () => void chosen.set(tool.name, choice.value) } }, [...Object.keys(look.classes), "off"].map((each) => h("option", { value: each }, words.has(`class.${each}`) ? words.text(`class.${each}`) : each)));
       choice.value = chosen.get(tool.name) ?? tool.class;
       return { tool, choice };
     });
     const use = (): void => {
-      const set = new Map(picks.map(({ tool, choice }) => [tool.name, choice.value]));
       void attempt(
         async () => {
-          const draft = await link.ask<ShownDraft>("tools.draft", { ...at, seen: look.seen, classes: Object.fromEntries(set) });
+          const draft = await link.ask<ShownDraft>("tools.draft", { ...at, seen: look.seen, classes: Object.fromEntries(picks.map(({ tool, choice }) => [tool.name, choice.value])) });
           // He closed the window: he is asked for nothing more.
           return !opened.element.open ? null : approve(state, draft);
         },
         (approved) => {
-          if (approved === null) return tools(look, h("p", { class: "soft" }, words.say("tools.not_approved")), set);
+          if (approved === null) return tools(look, h("p", { class: "soft" }, words.say("tools.not_approved")));
           opened.close();
           ready();
         },
-        (why) => tools(look, why, set),
+        (why) => tools(look, why),
       );
     };
-    // The request cannot carry a class for a tool of this name (an object's key of that name is its prototype), so what he sets for it would be lost: nothing of this server is approved.
-    const unsaid = look.listed.some(({ name }) => name === "__proto__");
     fill(
       holder,
       message,
-      unsaid && h("p", { class: "note" }, words.say("tools.unsaid", { name: "__proto__" })),
       h("p", { class: "soft" }, words.say(look.listed.length === 0 ? "tools.none" : "tools.says", { project: named })),
       h("ul", { class: "tools" }, picks.map(({ tool, choice }) => h("li", {}, h("span", { class: "strong" }, h("bdi", {}, tool.name), tool.state === "changed" && h("span", { class: "tag paid" }, words.say("tools.changed"))), h("span", { class: "soft", dir: "auto" }, tool.description), choice))),
       look.gone.length > 0 && h("p", { class: "note" }, words.say("tools.gone", { tools: look.gone.join(", ") })),
       look.refused.length > 0 && h("details", {}, h("summary", {}, words.count("tools.refused", look.refused.length)), h("ul", { class: "plain" }, look.refused.map(({ name, reason }) => h("li", {}, h("bdi", {}, name), " ", h("bdi", {}, reason))))),
-      h("div", { class: "actions" }, button("quiet", words.say("back"), () => about(look)), look.listed.length > 0 && !unsaid && button("main", words.say("tools.use"), use)),
+      h("div", { class: "actions" }, button("quiet", words.say("back"), () => about(look)), look.listed.length > 0 && button("main", words.say("tools.use"), use)),
     );
     holder.querySelector<HTMLElement>("select, button")?.focus();
   };

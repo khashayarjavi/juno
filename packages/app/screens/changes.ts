@@ -15,9 +15,9 @@ export function openChanges(state: State, sessions: readonly string[], folder: s
   const undo = async (session: string, ask: Readonly<Record<string, unknown>>): Promise<void> => {
     fill(holder, waiting(words.text("undo.going"), ["line", "line"]));
     try {
-      const answer = await link.ask<UndoView>("sessions.undo", { session, ...ask });
-      if (answer.outcome === "undone") return await show(h("p", { class: "note quiet", role: "status" }, words.count("undone", answer.files.length, { files: answer.files.map(({ path }) => within(folder, path)).join(", ") })));
-      if (answer.since.length > 0) return showSince(answer.since, session, ask);
+      const answer = await link.ask<UndoView>("sessions.undo", { session, screen: "page", ...ask });
+      if (answer.outcome === "undone") return await show(h("p", { class: "note quiet", role: "status" }, words.count("undone", answer.files.length, { files: answer.files.map(({ path, shown }) => within(folder, shown ?? path)).join(", ") })));
+      if (answer.since.length > 0) return showSince(answer.since, session, { ...ask, seen: answer.seen });
       await show(problem(words, new Refused({ code: "undo", message: answer.reason ?? "" })));
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -32,18 +32,25 @@ export function openChanges(state: State, sessions: readonly string[], folder: s
       holder,
       h("p", { class: "strong" }, words.count("since", since.length)),
       h("p", { class: "soft" }, words.say("since.says")),
-      since.map(({ path, known, removed, lines }) => h("section", { class: "since" }, h("h3", {}, h("code", { dir: "ltr" }, within(folder, path))), removed ? h("p", { class: "soft" }, words.say("since.removed")) : lines === null || !known ? h("p", { class: "soft" }, words.say("since.unknown")) : [h("p", { class: "caption" }, words.say("since.line", { line: lines.from })), side("since.left", lines.left, "removed"), side("since.now", lines.now, "added")])),
+      since.map(({ path, shown, known, removed, lines }) => h("section", { class: "since" }, h("h3", {}, h("code", { dir: "ltr" }, within(folder, shown ?? path))), removed ? h("p", { class: "soft" }, words.say("since.removed")) : lines === null || !known ? h("p", { class: "soft" }, words.say("since.unknown")) : [h("p", { class: "caption" }, words.say("since.line", { line: lines.from })), side("since.left", lines.left, "removed"), side("since.now", lines.now, "added")])),
       h("div", { class: "actions" }, keep, go),
     );
     keep.focus();
   };
   const show = async (said: Child = null): Promise<void> => {
     try {
-      const made = await Promise.all(sessions.map(async (session) => (await link.ask<{ changes: readonly ChangeView[] }>("sessions.changes", { session })).changes.map((change) => ({ ...change, session }))));
+      /** What each conversation's changes were when he was shown them: an undo is of those. */
+      const marks = new Map<string, string>();
+      const made = await Promise.all(sessions.map(async (session) => {
+        const { changes, seen } = await link.ask<{ changes: readonly ChangeView[]; seen: string }>("sessions.changes", { session, screen: "page" });
+        marks.set(session, seen);
+        return changes.map((change) => ({ ...change, session }));
+      }));
       const left = made.flat().map((change) => ({ ...change, files: change.files.filter(({ undone }) => !undone) })).filter(({ files }) => files.length > 0);
       // The newest change is undone first, in the conversation that made it.
       const of = (path: string | null): string => left.find(({ files }) => path === null || files.some((file) => file.path === path))?.session ?? "";
       const files = [...new Set(left.flatMap((change) => change.files.map(({ path }) => path)))];
+      const shownOf = (path: string): string => left.flatMap((change) => change.files).find((file) => file.path === path)?.shown ?? path;
       fill(
         holder,
         said,
@@ -51,8 +58,8 @@ export function openChanges(state: State, sessions: readonly string[], folder: s
           ? h("p", { class: "soft" }, words.say("changes.none"))
           : [
               h("p", { class: "soft" }, words.say("changes.says")),
-              h("ul", { class: "files" }, files.map((path) => h("li", {}, h("code", { dir: "ltr", title: path }, within(folder, path)), h("span", { class: "caption" }, words.count("changes.times", left.filter((change) => change.files.some((file) => file.path === path)).length)), button("plain", words.say("undo.file"), () => void undo(of(path), { file: path, count: 1 }))))),
-              h("div", { class: "actions" }, button("main", words.say("undo.last"), () => void undo(of(null), { count: 1 }))),
+              h("ul", { class: "files" }, files.map((path) => h("li", {}, h("code", { dir: "ltr", title: shownOf(path) }, within(folder, shownOf(path))), h("span", { class: "caption" }, words.count("changes.times", left.filter((change) => change.files.some((file) => file.path === path)).length)), button("plain", words.say("undo.file"), () => void undo(of(path), { file: path, count: 1, seen: marks.get(of(path)) }))))),
+              h("div", { class: "actions" }, button("main", words.say("undo.last"), () => void undo(of(null), { count: 1, seen: marks.get(of(null)) }))),
             ],
       );
     } catch (error) {

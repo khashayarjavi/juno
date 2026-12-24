@@ -14,6 +14,9 @@ export function reasonWords(words: Words, reason: string | null): Child {
   return words.has(`reason.${code}`) ? words.say(`reason.${code}`) : words.say("reason.unknown", { reason: code });
 }
 
+/** THE words for what a tool does. */
+export const toolWords = (words: Words, tool: string): Child => (words.has(`tool.${tool.toLowerCase()}`) ? words.say(`tool.${tool.toLowerCase()}`) : words.say("tool.other", { tool }));
+
 /** A path as he knows it: without his project's own folder before it. */
 export function within(folder: string, path: string): string {
   return path.startsWith(folder) && /^[\\/]/.test(path.slice(folder.length)) ? path.slice(folder.length + 1) : path;
@@ -36,9 +39,8 @@ class CallLine {
   constructor(words: Words, folder: string, view: Call) {
     this.#words = words;
     this.tool = view.tool;
-    const named = `tool.${view.tool.toLowerCase()}`;
     const target = view.target === null ? null : within(folder, view.target);
-    const line: Child[] = [icon("forward"), h("span", { class: "verb" }, words.has(named) ? words.say(named) : words.say("tool.other", { tool: view.tool })), target !== null && h("code", { class: "target", dir: "ltr", title: target }, target), this.#says];
+    const line: Child[] = [icon("forward"), h("span", { class: "verb" }, toolWords(words, view.tool)), target !== null && h("code", { class: "target", dir: "ltr", title: target }, target), this.#says];
     const more = view.diff !== null ? diff(words, view.diff) : target !== null ? h("pre", { dir: "ltr", tabindex: 0 }, h("code", {}, target)) : null;
     this.element = more === null ? h("div", { class: "call plain" }, h("div", { class: "line" }, line)) : h("details", { class: "call" }, h("summary", { class: "line" }, line), h("div", { class: "more" }, more));
     this.#stand("asked");
@@ -93,13 +95,14 @@ export class Log {
     this.element.append(h("p", { class: `note ${look}` }, says));
   }
 
-  /** The call an answer is about. An engine names the tool, by its own name or the kernel's, and not the call: the first that waits for such an answer and has that name, or the only one that waits at all. */
+  /** The call an answer is about. An engine names the tool and not the call: the first that waits for such an answer and has that name, or the only one that waits at all. */
   #about(tool: string, waits: readonly CallLine["at"][]): CallLine | undefined {
     const waiting = this.#calls.filter(({ at }) => waits.includes(at));
     return waiting.find((call) => call.tool === tool) ?? (waiting.length === 1 ? waiting[0] : undefined);
   }
 
-  #decision({ tool, decision, reason }: Extract<EntryView, { kind: "decision" }>): void {
+  #decision({ tool: ability, called, decision, reason }: Extract<EntryView, { kind: "decision" }>): void {
+    const tool = called ?? ability;
     const words = this.#words;
     if (decision === "allow" && reason !== null) {
       const running = this.#about(tool, ["allowed"]) ?? this.#about(tool, ["asked"]);
@@ -134,7 +137,7 @@ export class Log {
       case "decision":
         return this.#decision(view);
       case "tool_result":
-        return this.#about(view.tool, ["allowed", "held", "asked"])?.result();
+        return this.#about(view.called ?? view.tool, ["allowed", "held", "asked"])?.result();
       case "run":
         if (view.refused !== null) this.#note("bad", h("span", {}, words.say("run.refused"), " "), h("span", { class: "soft", dir: "auto" }, view.refused.join(" ")));
         return;

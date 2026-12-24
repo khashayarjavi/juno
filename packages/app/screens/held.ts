@@ -10,8 +10,9 @@ import type { Detail } from "./threads.js";
 /**
  * A conversation that waits for him: what it wants, in plain words, and what he can do about it. Every fact is THE fix the
  * service gives (`sessions.show`, D-1003); the card only says it. An approval is the platform's, after his click (R4).
+ * `header`: whose it is, where several stand together.
  */
-export function heldCard(state: State, project: Project, detail: Detail, stop: () => void): HTMLElement {
+export function heldCard(state: State, project: Project, detail: Detail, stop: () => void, header?: Child): HTMLElement {
   const { words, link } = state;
   const { fix } = detail;
   const said = h("div", { aria: { live: "polite" } });
@@ -51,9 +52,9 @@ export function heldCard(state: State, project: Project, detail: Detail, stop: (
             : null;
   fill(
     card,
-    h("header", {}, icon("hand"), h("h2", {}, words.say("held"))),
+    header ?? h("header", {}, icon("hand"), h("h2", {}, words.say("held"))),
     h("p", { class: "strong" }, what),
-    value !== null && fix?.what !== "ability" && fix?.what !== "tools" && h("pre", { dir: "ltr", tabindex: 0 }, h("code", {}, value)),
+    value !== null && fix?.what !== "ability" && fix?.what !== "tools" && h("pre", { dir: "ltr", tabindex: 0 }, h("code", {}, fix?.shown ?? value)),
     h("p", { class: "soft" }, words.say(remedy, { project: project.name, level: level === null ? "" : words.has(`trust.${level}`) ? words.text(`trust.${level}`) : level })),
     said,
     h("div", { class: "actions" }, act, button(act === null ? "main" : "plain", words.say("held.stop"), stop)),

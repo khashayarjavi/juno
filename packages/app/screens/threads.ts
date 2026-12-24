@@ -102,7 +102,7 @@ export class Thread {
 
   async refresh(): Promise<void> {
     const asked = (this.#asked += 1);
-    const detail = await this.#link.ask<Detail>("sessions.show", { session: this.id });
+    const detail = await this.#link.ask<Detail>("sessions.show", { session: this.id, screen: "page" });
     // Of two readings at once the later one stands, in whichever order they end.
     if (asked === this.#asked) this.detail = detail;
   }

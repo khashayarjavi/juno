@@ -8,7 +8,7 @@ import { Words } from "./words.js";
 
 /** A conversation in the list, as the service gives it. */
 export type Conversation = SessionView & SessionBrief;
-export type Project = ProjectView;
+export type Project = ProjectView & { /** Its folder, in words a page may show. */ readonly shown: string };
 
 /** The conversation another goes on as, however often it went on; itself when it did not. */
 export function lastOf(conversations: readonly Conversation[], of: Conversation): Conversation {
@@ -33,6 +33,8 @@ export class State {
   place: Place;
   /** Set while the library is on the screen: the package he looks at, or none. The library changes it within; a new one begins the library anew. */
   library: { package: string | null } | null = null;
+  /** Set while the control room is on the screen. */
+  control: boolean;
   readonly settingsRefused: string | null;
   /** What he has written for a conversation that is not begun, by the project. */
   readonly drafts = new Map<string, string>();
@@ -45,6 +47,8 @@ export class State {
   conversations: Loaded<readonly Conversation[]> = { is: "waiting" };
   /** What came of his last attempt to add a project. */
   said: Said = null;
+  #moved = false;
+  #looking = false;
   #asked = 0;
   #read = 0;
   readonly #listeners = new Map<Part, Set<() => void>>();
@@ -54,6 +58,7 @@ export class State {
     this.languages = opened.languages;
     this.settings = opened.settings;
     this.place = opened.place;
+    this.control = opened.settings.view === "control";
     this.settingsRefused = opened.settings_refused;
     this.service = { up: opened.service.up, why: opened.service.why };
     this.words = new Words(this.languages, this.settings.language, navigator.languages);
@@ -76,28 +81,50 @@ export class State {
 
   async go(place: Place): Promise<void> {
     this.place = place;
-    this.library = null;
+    [this.library, this.control] = [null, false];
     this.changed("place");
     await this.link.ask("app.remember", place);
   }
 
   openLibrary(name: string | null = null): void {
-    this.library = { package: name };
+    [this.library, this.control] = [{ package: name }, false];
     this.changed("place");
+  }
+
+  openControl(): void {
+    [this.library, this.control] = [null, true];
+    this.changed("place");
+  }
+
+  /** Reads them again because something moved: once more after the reading under way, however much moves meanwhile. */
+  look(): void {
+    this.#moved = true;
+    if (this.#looking) return;
+    this.#looking = true;
+    void (async () => {
+      try {
+        while (this.#moved) {
+          this.#moved = false;
+          await this.refresh();
+        }
+      } finally {
+        this.#looking = false;
+      }
+    })();
   }
 
   /** Reads the projects and the conversations again. */
   async refresh(): Promise<void> {
-    const read = async <T>(op: "projects.list" | "sessions.list"): Promise<Loaded<readonly T[]>> => {
+    const read = async <T>(op: "projects.list" | "sessions.list", args: Readonly<Record<string, unknown>> = {}): Promise<Loaded<readonly T[]>> => {
       try {
-        return { is: "here", value: await this.link.ask<readonly T[]>(op) };
+        return { is: "here", value: await this.link.ask<readonly T[]>(op, args) };
       } catch (error) {
         if (error instanceof Refused) return { is: "lost", error };
         throw error;
       }
     };
     const asked = (this.#asked += 1);
-    const [projects, conversations] = await Promise.all([read<Project>("projects.list"), read<Conversation>("sessions.list")]);
+    const [projects, conversations] = await Promise.all([read<Project>("projects.list", { screen: "page" }), read<Conversation>("sessions.list")]);
     // Of two readings at once the later one stands, in whichever order they end.
     if (asked < this.#read) return;
     this.#read = asked;

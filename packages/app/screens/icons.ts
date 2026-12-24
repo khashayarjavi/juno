@@ -13,6 +13,7 @@ const ICONS = {
   key: "M16.5 7a3.5 3.5 0 1 1-7 0a3.5 3.5 0 0 1 7 0zM10.5 9.5L4 16M5.5 14.5l2 2M8 12l2 2",
   chevron: "M6 8l4 4 4-4",
   library: "M4 4h3v12H4zM8.5 4h3v12h-3zM13 4.6l2.9-.6 2 11.4-2.9.6z",
+  control: "M3 3.5h6v5H3zM11 3.5h6v8h-6zM3 10.5h6v6H3zM11 13.5h6v3h-6z",
   back: "M12.5 4.5L7 10l5.5 5.5",
   forward: "M7.5 4.5L13 10l-5.5 5.5",
   undo: "M4 8h8a4.5 4.5 0 0 1 0 9H8M4 8l3.5-3.5M4 8l3.5 3.5",

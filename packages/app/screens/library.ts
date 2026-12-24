@@ -81,7 +81,10 @@ export function showLibrary(frame: Frame, state: State): { readonly end: () => v
   const added = (result: InstallResult): void => {
     if (!ended && result.outcome !== "choose") void go(result.package.name, good(`added.${result.outcome}`, result.package.title));
   };
-  const add = (): void => void openAdd(state, added);
+  const add = (): void => {
+    const look = looks;
+    openAdd(state, (result) => void (look === looks && added(result)));
+  };
 
   const readList = async (): Promise<{ readonly packages: readonly PackageView[]; readonly found: readonly (Found & { readonly project: Project })[] }> => ({
     packages: (await link.ask<{ packages: readonly PackageView[] }>("extensions.list")).packages,

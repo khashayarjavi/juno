@@ -337,7 +337,8 @@ describe("a call that may not run", () => {
     await open();
     await write("go");
     await page.getByText("a rule of yours").waitFor();
-    expect(await page.locator(".call[data-at=refused]").innerText()).toMatch(/secret\.env\s+Not allowed/);
+    // Two waited at once: the ability named says which of them was refused.
+    expect(await page.locator(".call[data-at=refused]").allInnerTexts()).toEqual([expect.stringMatching(/secret\.env\s+Not allowed/), expect.stringMatching(/two\.txt\s+Not allowed/)]);
     expect(await page.locator(".call[data-at=done]").innerText()).toContain("notes.txt");
     expect(await page.locator(".call[data-at=done]").count()).toBe(1);
   });

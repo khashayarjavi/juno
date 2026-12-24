@@ -24,7 +24,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   const all = (): readonly string[] => [session, ...thread.before.map(({ id }) => id)];
   const title = h("h1", { class: "name", tabindex: -1 });
   const model = button("quiet", "", () => openModels(state, project.id, (all) => (thread.detail === null ? null : inUse(all, thread.detail)), change, thread.detail?.next.resume === "park" ? words.say("models.held") : null), { id: "open-models" });
-  const changes = button("quiet", words.say("changes"), () => openChanges(state, all(), project.path), { icon: "undo", id: "open-changes" });
+  const changes = button("quiet", words.say("changes"), () => openChanges(state, all(), project.shown), { icon: "undo", id: "open-changes" });
   changes.hidden = true;
   const said = h("div", { aria: { live: "polite" } });
   const unsent = h("div", { aria: { live: "polite" } });
@@ -81,7 +81,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     const choice = detail === null ? null : inUse(choices, detail);
     return choice === null ? model : nameOf(words, choice);
   };
-  const written = (): Log => new Log(words, project.path, (address) => void act(() => link.ask("app.open_link", { address })), calls);
+  const written = (): Log => new Log(words, project.shown, (address) => void act(() => link.ask("app.open_link", { address })), calls);
   let log = written();
   const follow = (draw: () => void): void => {
     const along = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < NEAR;
@@ -181,7 +181,7 @@ export function showNew(frame: Frame, state: State, threads: Threads, project: P
     composer.focus();
     return () => undefined;
   }
-  fill(frame.main, h("header", { class: "bar" }, frame.menu()), h("section", { class: "start" }, orbit(0, "orbit large"), h("h1", { tabindex: -1 }, words.say("start", { project: project.name })), h("p", { class: "caption", dir: "ltr" }, project.path), said, composer.element));
+  fill(frame.main, h("header", { class: "bar" }, frame.menu()), h("section", { class: "start" }, orbit(0, "orbit large"), h("h1", { tabindex: -1 }, words.say("start", { project: project.name })), h("p", { class: "caption", dir: "ltr" }, project.shown), said, composer.element));
   // What it would run on, or why it cannot: the service decides.
   let now: (choices: readonly Choice[]) => Choice | null = () => null;
   const pick = (): void => void openModels(state, project.id, (choices) => now(choices), (choice) => {

@@ -22,8 +22,8 @@ export async function addProject(state: State): Promise<Said> {
   try {
     const { folder } = await state.link.ask<{ folder: string | null }>("app.pick_folder");
     if (folder === null) return null;
-    const known = state.projects.is === "here" ? state.projects.value.find(({ path }) => path === folder) : undefined;
-    if (known !== undefined) {
+    const { project: known } = await state.link.ask<{ project: { readonly id: string } | null }>("projects.find", { path: folder });
+    if (known !== null) {
       await state.go({ project: known.id, session: null });
       return null;
     }

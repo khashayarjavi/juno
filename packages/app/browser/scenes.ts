@@ -312,6 +312,26 @@ export const SCENES: Readonly<Record<string, Scene>> = {
       await app.page.locator(".tools select").nth(1).waitFor();
     },
   },
+  "27-control-room": { set: busy, show: control },
+  "28-all-quiet": {
+    set: async (stage, language) => {
+      await stage.up();
+      const site = await stage.project("flower-shop");
+      await stage.conversation(site, TITLES[language].shop[2]);
+    },
+    show: async ({ page }) => {
+      await page.locator("#open-control").click();
+      await page.locator(".control .notice").waitFor();
+    },
+  },
+  "29-control-narrow": {
+    look: { viewport: { width: 420, height: 760 } },
+    set: busy,
+    show: async (app) => {
+      await app.page.locator(".bar .icon-button").click();
+      await control(app);
+    },
+  },
 };
 
 /** To his keys, by the settings. */
@@ -370,4 +390,40 @@ async function shelf(stage: Stage, language: Tongue): Promise<void> {
     tools: [{ name: "today", description: tools[0], input_schema: { type: "object" }, proposed: "reads" }, { name: "forget", description: tools[1], input_schema: { type: "object" }, proposed: "final" }],
   });
   stage.extensions.skills.set(shop, { skills: [{ package: "house-style", title: style[0], description: style[1], path: ".claude/skills/house-style", hash: digit("c"), changed: false }], refused: [] });
+}
+
+/** To the control room, with everything there. */
+async function control({ page }: Running): Promise<void> {
+  await page.locator("#open-control").click();
+  await page.locator(".at-work").nth(1).waitFor();
+}
+
+/** A busy hour: one that waits for his answer, two at work, one that stopped by itself, and two that are done. */
+async function busy(stage: Stage, language: Tongue): Promise<void> {
+  await stage.up();
+  const { shop, recipes } = TITLES[language];
+  const { failed } = TALK[language];
+  const kitchen = await stage.project("recipes");
+  const site = await stage.project("flower-shop");
+  const uses = (say: Say, tokens_in: number, tokens_out: number, tokens_cached: number): void => say({ type: "usage", tokens_in, tokens_out, tokens_cached });
+  stage.engine.parts.set(shop[0], async (say, next) => {
+    uses(say, 48_200, 3_900, 21_000);
+    return work(stage, language, "running")(say, next);
+  });
+  stage.engine.parts.set(recipes[0], async (say, next) => {
+    uses(say, 9_400, 1_200, 0);
+    say({ type: "tool_call", call: "g", tool: "Read", input: { tool: "Read", fields: { file_path: `${stage.folder("recipes")}/summer/aubergine.md` } } });
+    await next();
+    return "ended" as const;
+  });
+  stage.engine.parts.set(shop[1], async (say, next) => {
+    uses(say, 15_300, 800, 0);
+    return work(stage, language, "held")(say, next);
+  });
+  stage.engine.parts.set(failed, () => "failed");
+  await stage.conversation(site, shop[2]);
+  await stage.conversation(kitchen, failed);
+  await stage.conversation(site, shop[1]);
+  await stage.begin(kitchen, recipes[0]);
+  await stage.begin(site, shop[0]);
 }
