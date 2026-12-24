@@ -82,6 +82,6 @@ export async function runAnchorAcceptance(engine: ToolEngine, repository: Reposi
   } finally {
     for (const socket of connections) socket.destroy();
     host.close();
-    world.close();
+    await world.close();
   }
 }

@@ -175,7 +175,7 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
       expect([existsSync(join(project, "planted.txt")), existsSync(loaded)]).toEqual([true, false]);
       expect(JSON.stringify(requests())).not.toContain("the notes");
     } finally {
-      world.close();
+      await world.close();
     }
   }, GUARD);
 
@@ -203,7 +203,7 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
         expect(await ok(client, "engines.check", task)).toMatchObject({ set_up: true, ok: false, says: expect.stringMatching(/needs payment.*Insufficient credits/) as unknown });
       }, () => Promise.resolve({ ENGINE_PARAMETERS, hostEngine }), ["--models", models]), world.said.join("")).toBe(0);
     } finally {
-      world.close();
+      await world.close();
     }
   }, GUARD);
 
@@ -226,7 +226,7 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
         expect(readFileSync(join(project, "notes.txt"), "utf8"), JSON.stringify(results())).toBe("my notes\n");
       }, () => Promise.resolve({ ENGINE_PARAMETERS, hostEngine }), ["--models", models]), world.said.join("")).toBe(0);
     } finally {
-      world.close();
+      await world.close();
     }
   }, GUARD);
 
@@ -262,7 +262,7 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
         expect(history).not.toMatch(/"tokens_in":0,"tokens_out":0/);
       }, () => Promise.resolve({ ENGINE_PARAMETERS, hostEngine }), ["--models", models]), world.said.join("")).toBe(0);
     } finally {
-      world.close();
+      await world.close();
     }
   }, GUARD);
 });

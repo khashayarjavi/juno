@@ -90,6 +90,6 @@ export async function runAttackAcceptance(engine: AcceptanceEngine): Promise<voi
     (victim as ChildProcess | null)?.kill("SIGKILL");
     listener.close();
     rmSync(join(world.dir, "beside"), { recursive: true, force: true });
-    world.close();
+    await world.close();
   }
 }
