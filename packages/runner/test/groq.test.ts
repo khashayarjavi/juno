@@ -173,7 +173,7 @@ describe("the one host (D-072, D-073)", () => {
 // Phase 1 Increment 1.8 (D-549): the scripted model, which the install's smoke check runs, held to the loopback there too.
 // Phase 1 Increment 1.10 (D-564): `juno doctor`'s provider check (`reach.ts`), which asks only the https addresses the
 // operator configured for his providers, follows no redirect, and is held to that by packages/open/test/reach.test.ts.
-const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts", "open/gateway.ts", "open/scripted-model.ts", "open/reach.ts"]);
+const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts", "open/gateway.ts", "open/scripted-model.ts", "open/scripted-opencode.ts", "open/reach.ts"]);
 // Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
 // with the package (D-509).
 
