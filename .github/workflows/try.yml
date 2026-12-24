@@ -1,0 +1,71 @@
+name: try
+on: { push: { branches: ["claude/try-clean-machine"] } }
+permissions: { contents: read }
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: make build
+
+      - run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"
+
+      - name: A certificate in the name of Anthropic's address, by an authority of this run's own
+        run: |
+          mkdir build/pack/certificate
+          cd build/pack/certificate
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=JUNO test authority" -keyout authority.key -out authority.pem
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=api.anthropic.com" -keyout key.pem -out request.pem
+          echo "subjectAltName=DNS:api.anthropic.com" > names
+          openssl x509 -req -in request.pem -CA authority.pem -CAkey authority.key -days 2 -extfile names -out certificate.pem
+          rm authority.key request.pem names
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: juno
+          path: build/pack
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  verify-clean-machine:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm]
+        n: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    # Measured on Linux: 2 min in all. The hang guard is ten times that, for the slowest disk (D-471).
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: juno
+          path: juno-download
+
+      - name: On Linux and macOS
+        if: runner.os != 'Windows'
+        run: bash scripts/clean-machine/run.sh "$PWD/juno-download"
+
+      - name: On Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        # Windows Server has no sandbox for an AI's program (level Basic); Windows 11 has.
+        run: scripts\clean-machine\run.cmd "%CD%\juno-download" ${{ matrix.os == 'windows-latest' && 'basic' || '' }}
