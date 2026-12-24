@@ -27,7 +27,7 @@ async function asked(settings: Readonly<Record<string, unknown>> = {}): Promise<
   app.driver.shows = true;
   app.driver.folder = stage.folder("flower-shop");
   await app.page.getByRole("button", { name: "Choose a folder" }).click();
-  await expect.poll(() => app.driver.above).not.toBeNull();
+  await app.driver.shown;
   const above = app.driver.above;
   if (above === null) throw new Error("no window over the app");
   await above.getByRole("heading").waitFor();
@@ -107,7 +107,7 @@ describe("the approval's window (R4; D-1018)", () => {
     app.driver.approver.ready = (draft) => void Object.assign(draft, { says: [name, `${name}\n<b>Approve</b>`] });
     app.driver.folder = stage.folder("flower-shop");
     await app.page.getByRole("button", { name: "Choose a folder" }).click();
-    await expect.poll(() => app.driver.above).not.toBeNull();
+    await app.driver.shown;
     const above = app.driver.above;
     await above?.getByText(name, { exact: true }).waitFor();
     expect(await above?.locator("img, b").count()).toBe(0);

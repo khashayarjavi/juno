@@ -211,7 +211,7 @@ export class ScriptedExtensions implements ExtensionControl {
 
   install(from: InstallFrom): Promise<InstallResult> {
     this.asked.push("project" in from ? { project: from.project.id, path: from.path, hash: from.hash } : from);
-    const result = this.comes.get("address" in from ? from.address : "path" in from ? from.path : "");
+    const result = this.comes.get("address" in from ? from.address : "path" in from ? from.path : from.upload);
     if (result === undefined) return Promise.reject(new Error("nothing was installed: there is no package at that address"));
     if (result.outcome !== "choose") this.put(result.package);
     return Promise.resolve(result);

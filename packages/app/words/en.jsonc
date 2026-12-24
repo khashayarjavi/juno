@@ -293,6 +293,7 @@
     "class.off": "Do not use it",
     "approve": "Do you approve this?",
     "approve.whole": "What you approve",
+    "approve.trust": "JUNO may {level} here. In full:",
     "approve.yes": "Approve",
     "approve.no": "Don't approve",
     "approve.then.hello": "When you approve, Windows asks for your PIN, fingerprint or face.",

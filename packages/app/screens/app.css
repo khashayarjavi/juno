@@ -141,6 +141,7 @@
   .approval h1 { font: var(--type-title); font-family: var(--family); letter-spacing: var(--track-title); }
   .approval h1 + .strong { margin-block-start: var(--space-1); }
   .approval header :is(.strong, .caption) { overflow-wrap: anywhere; }
+  .approval .short { padding: 0 var(--space-6) var(--space-3); }
   .approval .orbit { inline-size: 3rem; block-size: 3rem; }
   .approval .whole { flex: 1; min-block-size: 0; overflow-y: auto; margin-inline: var(--space-6); padding: var(--space-2) var(--space-4); background: var(--sunken); border-radius: var(--corner-base); }
   .approval .whole li { padding-block: var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; text-align: start; }

@@ -33,16 +33,17 @@ describe("every screen (3B, DESIGN)", () => {
           const settings = { "app.language": language, "app.reconnect_seconds": 60, ...scene.settings };
           const app = await runApp(browser, stage, { settings, look: { deviceScaleFactor: 2, reducedMotion: "reduce", colorScheme: "light", ...scene.look } });
           await scene.show?.(app, stage, language);
+          const page = (scene.over === true ? app.driver.above : null) ?? app.page;
           for (const theme of ["light", "dark"] as const) {
-            await app.page.emulateMedia({ colorScheme: theme });
-            await app.page.locator(`html[data-theme=${theme}]`).waitFor();
-            if (folder !== undefined) await app.page.screenshot({ path: join(folder, `${name}-${language}-${theme}.png`) });
+            await page.emulateMedia({ colorScheme: theme });
+            await page.locator(`html[data-theme=${theme}]`).waitFor();
+            if (folder !== undefined) await page.screenshot({ path: join(folder, `${name}-${language}-${theme}.png`) });
           }
           expect(app.driver.errors, `${name} ${language}`).toEqual([]);
           expect(app.driver.strays, `${name} ${language}`).toEqual([]);
-          expect(await app.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} ${language} is cut off sideways`).toBe(true);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} ${language} is cut off sideways`).toBe(true);
           // A word that is missing shows its key, such as `side.none`.
-          expect((await app.page.locator("body").innerText()).match(/(?<![\w./])[a-z]+(?:_[a-z]+)*\.[a-z_]+(?:\.[a-z_]+)*(?=\s|$)/gm)?.filter((word) => !scene.texts?.includes(word)) ?? [], `${name} ${language} has a word missing`).toEqual([]);
+          expect((await page.locator("body").innerText()).match(/(?<![\w./])[a-z]+(?:_[a-z]+)*\.[a-z_]+(?:\.[a-z_]+)*(?=\s|$)/gm)?.filter((word) => !scene.texts?.includes(word)) ?? [], `${name} ${language} has a word missing`).toEqual([]);
           await app.window.close();
         } finally {
           await stage.close();

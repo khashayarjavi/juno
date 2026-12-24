@@ -145,10 +145,15 @@ async function levelOf(talk: Talk, levels: readonly Level[], folder: string): Pr
   return levels[await numbered(talk, levels.length)];
 }
 
+/** THE method he approves a draft with (D-413): thrown, in words he can act on, when this JUNO holds no key of his. */
+export function methodOf({ approval }: Pick<DraftAnswer, "approval">): ApprovalMethod {
+  if (approval === null || approval === "other") throw new Ends("problem", "This JUNO holds no key you can approve with. Run JUNO Setup again; it makes one.");
+  return approval;
+}
+
 /** Shows a draft in the service's words, and has the person sign it or leave it. */
 async function approve(client: ServiceClient, io: DeskIo, talk: Talk, draft: DraftAnswer): Promise<void> {
-  const method = draft.approval;
-  if (method === null || method === "other") throw new Ends("problem", "This JUNO holds no key you can approve with. Run JUNO Setup again; it makes one.");
+  const method = methodOf(draft);
   talk.say("What you approve:");
   for (const line of draft.says) talk.say(`  ${displayLine(line)}`);
   talk.say(`Type yes to approve it with ${approvalWords(method)}, or press Enter to leave it.`);

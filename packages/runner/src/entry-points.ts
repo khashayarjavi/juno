@@ -24,6 +24,7 @@ import { operatorSettings, settableParameters } from "./settings.js";
 import { runClaudeLoginCli } from "./claude-login.js";
 import { runMoveCommand, runSetupCommand, runUninstallCommand, runUpdateCommand } from "./own-commands.js";
 import { runOwnService, systemOwnServiceIo } from "./own-service.js";
+import { runDesktopApp } from "./desktop-app.js";
 import { runTerminalApp } from "./terminal-app.js";
 import { runJournalCli } from "./journal-cli.js";
 import { runCheckpointCli } from "./restore.js";
@@ -128,6 +129,8 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "approval", kind: "command", module: "packages/runner/src/approval-cli.ts", name: ["approval"], service: null, admits: false, why: "says how the operator approves: the setting approval.method in his settings file, and the method JUNO Setup set up last, for him and for JUNO Setup; reads files only, opens no journal, serves nothing, admits no session", implementation: runApprovalCli, run: (args) => runApprovalCli(args) },
   // Phase 1 Increment 1.5 (D-535): the terminal app, `juno` with no command (or `juno tui`), a thin client of the Service API.
   { id: "tui", kind: "command", module: "packages/runner/src/terminal-app.ts", name: ["tui"], service: null, admits: false, why: "the terminal app: a thin client of the Service API that shows a project's sessions and sends the operator's input; loads the optional packages/tui by name; opens no journal, serves nothing, admits no session", implementation: runTerminalApp, run: (args) => runTerminalApp(args) },
+  // Phase 3B Increment 3B.6 (D-1019): the desktop app, a thin client of the Service API too.
+  { id: "app", kind: "command", module: "packages/runner/src/desktop-app.ts", name: ["app"], service: null, admits: false, why: "the desktop app: a thin client of the Service API in a window of its own; loads the optional packages/app by name; opens no journal, serves nothing, admits no session", implementation: runDesktopApp, run: (args) => runDesktopApp(args) },
   { id: "journal", kind: "command", module: "packages/runner/src/journal-cli.ts", name: ["journal"], service: null, admits: false, why: "reads and verifies a journal, and summarises a verified one (report); writes nothing", implementation: runJournalCli, run: (args) => runJournalCli(args) },
   {
     id: "checkpoint",
@@ -184,7 +187,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
 ];
 
-const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project list|levels | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno up | juno service start|stop|restart|status|log | juno setup | juno update | juno uninstall | juno doctor | juno approval | juno move | juno claude-login\n";
+const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno app (the desktop app) | juno grant sign|verify ... | juno project list|levels | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno up | juno service start|stop|restart|status|log | juno setup | juno update | juno uninstall | juno doctor | juno approval | juno move | juno claude-login\n";
 
 /** The `juno` command: runs the registered command its first word names, or prints the usage (exit 2). */
 export async function dispatch(argv: readonly string[]): Promise<number> {

@@ -56,6 +56,9 @@ export class BrowserShell implements Shell {
   page: Page | null = null;
   /** The page of the window over the app, while one is shown. */
   above: Page | null = null;
+  #there: () => void = () => undefined;
+  /** Settles once a window over the app is shown. */
+  readonly shown = new Promise<void>((resolve) => (this.#there = resolve));
   /** Hears all that the page is told. */
   told: (text: string) => void = () => undefined;
   readonly #browser: Browser;
@@ -71,7 +74,10 @@ export class BrowserShell implements Shell {
   }
 
   over({ size, ...page }: Parameters<Shell["over"]>[0]): Promise<ShellWindow> {
-    if (this.shows || page.start !== APPROVAL_PAGE) return this.#show(page, ORIGIN_OVER, { ...this.#look, viewport: size }, (made) => (this.above = made));
+    if (this.shows || page.start !== APPROVAL_PAGE) return this.#show(page, ORIGIN_OVER, { ...this.#look, viewport: size }, (made) => {
+      this.above = made;
+      this.#there();
+    });
     let close: () => void = () => undefined;
     const closed = new Promise<void>((resolve) => (close = resolve));
     return Promise.resolve({ send: () => page.heard(JSON.stringify({ approved: true })), closed, close: () => (close(), closed) });

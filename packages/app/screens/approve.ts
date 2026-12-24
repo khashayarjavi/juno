@@ -35,6 +35,8 @@ juno.listen((text) => {
       "main",
       { class: "approval", aria: { labelledby: "asks" } },
       h("header", {}, orbit(0), h("div", {}, h("h1", { id: "asks" }, words.say("approve")), h("p", { class: "strong" }, h("bdi", {}, draft.project.name)), h("p", { class: "caption" }, h("code", { dir: "ltr" }, draft.project.path)))),
+      // His language's short words for the level; the service's own, whole, stand beneath, and those are what he approves.
+      words.has(`trust.${draft.trust}`) && h("p", { class: "short" }, words.say("approve.trust", { level: words.text(`trust.${draft.trust}`) })),
       h("div", { class: "whole", tabindex: 0, role: "group", aria: { label: words.text("approve.whole") } }, h("ul", {}, draft.says.map((line) => h("li", { dir: "auto" }, line)))),
       h("footer", {}, h("p", { class: "soft" }, words.say(`approve.then.${way}`)), actions),
     ),

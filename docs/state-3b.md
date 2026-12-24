@@ -8,7 +8,7 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 ## Now
 
 - 3B.0 to 3B.5 are merged into `phase-3b`, and the app's own window (3B.6, D-1015) with them. The report for the director on them is `/mnt/project-files/phase-3b/report-for-the-director.md`.
-- 3A.7 and 3A.8 are merged into `phase-3a`, so the rest of 3B.6 no longer waits (D-1017 item 4): the platform's approval in the app, the first start, the app in the setup (B-1000, B-1018, B-1019, B-1027). It begins on top of this take-in.
+- 3A.7 and 3A.8 are merged into `phase-3a`, so the rest of 3B.6 no longer waits (D-1017 item 4): the platform's approval in the app, the first start, the app in the setup (B-1000, B-1018, B-1019, B-1027). It begins on top of this take-in, in three pull requests: the approval, `juno app` and a package from a folder or a zip file (D-1018, D-1019; branch `claude/phase-3b-6-approval`); the first start; the app in the setup.
 - Then 3B.7, his own week with the app.
 
 ## Taken in from phase-3a

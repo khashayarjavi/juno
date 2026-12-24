@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SERVICE_OPERATIONS } from "../../service/src/index.js";
-import { APP_OPERATIONS, type AppFiles, type BridgeEvent, BridgeHost, SCREEN_OPERATIONS, Settings, loadLanguages, webAddress } from "../src/index.js";
+import { APP_OPERATIONS, type AppFiles, type BridgeEvent, BridgeHost, SCREEN_OPERATIONS, Settings, loadLanguages, runDesktop, webAddress } from "../src/index.js";
 import { Stage } from "./stage.js";
 
 /** Phase 3B Increment 3B.1: the bridge against JUNO's real service (D-1004). */
@@ -195,5 +195,16 @@ describe("a link (R3)", () => {
     expect(await ask("app.open_link", { address: "https://example.com/a?b=c d" })).toMatchObject({ ok: true });
     expect(opened).toEqual(["https://example.com/a?b=c%20d"]);
     expect(webAddress("HTTPS://EXAMPLE.com")).toBe("https://example.com/");
+  });
+});
+
+describe("juno app (D-1019)", () => {
+  // proves D-1019: a copy of JUNO without the window says so, and nothing is left on the disk
+  it("says when it cannot open", async () => {
+    const said: string[] = [];
+    const io = { connect: () => Promise.reject(new Error("asked to connect")), approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), folder: "/nowhere/juno", err: (text: string) => void said.push(text) };
+    expect(await runDesktop([], io)).toBe(1);
+    expect(await runDesktop(["--stray"], io)).toBe(2);
+    expect(said).toEqual([expect.stringContaining("the app's window is not part of this copy of JUNO"), "usage: juno app [--window <program>]\n"]);
   });
 });

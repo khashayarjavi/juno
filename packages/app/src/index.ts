@@ -11,6 +11,7 @@ export { WORDS_FOLDER, loadLanguages, readLanguage } from "./languages.js";
 export { type AppOptions, openApp } from "./open.js";
 export { APPROVAL_PAGE, CONTENT_POLICY, PAGE_FILES, type PageFile, type ReadPage, START_PAGE, builtPages, ownHeaders, pageFile } from "./pages.js";
 export { APP_APPROVAL_PAUSE_SECONDS, APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
+export { type DesktopIo, runDesktop, windowProgram } from "./run.js";
 export { type AppFiles, Settings, diskFiles } from "./settings.js";
 export { SHELL_CONTRACT_VERSION, type FileKind, type Shell, type ShellPage, type ShellWindow } from "./shell.js";
 export { type WindowOptions, WindowShell } from "./window.js";

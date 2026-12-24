@@ -12,6 +12,8 @@ export type Scene = {
   readonly set: (stage: Stage, language: Tongue) => Promise<void> | void;
   /** Once it is open: goes to the screen, and settles when it is there. */
   readonly show?: (app: Running, stage: Stage, language: Tongue) => Promise<void>;
+  /** The picture is of the window over the app. */
+  readonly over?: boolean;
   /** Words of the content that look like a key of the language files. */
   readonly texts?: readonly string[];
 };
@@ -301,6 +303,18 @@ export const SCENES: Readonly<Record<string, Scene>> = {
       await library(app);
       await app.page.locator(".lead .button").click();
       await app.page.locator("#address").fill("https://github.com/example/flower-tools");
+    },
+  },
+  "30-the-approval": {
+    over: true,
+    settings: { "app.approval_pause_seconds": 0 },
+    set: (stage) => stage.up(),
+    show: async (app, stage) => {
+      app.driver.shows = true;
+      app.driver.folder = stage.folder("flower-shop");
+      await app.page.locator(".notice .button").first().click();
+      await app.driver.shown;
+      await app.driver.above?.locator(".approval .button.main:enabled").waitFor();
     },
   },
   "26-its-tools": {
