@@ -202,6 +202,25 @@ describe("a conversation", () => {
     expect(await stage.as((ask) => ask<unknown[]>("sessions.list"))).toHaveLength(1);
   });
 
+  // proves 3B.2: the box he writes in shows all of what is in it, with no scroll bar, in both languages and for a draft he comes back to
+  it.each(["en", "fa"])("is as tall as what he wrote (%s)", async (language) => {
+    await stage.project("shop");
+    await stage.project("recipes");
+    await open({ settings: { "app.language": language } });
+    const box = page.locator(".composer textarea");
+    const hidden = (): Promise<number> => box.evaluate((area) => Math.max(area.scrollHeight - area.clientHeight, area.scrollWidth - area.clientWidth));
+    const more = page.locator(".rail .icon-button:visible");
+    await more.first().click();
+    await expect.poll(hidden).toBe(0);
+    await box.fill("one\ntwo\nthree\nfour");
+    await expect.poll(hidden).toBe(0);
+    await more.nth(1).click();
+    await expect.poll(() => box.inputValue()).toBe("");
+    await more.first().click();
+    await expect.poll(() => box.inputValue()).toBe("one\ntwo\nthree\nfour");
+    await expect.poll(hidden).toBe(0);
+  });
+
   // proves 3B.2: what he began to write for one project never stands ready to send in another
   it("keeps a first message with the project it is for", async () => {
     await stage.project("client-a");

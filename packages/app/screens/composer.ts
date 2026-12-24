@@ -39,6 +39,8 @@ export class Composer {
     this.element = h("div", { class: "composer" }, h("div", { class: "box" }, this.#text, h("div", { class: "row-end" }, this.#under, this.#send, this.#stop)));
     this.#side();
     this.#fit();
+    // A draft that is there from the start is measured once it stands on the page: before that it has no height.
+    requestAnimationFrame(() => this.#fit());
   }
 
   /** What he writes has its own direction; while there is nothing, the placeholder has the app's. */

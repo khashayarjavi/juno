@@ -19,7 +19,7 @@ beforeAll(async () => {
 afterAll(() => browser.close());
 
 describe("the window's port on an older web view (D-1015)", () => {
-  // proves R3 where the page's policy cannot: macOS 15's WebKit knows no Trusted Types, so each way from text to markup is shut
+  // proves R3 where the page's policy cannot: macOS 15's WebKit knows no Trusted Types, so the ways from text to markup are shut
   it.each([
     "document.createElement('div').innerHTML = '<b>x</b>'",
     "document.body.appendChild(document.createElement('div')).outerHTML = '<b>x</b>'",
@@ -28,6 +28,13 @@ describe("the window's port on an older web view (D-1015)", () => {
     "document.body.insertAdjacentHTML('beforeend', '<b>x</b>')",
     "document.body.setHTMLUnsafe('<b>x</b>')",
     "document.createElement('iframe').srcdoc = '<b>x</b>'",
+    "document.createElement('iframe').setAttribute('SrcDoc', '<b>x</b>')",
+    "document.createElement('iframe').setAttributeNS(null, 'srcdoc', '<b>x</b>')",
+    "document.createElement('iframe').toggleAttribute('srcdoc')",
+    "document.createElement('iframe').setAttributeNode(document.createAttribute('srcdoc'))",
+    "document.createElement('iframe').setAttributeNodeNS(document.createAttribute('srcdoc'))",
+    "document.createElement('iframe').attributes.setNamedItem(document.createAttribute('srcdoc'))",
+    "document.createElement('iframe').attributes.setNamedItemNS(document.createAttribute('srcdoc'))",
     "document.write('<b>x</b>')",
     "document.writeln('<b>x</b>')",
     "document.execCommand('insertHTML', false, '<b>x</b>')",
