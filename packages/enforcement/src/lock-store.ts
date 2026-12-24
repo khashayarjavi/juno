@@ -1,5 +1,5 @@
 import { platform } from "../../platform/src/index.js";
-import { chmodSync, closeSync, fsyncSync, mkdirSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, fsyncSync, mkdirSync, readFileSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -176,7 +176,7 @@ export class LockStore implements LockTable {
     } finally {
       closeSync(fd);
     }
-    renameSync(temp, join(this.#folder, TABLE));
+    platform().files.replace(temp, join(this.#folder, TABLE));
   }
 
   /** The folder's lock, as a journal's is taken (D-069, D-243, D-270); retried briefly while refused, then fails closed. */

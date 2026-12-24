@@ -1,7 +1,7 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ProgramResult } from "../../mediated/src/index.js";
-import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, folderRemoved, sealedFolderRemoved } from "../../platform/src/index.js";
+import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, folderRemoved, sealedFolderRemoved, platform } from "../../platform/src/index.js";
 import { withApprovalKey } from "./approval-key.js";
 import type { Talk } from "./own-desk.js";
 import { makeOwnFolders } from "./own-service.js";
@@ -139,7 +139,7 @@ async function placed(io: SetupIo, claude: boolean | null): Promise<void> {
   const back = (): void => {
     for (const part of swapped.reverse()) {
       rmSync(join(root, part), { recursive: true, force: true });
-      if (existsSync(join(root, `${part}.previous`))) renameSync(join(root, `${part}.previous`), join(root, part));
+      if (existsSync(join(root, `${part}.previous`))) platform().files.replace(join(root, `${part}.previous`), join(root, part));
     }
   };
   if (io.from !== root) {
@@ -179,11 +179,11 @@ function swap(root: string, part: string, next: string): string {
   for (const left of [previous, coming]) rmSync(left, { recursive: true, force: true });
   // Setup itself runs from the download, so nothing of it is moved away.
   cpSync(next, coming, { recursive: true, verbatimSymlinks: true });
-  if (existsSync(path)) renameSync(path, previous);
+  if (existsSync(path)) platform().files.replace(path, previous);
   try {
-    renameSync(coming, path);
+    platform().files.replace(coming, path);
   } catch (error: unknown) {
-    if (existsSync(previous)) renameSync(previous, path);
+    if (existsSync(previous)) platform().files.replace(previous, path);
     throw error;
   }
   return part;
@@ -232,7 +232,7 @@ async function fetchClaude(io: SetupIo, wanted: boolean): Promise<void> {
   const vendor = join(coming, "node_modules", "@anthropic-ai");
   for (const name of readdirSync(vendor)) if (name.startsWith("claude-agent-sdk-")) rmSync(join(vendor, name), { recursive: true, force: true });
   rmSync(folder, { recursive: true, force: true });
-  renameSync(coming, folder);
+  platform().files.replace(coming, folder);
 }
 
 /** The program of engine open in JUNO's own folder; null when this JUNO brings none (R1). */
@@ -284,7 +284,7 @@ function written({ path, text, mode }: SetupFile): void {
   // Put in the old one's place, never written into it: a shell may be reading it.
   const coming = join(dirname(path), `.${basename(path)}.coming`);
   writeFileSync(coming, text, { mode });
-  renameSync(coming, path);
+  platform().files.replace(coming, path);
 }
 
 /** One small real task on each engine that is set up (D-667), by the JUNO in place; whether there is one and each did it. A failure is said, and stops nothing. */

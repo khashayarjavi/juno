@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -6,6 +6,7 @@ import { parseJsonc } from "../../config/src/index.js";
 import type { Sensitivity } from "../../contracts/src/index.js";
 import { MODELS_SCHEMA_VERSION, choiceOf, keyOf, readModelCatalogue } from "../../router/src/index.js";
 import { type OpenProvidersFile, readOpenProviders } from "./providers-file.js";
+import { platform } from "../../platform/src/index.js";
 
 /**
  * THE keeping of the operator's providers and their keys (D-413; D-551, D-594), used by `/keys` in JUNO (`live.ts`,
@@ -61,7 +62,7 @@ function writeWhole(path: string, text: string, mode: number): void {
   rmSync(next, { force: true });
   writeFileSync(next, text, { mode, flag: "wx" });
   chmodSync(next, mode);
-  renameSync(next, path);
+  platform().files.replace(next, path);
 }
 
 const CatalogueFile = z.object({ schema: z.literal(MODELS_SCHEMA_VERSION), models: z.record(z.string(), z.unknown()) }).loose();

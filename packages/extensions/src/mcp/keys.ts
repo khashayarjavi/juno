@@ -1,7 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ID, type ServerOrigin, serverIdentity } from "../../../service/src/index.js";
 import { PackageRefusal } from "../refusal.js";
+import { platform } from "../../../platform/src/index.js";
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
@@ -41,7 +42,7 @@ export class ServerKeys {
     rmSync(next, { force: true });
     writeFileSync(next, `${serverIdentity(server)}\n${value}\n`, { mode: 0o600, flag: "wx" });
     chmodSync(next, 0o600);
-    renameSync(next, file);
+    platform().files.replace(next, file);
   }
 
   drop(server: string, key: string): void {
