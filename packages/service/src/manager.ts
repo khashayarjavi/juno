@@ -20,7 +20,7 @@ import type { ExtensionControl, FolderReading, Found, LoadedDocument, LoadedPack
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
-import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
+import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, takenTools, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
 import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, type ParkFix, parkFix, parkRemedy, workPathOf } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
@@ -497,10 +497,7 @@ export class SessionManager {
     const connection = this.#options.extensions?.connect(loaded);
     if (connection === undefined) throw new ServiceError("refused", "this service has no tool servers");
     try {
-      const { tools, refused } = await connection.tools();
-      // A tool of this name could be given no class: an object's key of that name is its prototype, and a request leaves it out.
-      const unsaid = ({ name }: ServerTool): boolean => name === "__proto__";
-      return { tools: tools.filter((tool) => !unsaid(tool)), refused: [...refused, ...tools.filter(unsaid).map(({ name }) => ({ name, reason: "JUNO does not take a tool of this name" }))] };
+      return takenTools(await connection.tools());
     } catch (error: unknown) {
       throw new ServiceError("refused", `${loaded.title} did not answer: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -746,7 +743,7 @@ export class SessionManager {
   detail(id: string, screen?: Screen): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null; readonly fix: ParkFix | null } & SessionBrief {
     const view = this.session(id);
     const fix = this.#fix(view);
-    return { ...view, ...this.#brief(view, sessionsOf(this.#index)), next: continuation(view), offer: parkOffer(view, this.#remedy(view)), fix: fix === null || fix.value === null || screen === undefined ? fix : { ...fix, value: SCREENS[screen].one(fix.value) } };
+    return { ...view, ...this.#brief(view, sessionsOf(this.#index)), next: continuation(view), offer: parkOffer(view, this.#remedy(view)), fix: fix === null || fix.value === null || screen === undefined ? fix : { ...fix, shown: SCREENS[screen].one(fix.value) } };
   }
 
   /** Every session, or a project's, as a list shows it (Service API 1.16): with its title and what it used. */
@@ -999,7 +996,7 @@ export class SessionManager {
   /** The changes as one kind of screen may show them, and THE mark of them (Service API 1.18). */
   shownChanges(id: string, screen?: Screen): { readonly changes: readonly ChangeView[]; readonly seen: string } {
     const changes = this.changes(id);
-    return { changes: screen === undefined ? changes : changes.map((change) => ({ ...change, files: change.files.map((file) => ({ ...file, shown: SCREENS[screen].one(file.path) })) })), seen: seenHash({ changes, since: [] }) };
+    return { changes: screen === undefined ? changes : changes.map((change) => ({ ...change, files: change.files.map((file) => ({ ...file, shown: SCREENS[screen].one(file.path) })) })), seen: seenHash(changes) };
   }
 
   /**
@@ -1025,18 +1022,19 @@ export class SessionManager {
     }
     const { changes } = this.#options;
     const sinceOf = (settled: { readonly since?: readonly SinceView[] }): SinceView[] => (settled.since ?? []).map((each) => ({ ...each, path: this.#shown(project, each.path) }));
-    const mark = (since: readonly SinceView[]): string => seenHash({ changes: this.changes(id), since });
-    if (ask.seen !== undefined && ask.anyway === undefined && ask.seen !== mark([])) throw new ServiceError("refused", "what JUNO changed here is not as you were shown it, so nothing was undone; look at it again");
+    /** THE mark in two halves: what JUNO changed, as `shownChanges` gives it, and what this undo asked about. */
+    const [made, asks] = [this.shownChanges(id).seen, (since: readonly SinceView[]): string => seenHash({ count, file, since })];
+    if (ask.seen !== undefined && ask.seen.slice(0, made.length) !== made) throw new ServiceError("refused", "what JUNO changed here is not as you were shown it, so nothing was undone; look at it again");
     const undo = (anyway: boolean): ReturnType<ChangeKeeper["undo"]> => (changes === undefined ? Promise.resolve({ outcome: "refused", reason: "this service keeps no change, so there is nothing to undo", restored: [] }) : changes.undo(view.runs, { count, file, ...(anyway ? { anyway: true } : {}) }, by));
     // "Anyway" is for what he was shown: it is asked again first, and stands only when the answer is the same one.
     const again = ask.anyway === true && ask.seen !== undefined ? await undo(false) : null;
-    const settled = again !== null && ((again.since ?? []).length === 0 || mark(sinceOf(again)) !== ask.seen) ? again : await undo(ask.anyway === true);
+    const settled = again !== null && ((again.since ?? []).length === 0 || ask.seen !== `${made}${asks(sinceOf(again))}`) ? again : await undo(ask.anyway === true);
     const files = settled.restored.map((entry) => ({ path: this.#shown(project, entry.path), removed: entry.to === null }));
     const since = sinceOf(settled);
     // The kernel names files under /work; the operator reads them as his project's.
     const reason = since.reduce((text, file, index) => text?.replaceAll(settled.since?.[index]?.path ?? file.path, () => file.path) ?? null, settled.reason);
     this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason, files });
-    const seen = mark(since);
+    const seen = `${this.shownChanges(id).seen}${asks(since)}`;
     if (screen === undefined) return { outcome: settled.outcome, reason, files, since, seen, session: this.#view(id) };
     const { one } = SCREENS[screen];
     return {

@@ -219,6 +219,8 @@ export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLev
 export type ParkFix = {
   readonly what: "outside" | "call" | "command" | "address" | "folder" | "tools" | "ability";
   readonly value: string | null;
+  /** Its words for the kind of screen that was asked for (Service API 1.18). */
+  readonly shown?: string;
   readonly way: "renew" | "trust" | "list" | "approve_call" | "new_session" | "none";
   readonly level: string | null;
 };

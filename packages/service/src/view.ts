@@ -24,7 +24,7 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "input"; readonly lines: readonly string[]; readonly skill?: string }
   | { readonly seq: number; readonly kind: "text"; readonly lines: readonly string[] }
   | { readonly seq: number; readonly kind: "tool_call"; readonly call: string; readonly tool: string; /** What it is about: its file, command, pattern or address. */ readonly target: string | null; readonly diff: DiffView | null; readonly input_omitted: boolean }
-  | { readonly seq: number; readonly kind: "decision"; readonly tool: string; /** The tool as the model names it, where `tool` is the kernel's name for what it may do. */ readonly called?: string; readonly decision: string; readonly reason: string | null }
+  | { readonly seq: number; readonly kind: "decision"; readonly tool: string; /** The tool as the model names it, where `tool` is the kernel's name for what it may do; absent where `tool` is the model's name already. */ readonly called?: string; readonly decision: string; readonly reason: string | null }
   | { readonly seq: number; readonly kind: "tool_result"; readonly tool: string; readonly called?: string }
   | { readonly seq: number; readonly kind: "usage"; readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number }
   | { readonly seq: number; readonly kind: "park"; readonly reason: string; readonly target: { readonly field: string; readonly value: string } | null }

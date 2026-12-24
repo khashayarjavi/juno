@@ -261,6 +261,6 @@ describe("Service API 1.18: what the control room and a conversation's lines nee
     expect((await ok<{ id: string }[]>("projects.list")).find(({ id }) => id === "odd")).not.toHaveProperty("shown");
     const id = await session();
     await ok("sessions.send", { session: id, text: "need cc.bash.fixed command=make \u202eyolped" });
-    expect(await ok("sessions.show", { session: id, screen: "page" })).toMatchObject({ fix: { value: "make \\u{202e}yolped" } });
+    expect(await ok("sessions.show", { session: id, screen: "page" })).toMatchObject({ fix: { value: "make \u202eyolped", shown: "make \\u{202e}yolped" } });
   });
 });

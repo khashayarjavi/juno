@@ -88,8 +88,8 @@ What a session wants of him is a fact of the service (`wants`, in `records.ts`):
 
 A decision and a result carry the tool as the model called it (`called`), where the kernel names only the ability. The table is the kernel's; the service keeps the names and a test holds the two together, because the service does not import the kernel's engine side.
 
-An undo may name what he was shown (`seen`). Without "anyway" it is refused when JUNO's changes are others by then. With "anyway" the question is asked again first, and only the same answer is acted on (B-1014). What is changed between that second look and the undo itself, a moment later, is still not covered.
+An undo may name what he was shown (`seen`). Without "anyway" it is refused when JUNO's changes are others by then. With "anyway" the question is asked again first, and only the same answer to the same question is acted on; a change JUNO made after it stops both (B-1014). What is changed between that second look and the undo itself, a moment later, is still not covered.
 
 A path has its words for a page beside it (`shown`), and never in place of it: he acts on the path and reads the words (B-1008, B-1015). A draft's words are left to the platform's approval (3B.6).
 
-A tool named `__proto__` is refused when a server lists it, for every surface (B-1021).
+A tool named `__proto__` is refused when a server lists it: it is shown as refused, never approved, and never run (B-1021, whose second half, a draft with a tool left without a class, stays open).

@@ -245,6 +245,19 @@ describe("Increment 1.7 over the Service API (D-546, D-547)", () => {
     expect(app("notes.txt")).toBe("zero\n");
   });
 
+  // proves D-1013 (review of #157): "anyway" is for the question he was shown, not for a change made after it, nor a wider one
+  it("undoes nothing made after the question, nor more than it asked", async () => {
+    const { id } = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    await ok("sessions.send", { session: id, text: "write fresh.txt new" });
+    await ok("sessions.send", { session: id, text: "write notes.txt one" });
+    writeFileSync(join(work, "app", "notes.txt"), "mine\n");
+    const { seen } = await ok<{ seen: string }>("sessions.undo", { session: id });
+    expect(await ok("sessions.undo", { session: id, count: 2, anyway: true, seen })).toMatchObject({ outcome: "refused", since: [{ path: "notes.txt" }] });
+    await ok("sessions.send", { session: id, text: "write later.txt new" });
+    expect(await refusal("sessions.undo", { session: id, anyway: true, seen })).toMatchObject({ code: "refused", message: expect.stringContaining("look at it again") });
+    expect([app("fresh.txt"), app("notes.txt"), app("later.txt")]).toEqual(["new\n", "mine\n", "new\n"]);
+  });
+
   // proves D-547: a file outside the service's workspace is refused as a bad request, before the kernel is asked
   it("refuses a file outside the workspace", async () => {
     const { id } = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
