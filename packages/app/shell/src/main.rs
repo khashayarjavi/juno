@@ -202,17 +202,22 @@ impl Shown {
     }
 }
 
-/// The first window as it is to be made: as large as it was, and where it was if that is still on a screen.
-fn stands(making: WindowBuilder, least: (f64, f64), stood: Option<Stood>, target: &EventLoopWindowTarget<Happened>) -> WindowBuilder {
-    let making = marked(making.with_min_inner_size(LogicalSize::<f64>::from(least)));
-    let Some(Stood { x, y, width, height, maximized }) = stood else { return making };
-    let making = making.with_inner_size(LogicalSize::new(width, height)).with_maximized(maximized);
-    let on_a_screen = target.available_monitors().any(|screen| {
+/// Whether the middle of a window's title stands on a screen that is there.
+fn on_a_screen(Stood { x, y, width, .. }: Stood, target: &EventLoopWindowTarget<Happened>) -> bool {
+    target.available_monitors().any(|screen| {
         let (at, size) = (screen.position(), screen.size());
         let middle = f64::from(x) + width * screen.scale_factor() / 2.0;
         (f64::from(at.x)..f64::from(at.x) + f64::from(size.width)).contains(&middle) && (i64::from(at.y)..i64::from(at.y) + i64::from(size.height)).contains(&i64::from(y))
-    });
-    if on_a_screen { making.with_position(PhysicalPosition::new(x, y)) } else { making }
+    })
+}
+
+/// The first window as it is to be made: as large as it was, and where it was if that is still on a screen.
+fn stands(making: WindowBuilder, least: (f64, f64), stood: Option<Stood>, target: &EventLoopWindowTarget<Happened>) -> WindowBuilder {
+    let making = marked(making.with_min_inner_size(LogicalSize::<f64>::from(least)));
+    let Some(stood) = stood else { return making };
+    let Stood { x, y, width, height, maximized } = stood;
+    let making = making.with_inner_size(LogicalSize::new(width, height)).with_maximized(maximized);
+    if on_a_screen(stood, target) { making.with_position(PhysicalPosition::new(x, y)) } else { making }
 }
 
 /// Where the window stands now. While it fills the screen or is put away that is where it stood `before`.
@@ -359,6 +364,10 @@ fn page() {
     let ready = events.create_proxy();
     let asked = Asked::default();
     let mut first = show(page, &events, false, |making| stands(making, least, stood, &events), &asked, ready.clone()).unwrap_or_else(|error| fail(&error));
+    // On a Mac a window is made with its page at the place that was named, so its title stands above it.
+    if let Some(stood) = stood.filter(|stood| cfg!(target_os = "macos") && !stood.maximized && on_a_screen(*stood, &events)) {
+        first.window.set_outer_position(PhysicalPosition::new(stood.x, stood.y));
+    }
     let mut second: Option<Shown> = None;
     let known = Known::new(Mutex::new(standing(&first.window, stood)));
     menus(&menu);
