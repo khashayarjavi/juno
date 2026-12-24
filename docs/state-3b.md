@@ -8,8 +8,8 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 ## Now
 
 - 3B.5, the control room, pull request 161 (158 until its branch took in compiled files by mistake): round 4, MERGE on `3133525f`; every check green but macOS, which waits for a machine.
-- phase-3a taken in, pull request 163, on top of 161: round 1, DO NOT MERGE (what holds a package's program was read only after the switches), mended.
-- 3B.6, what does not wait for 3A.7: the app's own window, branch `claude/phase-3b-6-window`, on top of 163 (D-1015).
+- phase-3a taken in, pull request 163, on top of 161: round 1, DO NOT MERGE (what holds a package's program was read only after the switches), mended; round 2, DO NOT MERGE (a new version that adds a program did not say it), mended.
+- 3B.6, what does not wait for 3A.7: the app's own window, pull request 164, on top of 163 (D-1015): round 1, MERGE on `46f36f9b`; its notes are B-1029, one of them mended.
 - The rest of 3B.6 waits for 3A.7: setup, first start, the platform's approval in the app, installers (B-1000, B-1018, B-1019, B-1027).
 
 ## Taken in from phase-3a
