@@ -232,7 +232,7 @@ function sessionsWith(gateway?: { server: string }): MediatedSessions {
   return new MediatedSessions({
     layer,
     grants,
-    paths: new PathMap([work]),
+    paths: new PathMap(work),
     resolver: new HostPathResolver(work),
     view: new Workspace(execFileScript(process.execPath, []), "/work", work),
     filesystem: systemFilesystemIo(),

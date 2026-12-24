@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { WorkFolders } from "../../contracts/src/index.js";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -53,7 +54,7 @@ async function start(): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
   [script, other, bare] = [new ScriptEngine("script", { models: ["one", "two"], switchable: true, instructed: true }), new ScriptEngine("other", { models: ["three"], instructed: true }), new ScriptEngine("bare", { models: ["four"] })];
   const store = new ParameterStore(REGISTRY, base);
-  manager = SessionManager.open({ journal: layerJournal(layer), engines: await scriptRegistry(script, other, bare), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, work, { minutes: 30, toolCalls: 40, internet: "public" }), registry: REGISTRY, base: () => base, models: () => CATALOGUE, trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal }, extensions });
+  manager = SessionManager.open({ journal: layerJournal(layer), engines: await scriptRegistry(script, other, bare), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, WorkFolders.of(work), { minutes: 30, toolCalls: 40, internet: "public" }), registry: REGISTRY, base: () => base, models: () => CATALOGUE, trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal }, extensions });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current, extensions });
   await server.listen(socket);
   client = await connectService(socket);

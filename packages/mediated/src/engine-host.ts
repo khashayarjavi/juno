@@ -68,6 +68,8 @@ export type EngineHostModule = {
   readonly hostEngine: (context: EngineHostContext) => Promise<HostedEngine>;
   /** The program's own sign-in, held as the engine holds the program; none: its models need none. Answers its exit code. */
   readonly signIn?: (context: SignInContext) => Promise<number>;
+  /** Whether the program is signed in, asked of itself, held the same way. */
+  readonly signedIn?: (context: Omit<SignInContext, "input" | "output">) => Promise<boolean>;
 };
 
 /** What an engine package signs its program in with. The person answers it at `input`; JUNO reads and keeps nothing of it. */

@@ -78,13 +78,13 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
     expect(text).not.toMatch(/pull_request\.body|continue-on-error|if:\s*false/);
   });
 
-  // proves D-1001 (the plan of Phase 3B): five jobs stand aside for phase-3b alone, so every job runs before it goes into
+  // proves D-1001 (the plan of Phase 3B): six jobs stand aside for phase-3b alone, so every job runs before it goes into
   // phase-3a; no other job has a condition
-  it("lets only the five jobs on Windows and macOS stand aside, and only for phase-3b", () => {
+  it("lets only the six jobs on Windows and macOS stand aside, and only for phase-3b", () => {
     const text = readFileSync(join(DIR, "verify.yml"), "utf8");
     const conditions = [...text.matchAll(/^ {2}([a-z-]+):\n {4}if: (.*)$/gm)].map(([, job, condition]) => [job, condition]);
-    expect(conditions).toEqual(["verify-windows", "verify-windows-app", "verify-confinement", "verify-engines-native", "verify-native"].map((job) => [job, "github.base_ref != 'phase-3b' && github.ref != 'refs/heads/phase-3b'"]));
-    expect(text.match(/^ {4}if:/gm)).toHaveLength(5);
+    expect(conditions).toEqual(["verify-windows", "verify-windows-app", "verify-confinement", "verify-engines-native", "verify-native", "verify-clean-machine"].map((job) => [job, "github.base_ref != 'phase-3b' && github.ref != 'refs/heads/phase-3b'"]));
+    expect(text.match(/^ {4}if:/gm)).toHaveLength(6);
   });
 
   // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the jobs the merge gate reads still run their
@@ -127,14 +127,15 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // D-581: the Windows scripts on a real Windows, under Windows PowerShell 5.1 (powershell.exe, never pwsh).
       ["verify-windows", "runs-on: windows-latest\n"],
       ["verify-windows", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\runner\\test\\windows-native\\run.ps1\n"],
-      // D-598: JUNO from its shortcut on a real Windows, with real windows and a real WSL.
+      // D-598, D-740: the installed JUNO in a real window of a real Windows, answered from the keyboard.
       ["verify-windows-app", "runs-on: windows-latest\n"],
-      ["verify-windows-app", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\open\\test\\windows-real\\run.ps1\n"],
+      ["verify-windows-app", 'run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\\clean-machine\\window.ps1 "%CD%\\juno-download"\n'],
       // D-688: the attacks on a held program, on a real Windows 11 and a real macOS, at level Strong or red.
-      ["verify-confinement", "os: [windows-11-arm, macos-latest]\n"],
+      ["verify-confinement", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n"],
       ["verify-confinement", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/platform --reporter=verbose\n"],
+      ["verify-confinement", "run: |\n          sudo bash scripts/native/linux-sandbox.sh\n          echo \"JUNO_TEST_ACCOUNTS=0\" >> \"$GITHUB_ENV\"\n"],
       // D-698: the engines' suites there, and the real Claude Code and OpenCode held by the system's own sandbox.
-      ["verify-engines-native", "os: [windows-11-arm, macos-latest]\n        engine: [claude-sdk, open]\n"],
+      ["verify-engines-native", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n        engine: [claude-sdk, open]\n"],
       ["verify-engines-native", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose\n"],
       ["verify-engines-native", 'run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.engine }} --reporter=verbose\n'],
       // D-682, D-686: the core's suites on a real Windows 11 and a real macOS.
@@ -143,6 +144,12 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-app", "        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{\"os\":\"macos-15\"}]' || '[]') }}\n"],
       ["verify-confinement", "        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{\"os\":\"macos-latest\"}]' || '[]') }}\n"],
       ["verify-native", 'run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose\n'],
+      // D-735: the downloads as they would be published, and a person's use of them on machines made clean.
+      ["pack", 'run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"\n'],
+      ["verify-clean-machine", "    needs: pack\n"],
+      ["verify-clean-machine", "os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]\n"],
+      ["verify-clean-machine", 'run: bash scripts/clean-machine/run.sh "$PWD/juno-download"\n'],
+      ["verify-clean-machine", "run: scripts\\clean-machine\\run.cmd \"%CD%\\juno-download\" ${{ matrix.os == 'windows-latest' && 'basic' || '' }}\n"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);

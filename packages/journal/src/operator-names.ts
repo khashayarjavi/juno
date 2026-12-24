@@ -124,11 +124,6 @@ export function serviceLogCommand(): readonly string[] {
   return platform().service.logCommand();
 }
 
-/** The agent account's launcher unit, or the tool servers' (system units, D-511, P2-R4): restarted from the operator's admin account (D-564). */
-export function launcherServiceCommand(verb: "restart" | "status", which: "agent" | "extension" = "agent"): readonly string[] {
-  return platform().service.launcherCommand(verb, which);
-}
-
 /** `.` as `[.]`, so the pattern matches the file name but never `pgrep`'s own command line, which holds the pattern. */
 const literal = (text: string): string => text.replace(/[\\^$*+?()[\]{}|]/g, "\\$&").replaceAll(".", "[.]");
 

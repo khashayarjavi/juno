@@ -65,7 +65,7 @@ function grants(): GrantStore {
 
 /** A Claude Code session whose Write outside its grant parks scope_violation: the hook mode's park. */
 async function hookPark(on: SessionLayer, store: GrantStore): Promise<void> {
-  const sessions = new MediatedSessions({ layer: on, grants: store, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => new Date(now) });
+  const sessions = new MediatedSessions({ layer: on, grants: store, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => new Date(now) });
   expect(await sessions.admit({ session_id: SESSION, principal: PRINCIPAL, attendance: "gated", ttl: 3 * DAY, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3 * DAY }, unmetered_accepted: true, provider_clearance: "internal", sources: SOURCES, name_map: [] })).toMatchObject({ admitted: true });
   const decision = await sessions.preToolUse({ session_id: SESSION, hook_event_name: "PreToolUse", tool_name: "Write", tool_input: { file_path: join(work, "elsewhere", "x.txt"), content: "x" }, tool_use_id: "toolu_1", cwd: join(work, "project") });
   expect(decision).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });

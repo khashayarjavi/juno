@@ -1,7 +1,7 @@
 import { isHostPath } from "../../contracts/src/index.js";
 import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { runHookCheckCli } from "./preflight.js";
 import { asRootCommand, commandText, junoCommand, junoProgramText } from "../../journal/src/index.js";
@@ -207,7 +207,7 @@ export const SYSTEM_INSTALL_IO = (claude: string): InstallIo => ({
     const temporary = join(dirname(file), `.${basename(file)}.juno-${String(process.pid)}`);
     writeFileSync(temporary, text, { encoding: "utf8", flag: "wx", mode: 0o644 });
     chmodSync(temporary, 0o644);
-    renameSync(temporary, file);
+    platform().files.replace(temporary, file);
   },
   managedSettings: MANAGED_SETTINGS,
   uid: platform().accounts.self.acting,

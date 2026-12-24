@@ -80,7 +80,7 @@ beforeEach(async () => {
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(signed({ id: "grant-notes", principal: PRINCIPAL, capability_selector: { capabilities: TOOLS.slice(0, 1).map(({ capability }) => capability) }, resource_scope: [{ kind: "path", prefix: "/work" }], data_class_bounds: { max_sensitivity: "internal", min_integrity: "untrusted" }, issuance: "interactive", issued_by: PRINCIPAL, enumerated_targets: null, max_invocations: null, attenuation_parent: null, revoked_at: null, issued_at: "2026-12-22T00:00:00.000Z", expires_at: "2026-12-23T00:00:00.000Z" }));
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [], clock: () => T0 });
-  sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, serverTool: () => Promise.resolve(refusal) });
+  sessions = new MediatedSessions({ layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, serverTool: () => Promise.resolve(refusal) });
   const tools: DoorTools = {
     list: () => Promise.resolve([{ offered: "notes__read", name: "read", description: "Reads.", input_schema: { type: "object" } }]),
     call: (offered, input) => {

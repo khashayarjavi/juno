@@ -1,5 +1,5 @@
 import { platform } from "../../platform/src/index.js";
-import { closeSync, fsyncSync, mkdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 /**
@@ -68,7 +68,7 @@ export function replaceDurably(path: string, data: Uint8Array | string): void {
   } finally {
     closeSync(fd);
   }
-  renameSync(temporary, path);
+  platform().files.replace(temporary, path);
   fsyncDir(dirname(path));
 }
 

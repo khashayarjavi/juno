@@ -1,7 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
 Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
-JUNO is waiting for you in Windows: choose the package's folder.
-This window stays open. Ctrl+C stops waiting.
 JUNO has a copy.
 JUNO is looking at it. Nothing in it is run...
 Tidy notes (tidy-notes) 1.0.0 (skill) is installed, and turned off.
@@ -11,8 +9,6 @@ Tidy notes (tidy-notes) 1.0.0 (skill) is installed, and turned off.
   2. turn it on in every project
 Type a number, or press Enter to go back.
 Tidy notes (tidy-notes) is on in this project.
-JUNO is waiting for you in Windows: choose the zip file.
-This window stays open. Ctrl+C stops waiting.
 JUNO has a copy.
 JUNO is looking at it. Nothing in it is run...
 JUNO refused: the file notes.txt holds a secret
@@ -23,7 +19,5 @@ Tidy notes (tidy-notes) 1.0.0 (system) is installed, and turned off.
   1. turn it on in this project
   2. turn it on in every project
 Type a number, or press Enter to go back.
-Type /install to choose a folder on Windows, /install zip to choose a zip file, or /install and an address that starts with https://.
-JUNO is waiting for you in Windows: choose the zip file.
-This window stays open. Ctrl+C stops waiting.
+Type /install to choose a folder, /install zip to choose a zip file, or /install and an address that starts with https://.
 You chose no file, so nothing was installed.

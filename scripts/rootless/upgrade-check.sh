@@ -1,6 +1,6 @@
 #!/bin/bash
-# JUNO Setup upgrades an install at 779df61, the version on the operator's PC, to this one (the director's ruling on
-# Phase 2's report, item 4; DECISIONS.md D-655). Run as root on a CI runner with systemd, after
+# The JUNO on the operator's PC, 87be211, installed by its own scripts, is read whole for the JUNO that takes its place, and
+# taken away (Phase 3A Increment 3A.7 item 5; DECISIONS.md D-736, D-737). Run as root on a CI runner with systemd, after
 # scripts/rootless/setup-root.sh --docker-from-apt:
 #
 #   sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/upgrade-check.sh
@@ -8,18 +8,18 @@
 #  1. the machine as his was before: no juno-extension account, no launchers of the tests, node 22 in /opt/node22;
 #  2. the stand-ins: his Windows (scripts/rootless/upgrade/wsl.sh, PowerShell 7, scripted answers), his key, GitHub (two
 #     local repositories), the AI provider (a local https server), the Claude Agent SDK and Claude Code (two small files);
-#  3. JUNO Setup of 779df61 installs 779df61. A project is added and approved, a provider's key is added; `juno doctor` is
-#     clean; what must be kept is written down (upgrade/kept.mjs);
-#  4. main moves to this commit on the "GitHub" there; the same JUNO Setup, started again, updates its folder and upgrades;
-#  5. the account juno-extension and its launcher are there, everything written down is the same, `juno doctor` is clean
-#     with all its checks, and the approval key still approves (the project's grant is renewed with it).
+#  3. JUNO Setup of 87be211 installs 87be211. A project is added and approved, a provider's key is added; `juno doctor`
+#     finds no problem;
+#  4. its JUNO Setup is run again with this commit as GitHub's main: it stays as it is, and says there is a new JUNO (D-742);
+#  5. it is read whole for the JUNO on Windows that takes its place, and taken away: nothing of it is left, and what is not
+#     JUNO's stays (scripts/windows/earlier, juno-move.ps1).
 #
-# Real: JUNO's Setup scripts and installer of both versions, the accounts, systemd and its units, both launchers, OpenCode
-# from npm, rootless Docker and the sealed container, the smoke check, the journal and its anchors, `juno doctor`.
+# Real: that JUNO's Setup scripts and installer, the accounts, systemd and its units, both launchers, OpenCode from npm,
+# rootless Docker and the sealed container, the smoke check, the journal and its anchors, `juno doctor`.
 # It makes and removes accounts, so it refuses a machine with a JUNO of its own. Every step fails closed.
 set -euo pipefail
 
-FROM=779df61
+FROM=87be211
 SETUP_SDK=/opt/claude-agent-sdk/lib/node_modules/@anthropic-ai/claude-agent-sdk
 [ "$(id -u)" = 0 ] || { echo "upgrade-check: run as root" >&2; exit 1; }
 [ "$(cat /proc/1/comm)" = systemd ] || { echo "upgrade-check: this machine does not run systemd" >&2; exit 1; }
@@ -29,11 +29,10 @@ id juno-runner >/dev/null
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 here="$repo/scripts/rootless/upgrade"
 node_bin="${JUNO_NODE_BIN:-$(dirname "$(command -v node)")}"
-to="$(git -c safe.directory="$repo" -C "$repo" rev-parse HEAD)"
 say() { echo "upgrade-check: [$SECONDS s] $*"; }
 fail() { echo "upgrade-check: FAILED: $*" >&2; exit 1; }
 
-say "1. the machine as it was before 2.4"
+say "1. the machine as it was before JUNO"
 # GitHub's runner image gives these folders to everyone, and new files in them an access list; and it points every
 # account's programs at its own user's folders (XDG_*). A plain Ubuntu does neither.
 umask 022
@@ -70,7 +69,7 @@ finish() {
 }
 trap finish EXIT
 
-# GitHub: JUNO's repository, with main at 779df61, and juno-anchors with its pin. A local pin names no SSH key.
+# GitHub: JUNO's repository, with main at 87be211, and juno-anchors with its pin. A local pin names no SSH key.
 git -c safe.directory="$repo" clone --quiet --bare "$repo" "$windows/github.git"
 old="$(git -C "$windows/github.git" rev-parse --verify "$FROM^{commit}")"
 git -C "$windows/github.git" update-ref refs/heads/main "$old"
@@ -115,14 +114,10 @@ mkdir -p "$HOME"
 chmod 0755 "$here/wsl.sh"
 setup() { pwsh -NoProfile -NonInteractive -File "$windows/juno/scripts/windows/juno-setup.ps1"; }
 juno() { "$here/wsl.sh" -d Ubuntu-24.04 -u juno-runner --cd /srv/juno-work --exec /usr/local/bin/juno "$@"; }
-# In words, for the log, and by its exit code: 0 only when every check is OK.
-doctor() { juno doctor | tee "$windows/doctor.txt" || fail "juno doctor is not clean"; [ "$(grep -c ': OK\. ' "$windows/doctor.txt")" = "$1" ] || fail "juno doctor did not say OK to its $1 checks"; }
-kept() { PROJECTS="$(juno project list --json)" APPROVAL="$(juno approval --json)" "$node" "$here/kept.mjs" "$1" "$windows/kept.json"; }
 
 say "3. JUNO Setup of $FROM installs $FROM"
 setup || fail "JUNO Setup of $FROM did not install it"
 [ "$(git -C /opt/juno rev-parse HEAD)" = "$old" ] || fail "/opt/juno is not $FROM"
-if id juno-extension >/dev/null 2>&1; then fail "$FROM made juno-extension, so there is nothing to prove"; fi
 # A sign-in's place, a project, its approval with his key, and a provider's key.
 runuser -u juno-agent -- mkdir -p /home/juno-agent/.claude /srv/juno-work/diary
 echo 'a planted word, no sign-in' | runuser -u juno-agent -- tee /home/juno-agent/.claude/planted >/dev/null
@@ -132,30 +127,26 @@ pwsh -NoProfile -NonInteractive -File "$windows/juno/scripts/windows/juno-projec
 juno provider add groq --model stand-in-model --ceiling internal < "$windows/provider.key" || fail "the provider's key was not added"
 "$JUNO_WSL" --shutdown
 juno up
-doctor 10
-kept take
+# Every check but the real tasks, which need an AI (packages/*/test/real does them on the real programs).
+[ "$(juno doctor --problems)" = "[]" ] || { juno doctor || true; fail "juno doctor is not clean"; }
 
-say "4. main is now this commit ($to); the same JUNO Setup, started again"
-git -C "$windows/github.git" update-ref refs/heads/main "$to"
-: > "$JUNO_UI_LOG"
-setup || fail "JUNO Setup did not upgrade JUNO"
-[ "$(git -C "$windows/juno" rev-parse HEAD)" = "$to" ] || fail "JUNO Setup did not update its folder"
-[ "$(git -C /opt/juno rev-parse HEAD)" = "$to" ] || fail "/opt/juno is not this commit"
-[ "$(git -C /opt/juno.previous rev-parse HEAD)" = "$old" ] || fail "/opt/juno.previous is not $FROM"
-# Its end tries one real task on each engine (D-667). There is no AI here, so each says so, and nothing else is wrong.
-[ "$(grep -c '^problem:' "$JUNO_UI_LOG")" = "$(grep -c '^problem: JUNO Setup | JUNO is installed, but one of your AIs did not do a real task yet' "$JUNO_UI_LOG")" ] || fail "JUNO Setup showed another problem"
-grep -q "a stand-in: no Claude here" "$JUNO_UI_LOG" || fail "JUNO Setup did not say why Claude did no real task"
+say "4. its JUNO Setup, run again once the new JUNO is on GitHub, leaves it as it is and says so"
+git -C "$windows/github.git" update-ref refs/heads/main "$(git -c safe.directory="$repo" -C "$repo" rev-parse HEAD)"
+setup || fail "JUNO Setup of $FROM did not end well once the new JUNO was on GitHub"
+[ "$(git -C "$windows/juno" rev-parse HEAD)" = "$old" ] || fail "the folder of $FROM was not put back"
+[ -f "$windows/juno/scripts/windows/juno-app.ps1" ] || fail "the app of $FROM is gone from its folder"
+grep -q "There is a new JUNO" "$windows/ui.log" || fail "nothing said that there is a new JUNO"
+[ "$(juno doctor --problems)" = "[]" ] || { juno doctor || true; fail "juno doctor is not clean after that"; }
 
-say "5. what is there now"
-getent passwd juno-extension
-[ "$(id -nG juno-extension)" = juno-extension ] || fail "juno-extension is in another group: $(id -nG juno-extension)"
-[ "$(getent passwd juno-extension | cut -d: -f7)" = /usr/sbin/nologin ] || fail "juno-extension can sign in"
-systemctl is-enabled juno-extension-launcher.service
-systemctl is-active juno-extension-launcher.service
-launcher="$(systemctl show --property MainPID --value juno-extension-launcher.service)"
-[ "$(stat -c %U "/proc/$launcher")" = juno-extension ] || fail "its launcher does not run as juno-extension"
-kept compare
-# Every check is OK but for the real tasks, which need an AI (packages/*/test/real does them on the real programs).
-[ "$(juno doctor --problems)" = "[]" ] || fail "juno doctor is not clean"
-pwsh -NoProfile -NonInteractive -File "$windows/juno/scripts/windows/juno-project.ps1" renew diary --ssh-key "$windows/approval.pub" || fail "the approval key no longer approves"
-say "done: JUNO Setup upgraded $FROM to $to"
+say "5. juno move: it is read, and taken away"
+inside() { "$JUNO_WSL" -d Ubuntu-24.04 -u "$1" --exec /opt/node22/bin/node --input-type=module - < "$repo/scripts/windows/earlier/$2"; }
+(umask 077; inside juno-runner read.mjs > "$windows/held.json") || fail "the installed JUNO could not be read"
+"$node" "$here/held.mjs" "$windows/held.json" "$windows/provider.key"
+pwsh -NoProfile -NonInteractive -File "$repo/scripts/windows/juno-move.ps1" journal "$windows/journal.tar.gz" || fail "its journal could not be read"
+tar -tzf "$windows/journal.tar.gz" > "$windows/journal.txt"
+for part in journal/ juno-anchors/; do grep -q "^$part." "$windows/journal.txt" || fail "$part is not in the archive of its journal"; done
+[ "$(inside root remove.mjs)" = '{"left":[]}' ] || fail "something of the installed JUNO is left"
+for gone in juno-runner juno-agent juno-extension; do if id "$gone" 2>/dev/null; then fail "the account $gone is left"; fi; done
+for gone in /home/juno-runner /home/juno-agent /etc/claude-code/managed-settings.json; do [ ! -e "$gone" ] || fail "$gone is left"; done
+"$node" --version >/dev/null && docker --version || fail "what is not JUNO's was taken away"
+say "done: juno move read JUNO $FROM whole and took it away"

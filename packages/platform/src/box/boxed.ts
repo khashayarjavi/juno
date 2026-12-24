@@ -19,6 +19,16 @@ import { loopback, outside } from "./bridge.mjs";
  * program's one way out is its own input and output (bridge.mjs), and nothing of it is alive once the box has ended.
  */
 
+/** What looks after one box from outside, where the program JUNO started is not the whole of it (Linux). */
+export interface BoxKeeper {
+  /** The box is open, made by the program with the number `pid`: `end` must be called when it may stay open no longer. */
+  readonly opened: (pid: number, end: () => void) => void;
+  /** Ends everything in it, also before it was said to be open; false: it could not be told. */
+  readonly end: (pid: number) => boolean;
+  /** Once the program that made it has ended: when nothing of it is alive any more. */
+  readonly ended: () => Promise<void>;
+}
+
 /** How one system starts a box around `words`. */
 export interface Boxer {
   readonly how: string;
@@ -28,7 +38,7 @@ export interface Boxer {
    * The program that makes the box and the words it takes; `release` is called once the box has ended. `cwd`: the folder
    * that program itself starts in, where it takes the held one's from its words.
    */
-  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly cwd?: string; readonly release: () => void };
+  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly cwd?: string; readonly release: () => void; readonly keeper?: BoxKeeper };
   /** What tries, in the box, to read what another program was started with: it takes that program's number and a word, and says "closed" (macOS). */
   readonly peek?: readonly string[];
   /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
@@ -54,9 +64,11 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   readonly stderr?: Readable;
   readonly #endsWhole: boolean;
   readonly reach: (port: number) => Duplex;
+  readonly #keeper: BoxKeeper | undefined;
 
-  constructor(child: ChildProcess, uid: number, confines: Confines, { endsWhole, sharesLoopback }: Boxer, release: () => void) {
+  constructor(child: ChildProcess, uid: number, confines: Confines, { endsWhole, sharesLoopback }: Boxer, { release, keeper }: Pick<ReturnType<Boxer["box"]>, "release" | "keeper">) {
     super();
+    this.#keeper = keeper;
     this.#child = child;
     this.#endsWhole = endsWhole;
     const { address } = confines;
@@ -70,7 +82,8 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
       if (said.length < 2_000) said += chunk.toString("utf8");
     });
     const ended = new Promise<void>((resolve) => {
-      child.once("close", (code, signal) => {
+      child.once("close", async (code, signal) => {
+        await keeper?.ended();
         try {
           release();
         } catch {
@@ -95,13 +108,19 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
     this.gone = ended.then(() => (endsWhole || end.swept() ? undefined : new Promise<void>(() => undefined)));
   }
 
+  /** Ends the box and says why. */
+  fail(why: Error): void {
+    this.kill("SIGKILL");
+    if (this.listenerCount("error") > 0) this.emit("error", why);
+  }
+
   kill(signal: NodeJS.Signals): boolean {
     // The bridge ends, and the box's first program ends everything held with it and says so. Ending that one would leave
     // the rest alive with nobody to say it, so a second call has it end a bridge that does not hear (D-704).
     if (!this.#endsWhole) {
       if (!this.killed) this.#child.stdin?.end();
       else this.#child.kill("SIGTERM");
-    } else if (!this.#child.kill(signal)) return this.killed;
+    } else if (this.#keeper?.end(this.#child.pid ?? 0) !== true && !this.#child.kill(signal)) return this.killed;
     this.killed = true;
     return true;
   }
@@ -117,15 +136,33 @@ export async function endBoxes(): Promise<void> {
   await Promise.all([...boxes].map(({ over }) => over));
 }
 
+/** Starts the program that makes the box; what JUNO keeps for the box is let go of when that cannot even be tried. */
+function begun(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines, made: ReturnType<Boxer["box"]>): BoxedProcess {
+  try {
+    const child = execFile(made.program, [...made.args], { cwd: made.cwd ?? launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
+    return new BoxedProcess(child, uid, confines, boxer, made);
+  } catch (error) {
+    made.release();
+    throw error;
+  }
+}
+
 export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines): AgentProcess {
   // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
-  const child = execFile(made.program, [...made.args], { cwd: made.cwd ?? launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
-  const box = new BoxedProcess(child, uid, confines, boxer, made.release);
+  const box = begun(boxer, uid, launch, confines, made);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));
+  box.started.then(({ pid }) => {
+    try {
+      made.keeper?.opened(pid, () => void box.kill("SIGKILL"));
+    } catch (error) {
+      // A box JUNO cannot keep watch over is ended, and JUNO goes on.
+      box.fail(new Error(`JUNO could not keep watch over a program's sandbox, so it ended the program: ${error instanceof Error ? error.message : String(error)}`));
+    }
+  }, () => undefined);
   return box;
 }
 

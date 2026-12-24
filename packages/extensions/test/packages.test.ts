@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal, serverIdentity } from "../../service/src/index.js";
 import { type FixtureFile, noPlugins, noServers } from "../src/conformance.js";
 import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, groupedAsks, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
+import { packFolder } from "../src/zip-made.js";
 import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, values, writeFiles } from "./support.js";
 
 /** Phase 2 Increment 2.1: packages and the store. */
@@ -591,6 +592,29 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await expect(send(packZip([SKILL]), "folder", "C:\\a\u202Eb")).rejects.toThrow(/does not show/);
     await expect(send(packZip([SKILL]), "elsewhere")).rejects.toThrow();
   });
+});
+
+// proves D-732: a folder on this machine is taken as the Windows app sends one: its .git stays behind, a link goes in as a
+// link, which the store refuses when it leads outside, and more than the bound is refused before it is read
+it("takes a folder or a zip file where it lies", async () => {
+  const take = async (kind: string, place: string): Promise<string> => {
+    let said = "";
+    const code = await runExtensionsCli(["take", "--kind", kind, "--place", place], { root, parameters: DEFAULTS, stdin: Readable.from([]), out: (text) => (said += text), err: (text) => (said += text) });
+    if (code !== 0) throw new Error(said);
+    return (JSON.parse(said) as { upload: string }).upload;
+  };
+  const picked = join(dir, "picked");
+  writeFiles(picked, [SKILL, { path: "help/more.md", content: "more" }, { path: ".git/config", content: "[core]" }]);
+  expect(await extensions.install({ upload: await take("folder", picked) })).toMatchObject({ outcome: "installed" });
+  // The same files, sent by the Windows app, are the same package.
+  await expect(extensions.install({ upload: await send(packZip([SKILL, { path: "help/more.md", content: "more" }]), "folder", picked) })).rejects.toThrow(/with this very content/);
+  const zip = join(dir, "picked.zip");
+  writeFileSync(zip, packZip([SKILL]));
+  await take("zip", zip);
+  expect(() => packFolder(picked, 5)).toThrow(/more than 5 bytes/);
+  writeFileSync(join(dir, "outside.md"), "outside");
+  symlinkSync(join(dir, "outside.md"), join(picked, "out.md"));
+  await expect(extensions.install({ upload: await take("folder", picked) })).rejects.toThrow(/link/);
 });
 
 // Every kind this phase names has a fixture, so a kind added without one fails here.

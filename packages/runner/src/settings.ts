@@ -6,6 +6,7 @@ import { DOCTOR_PARAMETERS } from "./doctor.js";
 import { engineHosting } from "./engines.js";
 import { extensionsHosting } from "./extensions.js";
 import { INSTALL_LAYOUT } from "./layout.js";
+import { UPDATE_PARAMETERS } from "./own-update.js";
 
 export class SettingsRefused extends Error {
   override readonly name = "SettingsRefused";
@@ -13,11 +14,11 @@ export class SettingsRefused extends Error {
 
 /**
  * THE parameters the operator's settings file may set beyond the service's own (D-413, D-670): those of the engines he
- * installed and of the packages, and those of `juno doctor`, which reads the same file. The service and every command
+ * installed and of the packages, and those of `juno doctor` and `juno update`, which read the same file. The service and every command
  * beside it take them from here, so none of them refuses a setting that another reads.
  */
 export function settableParameters(hosted: { readonly engines: readonly Parameter[]; readonly extensions: readonly Parameter[] }): readonly Parameter[] {
-  return [...hosted.engines, ...hosted.extensions, ...DOCTOR_PARAMETERS];
+  return [...hosted.engines, ...hosted.extensions, ...DOCTOR_PARAMETERS, ...UPDATE_PARAMETERS];
 }
 
 /**

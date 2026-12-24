@@ -1,14 +1,13 @@
-import { join } from "node:path";
 import { type ProtectionLevel, platform } from "../../platform/src/index.js";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
-import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, isHostPath } from "../../contracts/src/index.js";
+import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, type WorkFolders, isHostPath } from "../../contracts/src/index.js";
 import type { CheckpointIgnore } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
-import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, windowsGrantCommand } from "./records.js";
+import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, grantCommand } from "./records.js";
 import type { RunTool } from "./tools.js";
 
 /**
@@ -125,18 +124,6 @@ export function onThisSystem(level: TrustLevel, find: (name: string, written: st
     commands: level.commands.filter((command) => !missing.includes(command.split(" ")[0] ?? "")),
     says: missing.length === 0 ? level.says : [...level.says, `Not on this computer, so no command of it is allowed: ${missing.join(", ")}.`],
   };
-}
-
-/** The work path a project's host folder maps to, under the service's workspace (mounted at `/work`), or null outside it. */
-export function workPathOf(workspace: string, folder: string): string | null {
-  const rest = isHostPath(folder) ? platform().files.within(folder, workspace) : null;
-  return rest === null ? null : rest === "" ? "/work" : `/work/${rest}`;
-}
-
-/** The host path of a path under /work (`workPathOf`'s inverse, Increment 1.7), or null for one outside /work. */
-export function hostPathOf(workspace: string, work: string): string | null {
-  if (work !== "/work" && !work.startsWith("/work/")) return null;
-  return join(workspace, ...work.slice("/work".length).split("/"));
 }
 
 /** The grant's principal and issuer: the operator, as every Service API connection is (spec §3.6, D-277). */
@@ -265,7 +252,7 @@ export function parkRemedy(view: SessionView, project: ProjectView, levels: read
   const fix = parkFix(view, project, levels);
   if (fix === null) return null;
   const { value, level } = fix;
-  const at = fix.way === "renew" ? `It is allowed at this project's own level, "${level ?? ""}", so its grant needs renewing: ${windowsGrantCommand(`renew ${project.id}`)}` : `Trust level "${level ?? ""}" allows it: ${windowsGrantCommand(`trust ${project.id} ${level ?? ""}`)}`;
+  const at = fix.way === "renew" ? `It is allowed at this project's own level, "${level ?? ""}", so its grant needs renewing: ${grantCommand(`renew ${project.id}`)}` : `Trust level "${level ?? ""}" allows it: ${grantCommand(`trust ${project.id} ${level ?? ""}`)}`;
   switch (fix.what) {
     case "outside":
       return `It reaches outside the project's folder (${project.path}); no trust level allows that.`;
@@ -273,10 +260,10 @@ export function parkRemedy(view: SessionView, project: ProjectView, levels: read
       return "That tool's call cannot be undone, so each one waits for you. In the JUNO app, type /approve to look at this call and approve it once.";
     case "command":
       if (level !== null) return `The command \`${value ?? ""}\` is on the allowlist of trust level "${level}". ${at}`;
-      return `No trust level lists the command \`${value ?? ""}\`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: ${windowsGrantCommand(`renew ${project.id}`)}`;
+      return `No trust level lists the command \`${value ?? ""}\`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
     case "address":
       if (level !== null) return `The address ${value ?? ""} is listed by trust level "${level}". ${at}`;
-      return `No trust level lists the address ${value ?? ""}. To allow it, add it exactly to the "web" list of a level in your trust-levels file, then sign this project's grant again: ${windowsGrantCommand(`renew ${project.id}`)}`;
+      return `No trust level lists the address ${value ?? ""}. To allow it, add it exactly to the "web" list of a level in your trust-levels file, then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
     case "folder":
       return `Allowed commands run only in the project's folder itself (${project.path}).`;
     case "tools":
@@ -316,10 +303,10 @@ const namesAt = (level: ProtectionLevel, names: ProjectAccess["names"]): Project
  * A project with no grant brings none, so every call parks. At protection level Basic only the commands the grant names
  * exactly run (D-689); every other parks.
  */
-export function runRequest(level: ProtectionLevel, project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, workspace: string, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
+export function runRequest(level: ProtectionLevel, project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, folders: WorkFolders, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
   const access = sessionAccess(project);
   const sensitivity = sessionSensitivity(project);
-  const work = workPathOf(workspace, project.path);
+  const work = folders.toWork(project.path);
   const ttl = values.minutes * 60_000;
   return {
     cwd: project.path,

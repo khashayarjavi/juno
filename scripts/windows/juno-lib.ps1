@@ -1,27 +1,21 @@
-# JUNO for Windows: what the JUNO app (juno-app.ps1) and JUNO Setup (juno-setup.ps1) share (Phase 1 Increment 1.12;
-# D-573 to D-579). Dot-sourced, never run alone. Runs on Windows PowerShell 5.1 (the JUNO shortcut's) and 7.
+# JUNO on Windows: what its Windows scripts share. Dot-sourced, never run alone. Runs on Windows PowerShell 5.1 and 7.
 #
-#   - Invoke-Juno: JUNO's own command in WSL, as juno-runner (or root for Setup), with bytes in and out through wsl.exe's
-#     standard input and output. WSL never mounts a Windows drive (D-178): files cross only this way.
-#   - The windows the operator sees: a progress window, problems, a folder picker, the trust levels, a yes/no; each
-#     opens in front of everything, with the focus (D-593).
-#   - How the operator approves (approval.method, D-584): Windows Hello, or the device method (D-585).
-#   - Windows Hello (D-573): a key Windows holds, made and used through Windows' KeyCredentialManager
-#     (https://learn.microsoft.com/en-us/windows/apps/develop/security/windows-hello), turned into an OpenSSH SSHSIG
-#     signature that JUNO's service (and ssh-keygen -Y verify) checks. The key never leaves Windows; only its public half
-#     and each signature cross into WSL.
+#   - How the operator approves (approval.method, D-584): Windows Hello (D-573), a key Windows holds, made and used
+#     through Windows' KeyCredentialManager (https://learn.microsoft.com/en-us/windows/apps/develop/security/windows-hello),
+#     turned into an OpenSSH SSHSIG signature that JUNO's service (and ssh-keygen -Y verify) checks. The key never leaves
+#     Windows.
 #   - The device method (D-585), for a PC without Windows Hello: an RSA key in Windows' own key store (CNG, Microsoft
 #     Software Key Storage Provider), made for this Windows account, not exportable, and protected so that Windows itself
-#     asks before a program uses it; behind JUNO's own approval window (juno-approve.ps1). Its public half and its
-#     signatures cross into WSL, nothing else.
+#     asks before a program uses it.
+#   - What `juno move` needs of an earlier JUNO inside WSL (D-736): its own command there, git on Windows, and the list of
+#     folders its projects came from.
 #
 # For tests (CI runs these scripts under pwsh on Linux, D-579): JUNO_WSL, JUNO_GIT and JUNO_DISTRO name stand-ins for
-# wsl.exe, git and the distribution; JUNO_UI_SCRIPT names a JSON file of the operator's answers and JUNO_UI_LOG a file
-# that receives every window's words instead of the screen; JUNO_HELLO_FAKE names an RSA key (.NET XML) standing in for
-# Windows Hello, JUNO_HELLO_FAKE_ANSWER (ok, cancel, or missing: this PC has no Windows Hello) the operator's gesture and
+# wsl.exe, git and the distribution; JUNO_HELLO_FAKE names an RSA key (.NET XML) standing in for Windows Hello,
+# JUNO_HELLO_FAKE_ANSWER (ok, cancel, or missing: this PC has no Windows Hello) the operator's gesture and
 # JUNO_HELLO_FAKE_LOG a file that gets one line per gesture; JUNO_DEVICE_FAKE, JUNO_DEVICE_FAKE_ANSWER (ok or cancel) and
 # JUNO_DEVICE_FAKE_LOG are the same for the device key and Windows' own question about it; JUNO_STATE_DIR is the folder of
-# the app's own state (default %LOCALAPPDATA%\JUNO).
+# the earlier JUNO's own state (default %LOCALAPPDATA%\JUNO).
 
 $ErrorActionPreference = 'Stop'
 
@@ -34,29 +28,17 @@ function Get-Setting([string]$name, [string]$default) {
 $script:Distro = Get-Setting 'JUNO_DISTRO' 'Ubuntu-24.04'
 $script:Wsl = Get-Setting 'JUNO_WSL' 'wsl.exe'
 $script:Git = Get-Setting 'JUNO_GIT' 'git'
-$script:UiScript = Get-Setting 'JUNO_UI_SCRIPT' ''
-$script:UiLog = Get-Setting 'JUNO_UI_LOG' ''
 $script:StateDir = Get-Setting 'JUNO_STATE_DIR' $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'JUNO' } else { Join-Path $HOME '.juno-windows' })
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Programs: started with an argument list, never a command line built from text (CLAUDE.md rule 8). The one way a list
-# becomes a Windows command line is juno-start.ps1's (D-580): New-StartInfo, Invoke-Program, Invoke-Inherited.
+# becomes a Windows command line is juno-start.ps1's (D-580): New-StartInfo, Invoke-Program.
 
 . (Join-Path $PSScriptRoot 'juno-start.ps1')
 
-# JUNO's own command in WSL as its service account, in the projects folder: the arguments every call starts with.
-$script:JunoCall = @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno')
-
-# The same, as an account (juno-runner unless named).
-function Invoke-Juno([string[]]$arguments, [string]$User = 'juno-runner', [string]$InputFile = '', [string]$InputText = $null, [string]$OutputFile = '') {
-  $all = @('-d', $script:Distro, '-u', $User, '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno') + $arguments
-  return Invoke-Program $script:Wsl $all -InputFile $InputFile -InputText $InputText -OutputFile $OutputFile
-}
-
-# Any program in WSL as an account (Setup's steps as root).
-function Invoke-InWsl([string]$User, [string[]]$arguments, [string]$InputFile = '', [string]$InputText = $null) {
-  $all = @('-d', $script:Distro, '-u', $User, '--exec') + $arguments
-  return Invoke-Program $script:Wsl $all -InputFile $InputFile -InputText $InputText
+# The earlier JUNO's own command in WSL, as its service account, in its projects folder.
+function Invoke-Juno([string[]]$arguments, [string]$OutputFile = '') {
+  return Invoke-Program $script:Wsl (@('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno') + $arguments) -OutputFile $OutputFile
 }
 
 function Invoke-Git([string[]]$arguments, [string]$OutputFile = '', [string]$InputText = $null) {
@@ -70,55 +52,14 @@ function Get-Said($ran) {
   return $said
 }
 
-# A program's output read as JSON; null when it is not JSON.
-function Get-Json($ran) {
-  try { return ($ran.Out.Trim() | ConvertFrom-Json) } catch { return $null }
-}
-
 function New-ScratchFolder {
   $folder = Join-Path ([IO.Path]::GetTempPath()) ('juno-' + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $folder | Out-Null
   return $folder
 }
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The log: every problem, and what went wrong behind it, with its time. No key, password or login is ever written there.
-
-function Get-LogFile { return (Join-Path $script:StateDir 'juno.log') }
-
-function Write-JunoLog([string]$text) {
-  try {
-    if (-not (Test-Path -LiteralPath $script:StateDir)) { New-Item -ItemType Directory -Path $script:StateDir | Out-Null }
-    $clean = $text -replace '://[^/\s@]+@', '://'
-    [IO.File]::AppendAllText((Get-LogFile), "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $clean`r`n", $script:Utf8)
-  } catch { }
-}
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The windows the operator sees. Under test (JUNO_UI_SCRIPT) the answers come from the script's file and every window's
-# words go to JUNO_UI_LOG; otherwise Windows Forms.
-
-$script:Answers = $null
-if ($script:UiScript -ne '') { $script:Answers = (Get-Content -LiteralPath $script:UiScript -Raw) | ConvertFrom-Json }
-else {
-  Add-Type -AssemblyName System.Windows.Forms
-  Add-Type -AssemblyName System.Drawing
-  [System.Windows.Forms.Application]::EnableVisualStyles()
-}
-
-function Write-UiLog([string]$kind, [string]$text) {
-  if ($script:UiLog -ne '') { [IO.File]::AppendAllText($script:UiLog, "${kind}: $text`n", $script:Utf8) }
-}
-
-function Get-Answer([string]$name) {
-  if ($null -eq $script:Answers) { return $null }
-  $property = $script:Answers.PSObject.Properties[$name]
-  if ($null -eq $property) { return $null }
-  return $property.Value
-}
-
 # THE way a window of JUNO's comes to the front with the focus (D-593). Windows lets only the program that received the
-# last input take the foreground, and /add was typed into the terminal, another program: an empty mouse event of this
+# last input take the foreground, and what he typed went to the terminal, another program: an empty mouse event of this
 # program's own makes it that one (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow).
 function Set-Front($form) {
   if ($null -eq ('JunoFront' -as [type])) {
@@ -142,201 +83,6 @@ public static class JunoFront {
   }
   [JunoFront]::Take($form.Handle)
   $form.Activate()
-}
-
-# The window every message, question and folder picker belongs to: in front of everything, nothing to see of its own.
-function New-FrontOwner {
-  $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'JUNO'; $form.FormBorderStyle = 'None'; $form.StartPosition = 'CenterScreen'
-  $form.Width = 1; $form.Height = 1; $form.Opacity = 0; $form.TopMost = $true
-  $form.Show()
-  Set-Front $form
-  [System.Windows.Forms.Application]::DoEvents()
-  return $form
-}
-
-function Show-Message([string]$title, [string]$text, [string]$buttons, [string]$icon) {
-  $owner = New-FrontOwner
-  try { return [System.Windows.Forms.MessageBox]::Show($owner, $text, $title, $buttons, $icon) } finally { $owner.Dispose() }
-}
-
-function Show-Info([string]$title, [string]$text) {
-  if ($null -ne $script:Answers) { Write-UiLog 'info' "$title | $text"; return }
-  Show-Message $title $text 'OK' 'Information' | Out-Null
-}
-
-# Every problem shown is in the log too, and its window says where.
-function Show-Problem([string]$title, [string]$text) {
-  Write-JunoLog "${title}: $text"
-  $words = if ($text.Contains((Get-LogFile))) { $text } else { "$text`n`nThis is also written in $(Get-LogFile)." }
-  if ($null -ne $script:Answers) { Write-UiLog 'problem' "$title | $words"; return }
-  Show-Message $title $words 'OK' 'Warning' | Out-Null
-}
-
-function Confirm-Step([string]$title, [string]$text, [string]$answerName) {
-  if ($null -ne $script:Answers) {
-    Write-UiLog 'confirm' "$title | $text"
-    return ((Get-Answer $answerName) -eq $true)
-  }
-  return ((Show-Message $title $text 'YesNo' 'Question') -eq 'Yes')
-}
-
-# A Windows folder picker; the folder, or $null when he cancels.
-function Select-Folder([string]$text) {
-  if ($null -ne $script:Answers) { Write-UiLog 'folder' $text; return (Get-Answer 'folder') }
-  $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-  $dialog.Description = $text
-  $dialog.ShowNewFolderButton = $false
-  $owner = New-FrontOwner
-  try { if ($dialog.ShowDialog($owner) -eq 'OK') { return $dialog.SelectedPath } } finally { $dialog.Dispose(); $owner.Dispose() }
-  return $null
-}
-
-# A Windows file picker for one zip file; the file, or $null when he cancels.
-function Select-ZipFile([string]$text) {
-  if ($null -ne $script:Answers) { Write-UiLog 'zip' $text; return (Get-Answer 'zip') }
-  $dialog = New-Object System.Windows.Forms.OpenFileDialog
-  $dialog.Title = $text
-  $dialog.Filter = 'Zip files (*.zip)|*.zip'
-  $owner = New-FrontOwner
-  try { if ($dialog.ShowDialog($owner) -eq 'OK') { return $dialog.FileName } } finally { $dialog.Dispose(); $owner.Dispose() }
-  return $null
-}
-
-# The trust levels in plain words, one to choose; its name, or $null when he cancels.
-function Select-Trust($levels, [string]$folder) {
-  if ($null -ne $script:Answers) {
-    foreach ($level in $levels) { Write-UiLog 'level' "$($level.name): $($level.says -join ' ')" }
-    return (Get-Answer 'trust')
-  }
-  $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'JUNO: how much may JUNO do in this project?'
-  $form.Width = 760; $form.Height = 560; $form.StartPosition = 'CenterScreen'; $form.TopMost = $true
-  $panel = New-Object System.Windows.Forms.FlowLayoutPanel
-  $panel.Dock = 'Fill'; $panel.FlowDirection = 'TopDown'; $panel.WrapContents = $false; $panel.AutoScroll = $true; $panel.Padding = 12
-  $intro = New-Object System.Windows.Forms.Label
-  $intro.Text = "$folder`n`nChoose a trust level. You approve it next; you can change it later (/trust in JUNO)."
-  $intro.AutoSize = $true; $intro.MaximumSize = New-Object System.Drawing.Size 700, 0
-  $panel.Controls.Add($intro)
-  $buttons = @{}
-  foreach ($level in $levels) {
-    $radio = New-Object System.Windows.Forms.RadioButton
-    $radio.Text = $level.name; $radio.AutoSize = $true
-    $panel.Controls.Add($radio)
-    # What it allows, in a label of its own: a radio button cuts long words off, a label shows every one (D-593).
-    $says = New-Object System.Windows.Forms.Label
-    $says.Text = ($level.says | ForEach-Object { "- $_" }) -join "`n"
-    $says.UseMnemonic = $false; $says.AutoSize = $true; $says.MaximumSize = New-Object System.Drawing.Size 660, 0
-    $says.Margin = New-Object System.Windows.Forms.Padding 20, 0, 0, 10
-    $panel.Controls.Add($says)
-    $buttons[$level.name] = $radio
-    # The first level, the one that allows least, is chosen as the window opens and has the keyboard: the arrow keys
-    # choose another, Enter is Next. (With none chosen, Enter would leave with no level at all.)
-    if ($buttons.Count -eq 1) { $radio.Checked = $true; $first = $radio }
-  }
-  $ok = New-Object System.Windows.Forms.Button
-  $ok.Text = 'Next'; $ok.DialogResult = 'OK'
-  $panel.Controls.Add($ok)
-  $form.Controls.Add($panel)
-  $form.AcceptButton = $ok; $form.ActiveControl = $first
-  $form.add_Shown({ param($sender) Set-Front $sender })
-  if ($form.ShowDialog() -ne 'OK') { return $null }
-  foreach ($name in $buttons.Keys) { if ($buttons[$name].Checked) { return $name } }
-  return $null
-}
-
-# What stands before the words he approves: a grant at a trust level says what JUNO may do; any other says what it is.
-function Get-ApprovalLead([string]$trust) { return $(if ($trust -ne '') { 'If you approve, JUNO may:' } else { 'What you approve:' }) }
-
-# JUNO's approval window (D-585): the project, the action and the grant's plain words, Approve and Cancel. $true only when
-# he chooses Approve. Cancel is the default and has the focus; Enter never approves, not even on the Approve button.
-function New-ApprovalForm([string]$project, [string]$action, [string]$trust, [string[]]$says) {
-  $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'JUNO: do you approve this?'
-  $form.Width = 720; $form.Height = 560; $form.StartPosition = 'CenterScreen'; $form.TopMost = $true
-  $form.MinimizeBox = $false; $form.MaximizeBox = $false
-  $panel = New-Object System.Windows.Forms.FlowLayoutPanel
-  $panel.Dock = 'Fill'; $panel.FlowDirection = 'TopDown'; $panel.WrapContents = $false; $panel.AutoScroll = $true; $panel.Padding = 16
-  $lines = @("Project: $project", "Action: $action")
-  if ($trust -ne '') { $lines += "Trust level: $trust" }
-  $lines += "$(Get-ApprovalLead $trust)`n" + (($says | ForEach-Object { "  - $_" }) -join "`n")
-  $lines += 'After Approve, Windows asks once more whether JUNO may use your key: choose Allow there. Cancel changes nothing.'
-  foreach ($text in $lines) {
-    $label = New-Object System.Windows.Forms.Label
-    $label.Text = $text; $label.UseMnemonic = $false; $label.AutoSize = $true
-    $label.MaximumSize = New-Object System.Drawing.Size 650, 0
-    $label.Margin = New-Object System.Windows.Forms.Padding 0, 0, 0, 12
-    $panel.Controls.Add($label)
-  }
-  $bar = New-Object System.Windows.Forms.FlowLayoutPanel
-  $bar.Dock = 'Bottom'; $bar.FlowDirection = 'RightToLeft'; $bar.Height = 52; $bar.Padding = 8
-  $cancel = New-Object System.Windows.Forms.Button
-  $cancel.Name = 'Cancel'; $cancel.Text = 'Cancel'; $cancel.Width = 110; $cancel.Height = 32; $cancel.DialogResult = 'Cancel'; $cancel.TabIndex = 0
-  $approve = New-Object System.Windows.Forms.Button
-  $approve.Name = 'Approve'; $approve.Text = 'Approve'; $approve.Width = 110; $approve.Height = 32; $approve.DialogResult = 'OK'; $approve.TabIndex = 1
-  # A focused button takes Enter as a click; here Enter is made an ordinary key for it, which a button ignores.
-  $approve.add_PreviewKeyDown({ param($sender, $key) if ($key.KeyCode -eq [System.Windows.Forms.Keys]::Enter) { $key.IsInputKey = $true } })
-  $bar.Controls.Add($cancel); $bar.Controls.Add($approve)
-  $form.Controls.Add($panel); $form.Controls.Add($bar)
-  $form.AcceptButton = $cancel; $form.CancelButton = $cancel; $form.ActiveControl = $cancel
-  return $form
-}
-function Show-Approval([string]$project, [string]$action, [string]$trust, [string[]]$says) {
-  if ($null -ne $script:Answers) {
-    Write-UiLog 'approve' "Project: $project | Action: $action | $(if ($trust -ne '') { "Trust level: $trust | " })$($says -join ' ')"
-    return ((Get-Answer 'approve') -eq $true)
-  }
-  $form = New-ApprovalForm $project $action $trust $says
-  $form.add_Shown({ param($sender) Set-Front $sender })
-  try { return ($form.ShowDialog() -eq 'OK') } finally { $form.Dispose() }
-}
-
-# A progress window (not a terminal of text) while a program runs, its seconds counting up; the program's result.
-function Invoke-WithProgress([string]$title, [string]$program, [string[]]$arguments, [string]$InputFile = '') {
-  if ($null -ne $script:Answers) {
-    Write-UiLog 'progress' $title
-    return (Invoke-Program $program $arguments -InputFile $InputFile)
-  }
-  $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'JUNO'; $form.Width = 460; $form.Height = 150; $form.StartPosition = 'CenterScreen'
-  $form.FormBorderStyle = 'FixedDialog'; $form.ControlBox = $false; $form.TopMost = $true
-  $label = New-Object System.Windows.Forms.Label
-  $label.Text = $title; $label.Left = 16; $label.Top = 16; $label.Width = 410; $label.Height = 40
-  $bar = New-Object System.Windows.Forms.ProgressBar
-  $bar.Style = 'Marquee'; $bar.Left = 16; $bar.Top = 64; $bar.Width = 410
-  $form.Controls.AddRange(@($label, $bar))
-  $form.Show()
-  Set-Front $form
-  $start = New-StartInfo $program $arguments
-  $start.RedirectStandardInput = $true
-  $start.RedirectStandardOutput = $true
-  $start.RedirectStandardError = $true
-  $start.StandardOutputEncoding = $script:Utf8
-  $start.StandardErrorEncoding = $script:Utf8
-  $process = [Diagnostics.Process]::Start($start)
-  $out = $process.StandardOutput.ReadToEndAsync()
-  $errors = $process.StandardError.ReadToEndAsync()
-  $source = $null
-  $feeding = $null
-  if ($InputFile -ne '') {
-    $source = [IO.File]::OpenRead($InputFile)
-    $feeding = $source.CopyToAsync($process.StandardInput.BaseStream)
-  } else { $process.StandardInput.Close() }
-  $watch = [Diagnostics.Stopwatch]::StartNew()
-  # The window stays alive while the program runs: it is redrawn ten times a second.
-  while (-not $process.WaitForExit(100)) {
-    if ($null -ne $feeding -and $feeding.IsCompleted) {
-      try { $process.StandardInput.Close() } catch { }
-      $source.Dispose()
-      $feeding = $null
-    }
-    $label.Text = "$title ($([int]$watch.Elapsed.TotalSeconds) s)"
-    [System.Windows.Forms.Application]::DoEvents()
-  }
-  if ($null -ne $source) { $source.Dispose() }
-  $process.WaitForExit()
-  $form.Close()
-  return @{ Code = $process.ExitCode; Out = $out.Result; Err = $errors.Result }
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -363,6 +109,12 @@ function Wait-WinRt($operation, [Type]$type) {
   $task = $script:AsTask.MakeGenericMethod($type).Invoke($null, @($operation))
   $task.Wait(-1) | Out-Null
   return $task.Result
+}
+
+# The same for one that answers nothing.
+function Wait-WinRtAction($action) {
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' } | Select-Object -First 1
+  $asTask.Invoke($null, @($action)).Wait(-1) | Out-Null
 }
 
 # Whether this PC has Windows Hello set up (D-584).
@@ -522,7 +274,9 @@ function Test-DeviceKeyMade {
 # A small window of JUNO's that Windows' own question belongs to, so that it opens in front of the operator
 # (https://learn.microsoft.com/en-us/windows/win32/seccng/key-storage-property-identifiers, NCRYPT_WINDOW_HANDLE_PROPERTY).
 function Show-DeviceOwner {
-  if ($null -ne $script:Answers) { return $null }
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -AssemblyName System.Drawing
+  [System.Windows.Forms.Application]::EnableVisualStyles()
   $form = New-Object System.Windows.Forms.Form
   $form.Text = 'JUNO'; $form.Width = 420; $form.Height = 110; $form.ControlBox = $false
   # At the top of the screen and never "always on top": Windows' own window opens in the middle, and must be the one in
@@ -569,10 +323,10 @@ function Get-DeviceKey([switch]$Create) {
   $made.Parameters.Add((New-Object Security.Cryptography.CngProperty 'Length', ([BitConverter]::GetBytes(2048)), ([Security.Cryptography.CngPropertyOptions]::None)))
   $made.UIPolicy = New-Object Security.Cryptography.CngUIPolicy ([Security.Cryptography.CngUIProtectionLevels]::ProtectKey), $script:DeviceName, 'JUNO signs what you approved in its window'
   $owner = Show-DeviceOwner
-  if ($null -ne $owner) { $made.ParentWindowHandle = $owner.Handle }
+  $made.ParentWindowHandle = $owner.Handle
   try { return [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::Rsa, $script:DeviceName, $made) }
   catch { if (Test-Declined $_.Exception) { return $null }; throw }
-  finally { if ($null -ne $owner) { $owner.Dispose() } }
+  finally { $owner.Dispose() }
 }
 
 # Its public half; $null when he cancels the making. Reading it asks nothing of him.
@@ -602,10 +356,10 @@ function Invoke-DeviceSign([byte[]]$data) {
   }
   $key = Get-DeviceKey
   $owner = Show-DeviceOwner
-  if ($null -ne $owner) { $key.ParentWindowHandle = $owner.Handle }
+  $key.ParentWindowHandle = $owner.Handle
   try { return (New-Object Security.Cryptography.RSACng $key).SignData($data, $hash, $padding) }
   catch { if (Test-Declined $_.Exception) { return $null }; throw }
-  finally { if ($null -ne $owner) { $owner.Dispose() } }
+  finally { $owner.Dispose() }
 }
 
 # The OpenSSH public key line of the device key; $null when he cancels its making. Its name tells JUNO's service the
@@ -616,14 +370,14 @@ function Get-DevicePublicLine([switch]$Create) {
   return 'ssh-rsa ' + [Convert]::ToBase64String((ConvertFrom-BcryptRsa $public)) + ' JUNO device key'
 }
 
-# The device key's signature of $message; $null when he does not allow it. Only juno-approve.ps1 calls it, after JUNO's
-# approval window.
+# The device key's signature of $message; $null when he does not allow it. JUNO's window has shown it and has his
+# yes before (juno-own-approve.ps1).
 function New-DeviceSignature([byte[]]$message) {
   return New-Sshsig $message (Get-DevicePublicBcrypt) 'device'
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The app's own state: which Windows folder each project came from (for send back).
+# The earlier JUNO's own state on Windows: which folder each project came from (for send back).
 
 function Get-ProjectMap {
   $file = Join-Path $script:StateDir 'projects.json'
@@ -632,9 +386,4 @@ function Get-ProjectMap {
   $read = (Get-Content -LiteralPath $file -Raw) | ConvertFrom-Json
   foreach ($property in $read.PSObject.Properties) { $map[$property.Name] = $property.Value }
   return $map
-}
-
-function Save-ProjectMap($map) {
-  if (-not (Test-Path -LiteralPath $script:StateDir)) { New-Item -ItemType Directory -Path $script:StateDir | Out-Null }
-  [IO.File]::WriteAllText((Join-Path $script:StateDir 'projects.json'), ($map | ConvertTo-Json -Depth 6), $script:Utf8)
 }

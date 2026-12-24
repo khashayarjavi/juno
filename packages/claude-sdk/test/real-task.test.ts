@@ -53,9 +53,13 @@ describe("Phase 2 Increment 2.9 item 3: the real task of an engine (D-667)", () 
   });
 
   // proves item 9 (an answer in words does not count) and item 3 (it says in plain words what failed)
-  it("fails, with what is missing, when the model only answered, or did something else", async () => {
+  it("fails, with what is missing, when the model only answered", async () => {
     expect((await task([turn()])).report).toMatchObject({ ok: false, steps: { read: false, edit: false, undo: false }, says: "claude answered, but it did not read the file it was asked to read, so nothing is proven" });
+  });
+  it("fails, with what is missing, when the model only read the file", async () => {
     expect((await task([turn(READ), turn()])).report).toMatchObject({ ok: false, steps: { read: true, edit: false }, says: expect.stringContaining("it did not change the file as it was asked to") });
+  });
+  it("fails, with what is missing, when the model wrote something else", async () => {
     expect((await task([turn(READ), turn(EDIT), turn()], "something else\n")).report).toMatchObject({ ok: false, steps: { read: true, edit: false } });
   });
 
