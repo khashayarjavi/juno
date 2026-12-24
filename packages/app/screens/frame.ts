@@ -3,7 +3,7 @@ import { icon, orbit } from "./icons.js";
 import { button, iconButton, problem, waiting } from "./parts.js";
 import { addProject } from "./projects.js";
 import { openSettings } from "./settings.js";
-import type { Conversation, State } from "./state.js";
+import { type Conversation, type State, lastOf } from "./state.js";
 
 /** THE rule of which conversations are at work: the ones the service says run now. */
 const atWork = ({ state }: Conversation): boolean => state === "running";
@@ -87,11 +87,13 @@ export class Frame {
     if (projects.is === "lost") return problem(words, projects.error);
     if (conversations.is === "lost") return problem(words, conversations.error);
     if (projects.value.length === 0) return h("p", { class: "soft empty" }, words.say("side.none"));
-    // The newest first.
+    const placed = conversations.value.find(({ id }) => id === place.session);
+    const here = placed === undefined ? null : lastOf(conversations.value, placed).id;
+    // The newest first; one that went on in another is that other.
     const newest = [...conversations.value].sort((one, other) => other.place - one.place);
     return [...projects.value].reverse().map((project) => {
-      const mine = newest.filter((conversation) => conversation.project === project.id);
-      return h("section", { class: "project" }, h("h2", { title: project.path }, icon("folder"), h("bdi", {}, project.name), iconButton("plus", words.text("conversation.new_in", { project: project.name }), () => void this.#state.go({ project: project.id, session: null }))), mine.length === 0 ? h("p", { class: "soft empty" }, words.say("side.no_conversations")) : h("ul", {}, mine.map((conversation) => h("li", {}, this.#row(conversation, conversation.id === place.session)))));
+      const mine = newest.filter((conversation) => conversation.project === project.id && conversation.handoff.to === null);
+      return h("section", { class: "project" }, h("h2", { title: project.path }, icon("folder"), h("bdi", {}, project.name), iconButton("plus", words.text("conversation.new_in", { project: project.name }), () => void this.#state.go({ project: project.id, session: null }))), mine.length === 0 ? h("p", { class: "soft empty" }, words.say("side.no_conversations")) : h("ul", {}, mine.map((conversation) => h("li", {}, this.#row(conversation, conversation.id === here)))));
     });
   }
 

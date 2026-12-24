@@ -221,4 +221,66 @@ export const SCENES: Readonly<Record<string, Scene>> = {
       await page.locator(".since").waitFor();
     },
   },
+  "15-models": {
+    set: async (stage, language) => {
+      stage.providers.kept.set("openrouter", ["deep-reasoner:free", "swift-mini:free"]).set("groq", ["llama-versatile", "qwen-coder", "big-paid-model"]);
+      await worked(stage, language, "ended");
+    },
+    show: async ({ page }) => {
+      await page.locator("#open-models").click();
+      await page.locator(".option").nth(6).waitFor();
+    },
+  },
+  "16-keys": {
+    set: async (stage, language) => {
+      stage.providers.kept.set("groq", ["llama-versatile", "qwen-coder"]);
+      await stage.up();
+      await twoProjects(stage, language, false);
+    },
+    show: keys,
+  },
+  "17-a-key": {
+    set: async (stage, language) => {
+      await stage.up();
+      await twoProjects(stage, language, false);
+    },
+    show: async (app) => {
+      await keys(app);
+      await app.page.locator(".keys li button").nth(1).click();
+      await app.page.locator("#key").fill("an-invented-key-0123456789");
+    },
+  },
+  "18-which-models": {
+    set: async (stage, language) => {
+      await stage.up();
+      await twoProjects(stage, language, false);
+    },
+    show: async (app) => {
+      await keys(app);
+      await app.page.locator(".keys li button").nth(1).click();
+      await app.page.locator("#key").fill("an-invented-key-0123456789");
+      await app.page.keyboard.press("Enter");
+      for (const index of [0, 2]) await app.page.locator(".ticks input").nth(index).check();
+    },
+  },
+  "19-a-key-that-is-there": {
+    set: async (stage, language) => {
+      stage.providers.kept.set("groq", ["llama-versatile", "qwen-coder"]);
+      await stage.up();
+      await twoProjects(stage, language, false);
+    },
+    show: async (app) => {
+      await keys(app);
+      await app.page.locator(".keys li button").nth(1).click();
+      await app.page.locator(".keys .actions button").nth(1).click();
+      await app.page.locator(".note.good").waitFor();
+    },
+  },
 };
+
+/** To his keys, by the settings. */
+async function keys({ page }: Running): Promise<void> {
+  await page.locator("#open-settings").click();
+  await page.locator("#open-keys").click();
+  await page.locator(".keys li").first().waitFor();
+}

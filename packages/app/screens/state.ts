@@ -1,5 +1,6 @@
 import type { AppSettings, Language, Opened, Place } from "../src/bridge.js";
 import type { ProjectView, SessionBrief, SessionView } from "../../service/src/index.js";
+import type { Choice } from "./models.js";
 import type { Link } from "./link.js";
 import { Refused } from "./link.js";
 import type { Said } from "./projects.js";
@@ -8,6 +9,12 @@ import { Words } from "./words.js";
 /** A conversation in the list, as the service gives it. */
 export type Conversation = SessionView & SessionBrief;
 export type Project = ProjectView;
+
+/** The conversation another goes on as, however often it went on; itself when it did not. */
+export function lastOf(conversations: readonly Conversation[], of: Conversation): Conversation {
+  const next = of.handoff.to === null ? undefined : conversations.find(({ id }) => id === of.handoff.to);
+  return next === undefined ? of : lastOf(conversations, next);
+}
 
 /** What a screen shows while it waits for an answer, and when none came. */
 export type Loaded<T> = { readonly is: "waiting" } | { readonly is: "here"; readonly value: T } | { readonly is: "lost"; readonly error: Refused };
@@ -27,6 +34,8 @@ export class State {
   readonly settingsRefused: string | null;
   /** What he has written for a conversation that is not begun. */
   draft = "";
+  /** The model he chose for the next conversation in a project, by the project; without one, the service's own choice. */
+  readonly choices = new Map<string, Choice>();
   service: { up: boolean; why: string | null };
   projects: Loaded<readonly Project[]> = { is: "waiting" };
   conversations: Loaded<readonly Conversation[]> = { is: "waiting" };

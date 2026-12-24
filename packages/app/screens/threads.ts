@@ -27,6 +27,8 @@ export class Thread {
   readonly #early: EntryView[] = [];
   readonly #listeners = new Set<(view: EntryView | null) => void>();
   watch: string | null = null;
+  /** The conversations this one goes on from, the last one first: to him they are one. */
+  before: readonly string[] = [];
 
   constructor(link: Link, id: string, turned: () => void) {
     this.#link = link;
@@ -47,22 +49,34 @@ export class Thread {
   async open(): Promise<void> {
     try {
       this.watch = (await this.#link.ask<{ watch: string }>("sessions.watch", { session: this.id })).watch;
-      for (let from = 0; ; ) {
-        const { entries, limit } = await this.#link.ask<{ entries: readonly { readonly seq: number; readonly view: EntryView | null }[]; limit: number }>("sessions.history", { session: this.id, from });
-        for (const { view } of entries) if (view !== null) this.views.push(view);
-        const last = entries.at(-1);
-        if (last === undefined || entries.length < limit) break;
-        from = last.seq + 1;
-      }
-      await this.refresh();
-      this.whole = true;
+      this.views.push(...(await this.#past(this.id)));
       const newest = this.views.at(-1)?.seq ?? -1;
+      await this.refresh();
+      const earlier: string[] = [];
+      for (let from = this.detail?.handoff.from ?? null; from !== null; ) {
+        earlier.push(from);
+        this.views.unshift(...(await this.#past(from)));
+        from = (await this.#link.ask<Detail>("sessions.show", { session: from })).handoff.from;
+      }
+      this.before = earlier;
+      this.whole = true;
       this.views.push(...this.#early.splice(0).filter(({ seq }) => seq > newest));
       this.#tell(null);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       this.lost = error;
       this.#tell(null);
+    }
+  }
+
+  async #past(session: string): Promise<EntryView[]> {
+    const past: EntryView[] = [];
+    for (let from = 0; ; ) {
+      const { entries, limit } = await this.#link.ask<{ entries: readonly { readonly seq: number; readonly view: EntryView | null }[]; limit: number }>("sessions.history", { session, from });
+      for (const { view } of entries) if (view !== null) past.push(view);
+      const last = entries.at(-1);
+      if (last === undefined || entries.length < limit) return past;
+      from = last.seq + 1;
     }
   }
 

@@ -8,9 +8,10 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 ## Now
 
 - 3B.1, pull request 152: reviewed, MERGE on `30b6ea6`; waits for the job `verify-app (macos-15)`, run again.
-- 3B.2, branch `claude/phase-3b-2-work`: written and tested; its pull request follows 152.
+- 3B.2, branch `claude/phase-3b-2-work`: written and tested; pull request 154, after 152.
 - Service API 1.17, pull request 153 (branch `claude/phase-3b-api-2`): what 3B.3 needs of the service.
-- 3B.3, branch `claude/phase-3b-3-models`: begun.
+- 3B.3, branch `claude/phase-3b-3-models`: written and tested; its pull request follows 153 and 3B.2's (154).
+- 3B.4, the library: next.
 
 ## Taken in from phase-3a
 

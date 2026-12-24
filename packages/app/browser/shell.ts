@@ -44,6 +44,8 @@ export class BrowserShell implements Shell {
   /** The platform's approval: his signature, or null when he does not agree. */
   signs: (draft: DraftAnswer) => string | null = () => null;
   page: Page | null = null;
+  /** Hears all that the page is told. */
+  told: (text: string) => void = () => undefined;
   readonly #browser: Browser;
   readonly #look: BrowserContextOptions;
 
@@ -105,6 +107,7 @@ export class BrowserShell implements Shell {
     };
     return {
       send: (text) => {
+        this.told(text);
         waiting.push(text);
         handing ??= hand();
       },

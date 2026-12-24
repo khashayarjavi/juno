@@ -66,6 +66,8 @@ export class Log {
   readonly #folder: string;
   readonly #open: OpenLink;
   #calls: CallLine[] = [];
+  /** What the conversation written now runs on. */
+  #model = "";
 
   constructor(words: Words, folder: string, open: OpenLink) {
     this.#words = words;
@@ -80,6 +82,9 @@ export class Log {
   add(view: EntryView): void {
     const words = this.#words;
     switch (view.kind) {
+      case "created":
+        this.#model = view.model;
+        return;
       case "input":
         this.#calls = [];
         this.element.append(h("div", { class: "his" }, view.skill !== undefined && h("p", { class: "caption" }, words.say("with_skill", { skill: view.skill })), view.lines.length > 0 && h("div", { dir: "auto" }, view.lines.join("\n"))));
@@ -114,7 +119,9 @@ export class Log {
       case "route":
         return this.#note("quiet", view.chosen === null ? words.say("route.none", { asked: view.asked }) : words.say("route.other", { asked: view.asked, chosen: view.chosen }), " ", h("span", { dir: "auto" }, view.why));
       case "handoff":
-        return this.#note("quiet", words.say(view.to === null ? "handoff.from" : "handoff.to"));
+        // It goes on below, and says there on which model.
+        if (view.to === null) this.#note("quiet", words.say("switched", { model: this.#model }));
+        return;
       case "skill":
         return this.#note("quiet", words.say("skill.opened", { skill: view.skill }));
       case "document":
