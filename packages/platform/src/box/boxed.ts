@@ -108,6 +108,12 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
     this.gone = ended.then(() => (endsWhole || end.swept() ? undefined : new Promise<void>(() => undefined)));
   }
 
+  /** Ends the box and says why. */
+  fail(why: Error): void {
+    this.kill("SIGKILL");
+    if (this.listenerCount("error") > 0) this.emit("error", why);
+  }
+
   kill(signal: NodeJS.Signals): boolean {
     // The bridge ends, and the box's first program ends everything held with it and says so. Ending that one would leave
     // the rest alive with nobody to say it, so a second call has it end a bridge that does not hear (D-704).
@@ -139,7 +145,14 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   const box = new BoxedProcess(child, uid, confines, boxer, made);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));
-  box.started.then(({ pid }) => made.keeper?.opened(pid, () => void box.kill("SIGKILL")), () => undefined);
+  box.started.then(({ pid }) => {
+    try {
+      made.keeper?.opened(pid, () => void box.kill("SIGKILL"));
+    } catch (error) {
+      // A box JUNO cannot keep watch over is ended, and JUNO goes on.
+      box.fail(new Error(`JUNO could not keep watch over a program's sandbox, so it ended the program: ${error instanceof Error ? error.message : String(error)}`));
+    }
+  }, () => undefined);
   return box;
 }
 

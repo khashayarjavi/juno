@@ -110,6 +110,18 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
     expect(one.exitCode).toBe(3);
   });
 
+  // proves §5.6 (3A.7's first review): where JUNO cannot keep watch over a box, as when a held program has used up the
+  // watches Linux gives the person, that box ends with the reason, and JUNO goes on
+  it("ends a box it cannot keep watch over, and goes on", async () => {
+    let over = false;
+    const unwatched: Boxer = { ...open, box: (...asked) => ({ ...open.box(...asked), keeper: { opened: () => { throw new Error("ENOSPC: no watch is left"); }, end: () => false, ended: () => Promise.resolve(void (over = true)) } }) };
+    const one = startBoxed(unwatched, 0, { program: process.execPath, args: ["-e", "process.stdin.resume()"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
+    const why = new Promise<Error>((resolve) => one.on("error", resolve));
+    expect((await why).message).toContain("could not keep watch over a program's sandbox, so it ended the program: ENOSPC");
+    await one.gone;
+    expect(over).toBe(true);
+  });
+
   // proves §5.6 (3A.5): when JUNO stops it ends every box still there, and lets go of what it held for each
   it("ends every box when it stops, and keeps nothing of one", async () => {
     let held = 0;
@@ -224,6 +236,20 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     await one.gone;
     expect(readdirSync(git)).toEqual([]);
     expect(readFileSync(secret, "utf8")).toBe("decoy-after");
+  });
+
+  // proves D-730 (3A.7's first review): a kept folder is read-only all the way down, also beside a refused file in it
+  it("changes nothing in a kept folder that holds a refused file", async () => {
+    const lib = join(folder, "kept", "lib");
+    mkdirSync(lib, { recursive: true });
+    for (const name of [".env", "run.sh"]) writeFileSync(join(lib, name), "decoy");
+    const tries = `const fs = require("node:fs"); const can = (work) => { try { work(); return "open"; } catch { return "closed"; } }; process.stdout.write([() => fs.writeFileSync("kept/lib/run.sh", "changed"), () => fs.writeFileSync("kept/lib/new", "made"), () => fs.renameSync("kept/lib", "kept/moved"), () => fs.readFileSync("kept/lib/.env"), () => fs.writeFileSync("own", "made")].map(can).join(" "));`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", tries], cwd: folder, env: {}, home: "private" }, { home: join(folder, "home"), write: [folder], read: [], refuse: [join(lib, ".env")], keep: [join(folder, "kept")], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toBe("closed closed closed closed open");
   });
 
   // proves D-710 closes no more than it must: a program that makes a terminal of its own works in it
