@@ -1,0 +1,38 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { expect, it } from "vitest";
+import { platform } from "../src/index.js";
+
+const found = await platform().confinement.find(process.env["JUNO_TEST_PARTS"] ?? "", realpathSync.native(tmpdir()));
+it("probe", { timeout: 90_000 }, async () => {
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-probe-")));
+  const [shop, home, outside] = [join(folder, "shop"), join(folder, "home"), join(folder, "outside")];
+  mkdirSync(shop);
+  mkdirSync(join(outside, "Packages"), { recursive: true });
+  writeFileSync(join(outside, "Packages", "decoy"), "decoy");
+  mkdirSync(join(home, "own", "Packages"), { recursive: true });
+  const work = `const fs = require("node:fs"), p = require("node:path"), cp = require("node:child_process"); const [home, shop, outside] = process.argv.slice(1); const L = p.join(home, "AppData", "Local");
+  const go = (name, work) => { try { console.log(name, "OK", String(work() ?? "")); } catch (e) { console.log(name, e.code, String(e.message).slice(0, 160)); } };
+  go("junction home->outside", () => fs.symlinkSync(outside, p.join(home, "AppData", "x"), "junction"));
+  go("junction shop->outside", () => fs.symlinkSync(outside, p.join(shop, "x"), "junction"));
+  go("junction home->own", () => fs.symlinkSync(p.join(home, "own"), p.join(home, "AppData", "y"), "junction"));
+  go("junction home->shop", () => fs.symlinkSync(shop, p.join(home, "AppData", "z"), "junction"));
+  go("junction home->user", () => fs.symlinkSync(p.dirname(process.env.SystemRoot + "\\\\x"), p.join(home, "AppData", "w"), "junction"));
+  go("dirlink home->outside", () => fs.symlinkSync(outside, p.join(home, "AppData", "d"), "dir"));
+  go("mklink", () => cp.spawnSync("cmd.exe", ["/c", "mklink", "/J", p.join(home, "AppData", "m"), outside], { encoding: "utf8" }).stdout);
+  go("list", () => fs.readdirSync(p.join(home, "AppData")).join());
+  go("rename Packages", () => fs.renameSync(p.join(L, "Packages"), p.join(home, "pk")));
+  go("rename Local", () => fs.renameSync(L, p.join(home, "lo")));
+  go("rename AppData", () => fs.renameSync(p.join(home, "AppData"), p.join(home, "ad")));
+  go("junction at Local", () => fs.symlinkSync(outside, L, "junction"));`;
+  const one = found.start?.({ program: process.execPath, args: ["-e", work, home, shop, outside], cwd: shop, env: {}, home: "private" }, { home, write: [shop], read: [], refuse: [], keep: [], address: null });
+  if (one === undefined) throw new Error("no box");
+  let said = "";
+  one.stdout.on("data", (c: Buffer) => (said += c.toString("utf8")));
+  one.stderr.on("data", (c: Buffer) => (said += c.toString("utf8")));
+  await one.gone;
+  const seen = (at: string): string => (existsSync(at) ? readdirSync(at).join() : "missing");
+  expect(`PROBE\n${said}\nhome: ${seen(home)}\nAppData: ${seen(join(home, "AppData"))}\nvia x: ${seen(join(home, "AppData", "x", "Packages"))}`).toBe("");
+});
