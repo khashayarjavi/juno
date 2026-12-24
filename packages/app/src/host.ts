@@ -11,7 +11,7 @@ import type { Shell } from "./shell.js";
  */
 export type HostOptions = {
   readonly connect: () => Promise<ServiceClient>;
-  readonly shell: Pick<Shell, "openLink" | "pickFolder" | "approve">;
+  readonly driver: Pick<Shell, "openLink" | "pickFolder" | "approve">;
   readonly settings: Settings;
   readonly languages: readonly Language[];
   /** To the page. */
@@ -155,13 +155,13 @@ export class BridgeHost {
   }
 
   async #own(op: AppOperation, given: Record<string, unknown>): Promise<BridgeAnswer> {
-    const { settings, languages, shell } = this.#options;
+    const { settings, languages, driver } = this.#options;
     const read = ARGS[op].safeParse(given);
     if (!read.success) return no("bad_request", `the arguments of ${op} are not valid`);
     switch (op) {
       case "app.open": {
         await this.#reach();
-        return { ok: true, result: { bridge: BRIDGE_VERSION, settings: settings.shown, languages, place: settings.place, service: { up: this.#client !== null, why: this.#why } } satisfies Opened };
+        return { ok: true, result: { bridge: BRIDGE_VERSION, settings: settings.shown, languages, place: settings.place, settings_refused: settings.refused, service: { up: this.#client !== null, why: this.#why } } satisfies Opened };
       }
       case "app.set": {
         const { id, value } = read.data as z.infer<(typeof ARGS)["app.set"]>;
@@ -172,11 +172,11 @@ export class BridgeHost {
       case "app.open_link": {
         const address = webAddress((read.data as z.infer<(typeof ARGS)["app.open_link"]>).address);
         if (address === null) return no("refused", "that is not a web address JUNO opens");
-        await shell.openLink(address);
+        await driver.openLink(address);
         return { ok: true, result: { opened: address } };
       }
       case "app.pick_folder":
-        return { ok: true, result: { folder: await shell.pickFolder() } };
+        return { ok: true, result: { folder: await driver.pickFolder() } };
       case "app.approve":
         return this.#approve((read.data as z.infer<(typeof ARGS)["app.approve"]>).draft);
     }
@@ -189,7 +189,7 @@ export class BridgeHost {
     if (this.#approving) return no("refused", "another approval is open; finish it first");
     this.#approving = true;
     try {
-      const signature = await this.#options.shell.approve(draft);
+      const signature = await this.#options.driver.approve(draft);
       if (signature === null) return { ok: true, result: { approved: false } };
       const signed = await this.#service("grants.sign", { draft: id, signature });
       if (!signed.ok) return signed;

@@ -74,6 +74,7 @@ export class StageEngine extends ScriptEngine {
     return "ended";
   };
   #waiting: (() => void)[] = [];
+  #over = false;
   #arrived: (() => void)[] = [];
 
   override start(spec: EngineSessionSpec): Promise<EngineSession> {
@@ -81,7 +82,14 @@ export class StageEngine extends ScriptEngine {
     return Promise.resolve(new StageSession(spec.id, this));
   }
 
+  /** From now on nothing waits: the test is over. */
+  end(): void {
+    this.#over = true;
+    this.go();
+  }
+
   pause(): Promise<void> {
+    if (this.#over) return Promise.resolve();
     return new Promise((resolve) => {
       this.#waiting.push(resolve);
       for (const arrived of this.#arrived.splice(0)) arrived();
@@ -93,7 +101,7 @@ export class StageEngine extends ScriptEngine {
     while (this.#waiting.length < count) await new Promise<void>((resolve) => this.#arrived.push(resolve));
   }
 
-  /** Lets every waiting turn go on. */
+  /** Lets every waiting turn go on, to its next `next()`. */
   go(): void {
     for (const waiting of this.#waiting.splice(0)) waiting();
   }
@@ -109,6 +117,8 @@ export class Stage {
   readonly #socket = join(this.dir, "sock", "api.sock");
   #layer: SessionLayer | null = null;
   #server: ServiceApiServer | null = null;
+  readonly #turns: Promise<unknown>[] = [];
+  #begun = 0;
 
   constructor(options: StageOptions = {}) {
     this.#options = options;
@@ -148,7 +158,8 @@ export class Stage {
   }
 
   async close(): Promise<void> {
-    this.engine.go();
+    this.engine.end();
+    await Promise.all(this.#turns);
     await this.down();
     rmSync(this.dir, { recursive: true, force: true });
   }
@@ -183,6 +194,15 @@ export class Stage {
       await ask("grants.sign", { draft: draft.draft, signature: this.sign(draft) });
       return draft.project.id;
     });
+  }
+
+  /** A conversation whose turn goes on: the engine waits in it for `go()`. */
+  async begin(project: string, text: string): Promise<string> {
+    const id = await this.conversation(project);
+    const turn = this.as((ask) => ask("sessions.send", { session: id, text })).catch(() => undefined);
+    this.#turns.push(turn);
+    await this.engine.paused(++this.#begun);
+    return id;
   }
 
   conversation(project: string, ...messages: readonly string[]): Promise<string> {

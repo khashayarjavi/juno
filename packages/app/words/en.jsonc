@@ -31,6 +31,7 @@
     "welcome.pick": "Pick up where you left off",
     "welcome.pick.says": "Choose a conversation from the side.",
     "problem.other": "That did not work",
+    "problem.settings": "Your settings file could not be read, so these are the usual settings. Choosing one here writes the file again.",
     "problem.no_service": "JUNO is not answering",
     "problem.not_found": "That is not there any more",
     "problem.refused": "JUNO did not do that",

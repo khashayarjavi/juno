@@ -40,6 +40,6 @@ export function openSettings(state: State): Opened {
   };
   let opened: Opened | null = null;
   show();
-  opened = dialog(state.words, state.words.text("settings"), [holder, said]);
+  opened = dialog(state.words, state.words.text("settings"), [state.settingsRefused !== null && problem(state.words, new Refused({ code: "settings", message: state.settingsRefused })), holder, said]);
   return opened;
 }

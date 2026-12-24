@@ -8,6 +8,9 @@ import type { Conversation, State } from "./state.js";
 /** THE rule of which conversations are at work: the ones the service says run now. */
 const atWork = ({ state }: Conversation): boolean => state === "running";
 
+/** The states a list says in words: the ones that want him. The others are a dot, or nothing, and a word for a screen reader. */
+const WANTS_HIM: readonly string[] = ["parked", "failed", "interrupted", "damaged"];
+
 /** The frame round every screen: his projects and conversations at the side, and one screen beside them. */
 export class Frame {
   readonly #state: State;
@@ -69,9 +72,10 @@ export class Frame {
     if (projects.is === "lost") return problem(words, projects.error);
     if (conversations.is === "lost") return problem(words, conversations.error);
     if (projects.value.length === 0) return h("p", { class: "soft empty" }, words.say("side.none"));
-    // The newest first: the service lists both in the order they were made.
+    // The newest first.
+    const newest = [...conversations.value].sort((one, other) => other.place - one.place);
     return [...projects.value].reverse().map((project) => {
-      const mine = [...conversations.value].reverse().filter((conversation) => conversation.project === project.id);
+      const mine = newest.filter((conversation) => conversation.project === project.id);
       return h("section", { class: "project" }, h("h2", { title: project.path }, icon("folder"), h("bdi", {}, project.name)), mine.length === 0 ? h("p", { class: "soft empty" }, words.say("side.no_conversations")) : h("ul", {}, mine.map((conversation) => h("li", {}, this.#row(conversation, conversation.id === place.session)))));
     });
   }
@@ -80,6 +84,6 @@ export class Frame {
     const { words } = this.#state;
     const { id, project, title, state } = conversation;
     const says = `state.${state}`;
-    return h("button", { type: "button", class: "row", data: { key: id, state }, aria: { current: here ? "page" : undefined }, on: { click: () => void this.#state.go({ project, session: id }) } }, h("span", { class: "dot" }), h("span", { class: "title" }, title === null ? words.say("untitled") : h("bdi", {}, title)), state !== "ready" && words.has(says) && h("span", { class: "caption" }, words.say(says)));
+    return h("button", { type: "button", class: "row", data: { key: id, state }, aria: { current: here ? "page" : undefined }, on: { click: () => void this.#state.go({ project, session: id }) } }, h("span", { class: "dot" }), h("span", { class: "title" }, title === null ? words.say("untitled") : h("bdi", {}, title)), words.has(says) && h("span", { class: WANTS_HIM.includes(state) ? "caption" : "unseen" }, words.say(says)));
   }
 }

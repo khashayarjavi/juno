@@ -15,7 +15,9 @@ import { type ReadPage, SHELL_CONTRACT_VERSION, type Shell, type ShellWindow } f
 /** The machine's own browser: a path, or the name of an installed one (`JUNO_APP_BROWSER`). */
 export function startBrowser(): Promise<Browser> {
   const named = process.env["JUNO_APP_BROWSER"] ?? "chrome";
-  return chromium.launch(/[\\/]/.test(named) ? { executablePath: named } : { channel: named });
+  // Nothing the browser does of its own accord finds a way out either: no name is looked up, and no proxy is asked.
+  const args = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND"];
+  return chromium.launch({ args, ...(/[\\/]/.test(named) ? { executablePath: named } : { channel: named }) });
 }
 
 const compiled = new Map<string, string>();

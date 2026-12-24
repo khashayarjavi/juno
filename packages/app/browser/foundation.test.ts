@@ -54,7 +54,7 @@ describe("the app's frame", () => {
     app = await runApp(browser, stage);
     await app.page.getByRole("button", { name: "Why is the build slow?" }).waitFor();
     expect(await app.page.locator(".row .title").allTextContents()).toEqual(["Why is the build slow?", "Make the header smaller"]);
-    expect(app.shell.errors).toEqual([]);
+    expect(app.driver.errors).toEqual([]);
   });
 
   // proves R5: Farsi from the first day, right to left, at once and at the next start
@@ -71,7 +71,7 @@ describe("the app's frame", () => {
     await app.window.close();
     app = await runApp(browser, stage, { kept: app.kept, look: { locale: "en-GB" } });
     await app.page.locator("html[dir=rtl][lang=fa]").waitFor();
-    expect(app.shell.errors).toEqual([]);
+    expect(app.driver.errors).toEqual([]);
   });
 
   // proves R5: with nothing chosen, the app speaks the first language of his system that it has
@@ -93,7 +93,7 @@ describe("the app's frame", () => {
     await away.waitFor();
     await stage.up();
     await app.page.getByRole("heading", { name: "Pick up where you left off" }).waitFor();
-    expect(app.shell.errors).toEqual([]);
+    expect(app.driver.errors).toEqual([]);
   });
 
   // proves 3B.1: full keyboard use

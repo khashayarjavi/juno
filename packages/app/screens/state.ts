@@ -23,6 +23,7 @@ export class State {
   settings: AppSettings;
   words: Words;
   place: Place;
+  readonly settingsRefused: string | null;
   service: { up: boolean; why: string | null };
   projects: Loaded<readonly Project[]> = { is: "waiting" };
   conversations: Loaded<readonly Conversation[]> = { is: "waiting" };
@@ -33,6 +34,7 @@ export class State {
     this.languages = opened.languages;
     this.settings = opened.settings;
     this.place = opened.place;
+    this.settingsRefused = opened.settings_refused;
     this.service = { up: opened.service.up, why: opened.service.why };
     this.words = new Words(this.languages, this.settings.language, navigator.languages);
   }

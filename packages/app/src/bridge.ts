@@ -78,6 +78,8 @@ export type Opened = {
   readonly settings: AppSettings;
   readonly languages: readonly Language[];
   readonly place: Place;
+  /** Why the settings file was not used, or null: he sees the defaults, and his file is as it was. */
+  readonly settings_refused: string | null;
   /** Whether the service answers, and its own words when it does not. */
   readonly service: { readonly up: boolean; readonly why: string | null };
 };

@@ -7,7 +7,7 @@ import type { Shell } from "./shell.js";
  * inside the page and outside it, whether the driver keeps the contract. A driver that fails one line is not a shell of
  * JUNO's: whatever shows the screens later is chosen freely among those that pass.
  */
-export type ShellReport = { readonly shell: string; readonly bridge: string; readonly passed: boolean; readonly failures: readonly string[] };
+export type ShellReport = { readonly driver: string; readonly bridge: string; readonly passed: boolean; readonly failures: readonly string[] };
 
 const PROBE = ["/screens/probe.html", "/screens/probe.js"] as const;
 /** What a page must be able to say unchanged: both directions, the joiner Farsi needs, an emoji, a quote, a line's end. */
@@ -62,5 +62,5 @@ export async function shellConformance(shell: Shell, read: ReadPage = builtPages
 
   await window.close();
   await window.closed;
-  return { shell: shell.name, bridge: BRIDGE_VERSION, passed: failures.length === 0, failures };
+  return { driver: shell.name, bridge: BRIDGE_VERSION, passed: failures.length === 0, failures };
 }

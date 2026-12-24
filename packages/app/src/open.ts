@@ -11,7 +11,7 @@ export async function openApp(shell: Shell, options: { readonly connect: () => P
   // The page may speak before `open` settles: what it is told waits for the window.
   const waiting: string[] = [];
   let window: ShellWindow | null = null;
-  const host = new BridgeHost({ connect: options.connect, shell, settings: options.settings, languages: loadLanguages(), send: (text) => (window === null ? void waiting.push(text) : window.send(text)) });
+  const host = new BridgeHost({ connect: options.connect, driver: shell, settings: options.settings, languages: loadLanguages(), send: (text) => (window === null ? void waiting.push(text) : window.send(text)) });
   const opened = await shell.open({ start: START_PAGE, file: (address) => pageFile(address, options.read), heard: (text) => void host.heard(text) });
   window = opened;
   for (const text of waiting.splice(0)) opened.send(text);
