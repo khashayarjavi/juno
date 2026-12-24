@@ -63,21 +63,27 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  # Phase 3A Increment 3A.8 item 1: JUNO Setup, as a person runs it, on a machine with no Node.js, git, Docker or WSL to be
-  # found, and then the installed JUNO in use, to its uninstall (scripts/clean-machine/drive.mjs says each step). The real
-  # Claude Code and OpenCode, held by the system's own sandbox; only the models are scripted, and Anthropic's addresses are
-  # closed on the machine, so that nothing here ever asks a real one (D-002).
-  verify-clean-machine:
+  verify-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Approvals without Windows Hello, under Windows PowerShell 5.1 (D-581, D-587, D-733)
+        shell: cmd
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\runner\test\windows-native\run.ps1
+
+  verify-windows-app:
     needs: pack
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
-        # Not on a draft (D-726), as above.
-        exclude: []
+        os: [windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    # Measured on Linux: 2 min in all. The hang guard is ten times that, for the slowest disk (D-471).
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -89,12 +95,9 @@ jobs:
           name: juno
           path: juno-download
 
-      - name: On Linux and macOS
-        if: runner.os != 'Windows'
-        run: bash scripts/clean-machine/run.sh "$PWD/juno-download"
-
-      - name: On Windows
-        if: runner.os == 'Windows'
+      - name: JUNO set up and used by a person at the keyboard
+        # Inside the job's limit, so that a run that hangs is stopped with its log kept (B-463).
+        timeout-minutes: 12
         shell: cmd
-        # Windows Server has no sandbox for an AI's program (level Basic); Windows 11 has.
-        run: scripts\clean-machine\run.cmd "%CD%\juno-download" ${{ matrix.os == 'windows-latest' && 'basic' || '' }}
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\clean-machine\window.ps1 "%CD%\juno-download"
+

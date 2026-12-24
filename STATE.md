@@ -51,7 +51,7 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** the real Claude Code and the real OpenCode work through JUNO inside the system's own sandbox. Each has one way out, to JUNO, which opens its provider's address and nothing else. A program an allowed command starts gets at no file outside the project, no secret file, git's settings, another program, another port or another host (`attack-acceptance.ts`, through each engine). `/server` runs a project's own web server closed in, and the browser reaches it (D-709). Claude signs in inside the box (D-712). A held program reads only the packages that are on in its project (D-713).
 
-**Review:** round 1 on 5e31c15 said DO NOT MERGE on two findings, both mended: a command could have OpenCode load a plugin of its own (D-722), and a closed folder in a project stopped all work there (D-724). An attack #141's third review asked for found that macOS copies a folder whole with the secret file in it; closed (D-723). Round 2 on f44df6c said DO NOT MERGE on one: OpenCode reads its plugins anew after an hour of rest, before JUNO looked; mended (D-722). On 0b590ef 23 of 25 jobs were green; the two with the real AI programs on Windows failed in tests' own clean-up and in one check of Unix file modes (B-642), mended. Round 3 said MERGE on 09afab2; its Windows job with the real OpenCode then found a fault of JUNO's own: after a real task the clean-up of its scratch folder could end the service on Windows. Mended (`folderRemoved`); round 4 reads that.
+**Review:** round 1 on 5e31c15 said DO NOT MERGE on two findings, both mended: a command could have OpenCode load a plugin of its own (D-722), and a closed folder in a project stopped all work there (D-724). An attack #141's third review asked for found that macOS copies a folder whole with the secret file in it; closed (D-723). Round 2 on f44df6c said DO NOT MERGE on one: OpenCode reads its plugins anew after an hour of rest, before JUNO looked; mended (D-722). On 0b590ef 23 of 25 jobs were green; the two with the real AI programs on Windows failed in tests' own clean-up and in one check of Unix file modes (B-642), mended. Round 3 said MERGE on 09afab2; its Windows job with the real OpenCode then found a fault of JUNO's own: after a real task the clean-up of its scratch folder could end the service on Windows. Mended (`folderRemoved`). Round 4 said MERGE on 1f527f7; merged.
 
 **Parameters added:** `engine.claude_sdk.hosts`, `project.kept_paths`, `project.server.script`, `project.server.hosts`, `project.server.start_seconds`, `project.server.lines`.
 
@@ -61,7 +61,15 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** on Windows and macOS each tool server's and each plugin's program runs in a sandbox of its own, with its own folder and key and only the internet addresses its package names and he accepted; each is attacked from inside (`own-box.test.ts`). Where nothing can hold a program JUNO starts none and says why. Going back a version counts for each project. No parameter was added.
 
-**Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650.
+**Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650. Round 2 said MERGE on 8c07446; its notes are B-658 to B-660.
+
+## Phase 3A, Increment 3A.7: setup, update, uninstall, and the move from WSL (D-729 to D-736)
+
+**NOT PROVEN:** Windows 11 on x64, as on the operator's PC: GitHub's x64 Windows is a Server without the sandbox, so it is tried there at level Basic only. A real download from the internet: nothing is published before the merge into main (D-735). Windows Hello's own window in a new installation. The move from a real WSL on a real Windows: the old installation is read and removed on a real Ubuntu, the Windows half is tried with stand-ins.
+
+**Done:** one pasted line and one question set JUNO up for one person, with no administrator but on a Linux that needs a profile for its sandbox (D-733). It updates itself (D-734), and uninstalls whole. Projects are worked on where they lie (D-729). Linux holds an AI's program at Strong with bubblewrap (D-730). `juno move` brings an old JUNO's projects, settings, keys, packages and journal over (D-736). CI packs the downloads (`pack`) and uses them on clean machines of each system (`verify-clean-machine`, 3A.8 item 1).
+
+**Parameters added:** `service.stop_seconds`, `service.log_lines`, `update.automatic`, `update.check_hours`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -378,6 +386,11 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, Increment 3A.5: the engines, PR #149
+- **PR:** [khashayarjavi/juno#149](https://github.com/khashayarjavi/juno/pull/149), merged into `phase-3a` 2026-12-24 as `9c16bc4bb78f2d31c80a2f0ae8856a616706e253`, pinned to head `1f527f78f2bb0d285e32209a8f36a136cf418cc3`, branch `claude/phase-3a-5-engines`.
+- Reviewer: MERGE on 1f527f7 (round 4), nothing blocking.
+- CI on the head: verify run 51520621353, proof 51520621366 (its Mac job on a later attempt: GitHub had no free Mac before), north-star 51520621336 and 51521390558, all 26 checks green. On `phase-3a` for the merge commit: verify run 51567065693.
 
 ### Phase 3A, Increment 3A.4: confinement and protection levels, PR #141
 - **PR:** [khashayarjavi/juno#141](https://github.com/khashayarjavi/juno/pull/141), merged into `phase-3a` 2026-12-24 as `52b10345d22b6caf0f5eab27f028a0c999eea3ca`, pinned to head `cc4b09fd7aa4ef04fb7c0757258074b366664200`, branch `claude/phase-3a-4-confinement`.

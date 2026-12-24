@@ -1,22 +1,24 @@
 import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { runMachineProgram } from "../../mediated/src/index.js";
 import { displayLine, platform, temporaryFolder } from "../../platform/src/index.js";
 import { type ApprovalMethod, type DraftAnswer, type ServiceClient, approvalWords, connectService } from "../../service/src/index.js";
 import { runExtensionsCommand } from "./extensions.js";
 import { signKept } from "./kept-key.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { projectNameOf } from "./project-import.js";
 import { operatorSettings } from "./settings.js";
-import type { WindowsAnswer, WindowsRequest } from "./windows-link.js";
 
 /**
  * What the person does outside a conversation (add a project, approve a grant, pick a package), in JUNO's own window,
- * where JUNO is installed for one person (Phase 3A Increment 3A.7; D-732). It gives the terminal app the answers the
- * Windows app gives an installation inside WSL (windows-link.ts), and is a thin client of the Service API as that one is:
- * the service writes each draft and its words, and verifies each signature.
+ * (Phase 3A Increment 3A.7; D-732). It is a thin client of the Service API: the service writes each draft and its words,
+ * and verifies each signature.
  */
+
+/** What the terminal app asks for: its action, and what that one needs. */
+export type DeskRequest = Readonly<Record<string, string>>;
+/** What came of it; `upload`: the id a package's files arrived in JUNO under. */
+export type DeskAnswer = { readonly status: "done" | "cancelled" | "problem"; readonly text: string; readonly project: string | null; readonly upload: string | null };
 
 /** JUNO's window, as the desk uses it. */
 export type Talk = {
@@ -52,6 +54,12 @@ class Ends extends Error {
   }
 }
 
+/** THE name of a project from its folder's name: lower-case letters, digits and -, starting with a letter (D-413). */
+export function projectNameOf(folder: string): string {
+  const name = basename(folder.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return /^[a-z]/.test(name) ? name : `p-${name || "project"}`.slice(0, 60);
+}
+
 /** THE reading of a path a person typed, pasted or dragged into the window: quoted, escaped, or from his home folder. */
 export function typedPath(typed: string, io: Pick<DeskIo, "backslashParts" | "home" | "cwd">): string {
   let text = typed.trim();
@@ -64,7 +72,7 @@ export function typedPath(typed: string, io: Pick<DeskIo, "backslashParts" | "ho
   return isAbsolute(text) ? text : resolve(io.cwd, text);
 }
 
-export function ownDesk(io: DeskIo): (request: WindowsRequest, signal: AbortSignal, talk: Talk) => Promise<WindowsAnswer> {
+export function ownDesk(io: DeskIo): (request: DeskRequest, signal: AbortSignal, talk: Talk) => Promise<DeskAnswer> {
   return async (request, _signal, talk) => {
     let client: ServiceClient | null = null;
     try {
@@ -81,9 +89,9 @@ export function ownDesk(io: DeskIo): (request: WindowsRequest, signal: AbortSign
   };
 }
 
-const done = (text: string, project: string | null = null, upload: string | null = null): WindowsAnswer => ({ status: "done", text, project, upload });
+const done = (text: string, project: string | null = null, upload: string | null = null): DeskAnswer => ({ status: "done", text, project, upload });
 
-async function answered(request: WindowsRequest, client: ServiceClient, io: DeskIo, talk: Talk): Promise<WindowsAnswer> {
+async function answered(request: DeskRequest, client: ServiceClient, io: DeskIo, talk: Talk): Promise<DeskAnswer> {
   const project = request["project"] ?? "";
   switch (request["action"]) {
     case "add":
@@ -112,7 +120,7 @@ async function answered(request: WindowsRequest, client: ServiceClient, io: Desk
   }
 }
 
-async function add(request: WindowsRequest, client: ServiceClient, io: DeskIo, talk: Talk): Promise<WindowsAnswer> {
+async function add(request: DeskRequest, client: ServiceClient, io: DeskIo, talk: Talk): Promise<DeskAnswer> {
   const folder = request["place"] ?? await placeOf(io, talk, "Which folder should JUNO work on? Drag it into this window, or type where it is, and press Enter. JUNO works in that folder itself, and can undo what it changes there.", true);
   const projects = await call<readonly Listed[]>(client, "projects.list");
   const there = projects.find(({ path }) => path === folder);

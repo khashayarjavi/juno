@@ -12,7 +12,7 @@ Protection: Medium. Here every AI program runs as juno-agent, an account of its 
   /new  start a new session
   /quit  leave (the session goes on in the service)
   /add  add a project: choose its folder and its trust level, then approve
-  /send-back  put this project's commits into your own folder, as a new branch juno/<project>-<date>, where JUNO works on a copy
+  /send-back  no longer needed: JUNO works in the project's own folder, so its changes are there already
   /renew  renew this project's grant at the same trust level (you approve it)
   /trust  /trust <level>: a new grant for this project at another trust level (you approve it)
   /projects  go to the project list: another project, or add one

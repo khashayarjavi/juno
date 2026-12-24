@@ -69,8 +69,6 @@ The tools of Notebook, and what each does as far as JUNO can tell:
   5. replace its key NOTES_KEY
   6. delete its key NOTES_KEY from JUNO
 Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.
-JUNO is waiting for you in Windows: read what JUNO may do, then approve.
-This window stays open. Ctrl+C stops waiting.
 You approved it.
 The tools of Notebook are on in this project, from the next session you start (/new).
 Installed packages:

@@ -1,5 +1,5 @@
 // The JUNO that JUNO Setup just put on a clean machine, used as a person uses it (Phase 3A Increment 3A.8 item 1). It is
-// run by JUNO's own Node.js, since the machine has none, and uses only what was installed: the `juno` command, the Service
+// run by a copy of the download's Node.js, since the machine has none, and uses only what was installed: the `juno` command, the Service
 // API, and the questions of JUNO's own window. Only the two models are scripted (D-002). In order:
 //   1. nothing the machine must not have is found: no Node.js, git or Docker;
 //   2. the doctor finds everything in place, the AIs held at Strong, and has each do its real task;
@@ -11,7 +11,7 @@
 //   7. an update that is ready is put in place when JUNO is opened;
 //   8. JUNO is uninstalled: nothing of it is left, and the project is as it was.
 //
-//   <JUNO's node> scripts/clean-machine/drive.mjs before | after <folder with authority.pem, key.pem and certificate.pem> [basic]
+//   <node> scripts/clean-machine/drive.mjs before | after <folder with authority.pem, key.pem and certificate.pem> [basic]
 // `basic`: a machine whose system has no sandbox for an AI's program. JUNO says so there, and starts none (P3A-R2).
 import { execFile } from "node:child_process";
 import { strict as assert } from "node:assert";
@@ -241,7 +241,7 @@ async function after(made) {
   await well(["service", "status"]);
   said("A newer JUNO was put in place when JUNO was opened.");
 
-  // Step 8. This program is JUNO's own Node.js, which Windows does not remove while it runs: run.sh and run.cmd look once it ended.
+  // Step 8. run.sh and run.cmd look at what is left.
   said(await well(["uninstall"], "all\n"));
   assert.deepEqual(readdirSync(project).sort(), [".env", "notes.txt", "package.json", "test.js"]);
 }

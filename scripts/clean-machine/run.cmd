@@ -26,7 +26,7 @@ for %%L in ("%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPRO
   echo Setup made no %%L
   exit /b 1
 )
-"%JUNO%\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" %~2 || exit /b 1
+"%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" %~2 || exit /b 1
 
 for %%L in ("%JUNO%" "%LOCALAPPDATA%\Microsoft\WindowsApps\juno.cmd" "%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPROFILE%\Desktop\JUNO.lnk") do if exist %%L (
   echo The uninstall left %%L:

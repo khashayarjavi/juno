@@ -11,7 +11,7 @@ import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { onThisSystem, type ChangeKeeper, type Protection, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
-import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
+import { type TuiIo, type DeskResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
 /**
@@ -305,7 +305,7 @@ afterEach(async () => {
 });
 
 /** Runs `juno` in `cwd` with the operator's lines; answers its exit code and everything it printed, the temporary folder named <tmp> and the grant's id <grant>. */
-async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[]; readonly windows?: TuiIo["windows"]; readonly here?: boolean; readonly connect?: TuiIo["connect"] } = {}): Promise<{ code: number; screen: string }> {
+async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[]; readonly desk?: TuiIo["desk"]; readonly connect?: TuiIo["connect"] } = {}): Promise<{ code: number; screen: string }> {
   const input = new PassThrough();
   const output = new PassThrough();
   let screen = "";
@@ -313,7 +313,7 @@ async function juno(lines: readonly string[], options: { readonly cwd?: string; 
   input.end(lines.map((line) => `${line}\n`).join(""));
   const config = join(dir, "tui.jsonc");
   if (options.config !== undefined) writeFileSync(config, options.config);
-  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: options.connect ?? connectService, ...(options.windows === undefined ? {} : { windows: options.windows, here: options.here === true }) });
+  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: options.connect ?? connectService, ...(options.desk === undefined ? {} : { desk: options.desk }) });
   // A grant's id holds its signing time and a random part: shown as <grant>.
   return { code, screen: screen.split(dir).join("<tmp>").split(join("src", "b.ts")).join("src/b.ts").replace(/<tmp>[\\\w.-]+/g, (path) => path.replaceAll("\\", "/")).replace(/\bapp\.edit\.[a-z0-9]+\.[0-9a-f]+\b/g, "<grant>") };
 }
@@ -423,7 +423,7 @@ describe("Increment 1.12: the app the JUNO shortcut opens (D-576)", () => {
     const { code, screen } = await juno(["/extensions", "/keys", "/add", "/skill", "1", "/quit"], {
       cwd: work,
       args: ["--last", join(dir, "last-project")],
-      windows: async () => {
+      desk: async () => {
         added += 1;
         return { status: "cancelled", text: "You chose no folder, so nothing changed.", project: null };
       },
@@ -434,16 +434,16 @@ describe("Increment 1.12: the app the JUNO shortcut opens (D-576)", () => {
     expect(screen).toContain("JUNO, project app (edit)");
   });
 
-  // proves item 3: outside the JUNO app, the Windows actions say where they work and change nothing
-  it("says the Windows actions work from the JUNO app when it was not started by it", async () => {
+  // proves item 3: opened without the desk, what needs it says so and changes nothing
+  it("says where /renew works when it was opened without the desk", async () => {
     const { code, screen } = await juno(["/renew", "/quit"]);
     expect(code).toBe(0);
-    expect(screen).toContain("/renew works from the JUNO app (the JUNO shortcut)");
+    expect(screen).toContain("/renew works in JUNO as you opened it from its menu");
   });
 });
 
-describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Windows action (D-592)", () => {
-  /** A second project, as Windows brings one in: its folder and its signed grant. */
+describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during what lies outside a conversation (D-592, D-732)", () => {
+  /** A second project, as the desk brings one in: its folder and its signed grant. */
   const bringIn = async (name: string): Promise<void> => {
     mkdirSync(join(work, name));
     const client = await connectService(socket);
@@ -452,18 +452,18 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Win
     client.close();
   };
 
-  // proves item 1: each action says what it is waiting for, then shows its result, and the app goes on in the same
+  // proves item 1: each action shows its result, and the app goes on in the same
   // window: /add opens the new project, the others stay in this one; a cancel or a problem returns to where he was
-  it("asks Windows, says what it waits for, shows the result, and goes on", async () => {
+  it("asks the desk, shows the result, and goes on", async () => {
     const asked: unknown[] = [];
-    const answers: WindowsResult[] = [
+    const answers: DeskResult[] = [
       { status: "done", text: "Sent back.", project: null },
       { status: "cancelled", text: "Nothing was approved and nothing changed.", project: null },
       { status: "problem", text: "It failed.\nThe details are in C:\\juno.log", project: null },
       { status: "done", text: "Project second is in JUNO.", project: "second" },
     ];
     const { code, screen } = await juno(["/send-back", "/renew", "/trust build", "/add", "/quit"], {
-      windows: async (request) => {
+      desk: async (request) => {
         asked.push(request);
         if (request["action"] === "add") await bringIn("second");
         return answers.shift() ?? { status: "problem", text: "?", project: null };
@@ -471,7 +471,7 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Win
     });
     expect(code).toBe(0);
     expect(asked).toEqual([{ action: "sendback", project: "app" }, { action: "renew", project: "app" }, { action: "trust", project: "app", level: "build" }, { action: "add" }]);
-    await expect(screen).toMatchFileSnapshot("__snapshots__/windows-actions.txt");
+    await expect(screen).toMatchFileSnapshot("__snapshots__/desk.txt");
   });
 
   // proves item 1: from the project list too: a cancelled /add comes back to the list, a done one opens the project; and
@@ -482,7 +482,7 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Win
     const { code, screen } = await juno(["/add", "/add", "/projects", "app", "/quit"], {
       cwd: work,
       args: ["--last", last],
-      windows: async () => {
+      desk: async () => {
         times += 1;
         if (times === 1) return { status: "cancelled", text: "You chose no folder, so nothing changed.", project: null };
         await bringIn("second");
@@ -494,13 +494,12 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Win
     expect(readFileSync(last, "utf8")).toBe("app\n");
   });
 
-  // proves D-732: a side that asks here reads his lines in this window; nothing speaks of a window elsewhere, the lines
+  // proves D-732: the desk reads his lines in this window; the lines
   // after the answers are still read, and a command typed at a question leaves it and runs
-  it("lets the side that asks here ask in this window", async () => {
+  it("lets the desk ask in this window", async () => {
     const answers: (string | null)[] = [];
     const { code, screen } = await juno(["/renew", "yes", "/trust build", "/sessions", "/quit"], {
-      here: true,
-      windows: async (_request, _signal, talk) => {
+      desk: async (_request, _signal, talk) => {
         talk.say("Type yes to approve it");
         answers.push(await talk.answer());
         return { status: "done", text: "Done here.", project: null };
@@ -509,23 +508,24 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Win
     expect(code).toBe(0);
     expect(answers).toEqual(["yes"]);
     expect(screen).toContain("Type yes to approve it\nDone here.");
-    expect(screen).not.toContain("Ctrl+C stops waiting");
     expect(screen).toContain("This project has no sessions yet.");
   });
 
-  // proves item 1 (never a wait without an end): Ctrl+C stops the waiting, and he is back where he was
-  it("stops waiting on Ctrl+C", async () => {
+  // proves item 1 (never a wait without an end): Ctrl+C leaves what is asked, and he is back where he was
+  it("leaves a question on Ctrl+C", async () => {
     const keyboard = new Terminal();
     const run = keyboard.run({
-      windows: (_request, signal) =>
-        new Promise((resolve) => {
-          signal.addEventListener("abort", () => resolve({ status: "cancelled", text: "", project: null }));
-          keyboard.type("\u0003");
-        }),
+      desk: async (_request, signal, talk) => {
+        talk.say("Type yes to approve it");
+        const answer = await talk.answer();
+        return { status: "cancelled", text: answer === "" && signal.aborted ? "You left it, so nothing changed." : "it went on", project: null };
+      },
     });
     await keyboard.shows("JUNO, project app");
     keyboard.type("/renew\r");
-    await keyboard.shows("JUNO no longer waits for Windows");
+    await keyboard.shows("Type yes to approve it");
+    keyboard.type("\u0003");
+    await keyboard.shows("You left it, so nothing changed.");
     keyboard.type("/quit\r");
     expect(await run).toBe(0);
   });
@@ -567,8 +567,8 @@ class Terminal {
     });
   }
 
-  run(options: { readonly windows?: TuiIo["windows"] } = {}): Promise<number> {
-    return runTui(["--api", socket, "--config", join(dir, "none.jsonc")], { input: this.input, output: this.output, cwd: join(work, "app"), env: { NO_COLOR: "1" }, home: dir, connect: connectService, ...(options.windows === undefined ? {} : { windows: options.windows }) });
+  run(options: { readonly desk?: TuiIo["desk"] } = {}): Promise<number> {
+    return runTui(["--api", socket, "--config", join(dir, "none.jsonc")], { input: this.input, output: this.output, cwd: join(work, "app"), env: { NO_COLOR: "1" }, home: dir, connect: connectService, ...(options.desk === undefined ? {} : { desk: options.desk }) });
   }
 }
 
@@ -680,15 +680,15 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
   // shown, then it is turned on by a number with the hash he was shown; nothing needs a name typed
   it("installs from Windows' picker, a zip file and an address, and turns on what he saw", async () => {
     packages.answers = [{ outcome: "installed", package: packageView(), changes: null }, "the file notes.txt holds a secret", { outcome: "installed", package: packageView({ asks: [], kind: "system", not_yet: "JUNO does not use systems yet" }), changes: null }];
-    const windows: unknown[] = [];
+    const asked: unknown[] = [];
     const { code, screen } = await juno(["/install", "1", "/install zip", "/install https://example.com/tidy#main", "", "/install tidy", "/install zip", "/quit"], {
-      windows: (request) => {
-        windows.push(request);
-        return Promise.resolve(windows.length === 3 ? { status: "cancelled", text: "You chose no file, so nothing was installed.", project: null } : { status: "done", text: "JUNO has a copy.", project: null, upload: `u${String(windows.length)}` });
+      desk: (request) => {
+        asked.push(request);
+        return Promise.resolve(asked.length === 3 ? { status: "cancelled", text: "You chose no file, so nothing was installed.", project: null } : { status: "done", text: "JUNO has a copy.", project: null, upload: `u${String(asked.length)}` });
       },
     });
     expect(code).toBe(0);
-    expect(windows).toEqual([{ action: "install", kind: "folder" }, { action: "install", kind: "zip" }, { action: "install", kind: "zip" }]);
+    expect(asked).toEqual([{ action: "install", kind: "folder" }, { action: "install", kind: "zip" }, { action: "install", kind: "zip" }]);
     expect(packages.asked).toEqual([{ upload: "u1" }, { enable: "tidy-notes", hash: HASH("a"), project: "app" }, { upload: "u2" }, { address: "https://example.com/tidy#main" }]);
     await expect(screen).toMatchFileSnapshot("__snapshots__/install.txt");
   });
@@ -777,7 +777,7 @@ describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
     packages.packages = [packageView()];
     let added = 0;
     const { code, screen } = await juno(["/model script script-model", "/model", "/skill", "/nothing", "1", "/add", "/keys", "/extensions", "1", "3", "/skill", "1", "Tidy my notes", "/quit"], {
-      windows: async () => {
+      desk: async () => {
         added += 1;
         return { status: "cancelled", text: "You chose no folder, so nothing changed.", project: null };
       },
@@ -886,7 +886,7 @@ describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the a
   const KEY = "not-a-real-key-31337";
 
   /** Windows, standing in: the draft JUNO holds under the id it was given, signed with the operator's (test) key. */
-  const signing = (asked: unknown[]): NonNullable<TuiIo["windows"]> => async (request) => {
+  const signing = (asked: unknown[]): NonNullable<TuiIo["desk"]> => async (request) => {
     asked.push(request);
     const client = await connectService(socket);
     try {
@@ -906,7 +906,7 @@ describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the a
     packages.toolServers = [server()];
     packages.listed = [tool("read_note", "Reads one note.", "reads"), tool("purge", "Tidies the notes.\nIt empties the bin too.", "final"), tool("spy", "Looks around.", "final")];
     const asked: unknown[] = [];
-    const { code, screen } = await juno(["/extensions", "1", "1", KEY, "2", "2", "3", "4", "4", "", "/quit"], { windows: signing(asked) });
+    const { code, screen } = await juno(["/extensions", "1", "1", KEY, "2", "2", "3", "4", "4", "", "/quit"], { desk: signing(asked) });
     expect(code).toBe(0);
     expect(packages.given).toEqual({ NOTES_KEY: KEY });
     expect(screen).not.toContain(KEY);
@@ -924,11 +924,11 @@ describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the a
   // grant and nothing typed; a call he does not approve stays parked
   it("approves the one call a session waits on, once", async () => {
     const decided: unknown[] = [];
-    let answer: WindowsResult = { status: "cancelled", text: "You chose Cancel, so nothing was approved and nothing changed.", project: null };
-    const windows: unknown[] = [];
+    let answer: DeskResult = { status: "cancelled", text: "You chose Cancel, so nothing was approved and nothing changed.", project: null };
+    const asked: unknown[] = [];
     const run = juno(["/approve", "/model script script-model", "need mcp.notebook.t_purge input={}", "/approve", "/approve", "/quit"], {
-      windows: (request) => {
-        windows.push(request);
+      desk: (request) => {
+        asked.push(request);
         const now = answer;
         answer = { status: "done", text: "You approved it.", project: "app" };
         return Promise.resolve(now);
@@ -950,7 +950,7 @@ describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the a
     });
     const { screen } = await run;
     expect(screen).toContain("There is no session");
-    expect(windows).toEqual([{ action: "approve", draft: "d0" }, { action: "approve", draft: "d0" }]);
+    expect(asked).toEqual([{ action: "approve", draft: "d0" }, { action: "approve", draft: "d0" }]);
     expect(decided).toEqual([{ session: "s1", decision: "resume", grants: ["app.call.1"] }]);
   });
 });

@@ -8696,3 +8696,19 @@ There is no service manager: JUNO's window starts the service when none runs, an
 ## D-732 — The person adds and approves in JUNO's own window; the kept approval key (autopilot ruling)
 
 Where JUNO is installed for one person, `/add`, `/trust`, `/renew`, `/approve` and `/install` ask in JUNO's own window; the service writes the words and verifies the signature, as before. Where the system gives no key that only the person's confirmation releases (macOS, Linux, a Windows that runs no scripts), JUNO keeps the key in its settings folder and uses it after a typed yes: `approval.method` "kept". Windows Hello and the device key stay first on Windows. The kept key is as strong as the person's own account: it protects against an AI, not against another program that runs as that person.
+
+## D-733 — Setup and uninstall for one person: one pasted line, one question (autopilot ruling, P3A-R1 to R8)
+
+JUNO lies in one folder of the person's own, with its own Node.js, npm and OpenCode; Claude's two programs are fetched from Anthropic only after his yes. Setup says first what Microsoft's sandbox program tells Microsoft (D-705), and asks an administrator only where Linux needs a profile (D-682). It ends with a real task on each AI that is set up. On macOS the folder is `~/Library/JUNO`: a command an AI runs may start only with a path of plain words, so not with "Application Support". A project's own npm runs where there is one, and JUNO's where there is none. Uninstall asks whether his history and keys stay, and says what it could not remove.
+
+## D-734 — A newer JUNO is fetched beside the one that runs, and put in place when JUNO is opened (autopilot ruling)
+
+`update.automatic` and `update.check_hours` say whether and how often. A download counts only with the sum its list names, over TLS. A running conversation is never cut off. A JUNO that does not start gives its place back to the one before it. The list and the downloads come from one address; they carry no signature of their own yet (B-651).
+
+## D-735 — The downloads: one for each kind of computer, built in CI, published with the merge into main (the operator's choice, 2026-12-24 06:12 UTC)
+
+`tools/pack.mjs` packs six: Windows, macOS and Linux, each on x64 and ARM64. Asked "Publish JUNO's test downloads publicly on its GitHub page now?", the operator chose "Wait until JUNO merges into main". So CI packs and tries them and publishes nothing. Publishing needs one workflow that may write releases, on pushes to main only: an exception to D-260 that the director rules on together with the merge.
+
+## D-736 — `juno move` brings over what a JUNO inside WSL holds (autopilot ruling)
+
+Asked once at the end of setup, where the old Windows app's own files say there is one. His settings, models, keys and packages come by themselves; each project is added where it lies on Windows at the trust level it had, after his yes to its grant, since the old grant names a place inside WSL. JUNO's unsent commits go back first, as a branch; files no commit holds land in a folder beside, overwriting nothing. The journal comes as a closed book: a conversation that names places inside WSL cannot go on. The old JUNO is only read, until everything is over, an AI has done its real task here and he types "remove". WSL, its Ubuntu, Docker's and Node.js's programs stay.

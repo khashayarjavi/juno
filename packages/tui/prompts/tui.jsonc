@@ -53,7 +53,7 @@
     "/new": { "action": "new", "help": "start a new session" },
     "/quit": { "action": "quit", "help": "leave (the session goes on in the service)" },
     "/add": { "action": "add", "help": "add a project: choose its folder and its trust level, then approve" },
-    "/send-back": { "action": "sendback", "help": "put this project's commits into your own folder, as a new branch juno/<project>-<date>, where JUNO works on a copy" },
+    "/send-back": { "action": "sendback", "help": "no longer needed: JUNO works in the project's own folder, so its changes are there already" },
     "/renew": { "action": "renew", "help": "renew this project's grant at the same trust level (you approve it)" },
     "/trust": { "action": "trust", "help": "/trust <level>: a new grant for this project at another trust level (you approve it)" },
     "/projects": { "action": "projects", "help": "go to the project list: another project, or add one" },
@@ -168,9 +168,7 @@
     "project_pick": "Type a project's number or name to open it, /add to add a project, /keys for your AI providers and their keys, /extensions for your installed packages, or /quit.",
     "project_unknown": "There is no project {project}.",
     "project_first": "{command} works inside a project. Type a project's number first.",
-    "windows_only": "{command} works from the JUNO app (the JUNO shortcut), where your folders and your approval key are.",
-    "waiting_stop": "This window stays open. Ctrl+C stops waiting.",
-    "waiting_stopped": "JUNO no longer waits for Windows. If one of JUNO's windows is still open there, choose Cancel in it.",
+    "desk_none": "{command} works in JUNO as you opened it from its menu, not in a window that was given another address.",
     "no_model": "JUNO has no AI model it can use yet. Type /keys to add a provider's API key and pick its models.",
     "keys_heading": "Your AI providers:",
     "keys_added": "  {number}. {provider}: key added",
@@ -338,16 +336,6 @@
     "tools_class_now": "  {number}. {as} (now)",
     "tools_class_pick": "What is it? Type a number, or press Enter to leave it as it is.",
     "call_approved": "Approved once. The session goes on."
-  },
-  // What the app says while Windows does each action.
-  "waiting": {
-    "add": "JUNO is waiting for you in Windows: choose the project's folder, then its trust level, then approve.",
-    "sendback": "JUNO is putting this project's commits into your Windows folder...",
-    "renew": "JUNO is waiting for you in Windows: approve the renewed grant of {project}.",
-    "trust": "JUNO is waiting for you in Windows: approve trust level {level} for {project}.",
-    "install_folder": "JUNO is waiting for you in Windows: choose the package's folder.",
-    "install_zip": "JUNO is waiting for you in Windows: choose the zip file.",
-    "approve": "JUNO is waiting for you in Windows: read what JUNO may do, then approve."
   },
   // What each state of a session and each kernel decision is called on screen.
   "states": { "ready": "ready", "running": "running", "parked": "parked", "ended": "ended", "stopped": "stopped", "failed": "failed", "refused": "refused", "interrupted": "interrupted", "damaged": "damaged" },

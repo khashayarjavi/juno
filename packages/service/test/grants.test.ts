@@ -13,6 +13,7 @@ import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js
 import {
   type DraftAnswer,
   INDEX_RECORD,
+  PROJECT_DRAFT_MINUTES,
   PROJECT_GRANT_DAYS,
   PROJECT_GRANT_WARN_DAYS,
   type Protection,
@@ -37,7 +38,7 @@ import { ENFORCEMENT_PARAMETERS, checkpointIgnore } from "../../enforcement/src/
 /**
  * Phase 1 Increment 1.3 (D-519 to D-523): projects and grants without hand-writing, over the real Service API socket,
  * on a real (test) journal and grant store. The operator's signature is made in memory with the test operator key, over
- * exactly the bytes the service hands out, as the Windows command (`juno-project.ps1`) signs them through Windows' agent (D-568). Each test names its item.
+ * exactly the bytes the service hands out, as JUNO's own window has them signed (D-568, D-732). Each test names its item.
  */
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
@@ -104,7 +105,7 @@ async function refusal(op: string, args: Record<string, unknown> = {}): Promise<
   return answer["error"] as { code: string; message: string };
 }
 
-/** The operator's signature over exactly the bytes the service handed out (what the Windows command asks Windows' agent for). */
+/** The operator's signature over exactly the bytes the service handed out (what JUNO's own window has signed). */
 function sign(draft: DraftAnswer, key = TEST_OPERATOR_KEY): string {
   return sshsigSign(new Uint8Array(Buffer.from(draft.signing_bytes, "base64")), key);
 }
@@ -238,6 +239,16 @@ describe("Increment 1.3 items 1 and 2: `project add` drafts a grant from a level
     expect(grants.ids()).toEqual([]);
   });
 
+  // proves D-568: a signature made for another draft, or for one that expired, is refused, and nothing changes
+  it("refuses a signature made for another draft, or handed back too late", async () => {
+    const [first, second] = [await ok<DraftAnswer>("grants.draft", { name: "app", path: join(work, "app"), trust: "read" }), await ok<DraftAnswer>("grants.draft", { name: "other", path: join(work, "other"), trust: "read" })];
+    expect((await refusal("grants.sign", { draft: second.draft, signature: sign(first) })).message).toMatch(/does not verify/);
+    now = new Date(T0.getTime() + EffectiveParameters.defaults(REGISTRY).read(PROJECT_DRAFT_MINUTES) * 60_000);
+    expect((await refusal("grants.sign", { draft: first.draft, signature: sign(first) })).message).toContain(`draft ${first.draft} expired at ${now.toISOString()}`);
+    expect((await refusal("grants.sign", { draft: first.draft, signature: sign(first) })).message).toContain(`no draft ${first.draft} is waiting`);
+    expect(grants.ids()).toEqual([]);
+  });
+
   // proves item 2: a changed trust level is a new grant, signed the same way; the old one is revoked at once
   it("makes a new signed grant for a changed trust level and revokes the old one", async () => {
     await addProject("build");
@@ -294,7 +305,7 @@ describe("Increment 1.3 item 3: grants expire after project.grant.days; JUNO war
     now = new Date(T0.getTime() + 7 * DAY + 1);
     const expiring = await ok<{ grant_status: { state: string; warning: string } }>("projects.show", { project: "app" });
     expect(expiring.grant_status).toMatchObject({ state: "expiring", days_left: 2 });
-    expect(expiring.grant_status.warning).toContain("in the JUNO app, on project app, type /renew");
+    expect(expiring.grant_status.warning).toContain("in JUNO, on project app, type /renew");
     now = new Date(T0.getTime() + 10 * DAY);
     expect((await ok<{ grant_status: { state: string } }>("projects.show", { project: "app" })).grant_status.state).toBe("expired");
     const renewal = await ok<DraftAnswer>("grants.draft", { project: "app" });
@@ -322,7 +333,7 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: the level whose allowlist holds the command, and the command that moves the project to it
   it("names the trust level whose allowlist holds a parked command", async () => {
     await addProject("edit");
-    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in the JUNO app, on project app, type /trust build');
+    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in JUNO, on project app, type /trust build');
   });
 
   // proves item 4: a command no level lists names the allowlist to add it to
@@ -334,7 +345,7 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: a capability the project's level lacks names the first level that has it
   it("names the first trust level with a parked capability", async () => {
     await addProject("read");
-    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: in the JUNO app, on project app, type /trust edit');
+    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: in JUNO, on project app, type /trust edit');
   });
 });
 

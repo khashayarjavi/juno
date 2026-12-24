@@ -106,7 +106,7 @@ export class Lines {
   /** A line that is not shown as it is typed or pasted. On a terminal, lines typed before the question are not it. */
   async secret(): Promise<string | null> {
     if (!this.#terminal) return this.next();
-    this.forget();
+    this.#forget();
     this.#muted = true;
     try {
       const line = await this.next("");
@@ -135,7 +135,7 @@ export class Lines {
   }
 
   /** On a terminal, drops what was typed while nothing was asked. */
-  forget(): void {
+  #forget(): void {
     if (this.#terminal) this.#waiting.length = 0;
   }
 
