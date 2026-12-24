@@ -1,25 +1,25 @@
 import { isHostPath } from "../../contracts/src/index.js";
 import { platform, temporaryFolder } from "../../platform/src/index.js";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
-import { agentAccountLauncher, readLauncherConfig } from "../../engine/src/index.js";
+import { agentAccountLauncher } from "../../engine/src/index.js";
 import type { AgentLauncher } from "../../engine/src/index.js";
 import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, programSealedLauncher, parseAnchorInterval, systemHostIo } from "../../enforcement/src/index.js";
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
-import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
+import { commandText, serviceLogCommand } from "../../journal/src/index.js";
 import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, DOCTOR_TASK_SECONDS, type DoctorIo, type EngineTask, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
 import { approvalState } from "./approval-cli.js";
 import { heldClaudeSignedIn } from "./claude-login.js";
 import { readEnginesFile } from "./engines.js";
-import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
+import { ownCode, readOpenCodePin } from "./own-code.js";
 import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { installedUndoRunsIn, operatorSettings } from "./settings.js";
 import { lastWords, ownServiceLog, systemOwnServiceIo } from "./own-service.js";
-import { type KeepUpRecord, SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
+import { SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
 
 /**
  * The `juno` commands an optional engine package carries (Phase 1 Increment 1.8; D-551, R1): the package is loaded here
@@ -100,7 +100,7 @@ export async function runProvider(args: readonly string[]): Promise<number> {
   // The keys must be the service's own: only its account may write them (never root's, never the agent account's).
   const owner = statSync(INSTALL_LAYOUT.state, { throwIfNoEntry: false })?.uid;
   if (owner === undefined || (platform().accounts.separate && owner !== platform().accounts.self.started)) {
-    err(`juno provider: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as (in the JUNO command prompt, juno-prompt.cmd on Windows, which opens as that account), so that only the service can read your key\n`);
+    err(`juno provider: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as, so that only the service can read your key\n`);
     return 1;
   }
   return open.runProviderCli(args, { paths: { providers: INSTALL_LAYOUT.providers, keys: INSTALL_LAYOUT.providerKeys, models: INSTALL_LAYOUT.models }, readSecret: readSecretLine, out, err });
@@ -210,13 +210,8 @@ function journalVerdict(paths: { readonly journal: string; readonly anchors: str
 
 /** The machine as `juno doctor` reads it (D-564), with the doctor's own parameters. */
 export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
-  const machine = systemInstallIo();
   return {
-    uid: platform().accounts.self.started,
-    account: (name) => machine.account(name),
-    owned: (path) => machine.owned(path),
-    isSocket: (path) => lstatSync(path, { throwIfNoEntry: false })?.isSocket() === true,
-    launcherConfig: () => readLauncherConfig(INSTALL_LAYOUT.launcherConfig),
+    exists: (path) => existsSync(path),
     enginesFile: () => readEnginesFile(INSTALL_LAYOUT.engines),
     openCodePin: () => readOpenCodePin(ownCode()),
     service: async () => {
@@ -229,7 +224,6 @@ export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
         client.close();
       }
     },
-    launcher: (socket, account) => agentAccountLauncher({ socket, account }),
     sealed: sealedOnce,
     providers: async () => {
       const open = await loadOpen();
@@ -239,23 +233,9 @@ export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
       return existsSync(path) ? open.providerReach(path, open.machineReachFetch) : [];
     },
     journal: (paths) => journalVerdict(paths, parameters.read(DOCTOR_ANCHOR_WAIT_INTERVALS)),
-    keepUp: () => {
-      const runner = machine.account(INSTALL_LAYOUT.runner);
-      let record: KeepUpRecord | null = null;
-      try {
-        const parsed = JSON.parse(readFileSync(INSTALL_LAYOUT.keepUp, "utf8")) as Partial<KeepUpRecord>;
-        if (typeof parsed.logon_at === "string" && typeof parsed.idle_timeout === "string") record = { logon_at: parsed.logon_at, idle_timeout: parsed.idle_timeout };
-      } catch {
-        record = null;
-      }
-      return {
-        linger: existsSync(join("/var/lib/systemd/linger", INSTALL_LAYOUT.runner)),
-        enabled: runner !== null && existsSync(join(runner.home, ".config", "systemd", "user", "default.target.wants", HOOK_SERVICE_UNIT)),
-        record,
-      };
-    },
     approval: () => approvalState(),
-    own: platform().accounts.separate ? null : { confinement: () => platform().confinement.find(join(INSTALL_LAYOUT.code, "parts"), temporaryFolder()), signedIn: () => heldClaudeSignedIn() },
+    confinement: () => platform().confinement.find(join(INSTALL_LAYOUT.code, "parts"), temporaryFolder()),
+    signedIn: () => heldClaudeSignedIn(),
     within: (work, seconds) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -293,14 +273,12 @@ export async function runDoctorCommand(args: readonly string[]): Promise<number>
   return runDoctor(args, systemDoctorIo(await doctorParameters({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines })));
 }
 
-/** The machine as `juno up` reads it (D-569): the service's socket, juno-runner's own service manager, a one-second tick. */
+/** The machine as `juno up` reads it (D-569, D-731): the service's socket, this window's own start of it, a one-second tick. */
 export function systemUpIo(): UpIo {
-  const uid = platform().accounts.self.started;
-  // Where JUNO has no account of its own, no service manager keeps its service: this window starts it (D-731).
-  const own = platform().accounts.separate ? null : systemOwnServiceIo(() => Promise.resolve(1));
+  const own = systemOwnServiceIo(() => Promise.resolve(1));
   let started: number | null = null;
   return {
-    ...(own === null ? {} : { gaveUp: () => (started === null || own.isRunning(started) ? null : lastWords(ownServiceLog(own.places), own.logLines)) }),
+    gaveUp: () => (started === null || own.isRunning(started) ? null : lastWords(ownServiceLog(own.places), own.logLines)),
     answers: async () => {
       try {
         const client = await connectService(INSTALL_LAYOUT.apiSocket);
@@ -314,26 +292,15 @@ export function systemUpIo(): UpIo {
       }
     },
     start: async () => {
-      if (own !== null) {
-        const launched = await own.launch();
-        if ("pid" in launched) started = launched.pid;
-        else err(`juno up: ${launched.why}\n`);
-        return "pid" in launched ? 0 : 1;
-      }
-      // `systemctl --user start juno-hook.service`, the installer's own service manager program (one fact, the layout's).
-      const argv = serviceCommand("start").slice(1);
-      // wsl.exe gives juno-runner no session environment: name its own runtime folder and bus, as the installer does.
-      const result = await systemInstallIo().run("/usr/bin/env", [`XDG_RUNTIME_DIR=/run/user/${String(uid)}`, `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${String(uid)}/bus`, INSTALL_LAYOUT.serviceManager, ...argv]);
-      return result.code;
+      const launched = await own.launch();
+      if ("pid" in launched) started = launched.pid;
+      else err(`juno up: ${launched.why}\n`);
+      return "pid" in launched ? 0 : 1;
     },
     tick: () =>
       new Promise((resolve) => {
         setTimeout(resolve, 1_000);
       }),
-    record: (value) => {
-      writeFileSync(INSTALL_LAYOUT.keepUp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-    },
-    now: () => new Date(),
     seconds: EffectiveParameters.defaults(new ParameterRegistry(UP_PARAMETERS)).read(SERVICE_COLD_START_SECONDS),
     out,
     err: (text) => process.stderr.write(text),

@@ -5,8 +5,7 @@ import { parseJsonc } from "../../config/src/index.js";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import { type EarlierJuno, type PlatformPlaces, displayLine, platform, temporaryFolder } from "../../platform/src/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
-import type { Talk } from "./own-desk.js";
-import type { WindowsAnswer, WindowsRequest } from "./windows-link.js";
+import type { DeskAnswer, DeskRequest, Talk } from "./own-desk.js";
 
 /**
  * `juno move` (Phase 3A Increment 3A.7 item 5; D-736): brings over what an earlier JUNO on this computer holds, the one
@@ -41,7 +40,7 @@ export type MoveIo = {
   give(program: string, argv: readonly string[], input: string): Promise<ProgramResult>;
   connect(): Promise<ServiceClient>;
   /** What JUNO's own window does for a request (own-desk.ts). */
-  desk(request: WindowsRequest): Promise<WindowsAnswer>;
+  desk(request: DeskRequest): Promise<DeskAnswer>;
   take(kind: string, place: string): Promise<string>;
   /** Why JUNO refuses the settings that are in place now; null when it takes them. */
   settingsRefused(): Promise<string | null>;
@@ -125,7 +124,7 @@ async function move(io: MoveIo, earlier: EarlierJuno): Promise<number> {
   } finally {
     client.close();
   }
-  if (held.packages.length > 0) talk.say("Packages with tools of their own ask for their keys, and for your approval, once more: /tools in JUNO.");
+  if (held.packages.length > 0) talk.say("Packages with tools of their own ask for their keys, and for your approval, once more: /extensions in JUNO.");
 
   if (!(await io.tried())) {
     talk.say(`The JUNO in ${earlier.where} stays until an AI has done its real task here. Then \`juno move\` offers to take it away.`);
@@ -153,7 +152,9 @@ async function settingsMoved({ places: at, talk, settingsRefused }: MoveIo, held
     else {
       if (before === null) rmSync(at.operatorConfig);
       else put(at.operatorConfig, before);
-      talk.say(`Your settings did not come over, because this JUNO does not take them as they are (${why}). /config in JUNO shows and changes them.`);
+      const kept = join(at.etc, "settings-of-the-earlier-juno.jsonc");
+      put(kept, held.settings);
+      talk.say(`Your settings did not come over, because this JUNO does not take them as they are (${why}). They are kept in ${kept}.`);
     }
   }
   if (held.models !== null && !set(at.models, "models")) put(at.models, held.models);

@@ -1,5 +1,5 @@
-# The operator's hand and eyes for the Windows end-to-end check (run.ps1 here; D-598). It types on the keyboard into
-# whatever window Windows has in front, and reads what the windows say through Windows' own accessibility interface (UI
+# The operator's hand and eyes for the check of JUNO in a real Windows window (window.ps1; D-598, D-740). It types on the
+# keyboard into whatever window Windows has in front, and reads what the windows say through Windows' own accessibility interface (UI
 # Automation). It never points at a window to answer it, so a window of JUNO's that opened behind another, or without
 # the focus, is not answered and the check fails. The one exception is Windows' own key window, whose buttons are
 # pressed through UI Automation: Windows does not take typed keys there from a program.
@@ -14,6 +14,7 @@ public static class Eyes {
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int size);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
   public static IntPtr Front() { return GetForegroundWindow(); }
   // The window whose control has the keyboard, as Windows says of the thread in front.
   public static IntPtr Keyboard() { Info info = new Info(); info.size = Marshal.SizeOf(typeof(Info)); return GetGUIThreadInfo(0, ref info) && info.focus != IntPtr.Zero ? GetAncestor(info.focus, 2) : IntPtr.Zero; }
@@ -23,13 +24,14 @@ public static class Eyes {
 '@
 $Element = [System.Windows.Automation.AutomationElement]
 $Everything = [System.Windows.Automation.Condition]::TrueCondition
-$TerminalClass = 'CASCADIA_HOSTING_WINDOW_CLASS'
+# Windows Terminal, and the older console window: Windows opens a command's window in the one the PC is set to.
+$TerminalClasses = @('CASCADIA_HOSTING_WINDOW_CLASS', 'ConsoleWindowClass')
 
 # Every step waits for what it needs to see, looking four times a second, and gives up after $StepSeconds with a picture
-# of the screen. Measured on windows-latest: the slowest step but the install takes 9 s; the install and JUNO's start
-# are given $InstallSeconds. These are hang guards, not checks of speed (D-471): each is over ten times what was measured.
+# of the screen. Measured on windows-latest: the slowest step but the install takes 9 s; the install, 2 min on GitHub's
+# slowest Windows, is given $InstallSeconds. These are hang guards, not checks of speed (D-471).
 $StepSeconds = 90
-$InstallSeconds = 300
+$InstallSeconds = 420
 
 function Wait-Until([string]$what, [scriptblock]$look, [int]$seconds = $StepSeconds) {
   $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -50,44 +52,35 @@ function Get-Words($window) {
 
 function Get-Saying([string]$says) { if ($says) { return ", saying '$says'" }; return '' }
 
-# A window of JUNO's (or Windows' own, for JUNO) that is in front and has the keyboard.
-function Wait-Front([string]$title, [string]$says, [int]$seconds = $StepSeconds) {
-  $window = Wait-Until ("in front, with the keyboard: '$title'" + (Get-Saying $says)) {
-    $front = [Eyes]::Front()
-    if ([Eyes]::Title($front) -cne $title -or [Eyes]::Keyboard() -ne $front) { return $null }
-    $found = $Element::FromHandle($front)
-    if ($says -and -not (Get-Words $found).Contains($says)) { return $null }
-    return $found
-  } $seconds
-  return $window
-}
-
 function Send-Keys([string]$keys) { [System.Windows.Forms.SendKeys]::SendWait($keys) }
 
-# A file name typed into Windows' own file picker. The picker has the keyboard before its file name field does, and keys
-# typed in between are lost; so this waits for the field, and presses Enter only when the field holds the whole name (D-621).
-function Send-FileName($picker, [string]$path) {
-  Wait-Until "the picker's file name field has the keyboard" { $Element::FocusedElement.Current.ClassName -eq 'Edit' } | Out-Null
-  Send-Keys $path
-  Wait-Until 'the field holds the whole name' { @((Get-Words $picker) -split "`n") -ccontains $path } | Out-Null
-  Send-Keys '{ENTER}'
+# The handles of the terminal windows on the screen: a machine of GitHub's may have some of its own.
+function Get-Terminals { return @($Element::RootElement.FindAll('Children', $Everything) | Where-Object { $TerminalClasses -contains $_.Current.ClassName } | ForEach-Object { $_.Current.NativeWindowHandle }) }
+
+# Does what opens JUNO's window, and waits until a new terminal window is in front.
+$script:Terminal = [IntPtr]::Zero
+function Open-Terminal([scriptblock]$open) {
+  $before = Get-Terminals
+  & $open
+  $script:Terminal = Wait-Until 'a new terminal window, in front' {
+    $front = [Eyes]::Front()
+    if ($TerminalClasses -contains [Eyes]::Class($front) -and $before -notcontains [int]$front) { return $front }
+    return $null
+  }
 }
 
-# JUNO's window: the Windows Terminal window in front, titled JUNO, with the keyboard.
+# JUNO's window in front, once it says `$says`.
 function Wait-Terminal([string]$says, [int]$seconds = $StepSeconds) {
   Wait-Until ("JUNO's window, in front" + (Get-Saying $says)) {
-    $front = [Eyes]::Front()
-    if ([Eyes]::Class($front) -ne $TerminalClass -or [Eyes]::Title($front) -notlike '*JUNO') { return $false }
+    if ([Eyes]::Front() -ne $script:Terminal) { return $false }
     return (-not $says) -or (Read-Terminal).Contains($says)
   } $seconds | Out-Null
 }
 # Its text, each run of spaces and line ends as one space: a line the window wrapped reads as it was written.
 function Read-Terminal {
   $text = ''
-  foreach ($window in $Element::RootElement.FindAll('Children', $Everything)) {
-    if ($window.Current.ClassName -ne $TerminalClass -or $window.Current.Name -notlike '*JUNO') { continue }
-    $control = $window.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition $Element::ClassNameProperty, 'TermControl'))
-    $text += $control.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)
+  foreach ($part in $Element::FromHandle($script:Terminal).FindAll('Subtree', (New-Object System.Windows.Automation.PropertyCondition $Element::IsTextPatternAvailableProperty, $true))) {
+    $text += $part.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)
   }
   return ($text -replace '\s+', ' ')
 }
@@ -95,10 +88,15 @@ function Send-Line([string]$line) {
   Wait-Terminal ''
   Send-Keys ($line + '{ENTER}')
 }
-function Test-Terminal {
-  foreach ($window in $Element::RootElement.FindAll('Children', $Everything)) { if ($window.Current.ClassName -eq $TerminalClass -and $window.Current.Name -like '*JUNO') { return $true } }
-  return $false
+# A text put in from Windows' clipboard, as he pastes a path. Enter could overtake it (D-607), so it is seen first.
+function Send-Pasted([string]$text) {
+  Wait-Terminal ''
+  [System.Windows.Forms.Clipboard]::SetText($text)
+  Send-Keys '^v'
+  Wait-Terminal $text
+  Send-Keys '{ENTER}'
 }
+function Wait-Closed { Wait-Until "JUNO's window has closed" { -not [Eyes]::IsWindow($script:Terminal) } | Out-Null }
 
 # Windows' own window about JUNO's key: `$words` tells which; its button is pressed through UI Automation.
 function Wait-KeyWindow([string]$words) {
@@ -126,10 +124,10 @@ function Write-Screen([string]$folder) {
   foreach ($window in $Element::RootElement.FindAll('Children', $Everything)) {
     try {
       Write-Output "window `"$($window.Current.Name)`" ($($window.Current.ClassName))"
-      if ($window.Current.ClassName -ne $TerminalClass -and $window.Current.Name -like '*JUNO*') { Write-Output "  $((Get-Words $window) -replace '\s+', ' ')" }
+      if ($TerminalClasses -notcontains $window.Current.ClassName -and $window.Current.Name -like '*JUNO*') { Write-Output "  $((Get-Words $window) -replace '\s+', ' ')" }
     } catch { }
   }
-  try { Write-Output "JUNO's window says: $(Read-Terminal)" } catch { }
+  try { Write-Output "the terminal says: $(Read-Terminal)" } catch { }
   try {
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $picture = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height

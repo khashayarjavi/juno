@@ -128,7 +128,6 @@ export const macos: Platform = Object.freeze({
     unit: "juno",
     command: (verb: string) => ["juno", "service", verb],
     logCommand: () => ["juno", "service", "log"],
-    launcherCommand: (verb: string) => ["juno", "service", verb],
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: (pattern: string) => ["pgrep", "-lf", pattern],
     // macOS has no program for this; its own Perl has the call, as the sandbox's first program uses it (D-704).

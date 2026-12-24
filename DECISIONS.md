@@ -8713,9 +8713,29 @@ JUNO lies in one folder of the person's own, with its own Node.js, npm and OpenC
 
 Asked once at the end of setup, where the old Windows app's own files say there is one. His settings, models, keys and packages come by themselves; each project is added where it lies on Windows at the trust level it had, after his yes to its grant, since the old grant names a place inside WSL. JUNO's unsent commits go back first, as a branch; files no commit holds land in a folder beside, overwriting nothing. The journal comes as a closed book: a conversation that names places inside WSL cannot go on. The old JUNO is only read, until everything is over, an AI has done its real task here and he types "remove". WSL, its Ubuntu, Docker's and Node.js's programs stay.
 
+## D-737 — The installation inside WSL is no longer a second product (autopilot ruling, P3A-R8)
+
+Removed: the scripts that installed JUNO into WSL from Windows and everything only they used: JUNO Setup's windows, the JUNO app on Windows' side and its link to the terminal app, `juno install`, `juno app`, `juno up --logon`, bringing projects in from Windows and signing for them there, the doctor's checks of accounts and launchers, and the guide to all of it. No program of JUNO hands its terminal to another any more, so the exception of D-563 (`process.execve`) is unused, and its test allows it nowhere. What reads an old JUNO and takes it away stays (`juno move`, D-736); CI installs the JUNO of the operator's PC, 87be211, from its own commit and moves it. The kernel's proofs still run with accounts of their own, in containers and rootless jobs: that code installs nowhere any more, and taking it out touches the frozen kernel, so it is the director's to rule on (B-661).
+
+## D-738 — What only the old installation asked for is no parameter any more (autopilot ruling)
+
+`install.service_start_seconds`, `project.import.max_bytes`, `project.import.git_seconds` and `app.windows_link_seconds` and `app.windows_link_poll_ms` are removed with the code that read them. The words of what holds an AI's files closed keep their names (`project.import.secret_names` and its neighbours): settings that name them go on working.
+
+## D-739 — `docs/using-juno.md` is one page for all three systems (autopilot ruling, 3A.8 item 3)
+
+Two lines to paste, one for Windows and one for macOS and Linux, and no other line but the uninstall outside Windows. It names the address the downloads get when they are published (D-735). `/send-back` stays a command that says it is no longer needed, for a hand that remembers it. The runbook of the first weeks and the page about the first terminal app are removed: both described a JUNO that is gone.
+
+## D-740 — JUNO in a real window of Windows is checked from the keyboard (autopilot ruling, D-598's successor)
+
+`verify-windows-app` sets the packed download up on a clean Windows with its one question, then works in JUNO in the real terminal through the keyboard alone: Windows' own key windows, a pasted path, `/add`, `/trust`, `/install`, the desktop's link and the uninstall. It asks no AI anything: GitHub's x64 Windows has no sandbox, so JUNO starts none there. The AIs' work is `verify-clean-machine`.
+
 ## D-741 — What a secret link led to stays closed when the link is gone (autopilot ruling)
 
 A file named like a secret may be a link to one with another name (`.env` to `conf/shop`). No system but macOS holds a link in its place, so a held program can take it away, and the next box would see no secret. JUNO therefore remembers, beside its own files, what in a project such links led to, and keeps it closed in every later box until the operator has moved it elsewhere (away and back is enough). A path nobody can look at counts as there, since a program can close the folder above it. A program that plants such a link can so close a folder to the AIs, never open one. A kept path that is a link keeps every link on its way and what they lead to; where that cannot be held, no program starts and JUNO says which link it is.
+
+## D-742 — The earlier JUNO's own Setup, run once the new JUNO is on GitHub, changes nothing (autopilot ruling)
+
+The Setup of 87be211 brings its folder to GitHub's `main` first and then starts `scripts/windows/juno-setup.ps1` there. With that file gone, his shortcut, his start at logon and Setup itself would all have ended without a word (#162's first review). A small file of that name stays: it puts the folder back as it was and says in a window how the new JUNO is set up. `scripts/rootless/upgrade-check.sh` runs the real old Setup against it. It can go once no JUNO inside WSL is left.
 
 ## D-743 — A command that left a file as it was has not changed it (autopilot ruling)
 

@@ -3,7 +3,7 @@ import { inFolder, sourcesWhere } from "../support/shared-sources.js";
 
 /**
  * Phase 1 Increment 1.11 item 1 (D-568): a project's grant is signed on Windows, where the operator's key is loaded
- * (`scripts/windows/juno-project.ps1`), never in WSL. This structural test proves nothing on the WSL side asks an
+ * (by JUNO's own approver there), never in WSL. This structural test proves nothing on the WSL side asks an
  * OpenSSH agent to sign for a project grant any more: the agent's helpers (`sshAgentSign`, `sshAgentHolds`,
  * `sshKeygenSign`, which run ssh-add and ssh-keygen) are defined (and exported) in `enforcement/src/sshsig.ts` and used only by `juno
  * grant sign` (`runner/src/grant-cli.ts`), the hand-written grant's command the operator runs from his Windows copy of

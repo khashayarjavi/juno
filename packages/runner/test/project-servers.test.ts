@@ -69,8 +69,9 @@ afterEach(async () => {
   await folderRemoved(folder);
 });
 
+/** Asks on a connection of its own: a kept one, closed with the server, would say so in other words. */
 const asked = async (address: string): Promise<{ page: string; secret: string; asked: string }> => {
-  const [answer] = (await once(get(address), "response")) as [NodeJS.ReadableStream];
+  const [answer] = (await once(get(address, { agent: false }), "response")) as [NodeJS.ReadableStream];
   let text = "";
   for await (const chunk of answer) text += String(chunk);
   return JSON.parse(text) as never;

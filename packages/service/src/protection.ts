@@ -1,5 +1,5 @@
 import { type FoundConfinement, PROTECTION_LEVELS, type ProtectionLevel } from "../../platform/src/index.js";
-import { type ProjectView, windowsGrantCommand } from "./records.js";
+import { type ProjectView, grantCommand } from "./records.js";
 
 /**
  * How strongly this machine holds an AI's program, and what that changes for a project (layer L1; spec/architecture.md
@@ -30,5 +30,5 @@ export function protectionRefusal(project: Pick<ProjectView, "id" | "grant">, at
   if (now.level === "basic" && !attended) return "nothing runs unattended at protection level Basic: nothing but JUNO's own judgement would hold a command while you are away";
   const approved = project.grant === null ? now.level : project.grant.protection;
   if (!lower(now.level, approved)) return null;
-  return `you approved ${project.id} at protection level ${NAMES[approved]}, and this machine now gives ${NAMES[now.level]}: ${now.why ?? now.how}. To go on at this level, approve the project again: ${windowsGrantCommand(`renew ${project.id}`)}`;
+  return `you approved ${project.id} at protection level ${NAMES[approved]}, and this machine now gives ${NAMES[now.level]}: ${now.why ?? now.how}. To go on at this level, approve the project again: ${grantCommand(`renew ${project.id}`)}`;
 }

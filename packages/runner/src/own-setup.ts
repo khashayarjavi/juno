@@ -266,7 +266,7 @@ async function approvalKeyMade(io: SetupIo): Promise<void> {
   const approver = setting === "kept" ? null : io.setup.approver(at);
   let line: string | null = null;
   if (approver !== null) {
-    if (there === "") talk.say("The key you approve with is made now. If a window asks for it, allow it (with your PIN, fingerprint or face, or with OK).");
+    if (there === "") talk.say("The key you approve with is made now. If a window asks for it, allow it (with your PIN, fingerprint or face, or with OK; leave \"Require a password with this key\" empty).");
     const [program = "", ...argv] = approver.key(setting);
     const ran = await io.run(program, argv);
     if (ran.code === 0) line = (JSON.parse(ran.stdout) as { line: string }).line;

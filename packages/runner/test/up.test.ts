@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { commandText, serviceLogCommand } from "../../journal/src/index.js";
-import { type KeepUpRecord, type UpIo, runUp, startingLine } from "../src/up.js";
+import { type UpIo, runUp, startingLine } from "../src/up.js";
 
 /**
- * Phase 1 Increment 1.11 item 2 (D-569): `juno up`, which juno.cmd runs before it opens JUNO, starts the service when
+ * Phase 1 Increment 1.11 item 2 (D-569): `juno up` starts the service when
  * it is down and waits for it, within `service.cold_start_seconds`, showing "starting JUNO… (N s)". Its clock is a
  * stand-in that advances when asked (D-465: no test waits on time); "the service answers after N ticks" is the event.
  */
 
-type Seen = { out: string; err: string; starts: number; ticks: number; records: KeepUpRecord[] };
+type Seen = { out: string; err: string; starts: number; ticks: number };
 
 function machine(answersAfter: number | null, seconds = 180, startCode = 0): { io: UpIo; seen: Seen } {
-  const seen: Seen = { out: "", err: "", starts: 0, ticks: 0, records: [] };
+  const seen: Seen = { out: "", err: "", starts: 0, ticks: 0 };
   const io: UpIo = {
     answers: () => Promise.resolve(answersAfter !== null && seen.ticks >= answersAfter),
     start: () => {
@@ -22,8 +22,6 @@ function machine(answersAfter: number | null, seconds = 180, startCode = 0): { i
       seen.ticks += 1;
       return Promise.resolve();
     },
-    record: (value) => seen.records.push(value),
-    now: () => new Date("2026-12-20T08:00:00.000Z"),
     seconds,
     out: (text) => (seen.out += text),
     err: (text) => (seen.err += text),
@@ -61,14 +59,10 @@ describe("Increment 1.11 item 2: juno up starts JUNO when it is down and waits f
     expect(seen.err).toContain(`${commandText(serviceLogCommand())} says why`);
   });
 
-  // proves item 2: the Windows logon task's run is recorded, with the idle timeout it read, for juno doctor
-  it("records the logon task's run and the idle timeout it read", async () => {
-    const { io, seen } = machine(0);
-    expect(await runUp(["--logon", "--idle-timeout", "-1"], io)).toBe(0);
-    expect(seen.records).toEqual([{ logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "-1" }]);
-    expect(await runUp(["--logon", "--idle-timeout", "(none)"], io)).toBe(0);
+  // proves the command takes nothing: what an earlier JUNO's logon task passed is refused, and starts nothing
+  it("refuses arguments", async () => {
+    const { io, seen } = machine(null);
     expect(await runUp(["--logon"], io)).toBe(2);
-    expect(await runUp(["--idle-timeout", "-1"], io)).toBe(2);
-    expect(await runUp(["--logon", "--idle-timeout", "$(id)"], io)).toBe(2);
+    expect(seen).toMatchObject({ starts: 0, err: "usage: juno up\n" });
   });
 });

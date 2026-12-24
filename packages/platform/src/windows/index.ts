@@ -351,7 +351,6 @@ export const windows: Platform = Object.freeze({
     unit: "juno",
     command: (verb: string) => ["juno", "service", verb],
     logCommand: () => ["juno", "service", "log"],
-    launcherCommand: (verb: string) => ["juno", "service", verb],
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: () => ["tasklist", "/fi", "imagename eq node.exe"],
     // Node.js ends what it started when it ends itself: juno-background.ps1 stands between.
