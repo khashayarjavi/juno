@@ -86,10 +86,15 @@ import { SCREENS, type Screen } from "./view.js";
  * `sessions.show` give a session's `title` and what it `used`; `sessions.show` says what would allow a parked call as
  * facts (`fix`), beside the remedy's words.
  *
+ * Version 1.17 (Phase 3B, for the desktop app), additive: `models.list` says which parameter picks the model behind an
+ * engine's one name (`picks`); `sessions.create` and `sessions.switch` take `values` of the session's own layer, so a
+ * session starts on that pick, and a switch to another pick goes on in a new session; a session that continues another
+ * has its title.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.16.0";
+export const SERVICE_API_VERSION = "1.17.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -99,6 +104,8 @@ const CHALLENGE_PREFIX = ".juno-api-challenge-";
 const Id = z.string().min(1).max(64);
 const SCREEN_NAMES = Object.keys(SCREENS) as [Screen, ...Screen[]];
 const Text = z.string().min(1).max(256);
+/** Values of a session's own layer, by parameter; each is judged as `parameters.set` judges one. */
+const Values = z.record(Text, z.unknown());
 
 /**
  * THE operations of Service API 1 (D-514): each with the arguments it takes. One table, read by the server's dispatch
@@ -113,9 +120,9 @@ const OPERATIONS = {
   "grants.levels": z.strictObject({}),
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(GRANT_SIGNATURE_MAX) }),
-  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional() }),
+  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional(), values: Values.optional() }),
   "sessions.next": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional() }),
-  "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text }),
+  "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text, values: Values.optional() }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id }),
   "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id })]),
@@ -350,6 +357,7 @@ export class ServiceApiServer {
     /** The project a request names (one the service has), or null for every project. */
     const project = (): string | null => (args["project"] === undefined ? null : manager.project(text("project")).id);
     const grants = (): string[] => (args["grants"] as string[] | undefined) ?? [];
+    const values = () => (args["values"] === undefined ? {} : { values: args["values"] as Record<string, unknown> });
     const start = () => ({
       ...(args["engine"] === undefined ? {} : { engine: text("engine") }),
       ...(args["model"] === undefined ? {} : { model: text("model") }),
@@ -385,11 +393,12 @@ export class ServiceApiServer {
           project: text("project"),
           ...start(),
           ...(args["attended"] === undefined ? {} : { attended: args["attended"] as boolean }),
+          ...values(),
         });
       case "sessions.next":
         return manager.next({ project: text("project"), ...start() });
       case "sessions.switch":
-        return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }) });
+        return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }), ...values() });
       case "sessions.list":
         return manager.listed(args["project"] === undefined ? undefined : text("project"));
       case "sessions.show":
