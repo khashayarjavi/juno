@@ -50,7 +50,7 @@ export function showControl(frame: Frame, state: State, threads: Threads): { rea
       : [words.say("used", { read: words.short(used.tokens_in), written: words.short(used.tokens_out) }), used.tokens_cached > 0 && [" ", words.say("used.again", { again: words.short(used.tokens_cached) })]];
 
   const asks = (each: Conversation, project: Project, detail: Detail): HTMLElement =>
-    kept.keep(`asks ${each.id}`, [detail.fix, detail.reason, detail.runs, detail.title, called(each), project.id, project.name], () =>
+    kept.keep(`asks ${each.id}`, [detail.fix, detail.reason, detail.runs, each.title, called(each), project.id, project.name], () =>
       h("li", {}, heldCard(state, project, detail, () => void act(() => link.ask("queue.decide", { session: each.id, decision: "stop" })), { header: h("header", { class: "whose" }, icon("hand"), h("div", {}, head(each, project))), done: () => void (ended || again()) })),
     );
   const working = (each: Conversation, project: Project): HTMLElement => {
