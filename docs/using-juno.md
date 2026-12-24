@@ -50,4 +50,4 @@ JUNO shows the project, the action and what it may do, and you type **yes**. You
 
 ## If something is wrong
 
-Paste the setup line again: it repairs JUNO and loses nothing. To take JUNO away, type `juno uninstall` where you pasted the line; your projects stay, and JUNO says what it keeps.
+Paste the setup line again: it repairs JUNO and loses nothing. To take JUNO away: on Windows, in Settings, Apps, choose JUNO and Uninstall. Elsewhere type this where you pasted the line: on macOS `~/Library/JUNO/bin/juno uninstall`, on Linux `~/.local/share/juno/bin/juno uninstall`. Your projects stay, and JUNO says what it keeps.

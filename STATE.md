@@ -71,6 +71,14 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Parameters added:** `service.stop_seconds`, `service.log_lines`, `update.automatic`, `update.check_hours`.
 
+## Phase 3A, Increment 3A.8: acceptance (D-737 to D-740)
+
+**NOT PROVEN:** what 3A.7 names. In the clean-machine try the models are scripted, and Windows' own question about the key is answered only in the real-window check, where no AI runs.
+
+**Done:** item 1, CI sets the packed JUNO up on clean Windows, macOS and Linux machines and uses it there: a project, a real edit on each engine, a denied call, undo, a skill, the invented system, a restart, the uninstall (`verify-clean-machine`). Item 2, the scripts that installed JUNO into WSL are gone (D-737). Item 3, one page for all three systems (D-739).
+
+**Parameters removed:** `install.service_start_seconds`, `project.import.max_bytes`, `project.import.git_seconds`, `app.windows_link_seconds`, `app.windows_link_poll_ms` (D-738). None was added.
+
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)

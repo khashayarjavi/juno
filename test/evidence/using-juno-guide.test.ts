@@ -23,7 +23,8 @@ describe("Increment 3A.8 item 3: one page, Using JUNO, for all three systems (D-
       'cmd /c "curl -fsSLo %TEMP%\\juno.cmd https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.cmd && %TEMP%\\juno.cmd"',
       "curl -fsSL https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.sh | sh",
       ".env",
-      "juno uninstall",
+      "~/Library/JUNO/bin/juno uninstall",
+      "~/.local/share/juno/bin/juno uninstall",
     ]);
     expect(GUIDE).toContain("Click **JUNO**");
   });
