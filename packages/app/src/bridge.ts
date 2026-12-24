@@ -1,0 +1,88 @@
+/**
+ * THE bridge (layer L8; docs/plans/phase-3b-desktop-app.md R1; D-1004): the one contract between JUNO's screens and
+ * whatever shows them. The screens are web pages; they know this file and nothing of the shell. It is plain data and
+ * types, so it runs in the page and beside the service alike.
+ *
+ * One line of text each way (JSON). The page asks, the bridge answers by the same `id`, in any order:
+ *   page → `{ "bridge": 1, "id": 7, "op": "sessions.list", "args": { ... } }`
+ *   page ← `{ "id": 7, "ok": true, "result": ... }` or `{ "id": 7, "ok": false, "error": { "code", "message" } }`
+ *   page ← `{ "event": { "kind": "entry" | "service", ... } }` whenever something happens
+ *
+ * An operation is one of the Service API's (`SCREEN_OPERATIONS`), passed on as it is, or one of the app's own (`app.*`).
+ * A version is MAJOR.MINOR.PATCH: the page names the major it speaks, and another major is refused.
+ */
+export const BRIDGE_VERSION = "1.0.0";
+export const BRIDGE_MAJOR = 1;
+
+/**
+ * THE operations of the Service API a page may ask for. `grants.sign` and `grants.held` are not here and never may be:
+ * a page cannot hand in an approval, it can only ask for the platform's own (`app.approve`, R4).
+ */
+export const SCREEN_OPERATIONS = Object.freeze([
+  "projects.list", "projects.show", "profiles.list", "grants.levels", "grants.draft",
+  "sessions.create", "sessions.next", "sessions.switch", "sessions.list", "sessions.show", "sessions.send", "sessions.watch", "sessions.unwatch", "sessions.stop", "sessions.resume", "sessions.changes", "sessions.undo", "sessions.history",
+  "engines.list", "models.list", "providers.list", "providers.offer", "providers.add", "providers.test", "providers.remove",
+  "extensions.list", "extensions.show", "extensions.install", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove",
+  "agents.list", "skills.list", "skills.found", "tools.list", "tools.look", "tools.key", "tools.draft", "tools.draft_call",
+  "parameters.schema", "parameters.effective", "parameters.set", "queue.list", "queue.decide",
+] as const);
+export type ScreenOperation = (typeof SCREEN_OPERATIONS)[number];
+
+/** THE app's own operations: what a page cannot do and the Service API does not hold. */
+export const APP_OPERATIONS = Object.freeze([
+  /** The page is up: the settings, the words of every language, where he was, and whether the service answers. */
+  "app.open",
+  /** Changes one of the app's own parameters. */
+  "app.set",
+  /** Keeps where he is, for the next start. */
+  "app.remember",
+  /** Opens a web address in the system's browser. */
+  "app.open_link",
+  /** Shows the system's folder window. */
+  "app.pick_folder",
+  /** Opens the platform's own approval for a draft the service made (R4). */
+  "app.approve",
+] as const);
+export type AppOperation = (typeof APP_OPERATIONS)[number];
+export type BridgeOperation = ScreenOperation | AppOperation;
+
+export type BridgeError = { readonly code: string; readonly message: string };
+export type BridgeAnswer = { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly error: BridgeError };
+export type BridgeEvent =
+  /** A note of a watched session, as its view; null for one that shows nothing. */
+  | { readonly kind: "entry"; readonly watch: string; readonly view: unknown }
+  /** The service answers now, or does not and why. After `up`, every watch is gone: the page asks again. */
+  | { readonly kind: "service"; readonly up: boolean; readonly why: string | null };
+
+/** What a shell gives the page, as `window.juno`: text out, text in, and nothing else. */
+export type BridgePort = { readonly send: (text: string) => void; readonly listen: (heard: (text: string) => void) => void };
+
+/** The app's own settings, as the page is given them. */
+export type AppSettings = {
+  readonly language: string;
+  readonly theme: "system" | "light" | "dark";
+  readonly view: "calm" | "control";
+  readonly opens_on: "last_conversation" | "new_conversation";
+  readonly text_scale: number;
+};
+
+/** A language file: its name in its own words, its direction, and its words by key. */
+export type Language = { readonly code: string; readonly name: string; readonly direction: "ltr" | "rtl"; readonly words: Readonly<Record<string, string>> };
+
+/** Where he was: kept by the app, not by the service, for it is the window's and not a session's. */
+export type Place = { readonly project: string | null; readonly session: string | null };
+
+/** The answer to `app.open`. */
+export type Opened = {
+  readonly bridge: string;
+  readonly settings: AppSettings;
+  readonly languages: readonly Language[];
+  readonly place: Place;
+  /** Why the settings file was not used, or null: he sees the defaults, and his file is as it was. */
+  readonly settings_refused: string | null;
+  /** Whether the service answers, and its own words when it does not. */
+  readonly service: { readonly up: boolean; readonly why: string | null };
+};
+
+/** A draft as a page is given it: the words to show, never the bytes that are signed. */
+export type ShownDraft = { readonly draft: string; readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly trust: string; readonly says: readonly string[]; readonly expires_at: string; readonly approval: string | null };

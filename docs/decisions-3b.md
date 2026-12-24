@@ -12,7 +12,7 @@ After the plan: a pull request into `phase-3b`, and each push to it, run the sev
 
 ## D-1002: the app's shell is Tauri (2026-12-24, autopilot ruling)
 
-After the proof of 3B.0 (`docs/evidence/phase-3b-0-shell.md`). It did all that was asked on every system measured, ships no browser and needs nothing installed on Windows or macOS. JUNO's own Node runs the bridge's host beside it; the shell only opens the window and passes lines (R1). Electron is the way back if a system's web view fails the conformance suite in 3B.6: only the thin driver would change. On Linux it needs the system's web view, or an AppImage that carries it: 3B.6 settles which.
+After the proof of 3B.0 (`docs/evidence/phase-3b-0-shell.md`). It did what was asked on every system measured, except that smooth streaming on macOS is not shown; it ships no browser and needs nothing installed on Windows or macOS. JUNO's own Node runs the bridge's host beside it; the shell only opens the window and passes lines (R1). Electron is the way back if a system's web view fails the conformance suite in 3B.6: only the thin driver would change. On Linux it needs the system's web view, or an AppImage that carries it: 3B.6 settles which.
 
 ## D-1003: Service API 1.16, what the app needs of the service (2026-12-24, autopilot ruling)
 
@@ -22,3 +22,23 @@ R2 says a fact the app needs comes from the Service API. Four were missing, and 
 2. **A session's title and use** in `sessions.list` and `sessions.show`: the start of his first words, its place in the order he started them, and the sum of the tokens its runs reported. New parameter: `service.view.title_characters`.
 3. **A park's fix as facts** (`fix` in `sessions.show`): what stopped the call, and the way out. The remedy's English words are now made from it, so one function decides (D-413).
 4. **`ServiceClient.onClose`**: a surface is told when the service goes away, and a request on an ended connection is answered `closed` at once; until now it was never answered.
+
+## D-1004: the bridge and the shell's contract (2026-12-24, autopilot ruling)
+
+After R1. **The bridge** (`packages/app/src/bridge.ts`, version 1.0.0) is one line of JSON each way over `window.juno`, which has `send` and `listen` and nothing else. The page may ask for 46 of the Service API's operations, passed on as they are, and six of the app's own (`app.*`). `grants.sign`, `grants.held` and `projects.add` are not on the list: a page is shown a draft's words, never the bytes that are signed, and it can only ask the platform for its approval (`app.approve`, R4). **The shell's contract** (`shell.ts`, version 1.0.0) is four things only the system can do: open the window, open a link, show the folder window, ask for the approval. `shellConformance` holds every driver to it from inside a page of its own: text unchanged and in order, no script from markup, no request, no other window, no other global, and a page that cannot leave. The page's files and their headers come from one function, `pageFile`; a shell serves nothing else.
+
+## D-1005: words, colours and sizes are data; no font is shipped (2026-12-24, autopilot ruling)
+
+`words/<language>.jsonc` holds every word, `design/tokens.jsonc` every colour, size, space and duration; tests refuse a colour anywhere else, a missing word, a word nothing uses, and `left` or `right` in the style sheet. Another language is another file. The fonts are the ones the system has (Segoe UI on Windows, San Francisco on macOS, both with Persian letters): the best free Persian font, Vazirmatn, is under the Open Font License, and CLAUDE.md allows MIT, Apache-2.0, BSD and ISC only. It is used where he installed it. B-1001 asks the director.
+
+## D-1006: the app keeps its own settings (2026-12-24, autopilot ruling)
+
+R5's rulings are parameters (`app.language`, `app.theme`, `app.view`, `app.opens_on`, `app.text_scale`) in a configuration file of the app's own, `app.jsonc`, read by THE configuration reader. They are the window's, not the service's: the app must know its language before the service answers, and when it does not. A file that does not read is left as it is, the app opens on the defaults and says so. Where he was is kept beside it.
+
+## D-1007: hostile text (2026-12-24, autopilot ruling)
+
+After R3. Every element is made by one function, `h()`, which takes text as text and has no attribute that loads, navigates or runs. What a model writes is laid out by a small reader of Markdown that makes elements, never markup; no image; a link is a button that shows the site's name when its words are not its address, and the bridge opens only `http` and `https` with no name or password in them. The content policy allows the app's own scripts and styles and no request at all.
+
+## D-1008: the job verify-app, and what its tests drive (2026-12-24, autopilot ruling)
+
+The app's browser tests run on Linux, Windows and macOS with the Chrome each machine has, driven by `playwright-core` (Apache-2.0), locked in `packages/app/browser` and never part of JUNO or its lockfile. The test's shell answers the page's requests itself, so no port is opened. Every screen is stood up in English and Farsi, light and dark, and checked for errors, stray requests, missing words and sideways cut-off; its pictures are kept with the run. The tests wait for events, never for a time; the 60 s guard is for a hang.
