@@ -115,7 +115,12 @@ function keeperOf(paths: readonly string[]): BoxKeeper {
     },
     end: (pid) => {
       know(pid);
-      return lives() && process.kill(first ?? 0, "SIGKILL");
+      if (!lives()) return false;
+      try {
+        return process.kill(first ?? 0, "SIGKILL");
+      } catch {
+        return false; // It ended in this moment.
+      }
     },
     ended: async () => {
       unwatch();
@@ -150,8 +155,10 @@ export const linuxBoxer: Boxer = {
     // mount itself, which nothing in the box can rename (3A.0's attack).
     const mounts = new Map<string, readonly [string, string]>();
     for (const path of [bin, join(dirname(bin), "lib"), ...read].filter((each) => existsSync(each)).map(real)) mounts.set(path, ["--ro-bind", path]);
-    for (const path of [...writable, ...[...refused, ...inPlace].flatMap((each) => above(each, writable))]) mounts.set(path, ["--bind", path]);
-    for (const path of inPlace) mounts.set(path, ["--ro-bind", path]);
+    const held = [...refused, ...inPlace].flatMap((each) => above(each, writable));
+    for (const path of [...writable, ...held]) mounts.set(path, ["--bind", path]);
+    // A kept folder stays read-only all the way down, also where a refused path in it makes a folder of it a mount.
+    for (const path of [...inPlace, ...held.filter((each) => inPlace.some((kept) => each.startsWith(`${kept}/`)))]) mounts.set(path, ["--ro-bind", path]);
     for (const path of refused) mounts.set(path, ["--ro-bind", isFolder(path) ? closedFolder : closed]);
     const system = SYSTEM.flatMap((path) => {
       const facts = lstatSync(path, { throwIfNoEntry: false });
@@ -187,17 +194,24 @@ export const linuxBoxer: Boxer = {
 function watched(was: ReadonlyMap<string, string>, end: () => void): () => void {
   const paths = [...was.keys()];
   const watches: FSWatcher[] = [];
-  for (const folder of new Set(paths.map((path) => dirname(path)))) {
-    const inIt = paths.filter((path) => dirname(path) === folder);
-    const look = (): void => {
-      if (inIt.some((path) => identity(path) !== was.get(path))) end();
-    };
-    const one = watch(folder, { persistent: false }, look);
-    one.on("error", end);
-    watches.push(one);
-    look();
-  }
-  return () => {
+  const close = (): void => {
     for (const one of watches) one.close();
   };
+  try {
+    for (const folder of new Set(paths.map((path) => dirname(path)))) {
+      const inIt = paths.filter((path) => dirname(path) === folder);
+      const look = (): void => {
+        if (inIt.some((path) => identity(path) !== was.get(path))) end();
+      };
+      const one = watch(folder, { persistent: false }, look);
+      one.on("error", end);
+      watches.push(one);
+      look();
+    }
+  } catch (error) {
+    // Linux gives a person so many watches, and programs in a box count too.
+    close();
+    throw error;
+  }
+  return close;
 }

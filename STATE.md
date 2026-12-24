@@ -69,6 +69,8 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** one pasted line and one question set JUNO up for one person, with no administrator but on a Linux that needs a profile for its sandbox (D-733). It updates itself (D-734), and uninstalls whole. Projects are worked on where they lie (D-729). Linux holds an AI's program at Strong with bubblewrap (D-730). `juno move` brings an old JUNO's projects, settings, keys, packages and journal over (D-736). CI packs the downloads (`pack`) and uses them on clean machines of each system (`verify-clean-machine`, 3A.8 item 1).
 
+**Review:** round 1 on fe6da6e said DO NOT MERGE on three findings, each mended: the earlier installer read the wrong places from `/opt/juno.next`; a program that used up the watches Linux gives the person could end JUNO's service; a folder the operator keeps from change was writable beside a secret file in it. The rest are B-663 to B-667.
+
 **Parameters added:** `service.stop_seconds`, `service.log_lines`, `update.automatic`, `update.check_hours`.
 
 ## Phase 3A, Increment 3A.8: acceptance (D-737 to D-740)
