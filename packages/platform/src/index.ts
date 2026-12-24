@@ -9,7 +9,7 @@ import { linux } from "./linux/index.js";
 import { macos } from "./macos/index.js";
 import { windows } from "./windows/index.js";
 
-export { temporaryFolder } from "./places.js";
+export { placesUnder, temporaryFolder } from "./places.js";
 export { folderRemoved, sealedFolderRemoved } from "./removed.js";
 export {
   type ApprovalWay,
