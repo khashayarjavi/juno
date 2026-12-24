@@ -116,7 +116,8 @@ describe("choosing a model (3B.3; B-574)", () => {
     await option("llama-instant").click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
     // He goes on writing where he was.
-    expect(await page.locator(".composer textarea").evaluate((field) => field === document.activeElement)).toBe(true);
+    // (The window is shut a moment before the browser says so, which is when the focus goes there.)
+    await page.waitForFunction(() => document.activeElement?.matches(".composer textarea") === true);
     await write("hello");
     await spoken("Done.");
     expect((await sessions())[0]).toMatchObject({ engine: "open", model: "groq/llama-instant" });

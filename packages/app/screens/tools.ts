@@ -81,17 +81,14 @@ export function openTools(state: State, { id: project, name: named }: Project, s
         (why) => tools(look, why, set),
       );
     };
-    // The request cannot carry a class for a tool of this name (an object's key of that name is its prototype), so what he sets for it would be lost: nothing of this server is approved.
-    const unsaid = look.listed.some(({ name }) => name === "__proto__");
     fill(
       holder,
       message,
-      unsaid && h("p", { class: "note" }, words.say("tools.unsaid", { name: "__proto__" })),
       h("p", { class: "soft" }, words.say(look.listed.length === 0 ? "tools.none" : "tools.says", { project: named })),
       h("ul", { class: "tools" }, picks.map(({ tool, choice }) => h("li", {}, h("span", { class: "strong" }, h("bdi", {}, tool.name), tool.state === "changed" && h("span", { class: "tag paid" }, words.say("tools.changed"))), h("span", { class: "soft", dir: "auto" }, tool.description), choice))),
       look.gone.length > 0 && h("p", { class: "note" }, words.say("tools.gone", { tools: look.gone.join(", ") })),
       look.refused.length > 0 && h("details", {}, h("summary", {}, words.count("tools.refused", look.refused.length)), h("ul", { class: "plain" }, look.refused.map(({ name, reason }) => h("li", {}, h("bdi", {}, name), " ", h("bdi", {}, reason))))),
-      h("div", { class: "actions" }, button("quiet", words.say("back"), () => about(look)), look.listed.length > 0 && !unsaid && button("main", words.say("tools.use"), use)),
+      h("div", { class: "actions" }, button("quiet", words.say("back"), () => about(look)), look.listed.length > 0 && button("main", words.say("tools.use"), use)),
     );
     holder.querySelector<HTMLElement>("select, button")?.focus();
   };

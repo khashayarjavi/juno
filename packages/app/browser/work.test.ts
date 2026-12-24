@@ -100,7 +100,8 @@ describe("a conversation", () => {
     await open();
     await write("go");
     await page.locator(".prose strong", { hasText: "look" }).waitFor();
-    expect(await page.getByRole("button", { name: "Stop" }).isVisible()).toBe(true);
+    // How it stands is read after the words came.
+    await page.getByRole("button", { name: "Stop" }).waitFor();
     await stage.engine.paused();
     stage.engine.go();
     const line = page.locator(".call summary");

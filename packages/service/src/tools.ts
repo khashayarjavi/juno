@@ -69,9 +69,21 @@ export function serverIdentity({ name, server, source }: ServerOrigin): string {
 export type ServerTool = { readonly name: string; readonly description: string; readonly input_schema: Readonly<Record<string, unknown>>; readonly proposed: ToolClass };
 export type ToolAnswer = { readonly content: readonly unknown[]; readonly isError: boolean };
 
+/** What a server lists: the tools, and the ones JUNO does not take, each with why. */
+export type ListedTools = { readonly tools: readonly ServerTool[]; readonly refused: readonly { readonly name: string; readonly reason: string }[] };
+
+/**
+ * THE tools JUNO takes of a server's list, to show, to approve and to run. One named `__proto__` could be given no class: an
+ * object's key of that name is its prototype, and a request leaves it out, so he could never turn it off.
+ */
+export function takenTools({ tools, refused }: ListedTools): ListedTools {
+  const unsaid = ({ name }: ServerTool): boolean => name === "__proto__";
+  return { tools: tools.filter((tool) => !unsaid(tool)), refused: [...refused, ...tools.filter(unsaid).map(({ name }) => ({ name, reason: "JUNO does not take a tool of this name" }))] };
+}
+
 /** One connection to a tool server, started on its first use. Every failure is thrown, its message in plain words. */
 export interface ToolConnection {
-  tools(): Promise<{ readonly tools: readonly ServerTool[]; readonly refused: readonly { readonly name: string; readonly reason: string }[] }>;
+  tools(): Promise<ListedTools>;
   call(tool: ServerTool, input: Readonly<Record<string, unknown>>): Promise<ToolAnswer>;
   close(): void;
 }
@@ -116,9 +128,9 @@ export function approvedTools(server: ServerOrigin, tools: readonly ServerTool[]
   });
 }
 
-/** What a list of tools was when he was shown it. */
-export function seenHash(tools: readonly ServerTool[]): string {
-  return short(canonicalJson(tools), 32);
+/** THE mark of what he was shown (a server's tools; a session's changes): his answer names it, and is refused when it is another by then. */
+export function seenHash(shown: unknown): string {
+  return short(canonicalJson(shown), 32);
 }
 
 /** A call's input as he reads it: every character that does not show is written out. */
