@@ -51,7 +51,7 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** the real Claude Code and the real OpenCode work through JUNO inside the system's own sandbox. Each has one way out, to JUNO, which opens its provider's address and nothing else. A program an allowed command starts gets at no file outside the project, no secret file, git's settings, another program, another port or another host (`attack-acceptance.ts`, through each engine). `/server` runs a project's own web server closed in, and the browser reaches it (D-709). Claude signs in inside the box (D-712). A held program reads only the packages that are on in its project (D-713).
 
-**Review:** round 1 on 5e31c15 said DO NOT MERGE on two findings, both mended: a command could have OpenCode load a plugin of its own (D-722), and a closed folder in a project stopped all work there (D-724). An attack #141's third review asked for found that macOS copies a folder whole with the secret file in it; closed (D-723). Round 2 on f44df6c said DO NOT MERGE on one: OpenCode reads its plugins anew after an hour of rest, before JUNO looked; mended (D-722). On 0b590ef 23 of 25 jobs were green; the two with the real AI programs on Windows failed in tests' own clean-up and in one check of Unix file modes (B-642), mended. Round 3 said MERGE on 09afab2; its Windows job with the real OpenCode then found a fault of JUNO's own: after a real task the clean-up of its scratch folder could end the service on Windows. Mended (`folderRemoved`); round 4 reads that.
+**Review:** round 1 on 5e31c15 said DO NOT MERGE on two findings, both mended: a command could have OpenCode load a plugin of its own (D-722), and a closed folder in a project stopped all work there (D-724). An attack #141's third review asked for found that macOS copies a folder whole with the secret file in it; closed (D-723). Round 2 on f44df6c said DO NOT MERGE on one: OpenCode reads its plugins anew after an hour of rest, before JUNO looked; mended (D-722). On 0b590ef 23 of 25 jobs were green; the two with the real AI programs on Windows failed in tests' own clean-up and in one check of Unix file modes (B-642), mended. Round 3 said MERGE on 09afab2; its Windows job with the real OpenCode then found a fault of JUNO's own: after a real task the clean-up of its scratch folder could end the service on Windows. Mended (`folderRemoved`). Round 4 said MERGE on 1f527f7; merged.
 
 **Parameters added:** `engine.claude_sdk.hosts`, `project.kept_paths`, `project.server.script`, `project.server.hosts`, `project.server.start_seconds`, `project.server.lines`.
 
@@ -386,6 +386,11 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, Increment 3A.5: the engines, PR #149
+- **PR:** [khashayarjavi/juno#149](https://github.com/khashayarjavi/juno/pull/149), merged into `phase-3a` 2026-12-24 as `9c16bc4bb78f2d31c80a2f0ae8856a616706e253`, pinned to head `1f527f78f2bb0d285e32209a8f36a136cf418cc3`, branch `claude/phase-3a-5-engines`.
+- Reviewer: MERGE on 1f527f7 (round 4), nothing blocking.
+- CI on the head: verify run 51520621353, proof 51520621366 (its Mac job on a later attempt: GitHub had no free Mac before), north-star 51520621336 and 51521390558, all 26 checks green. On `phase-3a` for the merge commit: verify run 51567065693.
 
 ### Phase 3A, Increment 3A.4: confinement and protection levels, PR #141
 - **PR:** [khashayarjavi/juno#141](https://github.com/khashayarjavi/juno/pull/141), merged into `phase-3a` 2026-12-24 as `52b10345d22b6caf0f5eab27f028a0c999eea3ca`, pinned to head `cc4b09fd7aa4ef04fb7c0757258074b366664200`, branch `claude/phase-3a-4-confinement`.
