@@ -77,6 +77,9 @@ describe("choosing a model (3B.3; B-574)", () => {
     expect(await page.locator(".his").count()).toBe(1);
     expect(await page.locator(".composer textarea").inputValue()).toBe("half a thought");
     expect(await page.locator(".row").count()).toBe(1);
+    // He changed the model and stopped nothing.
+    await page.getByText("Now on Claude Haiku").waitFor();
+    expect(await page.getByText("You stopped it here.").count()).toBe(0);
     await write("the second question");
     await page.locator(".prose").nth(1).waitFor();
     const all = await sessions();
@@ -111,6 +114,9 @@ describe("choosing a model (3B.3; B-574)", () => {
     await page.getByRole("searchbox", { name: "Find a model" }).fill("groq LLAMA");
     expect(await page.locator(".option:visible .title").allInnerTexts()).toEqual(["llama-versatile", "llama-instant"]);
     await option("llama-instant").click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    // He goes on writing where he was.
+    expect(await page.locator(".composer textarea").evaluate((field) => field === document.activeElement)).toBe(true);
     await write("hello");
     await spoken("Done.");
     expect((await sessions())[0]).toMatchObject({ engine: "open", model: "groq/llama-instant" });

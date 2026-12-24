@@ -46,7 +46,9 @@ export function heldCard(state: State, project: Project, detail: Detail, stop: (
         ? button("main", words.say(fix.way === "trust" ? "held.allow" : "held.renew"), () => void allow(signed(level)))
         : fix.way === "approve_call"
           ? button("main", words.say("held.allow_once"), () => void allow(() => link.ask<ShownDraft>("tools.draft_call", { session: detail.id })))
-          : null;
+          : fix.way === "new_session"
+            ? button("main", words.say("library"), () => state.openLibrary(), { icon: "library" })
+            : null;
   fill(
     card,
     h("header", {}, icon("hand"), h("h2", {}, words.say("held"))),

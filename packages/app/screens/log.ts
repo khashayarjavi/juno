@@ -74,10 +74,16 @@ export class Log {
   readonly #folder: string;
   readonly #open: OpenLink;
   #calls: CallLine[] = [];
-  /** What the conversation written now runs on. */
+  readonly #name: (session: number, model: string) => string;
+  /** What the conversation written now runs on, and which of those he sees as one it is. */
   #model = "";
+  #session = -1;
+  /** It goes on in another: its end is no stop of his (D-665). */
+  #left = false;
 
-  constructor(words: Words, folder: string, open: OpenLink) {
+  /** `name`: what he calls the model of the session written as the `session`-th, from 0. */
+  constructor(words: Words, folder: string, open: OpenLink, name: (session: number, model: string) => string) {
+    this.#name = name;
     this.#words = words;
     this.#folder = folder;
     this.#open = open;
@@ -109,7 +115,8 @@ export class Log {
     const words = this.#words;
     switch (view.kind) {
       case "created":
-        this.#model = view.model;
+        [this.#model, this.#left] = [view.model, false];
+        this.#session += 1;
         return;
       case "input":
         this.#calls = [];
@@ -133,7 +140,7 @@ export class Log {
         return;
       case "outcome":
         if (view.state === "failed" || view.state === "refused") this.#note("bad", h("span", {}, words.say("turn.failed"), " "), view.reason !== null && h("span", { class: "soft", dir: "auto" }, reasonWords(words, view.reason)));
-        if (view.state === "stopped") this.#note("quiet", words.say("turn.stopped"));
+        if (view.state === "stopped" && !this.#left) this.#note("quiet", words.say("turn.stopped"));
         return;
       case "interruption":
         return this.#note("quiet", words.say("turn.interrupted"));
@@ -146,7 +153,8 @@ export class Log {
         return this.#note("quiet", view.chosen === null ? words.say("route.none", { asked: view.asked }) : words.say("route.other", { asked: view.asked, chosen: view.chosen }), " ", h("span", { dir: "auto" }, view.why));
       case "handoff":
         // It goes on below, and says there on which model.
-        if (view.to === null) this.#note("quiet", words.say("switched", { model: this.#model }));
+        if (view.to === null) this.#note("quiet", words.say("switched", { model: this.#name(this.#session, this.#model) }));
+        else this.#left = true;
         return;
       case "skill":
         return this.#note("quiet", words.say("skill.opened", { skill: view.skill }));

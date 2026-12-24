@@ -1,6 +1,7 @@
 import type { BridgePort, Opened } from "../src/bridge.js";
 import { showConversation, showNew } from "./conversation.js";
 import { Frame } from "./frame.js";
+import { showLibrary } from "./library.js";
 import { Link } from "./link.js";
 import { openSettings } from "./settings.js";
 import { type Conversation, State, lastOf } from "./state.js";
@@ -23,11 +24,16 @@ const show = (again: boolean): void => {
   const placed = here ? conversations.value.find(({ id }) => id === place.session) : undefined;
   const conversation = here && placed !== undefined ? lastOf(conversations.value, placed) : undefined;
   const project = here ? (projects.value.find(({ id }) => id === (conversation?.project ?? place.project)) ?? projects.value.at(-1)) : undefined;
-  const next = project === undefined ? "none" : (conversation?.id ?? `new in ${project.id}`);
+  const library = here && state.library !== null;
+  const next = library ? "library" : project === undefined ? "none" : (conversation?.id ?? `new in ${project.id}`);
   if (!again && next === shown && next !== "none") return;
   shown = next;
   end();
   end = () => undefined;
+  if (library) {
+    end = showLibrary(frame, state);
+    return;
+  }
   if (project === undefined) return showWelcome(frame, state);
   end = conversation === undefined ? showNew(frame, state, threads, project, said) : showConversation(frame, state, threads, project, conversation.id);
 };
@@ -39,7 +45,7 @@ state.on("place", () => {
   state.said = null;
   show(false);
   // He picked it: he goes on writing there, even where it was open already.
-  frame.main.querySelector<HTMLElement>("textarea")?.focus();
+  frame.main.querySelector<HTMLElement>("textarea, h1")?.focus();
 });
 
 link.onEvent((event) => {

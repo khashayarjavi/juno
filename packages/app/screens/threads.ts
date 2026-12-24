@@ -8,6 +8,9 @@ export type Detail = SessionView & SessionBrief & { readonly next: Continuation;
 /** The notes after which a conversation stands differently: its detail, and the list, are asked for again. */
 const TURNS: readonly EntryView["kind"][] = ["input", "outcome", "park", "operator", "run", "interruption", "switched", "handoff", "undo"];
 
+/** What he wrote first, and what he wrote since: neither takes the other's place. */
+export const joined = (first: string, since: string): string => [first, since].filter((text) => text.trim() !== "").join("\n");
+
 /**
  * One conversation as the app follows it: every note's view, from its first to the one that has just come. It is
  * watched before its past is read, so nothing falls between the two; what comes twice is kept once.
@@ -35,7 +38,7 @@ export class Thread {
   readonly #listeners = new Set<(view: EntryView | null) => void>();
   watch: string | null = null;
   /** The conversations this one goes on from, the last one first: to him they are one. */
-  before: readonly string[] = [];
+  before: readonly Detail[] = [];
 
   constructor(link: Link, id: string, turned: () => void) {
     this.#link = link;
@@ -68,11 +71,12 @@ export class Thread {
       this.views.push(...(await this.#past(this.id)));
       const newest = this.views.at(-1)?.seq ?? -1;
       await this.refresh();
-      const earlier: string[] = [];
+      const earlier: Detail[] = [];
       for (let from = this.detail?.handoff.from ?? null; from !== null; ) {
-        earlier.push(from);
         this.views.unshift(...(await this.#past(from)));
-        from = (await this.#link.ask<Detail>("sessions.show", { session: from })).handoff.from;
+        const detail: Detail = await this.#link.ask<Detail>("sessions.show", { session: from });
+        earlier.push(detail);
+        from = detail.handoff.from;
       }
       this.before = earlier;
       this.whole = true;
@@ -114,7 +118,7 @@ export class Thread {
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       this.refused = error;
-      if (!this.#taken) this.draft = this.draft.trim() === "" ? text : `${text}\n${this.draft}`;
+      if (!this.#taken) this.draft = joined(text, this.draft);
     } finally {
       this.sending = false;
       this.#tell(null);

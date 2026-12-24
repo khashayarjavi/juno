@@ -11,7 +11,7 @@ import { type Choice, asked, inUse, nameOf, openModels, readChoices, same } from
 import { button, problem, waiting } from "./parts.js";
 import type { Said } from "./projects.js";
 import type { Project, State } from "./state.js";
-import type { Threads } from "./threads.js";
+import { type Threads, joined } from "./threads.js";
 
 /** How near the end of the page, in pixels, counts as reading along: new words then stay in view. */
 const NEAR = 80;
@@ -20,9 +20,11 @@ const NEAR = 80;
 export function showConversation(frame: Frame, state: State, threads: Threads, project: Project, session: string): () => void {
   const { words, link } = state;
   const thread = threads.get(session);
+  /** The sessions he sees as this one, the last one first. */
+  const all = (): readonly string[] => [session, ...thread.before.map(({ id }) => id)];
   const title = h("h1", { class: "name", tabindex: -1 });
-  const model = button("quiet", "", () => openModels(state, project.id, (all) => (thread.detail === null ? null : inUse(all, thread.detail)), change), { id: "open-models" });
-  const changes = button("quiet", words.say("changes"), () => openChanges(state, [session, ...thread.before], project.path), { icon: "undo", id: "open-changes" });
+  const model = button("quiet", "", () => openModels(state, project.id, (all) => (thread.detail === null ? null : inUse(all, thread.detail)), change, thread.detail?.next.resume === "park" ? words.say("models.held") : null), { id: "open-models" });
+  const changes = button("quiet", words.say("changes"), () => openChanges(state, all(), project.path), { icon: "undo", id: "open-changes" });
   changes.hidden = true;
   const said = h("div", { aria: { live: "polite" } });
   const unsent = h("div", { aria: { live: "polite" } });
@@ -45,7 +47,8 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   const change = async (choice: Choice): Promise<void> => {
     const { id } = await link.ask<{ id: string }>("sessions.switch", { session, ...asked(choice) });
     if (id === session) return;
-    threads.get(id).draft = thread.draft;
+    const next = threads.get(id);
+    [next.draft, thread.draft] = [joined(thread.draft, next.draft), ""];
     await state.refresh();
     await state.go({ project: project.id, session: id });
   };
@@ -61,6 +64,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   void readChoices(link, project.id).then((read) => {
     choices = read;
     named();
+    if (thread.before.length > 0) whole();
   }, () => undefined);
   const stop = (): void => void act(() => link.ask("sessions.stop", { session }));
   const composer = new Composer(words, {
@@ -71,7 +75,14 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     send: (text) => void thread.send(text),
   });
 
-  let log = new Log(words, project.path, (address) => void act(() => link.ask("app.open_link", { address })));
+  /** What he calls the model a session of these ran on. */
+  const calls = (at: number, model: string): string => {
+    const detail = [...thread.before].reverse()[at] ?? thread.detail;
+    const choice = detail === null ? null : inUse(choices, detail);
+    return choice === null ? model : nameOf(words, choice);
+  };
+  const written = (): Log => new Log(words, project.path, (address) => void act(() => link.ask("app.open_link", { address })), calls);
+  let log = written();
   const follow = (draw: () => void): void => {
     const along = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < NEAR;
     draw();
@@ -89,13 +100,13 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     fill(below, detail.next.resume === "park" ? heldCard(state, project, detail, stop) : working ? h("p", { class: "status working", role: "status" }, orbit(1, "orbit small"), words.say("working")) : detail.state === "damaged" ? problem(words, new Refused({ code: "damaged", message: detail.next.why })) : null);
     composer.allow(!thread.sending && (detail.next.send || detail.next.resume === "new_run"), working);
     composer.element.hidden = detail.next.resume === "park" || detail.state === "damaged";
-    if (detail.next.undo) void Promise.all([session, ...thread.before].map((of) => link.ask<{ changes: readonly ChangeView[] }>("sessions.changes", { session: of }))).then((made) => void (changes.hidden = made.every((each) => each.changes.every(({ files }) => files.every(({ undone }) => undone)))), () => undefined);
+    if (detail.next.undo) void Promise.all(all().map((of) => link.ask<{ changes: readonly ChangeView[] }>("sessions.changes", { session: of }))).then((made) => void (changes.hidden = made.every((each) => each.changes.every(({ files }) => files.every(({ undone }) => undone)))), () => undefined);
     else changes.hidden = true;
   };
   const whole = (): void => {
     if (thread.lost !== null) return fill(column, problem(words, thread.lost, button("plain", words.say("retry"), () => (void thread.open(), whole()))));
     if (!thread.whole) return fill(column, waiting(words.text("loading"), ["title", "line", "line", "short", "line", "line"]));
-    log = new Log(words, project.path, (address) => void act(() => link.ask("app.open_link", { address })));
+    log = written();
     for (const view of thread.views) log.add(view);
     fill(column, log.element, below);
     stand();
@@ -117,6 +128,40 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   return off;
 }
 
+/** Begins a conversation with his first message, once, wherever he looks meanwhile; a refusal gives him his words back. */
+async function begin(state: State, threads: Threads, project: Project, text: string): Promise<void> {
+  const chosen = state.choices.get(project.id);
+  const here = (): boolean => state.place.session === null && (state.place.project ?? project.id) === project.id;
+  const draw = (said: Said): void => {
+    if (!here()) return;
+    state.said = said;
+    state.changed("said");
+  };
+  state.drafts.delete(project.id);
+  state.starting.set(project.id, text);
+  draw(null);
+  const since = (): string => {
+    const wrote = state.drafts.get(project.id) ?? "";
+    state.drafts.delete(project.id);
+    state.starting.delete(project.id);
+    return wrote;
+  };
+  try {
+    const { id } = await state.link.ask<{ id: string }>("sessions.create", { project: project.id, ...(chosen === undefined ? {} : asked(chosen)) });
+    const thread = threads.get(id);
+    const sent = thread.send(text);
+    thread.draft = since();
+    await state.refresh();
+    // Where he went meanwhile, he stays.
+    if (here()) await state.go({ project: project.id, session: id });
+    await sent;
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    state.drafts.set(project.id, joined(text, since()));
+    draw({ error });
+  }
+}
+
 /** A new conversation in a project: one question, and where to answer it. */
 export function showNew(frame: Frame, state: State, threads: Threads, project: Project, before: Said): () => void {
   const { words, link } = state;
@@ -126,26 +171,16 @@ export function showNew(frame: Frame, state: State, threads: Threads, project: P
     draft: state.drafts.get(project.id) ?? "",
     placeholder: words.text("composer.first"),
     wrote: (text) => void state.drafts.set(project.id, text),
-    send: (text) => {
-      composer.allow(false, false);
-      const { place } = state;
-      void (async () => {
-        try {
-          const { id } = await link.ask<{ id: string }>("sessions.create", { project: project.id, ...(chosen() === undefined ? {} : asked(chosen() as Choice)) });
-          state.drafts.delete(project.id);
-          const sent = threads.get(id).send(text);
-          await state.refresh();
-          // Where he went meanwhile, he stays.
-          if (state.place === place) await state.go({ project: project.id, session: id });
-          await sent;
-        } catch (error) {
-          if (!(error instanceof Refused)) throw error;
-          fill(said, problem(words, error));
-          composer.allow(true, false);
-        }
-      })();
-    },
+    send: (text) => void begin(state, threads, project, text),
   });
+  const starting = state.starting.get(project.id);
+  if (starting !== undefined) {
+    // It is on its way: he sees his words, and what he writes meanwhile waits for the conversation.
+    composer.allow(false, false);
+    fill(frame.main, h("header", { class: "bar" }, frame.menu()), h("div", { class: "scroll" }, h("div", { class: "column" }, h("div", { class: "log" }, h("div", { class: "his" }, h("div", { dir: "auto" }, starting))), h("p", { class: "status working", role: "status" }, orbit(1, "orbit small"), words.say("working")))), h("div", { class: "foot" }, composer.element));
+    composer.focus();
+    return () => undefined;
+  }
   fill(frame.main, h("header", { class: "bar" }, frame.menu()), h("section", { class: "start" }, orbit(0, "orbit large"), h("h1", { tabindex: -1 }, words.say("start", { project: project.name })), h("p", { class: "caption", dir: "ltr" }, project.path), said, composer.element));
   // What it would run on, or why it cannot: the service decides.
   let now: (choices: readonly Choice[]) => Choice | null = () => null;
