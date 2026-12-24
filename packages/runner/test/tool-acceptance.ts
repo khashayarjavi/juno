@@ -218,6 +218,6 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
     expect(new Set(asked.map(({ url, headers }) => `${url} ${String(headers.get("authorization"))}`))).toEqual(new Set([`https://weather.example/mcp Bearer ${KEYS.weather[1]}`]));
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {
-    world.close();
+    await world.close();
   }
 }

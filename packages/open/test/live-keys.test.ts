@@ -1,3 +1,4 @@
+import { modeKept } from "../../../test/support/programs.js";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { type IncomingMessage, createServer } from "node:http";
 import { join, resolve } from "node:path";
@@ -42,8 +43,8 @@ beforeEach(() => {
   writeFileSync(join(world.dir, "state", "providers", "providers.jsonc"), JSON.stringify({ schema: 1, providers: {}, keys: {} }), { mode: 0o600 });
   writeFileSync(join(world.dir, "state", "models.jsonc"), JSON.stringify({ schema: 1, models: {} }), { mode: 0o600 });
 });
-afterEach(() => {
-  world.close();
+afterEach(async () => {
+  await world.close();
 });
 
 const groq: ReachFetch = (url, headers) => {
@@ -220,8 +221,8 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
     const places: Record<string, string> = { answers: answers.join("\n"), said: world.said.join("\n"), journal: journal.map(({ text }) => text).join("\n"), "the AI process": JSON.stringify(fake.launched), "a command line": process.argv.join(" ") };
     for (const [place, text] of Object.entries(places)) for (const key of [FIRST, SECOND]) expect(text.includes(key), `${place} holds a key`).toBe(false);
     const keys = join(world.dir, "state", "providers", "keys");
-    expect(statSync(join(keys, "groq.key")).mode & 0o777).toBe(0o600);
-    expect(statSync(keys).mode & 0o777).toBe(0o700);
+    expect(statSync(join(keys, "groq.key")).mode & 0o777).toBe(modeKept(0o600));
+    expect(statSync(keys).mode & 0o777).toBe(modeKept(0o700));
   }, 60_000);
 
   // proves item 2 (existing keys are kept): a key added before this ruling, with `juno provider add` or JUNO Setup, is

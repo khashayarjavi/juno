@@ -15,8 +15,8 @@ let world: HostingWorld;
 beforeEach(() => {
   world = new HostingWorld();
 });
-afterEach(() => {
-  world.close();
+afterEach(async () => {
+  await world.close();
 });
 
 describe("Increment 1.8: the service starts with the engines it can host (D-549)", () => {
