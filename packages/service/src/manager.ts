@@ -755,7 +755,8 @@ export class SessionManager {
   /** THE title of a session (D-413), and THE sum of what its runs reported. */
   #brief(view: SessionView, order: readonly string[]): SessionBrief {
     const used = { tokens_in: 0, tokens_out: 0, tokens_cached: 0 };
-    const working = continuation(view).stop === "at_safe_point";
+    const { stop } = continuation(view);
+    const working = stop === "at_safe_point";
     let doing: SessionBrief["doing"] = null;
     for (const entry of this.#sessions.get(view.id) ?? []) {
       const { note } = entry;
