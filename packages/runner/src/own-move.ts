@@ -187,7 +187,7 @@ async function projectMoved(io: MoveIo, earlier: EarlierJuno, project: Held["pro
     return !named(path) || !existsSync(there) || !readFileSync(there).equals(Buffer.from(base64, "base64"));
   });
   if (loose.length > 0) {
-    const folder = join(io.home, "JUNO from WSL", project.id);
+    const folder = join(io.home, `JUNO from ${earlier.where}`, project.id);
     const left = put(folder, loose);
     io.talk.say(`JUNO had ${String(loose.length)} changed or new files there that no commit holds. They are in ${folder}, so that nothing of yours is overwritten: copy over what you want to keep.`);
     if (left.length > 0) return `this computer has no place for files with these names: ${left.map(displayLine).join(", ")}.`;
@@ -250,7 +250,7 @@ async function leave({ talk, give, run }: MoveIo, earlier: EarlierJuno): Promise
   const { left } = z.object({ left: z.array(z.string()) }).parse(JSON.parse(must(await give(remover, removing, readFileSync(earlier.remove.input, "utf8")), "it could not be taken away")));
   if (left.length > 0) throw new Error(`these places of it are still there: ${left.join(", ")}`);
   const [program = "", ...argv] = earlier.forget;
-  must(await run(program, argv), "what it set up on Windows could not be taken away");
+  must(await run(program, argv), "what it set up beside itself could not be taken away");
   talk.say(`The JUNO in ${earlier.where} is gone.`);
   return 0;
 }

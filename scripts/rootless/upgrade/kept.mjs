@@ -4,9 +4,13 @@
  *   node kept.mjs take <file>      writes down what is there: each file's bytes (as a hash), owner and mode, the engines, the
  *                                  projects, how he approves, and the journal
  *   node kept.mjs compare <file>   exits 1, naming each difference, unless all of it is still so
+ *   node kept.mjs held <file> <key>
+ *                                  exits 1 unless what scripts/windows/earlier/read.mjs printed holds all of that (D-736)
  *
  * JUNO's own words for the projects and the approval method come in the variables PROJECTS and APPROVAL (one JSON line each).
  */
+import { strict as assert } from "node:assert";
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,7 +42,7 @@ function take() {
   return { same, grows, engines, projects: JSON.parse(process.env.PROJECTS), approval: JSON.parse(process.env.APPROVAL) };
 }
 
-const [what, file] = process.argv.slice(2);
+const [what, file, key] = process.argv.slice(2);
 if (what === "take") {
   const now = take();
   // The check must not pass because there was nothing to keep.
@@ -61,7 +65,15 @@ if (what === "take") {
     process.stderr.write(`kept.mjs: the upgrade changed:\n  ${wrong.join("\n  ")}\n`);
     process.exitCode = 1;
   } else process.stdout.write(`kept.mjs: all ${String(Object.keys(before.same).length)} files and folders are the same, the journal only grew, and the engines, projects and approval method are as they were\n`);
+} else if (what === "held") {
+  const held = JSON.parse(readFileSync(file, "utf8"));
+  const [diary, ...more] = held.projects;
+  assert.deepEqual({ ...diary, loose: diary.loose.map(({ path, base64 }) => [path, Buffer.from(base64, "base64").toString()]) }, { id: "diary", trust: "build", git: false, head: null, loose: [["day-1.md", "my diary\n"]] });
+  assert.deepEqual([more, held.packages], [[], []]);
+  for (const [part, path] of [["settings", "/etc/juno/operator.jsonc"], ["models", `${STATE}/models.jsonc`], ["providers", `${STATE}/providers/providers.jsonc`]]) assert.equal(held[part], readFileSync(path, "utf8"), part);
+  assert.deepEqual(held.keys.map((each) => each.key.trim() === readFileSync(key, "utf8").trim()), [true]);
+  process.stdout.write("kept.mjs: the project, the settings, the models, the providers and their key are read whole\n");
 } else {
-  process.stderr.write("usage: kept.mjs take|compare <file>\n");
+  process.stderr.write("usage: kept.mjs take|compare|held <file>\n");
   process.exitCode = 2;
 }

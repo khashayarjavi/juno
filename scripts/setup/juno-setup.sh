@@ -23,7 +23,7 @@ setup() {
   from=${JUNO_SETUP_FROM:-@FROM@}
   case "$(uname -s)" in
     Linux) system=linux juno="${XDG_DATA_HOME:-$HOME/.local/share}/juno" ;;
-    Darwin) system=macos juno="$HOME/Library/Application Support/JUNO" ;;
+    Darwin) system=macos juno="$HOME/Library/JUNO" ;;
     *) stop "JUNO runs on Windows, macOS and Linux, and this is $(uname -s). Nothing was changed." ;;
   esac
   case "$(uname -m)" in

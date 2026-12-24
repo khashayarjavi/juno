@@ -22,6 +22,10 @@ for %%A in ("%PACK%\juno-%TARGET%-*.tar.gz") do tar.exe -xzf "%%A" -C "%TEMP%\ju
 "%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" before || exit /b 1
 
 (echo yes)| cmd /d /c "%PACK%\juno-setup.cmd" || exit /b 1
+for %%L in ("%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPROFILE%\Desktop\JUNO.lnk") do if not exist %%L (
+  echo Setup made no %%L
+  exit /b 1
+)
 "%JUNO%\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" %~2 || exit /b 1
 
 for %%L in ("%JUNO%" "%LOCALAPPDATA%\Microsoft\WindowsApps\juno.cmd" "%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPROFILE%\Desktop\JUNO.lnk") do if exist %%L (

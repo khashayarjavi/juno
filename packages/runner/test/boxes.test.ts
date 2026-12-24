@@ -77,8 +77,11 @@ describe("the box of a program at work in a project (3A.5)", () => {
     let said = "";
     child.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
     await child.gone;
-    const refused = expect.stringMatching(/^E(?:PERM|ACCES)$/) as unknown;
-    expect(JSON.parse(said)).toEqual({ on: "the skill on", another: refused, secret: refused, page: "the shop", listed: refused });
+    // A box that is made of the places it was given (Linux) does not hold the others at all.
+    const refused = expect.stringMatching(/^E(?:PERM|ACCES|NOENT)$/) as unknown;
+    const { listed, ...read } = JSON.parse(said) as { listed: unknown };
+    expect(read).toEqual({ on: "the skill on", another: refused, secret: refused, page: "the shop" });
+    expect(Array.isArray(listed) ? listed : [listed]).toEqual([Array.isArray(listed) ? "on" : refused]);
     box.remove();
   }, 60_000);
 });

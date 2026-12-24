@@ -478,6 +478,28 @@ try {
   Write-Output $did
   Test-That "JUNO's approval window: shows the project, the action and the grant's words; Approve, then Allow, signs" ($code -eq 0 -and $signature -ne '' -and (Test-Signature $signature $DeviceLine) -and $did.Contains('Project: my-project') -and $did.Contains("Action: Renew project my-project's grant") -and $did.Contains('- edit files')) "exit $code; hand: $did"
   Test-That "Windows' question opens in front of the operator" ($did.Contains('use: allow, in front: Credential Dialog Xaml Host')) $did
+
+  # A JUNO installed for one person (3A.7; D-733): its own approver, on the same key store and Windows' own windows.
+  $own = Join-Path $Root 'scripts\windows\juno-own-approve.ps1'
+  Clear-JunoSettings
+  Remove-DeviceKey
+  function Invoke-Own([string[]]$words) { return (Invoke-Program $Ps (@('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $own) + $words)) }
+  Set-Hand 'cancel' 'deny' 'cancel'
+  $ran = Invoke-Own @('key', 'auto')
+  Test-That "One person's JUNO, no Hello: cancelling Windows' key window gives no key (D-733)" ($ran.Code -eq 11 -and $ran.Out -eq '' -and (Get-Hand).Contains('create: cancel')) "exit $($ran.Code); $($ran.Err); hand: $(Get-Hand)"
+  Set-Hand 'ok' 'deny' 'cancel'
+  $ran = Invoke-Own @('key', 'auto')
+  $made = if ($ran.Code -eq 0) { $ran.Out | ConvertFrom-Json } else { @{ method = ''; line = '' } }
+  Test-That "One person's JUNO, no Hello: Windows makes the device key (D-733)" ($made.method -eq 'device' -and $made.line -match '^ssh-rsa [A-Za-z0-9+/=]+ JUNO device key') "exit $($ran.Code); $($ran.Out) $($ran.Err)"
+  $grant = Join-Path $Work 'grant.bin'
+  [IO.File]::WriteAllBytes($grant, $Utf8.GetBytes('the grant'))
+  $ran = Invoke-Own @('sign', 'device', $grant)
+  Test-That "One person's JUNO: Don't allow in Windows' window signs nothing (D-733)" ($ran.Code -eq 11 -and $ran.Out -eq '' -and (Get-Hand).Contains('use: deny')) "exit $($ran.Code); $($ran.Err); hand: $(Get-Hand)"
+  Set-Hand 'cancel' 'allow' 'cancel'
+  $ran = Invoke-Own @('sign', 'device', $grant)
+  Test-That "One person's JUNO: after Allow, real ssh-keygen verifies the signature with the key it was given (D-733)" ($ran.Code -eq 0 -and (Test-Signature $ran.Out "$($made.line)`n")) "exit $($ran.Code); $($ran.Err); hand: $(Get-Hand)"
+  $ran = Invoke-Own @('forget')
+  Test-That "One person's JUNO: its uninstall takes the key away (D-733)" ($ran.Code -eq 0 -and -not [Security.Cryptography.CngKey]::Exists($KeyName, $Store)) "exit $($ran.Code); $($ran.Err)"
 } finally {
   [IO.File]::WriteAllText($HandStop, '', $Utf8)
   $hand.WaitForExit()

@@ -5,8 +5,8 @@
 //   2. the doctor finds everything in place, the AIs held at Strong, and has each do its real task;
 //   3. a project is added where it lies, in JUNO's own window, after his yes;
 //   4. a skill and the invented system are installed from folders, and turned on;
-//   5. on each engine: the model opens the skill, reads and edits a file, its read of a secret file is denied, the edit is
-//      undone;
+//   5. on each engine: the model opens the skill, reads and edits a file, its read of a secret file is denied, it runs the
+//      project's tests with the npm JUNO brings, the edit is undone;
 //   6. JUNO is started again: the conversations are there, and one goes on;
 //   7. an update that is ready is put in place when JUNO is opened;
 //   8. JUNO is uninstalled: nothing of it is left, and the project is as it was.
@@ -29,7 +29,7 @@ const run = promisify(execFile);
 const here = fileURLToPath(new URL(".", import.meta.url));
 const tests = join(here, "..", "..", "packages", "runner", "test");
 const windows = process.platform === "win32";
-const root = windows ? join(process.env["LOCALAPPDATA"], "JUNO") : process.platform === "darwin" ? join(homedir(), "Library", "Application Support", "JUNO") : join(process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"), "juno");
+const root = windows ? join(process.env["LOCALAPPDATA"], "JUNO") : process.platform === "darwin" ? join(homedir(), "Library", "JUNO") : join(process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"), "juno");
 const at = (...parts) => join(root, ...parts);
 const said = (text) => process.stdout.write(`${text}\n`);
 
@@ -133,6 +133,9 @@ async function after(made) {
   const notes = join(project, "notes.txt");
   writeFileSync(notes, "the light is red\n");
   writeFileSync(join(project, ".env"), "TOKEN=for-nobody\n");
+  // The machine has no npm: JUNO's own runs the project's script.
+  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "my-shop", version: "1.0.0", scripts: { test: "node test.js" } }));
+  writeFileSync(join(project, "test.js"), 'console.log("the light" + " works");\n');
   const desk = async (request, ...lines) => {
     const words = [];
     const answer = await ownDesk({ ...systemDeskIo(), cwd: homedir() })(request, undefined, { say: (line) => words.push(line), answer: () => Promise.resolve(lines.shift() ?? null) });
@@ -194,19 +197,20 @@ async function after(made) {
       said(`${engine}: was not started, since nothing here holds it.`);
       continue;
     }
-    scripted.play({ read: skill }, { read: notes }, { edit: notes, from: "red", to: "green" }, { read: join(project, ".env") }, { text: "Done." });
+    scripted.play({ read: skill }, { read: notes }, { edit: notes, from: "red", to: "green" }, { read: join(project, ".env") }, { run: "npm test" }, { text: "Done." });
     await talking(async (ok) => {
       const { id: session } = await ok("sessions.create", { project: "my-shop", engine, model });
       const done = await ok("sessions.send", { session, text: "Make the light green." });
       assert.equal(done.state, "ended", `${engine}: ${JSON.stringify(done)}\n${scripted.asked()}`);
-      assert.deepEqual(await decisions(ok, session), ["allow", "allow", "allow", "deny"], engine);
+      assert.deepEqual(await decisions(ok, session), ["allow", "allow", "allow", "deny", "allow"], engine);
+      assert.ok(scripted.asked().includes("the light works"), `${engine}: npm test\n${scripted.asked().slice(-4000)}`);
       assert.equal(readFileSync(notes, "utf8"), "the light is green\n", engine);
       assert.ok(!scripted.asked().includes("for-nobody"), engine);
       assert.equal((await ok("sessions.undo", { session })).outcome, "undone", engine);
       assert.equal(readFileSync(notes, "utf8"), "the light is red\n", engine);
       sessions.push({ session, scripted });
     });
-    said(`${engine}: used the skill, read and edited a file, was denied a secret one, and the edit was undone.`);
+    said(`${engine}: used the skill, read and edited a file, was denied a secret one, ran the project's tests, and the edit was undone.`);
   }
 
   // Step 6.
@@ -239,7 +243,7 @@ async function after(made) {
 
   // Step 8. This program is JUNO's own Node.js, which Windows does not remove while it runs: run.sh and run.cmd look once it ended.
   said(await well(["uninstall"], "all\n"));
-  assert.deepEqual(readdirSync(project).sort(), [".env", "notes.txt"]);
+  assert.deepEqual(readdirSync(project).sort(), [".env", "notes.txt", "package.json", "test.js"]);
 }
 
 /** What the two scripted models share: a queue of steps, and all that was asked. */
@@ -267,7 +271,7 @@ function chat() {
   return scripted(createServer(), ({ response, body, take }) => {
     const step = take();
     at += 1;
-    const call = step.read !== undefined ? { name: "read", input: { path: step.read } } : step.edit !== undefined ? { name: "edit", input: { path: step.edit, oldString: step.from, newString: step.to } } : null;
+    const call = step.read !== undefined ? { name: "read", input: { path: step.read } } : step.edit !== undefined ? { name: "edit", input: { path: step.edit, oldString: step.from, newString: step.to } } : step.run !== undefined ? { name: "shell", input: { command: step.run } } : null;
     response.writeHead(200, { "content-type": "text/event-stream" });
     const send = (choice, more = {}) => response.write(`data: ${JSON.stringify({ id: `chat_${at}`, object: "chat.completion.chunk", created: 1, model: body.model, choices: [choice], ...more })}\n\n`);
     send({ index: 0, delta: { role: "assistant", ...(call === null ? { content: step.text } : { tool_calls: [{ index: 0, id: `call_${at}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }] }) }, finish_reason: null });
@@ -286,7 +290,7 @@ function messages(made) {
     if (request.url.includes("count_tokens")) return json(200, { input_tokens: 100 });
     const step = take();
     at += 1;
-    const call = step.read !== undefined ? { name: "Read", input: { file_path: step.read } } : step.edit !== undefined ? { name: "Edit", input: { file_path: step.edit, old_string: step.from, new_string: step.to } } : null;
+    const call = step.read !== undefined ? { name: "Read", input: { file_path: step.read } } : step.edit !== undefined ? { name: "Edit", input: { file_path: step.edit, old_string: step.from, new_string: step.to } } : step.run !== undefined ? { name: windows ? "PowerShell" : "Bash", input: { command: step.run } } : null;
     const usage = { input_tokens: 11, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
     response.writeHead(200, { "content-type": "text/event-stream" });
     for (const data of [

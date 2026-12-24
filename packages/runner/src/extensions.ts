@@ -68,7 +68,7 @@ export async function runExtensionsCommand(args: readonly string[], settings: ()
     return 1;
   }
   const owner = statSync(INSTALL_LAYOUT.extensions, { throwIfNoEntry: false })?.uid;
-  if (owner === undefined || owner !== platform().accounts.self.started) {
+  if (owner === undefined || (platform().accounts.separate && owner !== platform().accounts.self.started)) {
     err(owner === undefined ? "juno extensions: the packages' store is not set up yet; run JUNO Setup again\n" : `juno extensions: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as\n`);
     return 1;
   }

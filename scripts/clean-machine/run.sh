@@ -18,7 +18,7 @@ if [ "$(uname -s)" = Linux ]; then
     if [ -e "/usr/bin/$program" ]; then sudo mv "/usr/bin/$program" "/usr/bin/$program.not-here"; fi
   done
 else
-  juno="$HOME/Library/Application Support/JUNO"
+  juno="$HOME/Library/JUNO"
 fi
 echo "127.0.0.1 api.anthropic.com console.anthropic.com platform.claude.com claude.ai" | sudo tee -a /etc/hosts >/dev/null
 
