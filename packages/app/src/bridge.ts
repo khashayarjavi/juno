@@ -64,6 +64,8 @@ export type AppSettings = {
   readonly view: "calm" | "control";
   readonly opens_on: "last_conversation" | "new_conversation";
   readonly text_scale: number;
+  /** The trust level a folder he adds starts at. */
+  readonly project_trust: string;
 };
 
 /** A language file: its name in its own words, its direction, and its words by key. */

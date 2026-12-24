@@ -88,11 +88,11 @@ describe("the app's frame", () => {
     await away.waitFor();
     await stage.up();
     await stage.project("shop");
-    await app.page.getByRole("heading", { name: "Pick up where you left off" }).waitFor();
+    await app.page.getByRole("heading", { name: "What should we do in shop?" }).waitFor();
     await stage.down();
     await away.waitFor();
     await stage.up();
-    await app.page.getByRole("heading", { name: "Pick up where you left off" }).waitFor();
+    await app.page.getByRole("heading", { name: "What should we do in shop?" }).waitFor();
     expect(app.driver.errors).toEqual([]);
   });
 
@@ -104,12 +104,20 @@ describe("the app's frame", () => {
     const { page } = app;
     const row = page.getByRole("button", { name: "Make the header smaller" });
     await row.waitFor();
-    await page.keyboard.press("Tab");
-    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
+    /** Goes on with Tab alone until this is reached; every stop on the way is seen. */
+    const reach = async (selector: string): Promise<void> => {
+      for (let press = 0; press < 20; press += 1) {
+        if (await page.evaluate((wanted) => document.activeElement?.matches(wanted) === true, selector)) return;
+        await page.keyboard.press("Tab");
+      }
+      throw new Error(`Tab never reaches ${selector}`);
+    };
+    await reach(".row");
     await page.keyboard.press("Enter");
     await page.locator(".row[aria-current=page]").waitFor();
-    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
-    await page.keyboard.press("Tab");
+    // He is where he writes at once.
+    await page.waitForFunction(() => document.activeElement?.matches("textarea") === true);
+    await reach("#open-settings");
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();

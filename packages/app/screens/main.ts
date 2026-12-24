@@ -1,35 +1,77 @@
 import type { BridgePort, Opened } from "../src/bridge.js";
+import { showConversation, showNew } from "./conversation.js";
 import { Frame } from "./frame.js";
 import { Link } from "./link.js";
 import { openSettings } from "./settings.js";
-import { State } from "./state.js";
+import { type Conversation, State } from "./state.js";
+import { Threads } from "./threads.js";
 import { showWelcome } from "./welcome.js";
 
 /** The page's start: it knows the bridge, and nothing of the shell that shows it (R1). */
 const link = new Link((window as unknown as { readonly juno: BridgePort }).juno);
 const state = new State(link, await link.ask<Opened>("app.open"));
 const frame = new Frame(state);
-const show = (): void => showWelcome(frame, state);
-for (const part of ["settings", "service", "lists", "place"] as const) state.on(part, show);
+const threads = new Threads(link, () => void state.refresh());
+if (state.settings.opens_on === "new_conversation") state.place = { project: state.place.project, session: null };
+
+/** What is on the screen now, so that a list read again does not draw it anew under his hands; and what ends it. */
+let shown = "";
+let end: () => void = () => undefined;
+const show = (again: boolean): void => {
+  const { service, projects, conversations, place, said } = state;
+  const here = projects.is === "here" && conversations.is === "here" && service.up;
+  const conversation = here ? conversations.value.find(({ id }) => id === place.session) : undefined;
+  const project = here ? (projects.value.find(({ id }) => id === (conversation?.project ?? place.project)) ?? projects.value.at(-1)) : undefined;
+  const next = project === undefined ? "none" : (conversation?.id ?? `new in ${project.id}`);
+  if (!again && next === shown && next !== "none") return;
+  shown = next;
+  end();
+  end = () => undefined;
+  if (project === undefined) return showWelcome(frame, state);
+  end = conversation === undefined ? showNew(frame, state, project, said) : showConversation(frame, state, threads, project, conversation.id);
+};
+state.on("settings", () => show(true));
+state.on("service", () => show(true));
+state.on("said", () => show(true));
+state.on("lists", () => show(false));
+state.on("place", () => {
+  state.said = null;
+  show(false);
+  // He picked it: he goes on writing there, even where it was open already.
+  frame.main.querySelector<HTMLElement>("textarea")?.focus();
+});
 
 link.onEvent((event) => {
   if (event.kind !== "service") return;
   state.service = { up: event.up, why: event.why };
+  if (event.up) threads.again();
   state.changed("service");
   if (event.up) void state.refresh();
 });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => state.changed("settings"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => frame.look());
+// What another surface did meanwhile is seen as soon as he looks here.
+window.addEventListener("focus", () => void (state.service.up && state.refresh()));
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && frame.sideOpen) {
     frame.showSide(false);
     frame.main.focus();
   }
-  if ((event.ctrlKey || event.metaKey) && event.key === "," && document.querySelector("dialog") === null) {
+  if (!(event.ctrlKey || event.metaKey) || document.querySelector("dialog") !== null) return;
+  if (event.code === "Comma") {
     event.preventDefault();
     openSettings(state);
   }
+  if (event.code === "KeyN" && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    void state.go({ project: state.place.project, session: null });
+  }
 });
 
-show();
+show(true);
 if (state.service.up) await state.refresh();
+// With nothing kept of where he was, his last conversation is the newest one, wherever he began it.
+if (state.settings.opens_on === "last_conversation" && state.place.project === null && state.conversations.is === "here") {
+  const newest = state.conversations.value.reduce<Conversation | null>((last, each) => (last === null || each.place > last.place ? each : last), null);
+  if (newest !== null) await state.go({ project: newest.project, session: newest.id });
+}

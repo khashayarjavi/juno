@@ -42,3 +42,9 @@ After R3. Every element is made by one function, `h()`, which takes text as text
 ## D-1008: the job verify-app, and what its tests drive (2026-12-24, autopilot ruling)
 
 The app's browser tests run on Linux, Windows and macOS with the Chrome each machine has, driven by `playwright-core` (Apache-2.0), locked in `packages/app/browser` and never part of JUNO or its lockfile. The test's shell answers the page's requests itself, so no port is opened. Every screen is stood up in English and Farsi, light and dark, and checked for errors, stray requests, missing words and sideways cut-off; its pictures are kept with the run. The tests wait for events, never for a time; the 60 s guard is for a hang.
+
+## D-1010: work, as the app shows it (2026-12-24, autopilot ruling)
+
+A folder he adds starts at the trust level `edit` (`app.project_trust`, a parameter): with less, the first thing he asks for would stop. He still approves it each time, in the platform's own window (R4). From a new project to its first message is 3 clicks: choose the folder, approve, send. A call is one line, which opens to its change. A held call is a card in place of the box he writes in, with what stopped it and the ways out the service names. Undo shows what he changed since, and asks once more only then.
+
+From #152's review: nothing a model writes is laid out by work that grows with its square, and none of its words is left out without a sign; a link shows the site it truly leads to whenever its words do not begin with it; the shell's contract also takes WebRTC from every frame, for no content policy holds it; a page is given a conversation's views and never the raw notes; a settings file that cannot be read is said and never replaced, and one that is refused is kept beside the new one as `.before`.

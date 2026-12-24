@@ -12,7 +12,8 @@ export type Shell = {
   /**
    * Opens the window on `page.start`. Every address the page names is answered by `page.file` alone, with its headers.
    * The page has `window.juno` (a `BridgePort`) before its first script runs. The window goes nowhere else, opens no
-   * other window, and grants the page nothing (no camera, no files, no notifications).
+   * other window, and grants the page nothing (no camera, no files, no notifications). `RTCPeerConnection` is in no frame
+   * of it: the content policy does not reach that one way to the network.
    */
   readonly open: (page: { readonly start: string; readonly file: (address: string) => { readonly body: string; readonly headers: Readonly<Record<string, string>> } | null; readonly heard: (text: string) => void }) => Promise<ShellWindow>;
   /** Opens an address in the system's browser. The bridge has already refused what is not a web address. */
