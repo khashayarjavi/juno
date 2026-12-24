@@ -95,7 +95,7 @@ export class State {
     [this.library, this.control] = [null, true];
     this.changed("place");
     // What each does and used since the last reading is read now, and not at the next thing that happens.
-    this.look();
+    if (this.service.up) this.look();
   }
 
   /** Reads them again because something moved: once more after the reading under way, however much moves meanwhile. */
