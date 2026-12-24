@@ -81,8 +81,7 @@ async function pack(target) {
 }
 
 rmSync(OUT, { recursive: true, force: true });
-const targets = {};
-for (const target of asked.length === 0 ? Object.keys(plan.targets) : asked) Object.assign(targets, Object.fromEntries([await pack(target)]));
+const targets = Object.fromEntries(await Promise.all((asked.length === 0 ? Object.keys(plan.targets) : asked).map(pack)));
 writeFileSync(join(OUT, "juno.json"), `${JSON.stringify({ version, targets }, null, 2)}\n`);
 const size = Math.max(...Object.values(targets).map(({ file }) => Math.ceil(statSync(join(OUT, file)).size / 1e7) * 10));
 for (const name of ["juno-setup.cmd", "juno-setup.sh"]) {

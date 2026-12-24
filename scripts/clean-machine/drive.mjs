@@ -8,12 +8,13 @@
 //   5. on each engine: the model opens the skill, reads and edits a file, its read of a secret file is denied, the edit is
 //      undone;
 //   6. JUNO is started again: the conversations are there, and one goes on;
-//   7. JUNO is uninstalled: nothing of it is left, and the project is as it was.
+//   7. an update that is ready is put in place when JUNO is opened;
+//   8. JUNO is uninstalled: nothing of it is left, and the project is as it was.
 //
 //   <JUNO's node> scripts/clean-machine/drive.mjs before | after <folder with authority.pem, key.pem and certificate.pem>
 import { execFile } from "node:child_process";
 import { strict as assert } from "node:assert";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { homedir } from "node:os";
@@ -211,7 +212,18 @@ async function after(made) {
   openCode.close();
   claude.close();
 
-  // Step 7. This program is JUNO's own Node.js, which Windows does not remove while it runs: verify.yml looks once it ended.
+  // Step 7: the same JUNO again, as a download that is ready. There is no window here for JUNO itself to open in after it.
+  mkdirSync(at("next"));
+  for (const part of ["app", "node", "opencode"]) cpSync(at(part), at("next", part), { recursive: true, verbatimSymlinks: true });
+  writeFileSync(at("next", "app", "newer"), "");
+  writeFileSync(at("next", "ready"), "");
+  const { text } = await juno([]);
+  assert.match(text, /Putting the newer JUNO in place/);
+  assert.ok(existsSync(at("app", "newer")) && !existsSync(at("next")), text);
+  await well(["service", "status"]);
+  said("A newer JUNO was put in place when JUNO was opened.");
+
+  // Step 8. This program is JUNO's own Node.js, which Windows does not remove while it runs: run.sh and run.cmd look once it ended.
   said(await well(["uninstall"], "all\n"));
   assert.deepEqual(readdirSync(project).sort(), [".env", "notes.txt"]);
 }
