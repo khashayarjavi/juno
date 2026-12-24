@@ -371,6 +371,11 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 3A, Increment 3A.4: confinement and protection levels, PR #141
+- **PR:** [khashayarjavi/juno#141](https://github.com/khashayarjavi/juno/pull/141), merged into `phase-3a` 2026-12-24 as `52b10345d22b6caf0f5eab27f028a0c999eea3ca`, pinned to head `cc4b09fd7aa4ef04fb7c0757258074b366664200`, branch `claude/phase-3a-4-confinement`.
+- Reviewer: MERGE on cc4b09f (round 3), nothing blocking.
+- CI on the head: runs 51452778958, 51452778998, 51452779029 and north-star 51484142682, all 21 checks green. On `phase-3a` for the merge commit: verify run 51484284835, not green: the Windows ARM64 box (`verify-confinement`) kept a file open a moment after it ended, which 3A.5 mends (D-720), and one lock test met a real program with the number it takes for nobody's, mended in 3A.5 too.
+
 ### Phase 3A: main's Part 1 into `phase-3a`, PR #148
 - **PR:** [khashayarjavi/juno#148](https://github.com/khashayarjavi/juno/pull/148), merged into `phase-3a` 2026-12-23 as `e0835be6a58b80c6750e9df379c0addf7bd80410`, pinned to head `774c520255883d345d20d212f147f334c4ad1de7`, branch `claude/phase-3a-takes-main`.
 - Reviewer: MERGE on 774c520, nothing blocking; its notes are B-608 to B-610.
