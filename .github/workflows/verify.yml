@@ -254,11 +254,12 @@ jobs:
 
       - run: npm ci --no-audit --no-fund && npm ci --prefix packages/app/browser --ignore-scripts --no-audit --no-fund
 
-      # The same two rooms the core's suites have on these systems (verify-native).
+      # The same two rooms the core's suites have on these systems (verify-native). Windows finds a program's own folder
+      # through the profile, and Chrome does not start for a test when that folder is not there.
       - name: The user's profile on the machine's fast disk
         if: runner.os == 'Windows'
         run: |
-          mkdir -p /d/person/t
+          mkdir -p /d/person/t /d/person/AppData/Local
           for each in 'USERPROFILE=D:\person' 'TEMP=D:\person\t' 'TMP=D:\person\t'; do echo "$each" >> "$GITHUB_ENV"; done
 
       - name: A temporary folder with no symbolic link on its path
