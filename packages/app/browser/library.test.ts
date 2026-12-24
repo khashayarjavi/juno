@@ -96,7 +96,7 @@ describe("adding (3B.4)", () => {
 describe("a package's page (B-572)", () => {
   // proves B-572: short at first; its files, its source and the ways out come when he asks for more
   it("is short, with the rest on request", async () => {
-    library.put(packageView({ asks: ["one", "two", "three", "four", "five"], files: ["SKILL.md", "notes.md"], before: "0.9.0", before_was_on: false }));
+    library.put(packageView({ asks: ["one", "two", "three", "four", "five"], files: ["SKILL.md", "notes.md"], before: "0.9.0", before_was_on: false, on: { here: null, anywhere: true, everywhere: false, projects: ["shop"], except: [] } }));
     await open();
     await page.locator(".package").click();
     await page.locator(".big", { hasText: "Tidy notes" }).waitFor();
@@ -105,10 +105,30 @@ describe("a package's page (B-572)", () => {
     await page.getByText("More about it").click();
     expect(await page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four", "five"]);
     await page.getByText("notes.md").waitFor();
-    await page.getByText("It was never on, so it stays off").waitFor();
+    await page.getByText("You never turned it on, so it stays off").waitFor();
     await press("Go back");
     await said("Tidy notes is back on the version before.");
     expect(library.asked).toEqual([{ back: "tidy-notes" }]);
+  });
+
+  // proves D-718 in the app: what holds its program, or that JUNO does not, is read before it is turned on
+  it("says what holds its program above the switches", async () => {
+    library.put(packageView({ kind: "plugin", asks: ["run a program on this PC: node main.js"], holds: ["JUNO does NOT control what the program itself does"] }));
+    await open();
+    await page.locator(".package").click();
+    const says = page.getByText("JUNO does NOT control what the program itself does");
+    await says.waitFor();
+    const [above, below] = await Promise.all([says.boundingBox(), page.locator(".switches").boundingBox()]);
+    expect((above?.y ?? Infinity) + (above?.height ?? 0)).toBeLessThanOrEqual(below?.y ?? 0);
+  });
+
+  // proves D-719 in the app: before he goes back he reads where that version stays on
+  it("says where an earlier version stays on", async () => {
+    library.put(packageView({ before: "0.9.0", before_was_on: false, before_stays: true, on: { here: null, anywhere: true, everywhere: false, projects: ["shop", "other"], except: [] } }));
+    await open();
+    await page.locator(".package").click();
+    await page.getByText("More about it").click();
+    await page.getByText("It stays on only in the projects where you turned it on.").waitFor();
   });
 
   // proves 3B.4: removing asks once, and keeps it when he says so
@@ -162,7 +182,7 @@ describe("a package's page (B-572)", () => {
 });
 
 describe("the tools of a server", () => {
-  const server: LoadedServer = { name: "weather", title: "Weather", description: "Says the weather.", kind: "mcp-server", version: "1.0.0", hash: hash("a"), folder: "/x", source: { kind: "git", place: "https://example.com/weather" }, server: { url: "https://weather.example/mcp", keys: [{ name: "WEATHER_KEY", says: "From your account page.", header: "x-key" }] } };
+  const server: LoadedServer = { name: "weather", title: "Weather", description: "Says the weather.", kind: "mcp-server", version: "1.0.0", hash: hash("a"), folder: "/x", source: { kind: "git", place: "https://example.com/weather" }, holds: [], server: { url: "https://weather.example/mcp", keys: [{ name: "WEATHER_KEY", says: "From your account page.", header: "x-key" }] } };
   beforeEach(() => {
     library.put(packageView({ name: "weather", title: "Weather", kind: "mcp-server", on: { here: null, anywhere: true, everywhere: false, projects: [shop], except: [] } }));
     library.programs.set("weather", { server, tools: [{ name: "today", description: "Today's weather.", input_schema: { type: "object" }, proposed: "reads" }, { name: "wipe", description: "Deletes the history.", input_schema: { type: "object" }, proposed: "final" }] });

@@ -59,7 +59,7 @@ export async function runSystemAcceptance(engine: SkillEngine): Promise<void> {
     const install = async (client: ServiceClient, edition: string, edit: (path: string, text: string) => string = (_path, text) => text): Promise<Exclude<InstallResult, { outcome: "choose" }>> => {
       const extensions = (await import(EXTENSIONS_MODULE)) as Extensions;
       let said = "";
-      const files = readdirSync(SYSTEM, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(SYSTEM.length));
+      const files = readdirSync(SYSTEM, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(SYSTEM.length).replaceAll("\\", "/"));
       const zip = extensions.packZip([...files.map((path) => ({ path, content: edit(path, readFileSync(join(SYSTEM, path), "utf8")) })), { path: "handbook.md", content: handbook(edition) }]);
       const parameters = EffectiveParameters.defaults(new ParameterRegistry(extensions.EXTENSIONS_PARAMETERS));
       expect(await extensions.runExtensionsCli(["receive", "--kind", "folder", "--place", "C:\\night-watch"], { root: store, parameters, stdin: Readable.from([zip]), out: (text) => (said += text), err: (text) => (said += text) }), said).toBe(0);
@@ -146,6 +146,6 @@ export async function runSystemAcceptance(engine: SkillEngine): Promise<void> {
     }, modules, extra), world.said.join("")).toBe(0);
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {
-    world.close();
+    await world.close();
   }
 }

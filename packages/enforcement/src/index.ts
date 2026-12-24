@@ -27,5 +27,7 @@ export * from "./locks.js";
 export * from "./lock-store.js";
 export * from "./estate.js";
 export * from "./secrets.js";
+export * from "./secret-files.js";
+export * from "./kept-paths.js";
 export * from "./content-scan.js";
 export * from "./parameters.js";

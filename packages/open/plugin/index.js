@@ -1,9 +1,12 @@
 import { Buffer } from "node:buffer";
 import { request } from "node:http";
+import process from "node:process";
+import { URL } from "node:url";
 
 /**
  * JUNO's governor plugin for OpenCode 2 (engine `open`; Phase 0 Increment 0.5; D-499). OpenCode loads it from the
- * configuration engine `open` writes, with two options: the Unix socket of JUNO's channel and its token. It decides
+ * configuration engine `open` writes, told where JUNO's channel is (a Unix socket, or JUNO's one address of a sandbox)
+ * and its token. It decides
  * nothing: every tool call OpenCode is about to run (`execute.before`, which OpenCode runs for the main agent's calls,
  * a sub-agent's, parallel calls and Code Mode's inner calls) is handed to JUNO, and the call is blocked by throwing
  * unless JUNO answers `allow`; on an allow, the input is replaced by the one JUNO judged. Each result goes back to JUNO
@@ -13,7 +16,8 @@ import { request } from "node:http";
 function post(options, path, body) {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
-    const sent = request({ socketPath: options.socket, path, method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(data), authorization: `Bearer ${options.token}` } }, (response) => {
+    const { hostname, port } = options.address === undefined ? {} : new URL(options.address);
+    const sent = request({ ...(options.address === undefined ? { socketPath: options.socket, path } : { hostname, port, path: `/-${path}` }), method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(data), authorization: `Bearer ${options.token}` } }, (response) => {
       let text = "";
       response.setEncoding("utf8");
       response.on("data", (chunk) => (text += chunk));
@@ -33,8 +37,9 @@ function post(options, path, body) {
 export default {
   id: "juno-governor",
   async setup(context) {
-    const options = context.options ?? {};
-    if (typeof options.socket !== "string" || typeof options.token !== "string" || !Array.isArray(options.strip) || !options.strip.every((name) => typeof name === "string")) {
+    // In a sandbox OpenCode finds this file by itself and gives it no options: they are in a variable, hidden like the rest.
+    const options = process.env.JUNO_GOVERNOR === undefined ? (context.options ?? {}) : JSON.parse(process.env.JUNO_GOVERNOR);
+    if ((typeof options.socket !== "string" && typeof options.address !== "string") || typeof options.token !== "string" || !Array.isArray(options.strip) || !options.strip.every((name) => typeof name === "string")) {
       throw new Error("juno-governor: JUNO's channel is not configured, so OpenCode must not run");
     }
     // D-505: no command OpenCode starts sees the variables that let it drive OpenCode's own server or JUNO's channel

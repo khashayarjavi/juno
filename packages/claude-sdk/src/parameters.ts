@@ -78,5 +78,22 @@ export const CLAUDE_SDK_THINKING = defineParameter({
   doc: "Whether Claude thinks before it answers in the claude-sdk engine: adaptive, disabled, or default to leave it to the SDK.",
 });
 
+/**
+ * The hosts Claude Code reaches from a box, over TLS alone (Phase 3A Increment 3A.5): Anthropic's, for the model, the
+ * plan's sign-in and its renewal (https://code.claude.com/docs/en/network-config, read 2026-12-23).
+ */
+export const CLAUDE_SDK_HOSTS = defineParameter({
+  id: "engine.claude_sdk.hosts",
+  type: "string",
+  pattern: "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+  max_length: 2048,
+  default: "api.anthropic.com platform.claude.com claude.ai",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "claude-sdk",
+  doc: "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it.",
+});
+
 /** Every parameter this package declares, for the registry of the service that hosts it. */
-export const CLAUDE_SDK_PARAMETERS = Object.freeze([CLAUDE_SDK_MODEL, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_THINKING]);
+export const CLAUDE_SDK_PARAMETERS = Object.freeze([CLAUDE_SDK_MODEL, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_THINKING, CLAUDE_SDK_HOSTS]);

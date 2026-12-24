@@ -65,7 +65,7 @@ const REMAINING: readonly { readonly file: string; readonly left: number; readon
   { file: "packages/runner/src/install.ts", left: 69, why: "the installer of the Linux installation: 3A.7 replaces it whole, so 3A.1 does not move it", goes: "3A.7" },
   { file: "packages/runner/src/optional-commands.ts", left: 6, why: "keeps the Linux installation running and asks its state", goes: "3A.7" },
   { file: "packages/runner/src/project-cli.ts", left: 1, why: "says where the operator approves", goes: "3A.7" },
-  { file: "packages/runner/src/project-import.ts", left: 4, why: "brings a Windows folder into WSL, which 3A.7 ends (P3A-R3, P3A-R8)", goes: "3A.7" },
+  { file: "packages/runner/src/project-import.ts", left: 3, why: "brings a Windows folder into WSL, which 3A.7 ends (P3A-R3, P3A-R8)", goes: "3A.7" },
   { file: "packages/runner/src/windows-link.ts", left: 4, why: "the link between the terminal app in WSL and the Windows app", goes: "3A.7" },
   { file: "packages/service/src/parameters.ts", left: 1, why: "the description of approval.method, which is part of the published schema", goes: "3A.7" },
 ];

@@ -223,7 +223,7 @@ describe("Increment 1.7 over the Service API (D-546, D-547)", () => {
     expect(app("notes.txt")).toBe("one\n");
   });
 
-  // proves D-1013 (Service API 1.18): an undo that names what he was shown undoes that and nothing else, also "anyway"
+  // proves D-1013: an undo that names what he was shown undoes that and nothing else, also "anyway"
   it("undoes nothing he was not shown", async () => {
     const { id } = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
     await ok("sessions.send", { session: id, text: "write notes.txt one" });

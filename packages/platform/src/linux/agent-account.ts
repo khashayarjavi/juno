@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { type Socket, connect } from "node:net";
-import { PassThrough, type Readable, Writable } from "node:stream";
+import { type Duplex, PassThrough, type Readable, Writable } from "node:stream";
+import type { Confines } from "../contract.js";
 import { FRAME, FrameReader, frame } from "./agent-launcher.mjs";
 
 /**
@@ -25,12 +26,16 @@ export type AgentLaunch = {
   readonly remove?: readonly string[];
   /** `account`: the agent account's own home (its Claude Code sign-in); `private`: a fresh one, removed at the end. */
   readonly home: "account" | "private";
+  /** What it may use where the system's own box holds it (`AgentLauncher.boxed`); the accounts' launcher needs none. */
+  readonly confines?: Confines;
 };
 
 /** The process the launcher started, as the Claude Agent SDK's `SpawnedProcess` reads one (sdk.d.ts 0.3.346). */
 export interface AgentProcess {
   readonly stdin: Writable;
   readonly stdout: Readable;
+  /** What it, or what holds it, says as an error, where the launcher hands that on. */
+  readonly stderr?: Readable;
   readonly killed: boolean;
   readonly exitCode: number | null;
   readonly signalCode: NodeJS.Signals | null;
@@ -48,12 +53,16 @@ export interface AgentProcess {
    * is not known, and when it never will be (the launcher was lost), it stays unresolved.
    */
   readonly gone: Promise<void>;
+  /** A connection to `port` of this machine as the process sees it, where it, or a program it started, listens. */
+  reach(port: number): Duplex;
 }
 
 /** Starts agent processes. The engines take one; only `agentAccountLauncher` makes one outside a test. */
 export interface AgentLauncher {
   /** The agent account's uid. */
   readonly account: number;
+  /** Whether it starts each process in a box of the system's own: then every launch says what the box may use, and `JUNO_ADDRESS` in it is the one way out. */
+  readonly boxed: boolean;
   launch(spec: AgentLaunch): AgentProcess;
 }
 
@@ -98,6 +107,7 @@ export function agentAccountLauncher(options: { readonly socket: string; readonl
   if (refusal !== null) throw new IsolationError(refusal);
   return {
     account: options.account,
+    boxed: false,
     launch: (spec) => new LaunchedProcess(open(options.socket), spec, (pid) => isolationRefusal(processUids(pid), options.account, service)),
   };
 }
@@ -169,6 +179,10 @@ export class LaunchedProcess extends EventEmitter implements AgentProcess {
     this.killed = true;
     this.#send(frame(FRAME.kill, signal));
     return true;
+  }
+
+  reach(port: number): Duplex {
+    return connect({ host: "127.0.0.1", port });
   }
 
   #send(bytes: Buffer): void {

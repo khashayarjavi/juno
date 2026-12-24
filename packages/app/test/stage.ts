@@ -173,7 +173,7 @@ export class ScriptedProviders implements ProviderControl {
 }
 
 const HASH = (digit: string): string => digit.repeat(64);
-export const packageView = (over: Partial<PackageView> = {}): PackageView => ({ name: "tidy-notes", title: "Tidy notes", description: "Keeps notes in order.", kind: "skill", version: "1.0.0", hash: HASH("a"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, asks: [], asks_grouped: over.asks ?? [], on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] }, damaged: null, not_yet: null, order: null, parts: [], documents: [], later: [], waiting: null, before: null, before_was_on: null, files: ["SKILL.md"], ...over });
+export const packageView = (over: Partial<PackageView> = {}): PackageView => ({ name: "tidy-notes", title: "Tidy notes", description: "Keeps notes in order.", kind: "skill", version: "1.0.0", hash: HASH("a"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, asks: [], asks_grouped: over.asks ?? [], on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] }, damaged: null, not_yet: null, order: null, parts: [], documents: [], later: [], waiting: null, before: null, before_was_on: null, before_stays: false, holds: [], files: ["SKILL.md"], ...over });
 
 /** The packages part, scripted (the real one is proven in packages/extensions): what is installed, what an install comes to, and all that was asked. */
 export class ScriptedExtensions implements ExtensionControl {

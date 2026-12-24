@@ -26,6 +26,7 @@ type Point = keyof typeof HOOKS;
 
 class PlainLauncher implements AgentLauncher {
   readonly account = process.getuid?.() ?? 0;
+  readonly boxed = false;
   readonly launches: AgentLaunch[] = [];
   readonly processes: AgentProcess[] = [];
   /** Each program's end: Windows deletes no folder a program still works in. */
@@ -64,7 +65,7 @@ beforeEach(() => {
   order = [];
   most = "internal";
   const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
-  extensions = new Extensions({ root: join(dir, "store"), journal, limits: () => LIMITS, values, secret, git: SYSTEM_GIT, servers: noServers(join(dir, "store")), plugins: { local: { launcher, programs: { node: process.execPath } }, limits: () => bounds, order: () => order } });
+  extensions = new Extensions({ root: join(dir, "store"), journal, limits: () => LIMITS, values, secret, git: SYSTEM_GIT, servers: noServers(join(dir, "store")), plugins: { local: { hold: "shared", programs: { node: process.execPath }, start: (_own, launch) => launcher.launch(launch) }, limits: () => bounds, order: () => order } });
   runs = new PluginRuns({ extensions, limits: () => ({ sensitivity: most, maxFailures: 3 }) });
   open("r1");
 });
@@ -162,7 +163,7 @@ describe("Increment 2.5 item 1: a plugin runs as juno-extension, over the contra
     await expect(put(points, { program: "bash", file: "main.mjs" })).rejects.toThrow(/plugin\.jsonc is not one JUNO can read/);
     await expect(put({ extension_points: [{ point: "tool.call.before", hook: "transform" }] }, main)).rejects.toThrow(/only lets a package restrict/);
     await expect(put({ ...points, needs: { plugin: "1.1" } }, main)).rejects.toThrow(/needs plugin 1\.1/);
-    expect(await put(points, main)).toMatchObject({ outcome: "installed", package: { not_yet: null, asks: ["look at a tool call before it runs, and stop it or hold it for you", "run a program on this PC: node main.mjs (JUNO does not control what the program itself does there)"] } });
+    expect(await put(points, main)).toMatchObject({ outcome: "installed", package: { not_yet: null, asks: ["look at a tool call before it runs, and stop it or hold it for you", "run a program on this PC: node main.mjs"] } });
     expect(PLUGIN_POINTS).toHaveLength(4);
   });
 });

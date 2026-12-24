@@ -1,18 +1,14 @@
-import { join } from "node:path";
-import type { AgentLauncher } from "../../../engine/src/index.js";
 import type { LoadedServer, ServerTool, ToolAnswer, ToolClass, ToolConnection } from "../../../service/src/index.js";
+import { type LocalHost, startProgram } from "../programs.js";
 import { HttpTransport, type RemoteCall } from "./http.js";
 import { type ServerKeys } from "./keys.js";
 import { type Answer, type ListedTool, type Listing, McpClient, ServerProblem, type Transport } from "./protocol.js";
 import { StdioTransport } from "./stdio.js";
 
-/** What starts local tool servers: the launcher of their own account (P2-R4), and the programs it lists, by name. */
-export type LocalServers = { readonly launcher: AgentLauncher; readonly programs: Readonly<Partial<Record<"node" | "python3", string>>> };
-
 /** The bounds in force now. */
 export type ServerLimits = { readonly startMs: number; readonly callMs: number; readonly bytes: number; readonly tools: number };
 
-export type ServerHost = { readonly local: LocalServers | null; readonly remote: RemoteCall; readonly keys: ServerKeys; readonly limits: () => ServerLimits };
+export type ServerHost = { readonly local: LocalHost; readonly remote: RemoteCall; readonly keys: ServerKeys; readonly limits: () => ServerLimits };
 
 /**
  * THE class JUNO proposes for a tool (D-413; plan item 3). What the server says about it may fill the proposal in; a tool
@@ -116,10 +112,7 @@ class ServerConnection implements ToolConnection {
     // A key shorter than this is found in ordinary words, and is no secret (D-691).
     const secret = given.map(({ value }) => value).filter((value) => value.length >= 8);
     if ("url" in server) return withoutKeys(new HttpTransport(server.url, { keys: () => Object.fromEntries(given.map(({ header = "Authorization", prefix = "", value }) => [header, `${prefix}${value}`])), call: this.#host.remote, limits }), secret);
-    const program = local?.programs[server.run.program];
-    if (local === null || program === undefined) throw new ServerProblem(local === null ? "this copy of JUNO has no account to run a local tool server in; run JUNO Setup again" : `this PC has no ${server.run.program} JUNO may start it with`);
-    // Its keys go in its environment, never on its command line, which other accounts can read.
-    const process = local.launcher.launch({ program, args: [join(folder, server.run.file), ...server.run.args], cwd: folder, env: Object.fromEntries(given.map(({ name: variable, value }) => [variable, value])), home: "private" });
+    const process = startProgram(local, folder, server, Object.fromEntries(given.map(({ name: variable, value }) => [variable, value])));
     return withoutKeys(new StdioTransport(process, limits), secret);
   }
 }

@@ -11,8 +11,8 @@ import { pathRefusal } from "./tree.js";
  *
  *   an agent     agent.jsonc  { role, engine?, model?, tools?, skills?, parameters? }, and agent.md, its prompt
  *   a profile    profile.jsonc  { values }
- *   a server     server.jsonc  { run: { program, file, args? }, keys? } or { url, keys? } (Phase 2 Increment 2.4)
- *   a plugin     plugin.jsonc  { run: { program, file, args? } } (Phase 2 Increment 2.5); where it plugs in is in its manifest
+ *   a server     server.jsonc  { run: { program, file, args? }, network?, keys? } or { url, keys? } (Phase 2 Increment 2.4)
+ *   a plugin     plugin.jsonc  { run: { program, file, args? }, network? } (Phase 2 Increment 2.5); where it plugs in is in its manifest
  *   a system     system.jsonc  { parts?, documents?, later? } (Phase 2 Increment 2.6; system.ts)
  */
 
@@ -45,8 +45,8 @@ const ServerFile = z.union([
   LocalServer.extend({ ...schemaLine, run: Run, keys: LocalServer.shape.keys.default([]) }),
   RemoteServer.extend({ ...schemaLine, keys: RemoteServer.shape.keys.default([]) }),
 ]);
-/** The variables a key may not be: they are the launcher's, or change how a program starts. */
-const TAKEN_VARIABLE = /^(HOME|USER|LOGNAME|PATH|SHELL|JUNO_.*|XDG_.*|LD_.*|NODE_.*|PYTHON.*)$/;
+/** The variables a key may not be: they are the launcher's, say the way out, or change how a program starts. */
+const TAKEN_VARIABLE = /^(HOME|USER|LOGNAME|PATH|SHELL|TMP|TEMP|TMPDIR|SYSTEMROOT|JUNO_.*|XDG_.*|LD_.*|DYLD_.*|NODE_.*|PYTHON.*|[A-Z]+_PROXY)$/;
 /** The headers a key may not go in: they are the protocol's own. */
 const TAKEN_HEADER = /^(host|connection|content-.*|accept.*|transfer-encoding|mcp-.*|cookie2?|origin|te|trailer|upgrade|expect|keep-alive|proxy-.*|sec-.*)$/i;
 
@@ -76,10 +76,12 @@ export function readDefinition(kind: PackageKind, file: (path: string) => Buffer
   }
   if (kind === "mcp-server") return { kind, server: readServer(file) };
   if (kind === "plugin") {
-    const { run } = read(PluginFile, PLUGIN_FILE, file(PLUGIN_FILE));
+    const { $schema: _schema, ...plugin } = read(PluginFile, PLUGIN_FILE, file(PLUGIN_FILE));
+    void _schema;
+    const { run } = plugin;
     showable(PLUGIN_FILE, [run.file, ...run.args], {});
     ownProgram(PLUGIN_FILE, run.file, file);
-    return { kind, plugin: { run } };
+    return { kind, plugin };
   }
   if (kind === "system") return { kind, system: readSystem(file) };
   if (kind !== "agent") return null;
@@ -123,7 +125,8 @@ function ownProgram(path: string, runs: string, file: (path: string) => Buffer |
   if (runs.startsWith("-") || runs.split("/").includes("..") || file(runs) === null) throw new PackageRefusal(`its ${path} runs ${runs}, which is no file of the package`);
 }
 
-const runWords = ({ program, file, args }: PluginDefinition["run"]): string => `run a program on this PC: ${program} ${[file, ...args].join(" ")} (JUNO does not control what the program itself does there)`;
+const runWords = ({ program, file, args }: PluginDefinition["run"]): string => `run a program on this PC: ${program} ${[file, ...args].join(" ")}`;
+const networkAsks = (network: readonly string[] = []): string[] => network.map((host) => `reach ${host} on the internet`);
 
 function readServer(file: (path: string) => Buffer | null): ServerDefinition {
   const { $schema: _schema, ...server } = read(ServerFile, SERVER_FILE, file(SERVER_FILE));
@@ -151,10 +154,10 @@ export function definitionAsks(definition: Definition): string[] {
   if (definition.kind === "mcp-server") {
     const { server } = definition;
     const keys = server.keys.map(({ name, says }) => `be given a key you have for it, ${name}${says === undefined ? "" : ` (${says})`}`);
-    return ["url" in server ? `use the tool server at ${server.url}` : runWords(server.run), ...keys];
+    return [...("url" in server ? [`use the tool server at ${server.url}`] : [runWords(server.run), ...networkAsks(server.network)]), ...keys];
   }
   if (definition.kind === "system") return definition.system.documents.map(({ title }) => `bring the reference document ${title}, which a session is given whole when it uses it`);
-  if (definition.kind === "plugin") return [runWords(definition.plugin.run)];
+  if (definition.kind === "plugin") return [runWords(definition.plugin.run), ...networkAsks(definition.plugin.network)];
   if (definition.kind === "profile") return ["add a profile", ...sets(definition.values)];
   const { prefers, tools, skills, parameters } = definition.agent;
   return [

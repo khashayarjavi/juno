@@ -386,7 +386,7 @@ async function shelf(stage: Stage, language: Tongue): Promise<void> {
     packageView({ name: "weather", title: weather[0], description: weather[1], kind: "mcp-server", asks: [photo[3]], source: git("weather"), on: on(shop) }),
   );
   stage.extensions.programs.set("weather", {
-    server: { name: "weather", title: weather[0], description: weather[1], kind: "mcp-server", version: "1.0.0", hash: digit("a"), folder: "/x", source: { kind: "git", place: "https://github.com/example/weather" }, server: { url: "https://weather.example/mcp", keys: [] } },
+    server: { holds: [], name: "weather", title: weather[0], description: weather[1], kind: "mcp-server", version: "1.0.0", hash: digit("a"), folder: "/x", source: { kind: "git", place: "https://github.com/example/weather" }, server: { url: "https://weather.example/mcp", keys: [] } },
     tools: [{ name: "today", description: tools[0], input_schema: { type: "object" }, proposed: "reads" }, { name: "forget", description: tools[1], input_schema: { type: "object" }, proposed: "final" }],
   });
   stage.extensions.skills.set(shop, { skills: [{ package: "house-style", title: style[0], description: style[1], path: ".claude/skills/house-style", hash: digit("c"), changed: false }], refused: [] });

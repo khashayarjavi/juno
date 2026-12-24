@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { platform } from "../../platform/src/index.js";
 
 /**
  * The scripted side of an engine's MCP client (D-002; Phase 2 Increment 2.4), for the engines' scripted transports: it
@@ -14,7 +15,7 @@ export class ScriptedToolClient {
   #held = "";
 
   private constructor(server: { readonly command: string; readonly args: readonly string[] }) {
-    this.#child = execFile(server.command, [...server.args], { env: {}, encoding: "utf8", maxBuffer: Number.MAX_SAFE_INTEGER }, () => {
+    this.#child = execFile(server.command, [...server.args], { env: { ...platform().processes.bareEnvironment() }, encoding: "utf8", maxBuffer: Number.MAX_SAFE_INTEGER }, () => {
       for (const answer of this.#waiting.values()) answer({ error: { message: "the tool server ended" } });
       this.#waiting.clear();
     });

@@ -54,6 +54,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     parameters,
     providers: live.providers,
     exchangeFolder: context.exchange,
+    ...(context.boxes === undefined ? {} : { boxes: context.boxes }),
     environment: live.key,
     paid: live.paid,
   });

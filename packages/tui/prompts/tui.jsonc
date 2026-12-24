@@ -62,7 +62,8 @@
     "/extensions": { "action": "extensions", "help": "your installed packages: what each may do, where it is on; turn on or off, go back, remove" },
     "/skill": { "action": "skill", "help": "use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder" },
     "/agent": { "action": "agent", "help": "start a session as one of your agents: pick it from the list; also goes back to working without one" },
-    "/approve": { "action": "approve", "help": "allow the one call this session waits on, exactly as it is, once (you approve it on Windows)" }
+    "/approve": { "action": "approve", "help": "allow the one call this session waits on, exactly as it is, once (you approve it on Windows)" },
+    "/server": { "action": "server", "help": "run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
   "words": {
@@ -126,6 +127,14 @@
     "grant_line": "  {line}",
     "protection": "{line}",
     "protection_refused": "No session can run here now: {why}",
+    "closed_files": "No AI may open {count} file(s) of this project, because they hold secrets or are named so. /grant lists them.",
+    "closed_file": "  Closed to every AI: {file}",
+    "server_starting": "Starting this project's web server ({script}) in the sandbox...",
+    "server_running": "Open {address} in your browser: this project's web server ({script}) runs there until you type {command} stop or JUNO stops.",
+    "server_silent": "The web server ({script}) has not said where it listens yet. Type {command} again to look. It said:",
+    "server_ended": "The web server ({script}) has ended. It said:",
+    "server_none": "This project's web server is not running. {command} starts it.",
+    "server_line": "  {line}",
     "grant_approved": "Approved with {method}.",
     "approval_now": "You approve now with {method}. JUNO Setup changes it.",
     "help_line": "  {command}  {help}",
@@ -222,6 +231,7 @@
     "ext_do_show": "  {number}. show all of it: everything it brings and wants",
     "ext_asks_nothing": "  It asks for nothing.",
     "ext_asks_only": "  Turning it on gives it no permission: your project's grant still decides every action.",
+    "ext_holds": "  {words}",
     "ext_not_yet": "  Note: {why}.",
     "ext_damaged": "  {package} is not used: {why}.",
     "ext_has_waiting": "  {package}: version {version} waits for your decision.",
@@ -234,6 +244,7 @@
     "ext_do_refuse": "  {number}. do not use version {version}",
     "ext_do_back": "  {number}. go back to version {version}",
     "ext_do_back_off": "  {number}. go back to version {version}, which you never turned on: it will be off until you do",
+    "ext_do_back_some": "  {number}. go back to version {version}: it stays on only where you turned that version on",
     "ext_do_remove": "  {number}. remove it",
     "ext_done_here": "{package} is on in this project.",
     "ext_done_all": "{package} is on in every project.",
@@ -243,6 +254,7 @@
     "ext_done_refuse": "Version {version} of {package} is gone; the version in use stays.",
     "ext_done_back": "{package} is back at version {version}.",
     "ext_done_back_off": "{package} is back at version {version}. You never turned that version on, so it is off and nothing of it runs. This is what it is:",
+    "ext_done_back_some": "{package} is back at version {version}. Where you never turned that version on, it is off and nothing of it runs. This is what it is:",
     "ext_remove_sure": "Remove {package} from JUNO, with all of its files here? Type 1 to remove it, or press Enter to keep it.",
     "ext_kept": "Kept: nothing was changed.",
     "ext_done_remove": "Removed: nothing of {package} is left in JUNO but the journal's record.",

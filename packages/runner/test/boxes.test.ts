@@ -1,0 +1,84 @@
+import { folderRemoved } from "../../../test/support/programs.js";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EffectiveParameters } from "../../config/src/index.js";
+import { Door } from "../../engine/src/index.js";
+import type { EngineBoxes } from "../../mediated/src/index.js";
+import { serviceRegistry } from "../../mediated/src/index.js";
+import { boxLauncher, platform } from "../../platform/src/index.js";
+import { engineBoxes } from "../src/index.js";
+
+/**
+ * Phase 3A Increment 3A.5: the box an AI's program works in, in one project. Where this machine holds a program
+ * (Windows, macOS with the parts of `JUNO_TEST_PARTS`) one runs in it and tries; elsewhere what it is told is read.
+ */
+
+const found = await platform().confinement.find(process.env["JUNO_TEST_PARTS"] ?? join(tmpdir(), "juno-no-parts"), realpathSync.native(tmpdir()));
+const held = found.level === "strong";
+const parameters = EffectiveParameters.defaults(serviceRegistry([]));
+
+let folder: string;
+let project: string;
+let store: string;
+let on: readonly string[];
+let boxes: EngineBoxes;
+beforeEach(() => {
+  folder = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-boxes-")));
+  project = join(folder, "shop");
+  store = join(folder, "kept");
+  for (const each of ["exchange", "shop/.git/hooks", "kept/on", "kept/another"]) mkdirSync(join(folder, each), { recursive: true });
+  writeFileSync(join(project, ".git", "HEAD"), "ref: refs/heads/main\n");
+  writeFileSync(join(project, ".git", "config"), "[core]\n");
+  writeFileSync(join(project, ".env"), "PAY_KEY=decoy");
+  writeFileSync(join(project, "page.html"), "the shop");
+  for (const name of ["on", "another"]) writeFileSync(join(store, name, "SKILL.md"), `the skill ${name}`);
+  on = [join(store, "on")];
+  boxes = engineBoxes(join(folder, "exchange"), parameters, (cwd) => (cwd === project ? on : []));
+});
+afterEach(() => folderRemoved(folder));
+
+const own = { read: [], keep: [], address: new Door({ hosts: [] }).open };
+
+describe("the box of a program at work in a project (3A.5)", () => {
+  // proves B-426, P3A-R3 and B-557: it may change the project, less its secret files and what the operator's own programs
+  // run; of the packages it may read those on in this project, and no other
+  it("holds the project, and of the packages those on there", async () => {
+    const box = await boxes(project);
+    const { home, write, read, refuse, keep } = box.confines(own);
+    expect({ home, write, read, refuse }).toEqual({ home: box.home, write: [project], read: on, refuse: [join(project, ".env")] });
+    expect(keep).toEqual(expect.arrayContaining([join(project, ".git", "config"), join(project, ".git", "hooks")]));
+    box.remove();
+  });
+
+  // proves B-426: a package turned on or off since makes a new box of the same folder, and nothing else does
+  it("is made anew, its folder kept, when other packages are on", async () => {
+    const box = await boxes(project);
+    expect(await box.renewed()).toBeNull();
+    on = [join(store, "another")];
+    const next = await box.renewed();
+    expect([next?.home, next?.confines(own).read]).toEqual([box.home, on]);
+    expect(await next?.renewed()).toBeNull();
+    next?.remove();
+  });
+
+  // proves B-426 as an attack, on a machine that holds a program: a program an allowed command starts reads the package
+  // that is on, and neither another package, nor which there are, nor the project's secret file
+  it.runIf(held)("keeps a package that is not on here from a program in it", async () => {
+    const box = await boxes(project);
+    const tries = { on: join(store, "on", "SKILL.md"), another: join(store, "another", "SKILL.md"), secret: join(project, ".env"), page: join(project, "page.html") };
+    const script = `const { readFileSync, readdirSync } = require("node:fs");
+      const tried = (read) => { try { return read(); } catch (error) { return error.code; } };
+      const said = Object.fromEntries(Object.entries(JSON.parse(process.argv[1])).map(([name, file]) => [name, tried(() => readFileSync(file, "utf8"))]));
+      console.log(JSON.stringify({ ...said, listed: tried(() => readdirSync(process.argv[2])) }));`;
+    const child = boxLauncher(found, platform().accounts.self.acting).launch({ program: process.execPath, args: ["-e", script, JSON.stringify(tries), store], cwd: project, env: {}, home: "private", confines: box.confines(own) });
+    let said = "";
+    child.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await child.gone;
+    const refused = expect.stringMatching(/^E(?:PERM|ACCES)$/) as unknown;
+    expect(JSON.parse(said)).toEqual({ on: "the skill on", another: refused, secret: refused, page: "the shop", listed: refused });
+    box.remove();
+  }, 60_000);
+});
