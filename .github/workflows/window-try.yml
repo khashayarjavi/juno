@@ -1,14 +1,16 @@
 name: window-try
-# Temporary: removed before the pull request.
-on: { push: { branches: ["claude/phase-3b-6-try"] } }
-permissions: { contents: read }
-concurrency: { group: window-try, cancel-in-progress: true }
+on:
+  push:
+    branches: [claude/phase-3b-6-try]
+permissions:
+  contents: read
 jobs:
   verify-app:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
+        # Not on a draft (D-726): GitHub has few Macs. Marking the pull request ready runs every job on its head.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -44,6 +46,9 @@ jobs:
 
       - run: npx tsc -p packages/app/browser --noEmit
 
+      - run: npx vitest run packages/app --reporter=verbose
+
+
       # The app's own window (D-1015), on the web view this system has. Rust is on every hosted machine.
       - name: What the window is compiled with, and a screen for it
         if: runner.os == 'Linux'
@@ -64,9 +69,162 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then run=(dbus-run-session -- xvfb-run -a -s "-screen 0 1100x800x24" "${run[@]}"); fi
           "${run[@]}"
 
+      # For the downloads (`pack`): the window for both kinds of machine this system runs on. Linux has its own job below.
+      - name: The window for JUNO's downloads
+        if: runner.os != 'Linux'
+        working-directory: packages/app/shell
+        run: |
+          case "$RUNNER_OS" in
+            Windows) kinds="x86_64-pc-windows-msvc:windows-x64 aarch64-pc-windows-msvc:windows-arm64"; file=juno-window.exe ;;
+            *) kinds="x86_64-apple-darwin:macos-x64 aarch64-apple-darwin:macos-arm64"; file=juno-window ;;
+          esac
+          for each in $kinds; do
+            rustup target add "${each%%:*}"
+            cargo build --release --locked --target "${each%%:*}"
+            mkdir -p "../../../build/windows/${each##*:}"
+            cp "target/${each%%:*}/release/$file" "../../../build/windows/${each##*:}/"
+          done
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: runner.os != 'Linux'
+        with:
+          name: window-${{ matrix.os }}
+          path: build/windows
+          retention-days: 3
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: pictures-${{ matrix.os }}
           path: build/pictures
 
+  window-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, kind: linux-x64 }
+          - { os: ubuntu-22.04-arm, kind: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev
+
+      - working-directory: packages/app/shell
+        run: cargo build --release --locked && ./target/release/juno-window --check
+
+      - run: mkdir -p build/windows/${{ matrix.kind }} && cp packages/app/shell/target/release/juno-window build/windows/${{ matrix.kind }}/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: window-${{ matrix.kind }}
+          path: build/windows
+          retention-days: 3
+          if-no-files-found: error
+
+  pack:
+    needs: [verify-app, window-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: make build
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: window-*
+          path: build/windows
+          merge-multiple: true
+
+      # A draft runs no macOS (D-726), so its downloads for one have no window.
+      - name: A window for every kind of machine
+        if: ${{ !github.event.pull_request.draft }}
+        run: ls build/windows/linux-x64/juno-window build/windows/linux-arm64/juno-window build/windows/macos-x64/juno-window build/windows/macos-arm64/juno-window build/windows/windows-x64/juno-window.exe build/windows/windows-arm64/juno-window.exe
+
+      - run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"
+
+      - name: A certificate in the name of Anthropic's address, by an authority of this run's own
+        run: |
+          mkdir build/pack/certificate
+          cd build/pack/certificate
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=JUNO test authority" -keyout authority.key -out authority.pem
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=api.anthropic.com" -keyout key.pem -out request.pem
+          echo "subjectAltName=DNS:api.anthropic.com" > names
+          openssl x509 -req -in request.pem -CA authority.pem -CAkey authority.key -days 2 -extfile names -out certificate.pem
+          rm authority.key request.pem names
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: juno
+          path: build/pack
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  verify-clean-machine:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
+        # Not on a draft (D-726), as above.
+    runs-on: ${{ matrix.os }}
+    # Measured on Linux: 2 min in all. The hang guard is ten times that, for the slowest disk (D-471).
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: juno
+          path: juno-download
+
+      - name: On Linux and macOS
+        if: runner.os != 'Windows'
+        run: bash scripts/clean-machine/run.sh "$PWD/juno-download"
+
+      - name: On Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        # Windows Server has no sandbox for an AI's program (level Basic); Windows 11 has.
+        run: scripts\clean-machine\run.cmd "%CD%\juno-download" ${{ matrix.os == 'windows-latest' && 'basic' || '' }}
+
+  verify-windows-app:
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: juno
+          path: juno-download
+
+      - name: JUNO set up and used by a person at the keyboard
+        # Inside the job's limit, so that a run that hangs is stopped with its log kept (B-463).
+        timeout-minutes: 12
+        shell: cmd
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\clean-machine\window.ps1 "%CD%\juno-download"
