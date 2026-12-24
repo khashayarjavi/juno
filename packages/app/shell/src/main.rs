@@ -57,8 +57,6 @@ enum Happened {
     Told(Told),
     /// The page has its port, and hears from now on.
     Ready,
-    /// The starter is gone.
-    Alone,
 }
 
 const SCHEME: &str = "juno";
@@ -71,14 +69,17 @@ fn at_home(address: &str) -> bool {
     address.strip_prefix(HOME).is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// Passes on what the starter says, until it says to close or is gone.
 fn listen(proxy: tao::event_loop::EventLoopProxy<Happened>, lines: std::io::Lines<std::io::BufReader<std::io::Stdin>>) {
     for line in lines {
         let Some(told) = line.ok().and_then(|line| serde_json::from_str(&line).ok()) else { break };
-        if proxy.send_event(Happened::Told(told)).is_err() {
-            return;
+        if matches!(told, Told::Close {}) || proxy.send_event(Happened::Told(told)).is_err() {
+            break;
         }
     }
-    let _ = proxy.send_event(Happened::Alone);
+    // It ends here and not in the window's own loop, which may be held up: by a dialog, or by a web view that hangs.
+    // Nothing is lost with it, because nothing of the page is kept.
+    std::process::exit(0);
 }
 
 fn main() {
@@ -132,7 +133,7 @@ fn main() {
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } | Event::UserEvent(Happened::Alone | Happened::Told(Told::Close {})) => *flow = ControlFlow::Exit,
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
             Event::UserEvent(Happened::Ready) => {
                 hears = true;
                 waiting.drain(..).for_each(|text| tell(&view, &text));
