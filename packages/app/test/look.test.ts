@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CONTENT_POLICY, PAGE_FILES, START_PAGE, Settings, loadLanguages, pageFile, readLanguage, readTokens, tokensCss } from "../src/index.js";
+import { CONTENT_POLICY, PAGE_FILES, SHELL_CONTRACT_VERSION, START_PAGE, Settings, type Shell, loadLanguages, pageFile, readLanguage, readTokens, shellConformance, tokensCss } from "../src/index.js";
 
 /** Phase 3B Increment 3B.1: the app's look and words are data, and its page can run and load nothing else (D-1004 to D-1007). */
 
@@ -96,6 +96,22 @@ describe("the page (R3; D-1004, D-1007)", () => {
     expect(PAGE_FILES).toContain(START_PAGE);
     for (const address of [...names, ...[...html.matchAll(/(?:href|src)="([^"]+)"/g)].map(([, path = ""]) => path)]) expect(pageFile(address, read), address).not.toBeNull();
     for (const address of ["/", "/screens/", "/screens/../src/host.js", "/screens/probe.html", "/src/host.js", "/package.json", "//screens/main.js", "/screens/main.js/", "/screens/main.ts"]) expect(pageFile(address, read), address).toBeNull();
+  });
+});
+
+describe("the shell's contract (R1; D-1004)", () => {
+  const driver = (ends: "closes" | "leaves"): Shell => {
+    let close: () => void = () => undefined;
+    const closed = new Promise<void>((resolve) => (close = resolve));
+    const no = (): Promise<never> => Promise.reject(new Error("not asked here"));
+    if (ends === "closes") close();
+    return { version: SHELL_CONTRACT_VERSION, name: ends, open: () => Promise.resolve({ send: () => undefined, closed, close: () => Promise.resolve(close()) }), openLink: no, pickFolder: no, approve: no };
+  };
+
+  // proves D-1015: a driver whose window closes, or whose page went elsewhere, fails the suite and does not hang it
+  it("is not kept by a window that says nothing any more", async () => {
+    for (const [shell, giveUp] of [[driver("closes"), undefined], [driver("leaves"), Promise.resolve()]] as const)
+      expect(await shellConformance(shell, () => "", giveUp)).toMatchObject({ passed: false, failures: ["the page stopped answering"] });
   });
 });
 

@@ -109,3 +109,14 @@ What a conversation uses is given in tokens, as the service counts them. No pric
 The control room is a button in the side bar, one click from every screen, with the number of those that wait for him. R5's parameter `app.view` decides if the app opens there or on the last conversation.
 
 The room and the side list are changed in place: what did not change is not taken out and put back, so a click under way, the keyboard's place, what he marked and how far he scrolled all stand while others work (`Kept`, `dom.ts`). A card whose approval is open stands until he has answered.
+
+## D-1015: the app's own window (2026-12-24, autopilot ruling)
+
+What of 3B.6 does not wait for 3A.7, built now: the window itself, `packages/app/shell`, a program of some 200 lines of Rust and under 1 MB, and its driver on JUNO's side, `src/window.ts`. The rest of 3B.6 (setup, first start, the platform's approval in the app) waits.
+
+1. **It stands on the window library that Tauri is made of (`wry` and `tao`), not on Tauri's whole framework.** D-1002's reasons hold, since the web view, the size and the makers are the same. The framework would add a second way for a page to give commands, which R1 and R3 would then have to hold shut; here a page can say one text and nothing else. Tauri's tools for making installers can still be used on it in 3B.6.
+2. **It speaks over its standard input and output**, a line of JSON each way. There is no port and no file between JUNO and the window, and each ends when the other is gone.
+3. **It asks JUNO's side for every file** the page names, so which files a page may have stays decided in `pages.ts` alone.
+4. **Nothing of a page is kept**: no history, no cache, no offer to keep what he types, no download, no developer's tools, no other window and no permission.
+5. **Licences.** Every part on every system has a licence JUNO takes, and a test reads them. Two were not so: the tables for foreign alphabets in web addresses (Unicode licence) are left out, for the window opens no web address itself; `option-ext` (MPL-2.0) is a stand-in of JUNO's own, three lines. One is left, `unicode-ident`: MIT or Apache-2.0 with a Unicode table, used by the compiler and in nothing that is shipped (B-1026).
+6. A driver whose page left or whose window closed now fails the conformance suite, where it hung before (B-1010).
