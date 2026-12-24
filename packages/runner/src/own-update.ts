@@ -75,11 +75,14 @@ export function rememberTried(at: PlatformPlaces, app: string): void {
 export type UpdateIo = {
   readonly places: PlatformPlaces;
   readonly setup: PlatformSetup;
-  fetch(url: string): Promise<Response>;
+  readonly get: (url: string) => Promise<Response>;
   run(program: string, argv: readonly string[]): Promise<ProgramResult>;
   readonly now: () => number;
   readonly pid: number;
 };
+
+/** The one place JUNO's update reaches the network: only the addresses under the release's own `from` are asked for (`fetchUpdate`). */
+export const fromNetwork = (url: string): Promise<Response> => fetch(url);
 
 /** Whether it is time to look again. */
 export function updateDue(at: PlatformPlaces, hours: number, now: number): boolean {
@@ -127,7 +130,7 @@ export async function fetchUpdate(io: UpdateIo, asked: boolean): Promise<"none" 
 }
 
 async function answered(io: UpdateIo, url: string): Promise<Response> {
-  const answer = await io.fetch(url);
+  const answer = await io.get(url);
   if (!answer.ok) throw new Error(`${new URL(url).host} answered ${String(answer.status)}`);
   return answer;
 }

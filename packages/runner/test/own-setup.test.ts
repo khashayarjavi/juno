@@ -209,7 +209,7 @@ describe("D-734: a newer JUNO", () => {
   /** Where JUNO is published, with `archive` as its download. */
   const updating = ({ version = NEW, archive = Buffer.from("x"), sha256 = createHash("sha256").update(archive).digest("hex"), file = "juno-test.tar.gz" }: { version?: string; archive?: Buffer; sha256?: string; file?: string }): UpdateIo => ({
     places: at, setup: system(), run: runMachineProgram, now: () => Date.parse("2026-12-24T12:00:00Z"), pid: process.pid,
-    fetch: (url) => Promise.resolve(url === `${FROM}/juno.json` ? Response.json({ version, targets: { "test-x64": { file, sha256 } } }) : url === `${FROM}/${file}` ? new Response(new Uint8Array(archive)) : new Response(null, { status: 404 })),
+    get: (url) => Promise.resolve(url === `${FROM}/juno.json` ? Response.json({ version, targets: { "test-x64": { file, sha256 } } }) : url === `${FROM}/${file}` ? new Response(new Uint8Array(archive)) : new Response(null, { status: 404 })),
   });
   const archive = async (): Promise<Buffer> => {
     const folder = brought(join(dir, "newer"), NEW);
@@ -233,7 +233,7 @@ describe("D-734: a newer JUNO", () => {
     expect(readdirSync(base(at)).filter((name) => name.startsWith("next"))).toEqual(["next"]);
     // What is ready waits: nothing more is fetched, or looked for.
     expect(updateDue(at, 24, Date.parse("2027-12-24T12:00:00Z"))).toBe(false);
-    expect(await fetchUpdate({ ...updating({}), fetch: () => Promise.reject(new Error("asked")) }, true)).toBe("ready");
+    expect(await fetchUpdate({ ...updating({}), get: () => Promise.reject(new Error("asked")) }, true)).toBe("ready");
   });
 
   // proves update.check_hours, and that a JUNO built by hand never updates itself

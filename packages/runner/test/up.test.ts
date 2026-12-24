@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { commandText, serviceLogCommand } from "../../journal/src/index.js";
 import { type KeepUpRecord, type UpIo, runUp, startingLine } from "../src/up.js";
 
 /**
@@ -57,7 +58,7 @@ describe("Increment 1.11 item 2: juno up starts JUNO when it is down and waits f
     expect(await runUp([], io)).toBe(1);
     expect(seen.ticks).toBe(180);
     expect(seen.err).toContain("did not answer within 180 s (the parameter service.cold_start_seconds)");
-    expect(seen.err).toContain("journalctl --user --unit juno-hook.service");
+    expect(seen.err).toContain(`${commandText(serviceLogCommand())} says why`);
   });
 
   // proves item 2: the Windows logon task's run is recorded, with the idle timeout it read, for juno doctor
