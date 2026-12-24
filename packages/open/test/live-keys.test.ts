@@ -94,6 +94,8 @@ function filesUnder(folder: string): { readonly path: string; readonly text: str
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
+    // Windows lets nobody open the service's sign of life while it holds it: a file of no bytes.
+    .filter((path) => !path.endsWith(".lock.pipe"))
     .map((path) => ({ path, text: readFileSync(path).toString("latin1") }));
 }
 /** The files that hold a key, in any of the forms a leak would take. */

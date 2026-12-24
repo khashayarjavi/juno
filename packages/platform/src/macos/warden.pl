@@ -24,10 +24,14 @@ die "no bridge: $!\n" unless defined $bridge;
 if ($bridge == 0) {
     exec { $ARGV[0] } @ARGV or die "no bridge: $!\n";
 }
+# JUNO's second word: a bridge that does not end by itself is ended. This program goes on, for what is left to end.
+$SIG{TERM} = sub { kill 'KILL', $bridge if $bridge; };
 # What JUNO sends goes to the bridge alone.
 close STDIN;
 1 while waitpid($bridge, 0) != $bridge && $!{EINTR};
-my $code = $? & 127 ? 1 : $? >> 8;
+my $status = $?;
+$bridge = 0;
+my $code = $status & 127 ? 1 : $status >> 8;
 
 # True once no program of the sandbox is left but this one. The answer to the signal cannot say it: macOS counts every
 # ended program that nobody has taken note of yet, of the whole account. So the system is asked for all it runs at one

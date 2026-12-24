@@ -8626,9 +8626,11 @@ Found on real Windows (run 51472993886): the sign a held program had open stays 
 
 The Claude Agent SDK tells Claude Code of its tool servers over its input, where the box's bridge puts no address in; so in every box JUNO's tools were missing, and no call was made. The relay now takes the name of the variable that holds JUNO's address (`JUNO_DOOR`), and Claude Code waits for JUNO's tools before the first question (`alwaysLoad`). In a box, where there is no guest hook, Claude Code asks JUNO about a Read by the path it will open, so white space before an outside path parks instead of being refused; either way it is never read.
 
-## D-722 — OpenCode loads settings and plugins once, at its start, and any change after that stops it (autopilot ruling)
+## D-722 — OpenCode is made to load settings and plugins once, at its start, and any change after that stops it (autopilot ruling)
 
 The review of 3A.5 showed a hole: an allowed command put a plugin beside JUNO's, OpenCode loaded it at once, the command took it away again, and JUNO's look at the names saw nothing. OpenCode's own watching of files is now off (`OPENCODE_DISABLE_FILEWATCHER`), and JUNO compares each name with the time it last changed, before it judges any call. The attack runs against the real OpenCode; with the watching on, it succeeds.
+
+The second review showed the rest of it: OpenCode puts a folder aside after an hour without work and reads settings and plugins anew when it takes it up again, so a plugin left there by the last call of an input would have been loaded before JUNO looked. OpenCode now never puts one aside (`experimental.location_idle_timeout`), and JUNO looks before it uses a running OpenCode for another input, and again before it hands the input over.
 
 ## D-723 — On macOS no folder that holds a refused file is copied whole (autopilot ruling)
 
@@ -8661,3 +8663,7 @@ So a pull request is marked ready before the merge gate reads its checks, not af
 ## D-727 — The kernel's tests judge a command in one shell's words on every system (autopilot ruling)
 
 The kernel can be told which shell a judged command is written for; left out, it is the system's own (D-706), and the service never says another. The tests that read `cat`, `ls` and `rm` say "a POSIX shell", so they prove the same on Windows as elsewhere. What is written for PowerShell has its own tests, and the real Claude Code and OpenCode run it.
+
+## D-728 — On macOS JUNO's second word to a sandbox never ends the one program that ends the rest (autopilot ruling)
+
+The sandbox's first program ends everything in it and says so (D-704). A second signal of JUNO's, which Claude Code's own SDK sends when a stop takes long, ended that program itself: what was left went on, and the project stayed locked until the run's time was over (seen once on GitHub's Mac). The second word now has it end a bridge that does not hear, and go on.
