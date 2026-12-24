@@ -328,7 +328,8 @@ fn held(path: &Path) -> std::io::Result<Option<File>> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let file = File::options().create(true).append(true).open(path)?;
+    // Windows locks only a file that was opened to be read or written: one opened to be added to is refused.
+    let file = File::options().create(true).read(true).write(true).truncate(false).open(path)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
