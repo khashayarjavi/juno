@@ -357,9 +357,11 @@ describe("a lock left by a service killed without a stop is taken over; one JUNO
     const { runCheckpointCli } = await import("../src/restore.js");
     const journalDir = join(root, "journal");
     mkdirSync(journalDir, { mode: 0o700 });
-    const stale = holder({ pid: 4243, host: systemProbe.hostId(), boot: systemProbe.bootId(), pid_ns: systemProbe.pidNamespace(), pid_start: 1 });
+    // The last number Linux could give, above every one of macOS, and odd, which Windows never gives: a small one belonged to a program on a CI machine once.
+    const NOBODY = 4_194_303;
+    const stale = holder({ pid: NOBODY, host: systemProbe.hostId(), boot: systemProbe.bootId(), pid_ns: systemProbe.pidNamespace(), pid_start: 1 });
     // A PID that is not running here: the owner is provably dead, so only the refusal to take over can stop the restore.
-    expect(systemProbe.isRunning(4243)).toBe(false);
+    expect(systemProbe.isRunning(NOBODY)).toBe(false);
     writeFileSync(join(journalDir, LOCK_FILE), stale);
     const lines: string[] = [];
     const io = { readFile: () => "", out: (text: string) => lines.push(text), err: (text: string) => lines.push(text) };

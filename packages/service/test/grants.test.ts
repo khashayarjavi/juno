@@ -395,6 +395,8 @@ describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §
 
   // proves §5.6 (Basic): only the commands the grant names exactly run; what it allows by a program's name alone parks
   it("leaves no command but the exact ones at Basic", async () => {
+    // With the names as they are written: the programs they name are Linux's own, and another system's level names none (D-708).
+    levels = shipped().map((level) => ({ ...onThisSystem(level, programOf), names: level.names }));
     await addProject("build");
     const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
     const at = (level: "medium" | "basic"): Readonly<Record<string, unknown>> => runRequest(level, project, { attended: true }, WorkFolders.of(work), { minutes: 1, toolCalls: 1, internet: "public" }).session;

@@ -108,9 +108,12 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   }
 
   kill(signal: NodeJS.Signals): boolean {
-    // The bridge ends, and the box's first program ends everything held with it and says so; a second call ends that one.
-    if (!this.#endsWhole && !this.killed) this.#child.stdin?.end();
-    else if (this.#keeper?.end(this.#child.pid ?? 0) !== true && !this.#child.kill(signal)) return this.killed;
+    // The bridge ends, and the box's first program ends everything held with it and says so. Ending that one would leave
+    // the rest alive with nobody to say it, so a second call has it end a bridge that does not hear (D-704).
+    if (!this.#endsWhole) {
+      if (!this.killed) this.#child.stdin?.end();
+      else this.#child.kill("SIGTERM");
+    } else if (this.#keeper?.end(this.#child.pid ?? 0) !== true && !this.#child.kill(signal)) return this.killed;
     this.killed = true;
     return true;
   }

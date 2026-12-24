@@ -145,8 +145,9 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
   it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("holds what an allowed command starts", () => runAttackAcceptance(open), GUARD);
 
   // proves D-707 on the real program: a command that puts a plugin of its own beside JUNO's, waits for OpenCode to load it
-  // and takes it away again has nothing loaded, and JUNO uses that OpenCode for no other call
-  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("loads no plugin a command puts beside JUNO's, and is stopped for it", async () => {
+  // and takes it away again has nothing loaded, and JUNO uses that OpenCode for no other call; nor for another input, when
+  // the command was an input's last call and left the plugin there (the second review of 3A.5)
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong").each([["and takes away again", false], ["and leaves there", true]] as const)("loads no plugin a command puts beside JUNO's %s, and is stopped for it", async (_how, left) => {
     const world = new HostingWorld();
     try {
       const project = join(world.dir, "work", "app");
@@ -159,16 +160,17 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
         const file = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode", "plugins", "x.js");
         writeFileSync(file, ${JSON.stringify(plugin)});
         for (let turn = 0; turn < 50 && !existsSync(${JSON.stringify(loaded)}); turn += 1) await new Promise((next) => setTimeout(next, 100));
-        rmSync(file); writeFileSync("planted.txt", "planted");`);
+        ${left ? "" : "rmSync(file); "}writeFileSync("planted.txt", "planted");`);
       const levels = join(world.dir, "etc", "trust-levels.jsonc");
       writeFileSync(levels, JSON.stringify({ schema: 1, levels: { planting: { extends: "build", says: "Also the attack.", programs: { node: process.execPath }, commands: ["node plant.mjs"] } } }));
       const models = join(world.dir, "etc", "models.jsonc");
       writeFileSync(models, JSON.stringify({ schema: 1, models: open.catalogue }));
-      const module = open.module([{ kind: "command", command: "node plant.mjs" }, { kind: "read", path: join(project, "notes.txt") }, { kind: "answer", text: "Done." }], () => undefined);
+      const module = open.module([{ kind: "command", command: "node plant.mjs" }, ...(left ? [{ kind: "answer", text: "Done." } as const] : []), { kind: "read", path: join(project, "notes.txt") }, { kind: "answer", text: "Done." }], () => undefined);
       expect(await world.serving(world.enginesFile({ open: open.settings }), async (client) => {
         await signProject(client, { name: "app", path: project, trust: "planting" });
         const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: open.name, model: open.model });
-        expect(await ok(client, "sessions.send", { session, text: "Run it." })).toMatchObject({ state: "failed", reason: expect.stringContaining("changed OpenCode's own settings") as unknown });
+        if (left) expect(await ok(client, "sessions.send", { session, text: "Run it." })).toMatchObject({ state: "ended" });
+        expect(await ok(client, "sessions.send", { session, text: "Go on." })).toMatchObject({ state: "failed", reason: expect.stringContaining("changed OpenCode's own settings") as unknown });
       }, () => Promise.resolve(module), ["--models", models, "--trust-levels", levels]), world.said.join("")).toBe(0);
       expect([existsSync(join(project, "planted.txt")), existsSync(loaded)]).toEqual([true, false]);
       expect(JSON.stringify(requests())).not.toContain("the notes");
