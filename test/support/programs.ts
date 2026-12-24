@@ -1,5 +1,4 @@
-import { rm } from "node:fs/promises";
-import { platform } from "../../packages/platform/src/index.js";
+import { platform, folderRemoved as removed } from "../../packages/platform/src/index.js";
 
 /** The machine's real git, where the system keeps it. */
 export const GIT = platform().programs.git;
@@ -23,10 +22,7 @@ export const OUTSIDE_FILE = platform().system === "Windows" ? "C:\\Windows\\win.
 /** Where a trust level's program is, for a test that runs none: as the level says it; on Windows as Windows writes one, and `cat` is the one that prints a file there. */
 export const programOf = (name: string, asWritten: string): string => (platform().system !== "Windows" ? asWritten : name === "cat" ? platform().programs.print : `C:\\Tools\\${name}.exe`);
 
-/**
- * Removes a test's folder. Windows lets go of a folder an ended program worked in up to 0.1 s after the program, and
- * `rmSync` does not try such a folder again (Node.js, lib/internal/fs/rimraf.js: only one that was not empty); this does.
- */
-export function folderRemoved(path: string): Promise<void> {
-  return rm(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+/** Removes a folder a test's programs worked in, as JUNO removes its own; the test fails if it stays. */
+export async function folderRemoved(path: string): Promise<void> {
+  if (!(await removed(path))) throw new Error(`${path} is still held by a program`);
 }

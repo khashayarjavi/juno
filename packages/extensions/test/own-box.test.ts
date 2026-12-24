@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { folderRemoved } from "../../../test/support/programs.js";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { type AddressInfo, type Server, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -48,8 +49,7 @@ afterEach(async () => {
   for (const each of open.splice(0)) each.close();
   await endBoxes();
   listener.close();
-  // Windows lets go of an ended program's folder a moment after the program.
-  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await folderRemoved(dir);
 });
 
 /** A package's own files, as the store keeps them. */

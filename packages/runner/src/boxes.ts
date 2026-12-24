@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { ContentScanner, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { EngineBox, EngineBoxes } from "../../mediated/src/index.js";
+import { folderRemoved } from "../../platform/src/index.js";
 
 /**
  * The box of an engine's program at work in a project (level Strong; spec/architecture.md §5.6; Phase 3A Increment 3A.5):
@@ -27,13 +28,7 @@ export function engineBoxes(exchange: string, parameters: EffectiveParameters, r
     if (kept !== undefined) mkdirSync(kept, { recursive: true, mode: 0o700 });
     const home = realpathSync.native(kept ?? mkdtempSync(join(exchange, "box-")));
     return box(cwd, home, () => {
-      if (kept !== undefined) return;
-      try {
-        // Windows lets go of an ended program's own files a moment after it.
-        rmSync(home, { recursive: true, force: true, maxRetries: 10 });
-      } catch {
-        // What stays is an ended box's own folder, which no other program is given: no reason to stop the service.
-      }
+      if (kept === undefined) void folderRemoved(home);
     });
   };
 }

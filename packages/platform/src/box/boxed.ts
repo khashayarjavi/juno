@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { type ChildProcess, execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import type { Duplex, Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { Confines, FoundConfinement } from "../contract.js";
 import { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError } from "../linux/agent-account.js";
+import { folderRemoved } from "../removed.js";
 import { loopback, outside } from "./bridge.mjs";
 
 /**
@@ -33,8 +34,11 @@ export interface Boxer {
   readonly how: string;
   /** Whether a box shares this machine's own loopback, and so may use one port of it alone. */
   readonly sharesLoopback: boolean;
-  /** The program that makes the box and the words it takes; `release` is called once the box has ended. */
-  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly release: () => void; readonly keeper?: BoxKeeper };
+  /**
+   * The program that makes the box and the words it takes; `release` is called once the box has ended. `cwd`: the folder
+   * that program itself starts in, where it takes the held one's from its words.
+   */
+  box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly cwd?: string; readonly release: () => void; readonly keeper?: BoxKeeper };
   /** What tries, in the box, to read what another program was started with: it takes that program's number and a word, and says "closed" (macOS). */
   readonly peek?: readonly string[];
   /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
@@ -68,10 +72,7 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
     this.#child = child;
     this.#endsWhole = endsWhole;
     const { address } = confines;
-    const end = outside(child, () => {
-      if (address === null) throw new Error("this program has no address");
-      return address();
-    });
+    const end = outside(child, () => (address === null ? null : address()));
     this.reach = sharesLoopback ? loopback : end.reach;
     this.stdin = end.stdin;
     this.stdout = end.stdout;
@@ -134,7 +135,7 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
-  const child = execFile(made.program, [...made.args], { cwd: launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
+  const child = execFile(made.program, [...made.args], { cwd: made.cwd ?? launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
   const box = new BoxedProcess(child, uid, confines, boxer, made);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));
@@ -217,13 +218,7 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
   } finally {
     server.close();
     // Windows lets go of an ended program's folder a moment after it; what stays is a decoy, and never the answer.
-    for (const made of folders) {
-      try {
-        rmSync(made, { recursive: true, force: true, maxRetries: 10 });
-      } catch {
-        continue;
-      }
-    }
+    await Promise.all(folders.map(folderRemoved));
   }
 }
 

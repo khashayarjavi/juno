@@ -1,4 +1,4 @@
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { request } from "node:http";
 import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../engine/src/index.js";
 import type { EngineBox } from "../../mediated/src/index.js";
-import { platform } from "../../platform/src/index.js";
+import { folderRemoved, platform } from "../../platform/src/index.js";
 
 /**
  * OpenCode 2's server (`opencode serve`), as engine `open` uses it (Phase 0 Increment 0.5; D-499): only the part of its
@@ -187,7 +187,7 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
       const { box } = options;
       if (box !== undefined) {
         // Whatever an earlier box of this folder left in OpenCode's settings is gone.
-        rmSync(configIn(box.made.home), { recursive: true, force: true, maxRetries: 10 });
+        if (!(await folderRemoved(configIn(box.made.home)))) throw new OpenCodeError(`JUNO could not clear the settings an earlier OpenCode left in ${configIn(box.made.home)}`);
         mkdirSync(dirname(pluginIn(box.made.home)), { recursive: true });
         copyFileSync(GOVERNOR_PLUGIN, pluginIn(box.made.home));
       }

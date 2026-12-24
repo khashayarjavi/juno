@@ -2,7 +2,7 @@ import { temporaryFolder } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type FoundConfinement, endBoxes, platform } from "../../platform/src/index.js";
+import { type FoundConfinement, endBoxes, folderRemoved, platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { SIDE_EFFECTS, type SideEffect, WorkFolders, isHostPath } from "../../contracts/src/index.js";
 import {
@@ -749,7 +749,7 @@ export function scratchLayers(options: { readonly folder: string; readonly host:
         checkpoints,
         sign: (grant) => signGrant(grant, operator.privateKey),
         close: () => {
-          void layer.close().catch(() => []).finally(() => rmSync(dir, { recursive: true, force: true }));
+          void layer.close().catch(() => []).finally(() => void folderRemoved(dir));
         },
       };
     } catch (error: unknown) {

@@ -92,6 +92,24 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
     expect(one.exitCode).toBe(7);
   });
 
+  // proves P3A-R5 (3A.6's first review): a held program that was given no way out and tries the bridge anyway hears that
+  // its connection ended, and JUNO goes on
+  it("ends a connection of a program that has no way out, and goes on", async () => {
+    const one = startBoxed(open, 0, { program: process.execPath, args: ["-e", 'const at = new URL(process.argv[1]); const s = require("net").connect(at.port, at.hostname); s.on("error", () => undefined); s.on("data", () => process.stdout.write("answered")); s.on("close", () => process.stdout.write("closed"));', "JUNO_ADDRESS"], cwd: folder, env: {}, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
+    expect(await text(one.stdout)).toBe("closed");
+    await one.gone;
+    expect(asked).toEqual([]);
+  });
+
+  // proves the same where what is held writes to JUNO in the bridge's place: a frame no bridge sends ends the box
+  it("ends a box that announces more than a bridge ever sends", async () => {
+    const lying: Boxer = { ...open, box: () => ({ program: process.execPath, args: ["-e", 'const head = Buffer.alloc(9, 255); process.stdout.write(head); process.stdin.resume(); process.stdin.on("end", () => process.exit(3));'], env: {}, release: () => undefined }) };
+    const one = startBoxed(lying, 0, { program: process.execPath, args: [], cwd: folder, env: {}, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: null });
+    await expect(one.started).rejects.toThrow(/did not start/);
+    await one.gone;
+    expect(one.exitCode).toBe(3);
+  });
+
   // proves §5.6 (3A.5): when JUNO stops it ends every box still there, and lets go of what it held for each
   it("ends every box when it stops, and keeps nothing of one", async () => {
     let held = 0;

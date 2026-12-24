@@ -1,8 +1,8 @@
 import process from "node:process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentLaunch, type AgentLauncher, type AgentProcess, Door } from "../../engine/src/index.js";
-import { type FoundConfinement, boxLauncher, platform } from "../../platform/src/index.js";
+import { type FoundConfinement, boxLauncher, folderRemoved, platform } from "../../platform/src/index.js";
 
 /**
  * How the packages' programs run on this machine (P3A-R5; spec/architecture.md §5.6; Phase 3A Increment 3A.6): each tool
@@ -33,16 +33,18 @@ function inOwnBoxes(found: FoundConfinement, homes: string, programs: Programs):
       const home = realpathSync.native(mkdtempSync(join(homes, "package-")));
       const door = new Door({ hosts: network, publicOnly: true });
       const way = network.length === 0 ? {} : { env: { ...launch.env, ...WAY_OUT }, args: [...(launch.program === programs.node && process.allowedNodeEnvironmentFlags.has(TAKES_IT) ? [TAKES_IT] : []), ...launch.args] };
-      const started = launcher.launch({ ...launch, ...way, confines: { home, write: [], read: [folder], refuse: [], keep: [], address: network.length === 0 ? null : door.open } });
-      started.once("exit", () => {
+      const over = (): void => {
         door.close();
-        try {
-          rmSync(home, { recursive: true, force: true, maxRetries: 10 });
-        } catch {
-          // What stays is an ended program's own folder, which no other program is given: no reason to stop the service.
-        }
-      });
-      return started;
+        void folderRemoved(home);
+      };
+      try {
+        const started = launcher.launch({ ...launch, ...way, confines: { home, write: [], read: [folder], refuse: [], keep: [], address: network.length === 0 ? null : door.open } });
+        started.once("exit", over);
+        return started;
+      } catch (error: unknown) {
+        over();
+        throw error;
+      }
     },
   };
 }
