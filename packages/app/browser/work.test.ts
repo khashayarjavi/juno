@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type ScriptedChanges, Stage } from "../test/stage.js";
@@ -87,7 +88,7 @@ describe("a project (NS-8)", () => {
     await stage.project("shop");
     app = await runApp(browser, stage);
     page = app.page;
-    app.driver.folder = `${stage.folder("shop")}/sub`;
+    app.driver.folder = join(stage.folder("shop"), "sub");
     mkdirSync(app.driver.folder);
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByRole("heading", { name: "What should we do in sub?" }).waitFor();
