@@ -69,9 +69,9 @@ describe("the app's window (D-1015)", () => {
     await new Promise<void>((resolve) => known.listen(0, "127.0.0.1", resolve));
     const stage = new Stage();
     try {
-      await stage.up(); process.stderr.write(`STEP 1 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
-      await stage.conversation(await stage.project("flower-shop"), language === "fa" ? "رنگ دکمه در `styles/checkout.css` را سبز کن" : "Make the checkout button easier to find"); process.stderr.write(`STEP 2 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
-      const before = await listeners(); process.stderr.write(`STEP 3 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
+      await stage.up();
+      await stage.conversation(await stage.project("flower-shop"), language === "fa" ? "رنگ دکمه در `styles/checkout.css` را سبز کن" : "Make the checkout button easier to find");
+      const before = await listeners();
       // A port that is open is seen, so that seeing none says something.
       expect(before.some((line) => line.includes(`:${String((known.address() as AddressInfo).port)}`))).toBe(true);
       const window = new Heard();
@@ -86,10 +86,10 @@ describe("the app's window (D-1015)", () => {
         await pictureOfScreen(at);
         expect(existsSync(at)).toBe(true);
       }
-      await opened.close(); process.stderr.write(`STEP 6 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
+      await opened.close();
     } finally {
       known.close();
-      await stage.close(); process.stderr.write(`STEP 7 ${String(Math.round(performance.now()))} ${new Date().toISOString()}\n`);
+      await stage.close();
     }
   });
 
