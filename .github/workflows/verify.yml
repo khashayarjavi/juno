@@ -311,11 +311,9 @@ jobs:
         timeout-minutes: 18
         run: sudo bash scripts/rootless/real-programs.sh /opt/juno-real/node/bin /opt/juno-real
 
-  # The Windows scripts on a real Windows, under Windows PowerShell 5.1 (the field fix of 2026-12-21; D-581): the
-  # PowerShell that "JUNO Setup.cmd" and the JUNO shortcut start (powershell.exe, not pwsh). JUNO Setup, the app and
-  # juno-project.ps1 run with a stand-in wsl.exe that reads its raw command line as wsl.exe does (a quoted "-d" becomes
-  # a shell command, as on the operator's PC), with real git, OpenSSH, Task Scheduler, shortcuts, Windows Forms and WinRT;
-  # Windows Hello's gesture, the windows' answers and GitHub are stood in for. No Node and no npm: it stays short.
+  # The Windows scripts on a real Windows, under Windows PowerShell 5.1 (the field fix of 2026-12-21; D-581), the PowerShell
+  # JUNO starts there (powershell.exe, not pwsh): JUNO's own approver with Windows' key store and Windows' own windows, on a
+  # computer without Windows Hello. Nothing is stood in for. No Node and no npm: it stays short.
   verify-windows:
     runs-on: windows-latest
     timeout-minutes: 10
@@ -325,29 +323,33 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: JUNO Setup, the app, juno-project and approvals without Windows Hello under Windows PowerShell 5.1 (D-581, D-587)
+      - name: Approvals without Windows Hello, under Windows PowerShell 5.1 (D-581, D-587, D-733)
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\runner\test\windows-native\run.ps1
 
-  # JUNO on a real Windows from end to end (the director's ruling of 2026-12-22, item 4; D-598): JUNO Setup double-clicked,
-  # JUNO opened from its shortcut in the real Windows Terminal, and /add, /keys, /send-back, /renew, /trust and /quit typed
-  # there, with every window real, in front, and answered from the keyboard; no scripted answers. wsl.exe and its Ubuntu
-  # are real too; behind them JUNO's own code runs with systemd, Docker, GitHub, OpenCode and the AI provider stood in for
-  # (packages/open/test/windows-real/far-juno.ts). Measured: 2 min (119 s in run 50945826278); the hang guard is 5 times that.
+  # JUNO in a real window of Windows (the director's ruling of 2026-12-22, item 4; D-598, D-740): the download set up with one
+  # question, then JUNO in the real terminal, with every window real, in front, and answered from the keyboard: Windows' key
+  # windows, a pasted path, /add, /trust, /install, the desktop's link and the uninstall. No AI is asked anything here.
   verify-windows-app:
+    needs: pack
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: JUNO from its shortcut, with real windows, a real terminal and a real WSL (D-598)
-        # Inside the job's 10 minutes, so that a run that hangs is stopped with its log kept (B-463). Measured: 3 min.
-        timeout-minutes: 8
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: juno
+          path: juno-download
+
+      - name: JUNO set up and used by a person at the keyboard
+        # Inside the job's limit, so that a run that hangs is stopped with its log kept (B-463).
+        timeout-minutes: 12
         shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\open\test\windows-real\run.ps1
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\clean-machine\window.ps1 "%CD%\juno-download"
 
   # Phase 3A Increment 3A.4 (D-688): the attacks of 3A.0 on a program held by the system's own sandbox, on a real Windows 11
   # and a real macOS. The level is asked for: a machine that gives less than Strong fails here, it is never skipped.
