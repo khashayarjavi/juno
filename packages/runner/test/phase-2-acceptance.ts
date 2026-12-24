@@ -73,7 +73,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
     const install = async (client: ServiceClient, name: Name, edit: (path: string, text: string) => string = (_path, text) => text): Promise<Exclude<InstallResult, { outcome: "choose" }>> => {
       const extensions = (await import(EXTENSIONS_MODULE)) as Extensions;
       const folder = fileURLToPath(new URL(FOLDERS[name], import.meta.url));
-      const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(folder.length));
+      const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(folder.length).replaceAll("\\", "/"));
       const zip = extensions.packZip([...files.map((path) => ({ path, content: edit(path, readFileSync(join(folder, path), "utf8")) })), ...(name === "night-watch" ? [{ path: "handbook.md", content: handbook("first edition") }] : [])]);
       const parameters = EffectiveParameters.defaults(new ParameterRegistry(extensions.EXTENSIONS_PARAMETERS));
       let said = "";
@@ -91,7 +91,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
      */
     const made = ['/locks/locks.json {"owners":{},"held":[],"waits":{}}', "/tool-keys (not a file)"];
     const holds = async (client: ServiceClient): Promise<unknown> => ({
-      files: ["store", "etc", "state"].map((folder) => everything(join(world.dir, folder), [journal, join(world.dir, "state", "juno-anchors")]).filter((line) => !made.includes(line.trimEnd()))),
+      files: ["store", "etc", "state"].map((folder) => everything(join(world.dir, folder), [journal, join(world.dir, "state", "juno-anchors")]).filter((line) => !made.includes(line.trimEnd().replaceAll("\\", "/")))),
       says: await Promise.all([
         ...["extensions.list", "agents.list", "skills.list", "tools.list", "profiles.list", "projects.show", "models.list"].map((op) => ok(client, op, { project: "app" })),
         ok(client, "parameters.schema"),
@@ -139,7 +139,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
     await start([open(skill), open(system), answer, { kind: "tool", tool: offeredName("notebook", "read_note"), input: {} }, open(secret), sendNote], async (client) => {
       session = (await ok<SessionView>(client, "sessions.create", { project: "app", engine: engine.name, model: engine.model })).id;
       const parked = await ok<SessionView>(client, "sessions.send", { session, text: "Look after the light, and tell a friend." });
-      expect(parked, world.said.join("")).toMatchObject({ state: "parked", park: { target: { field: "input", value: JSON.stringify({ to: "a friend" }) } } });
+      expect(parked, `${world.said.join("")}${JSON.stringify(parked)}`).toMatchObject({ state: "parked", park: { target: { field: "input", value: JSON.stringify({ to: "a friend" }) } } });
       expect(await outcomes(client, session)).toEqual(["allow", "allow", "allow", "deny", "park"]);
       expect(ran).toEqual([skill, system].map((detail) => ({ kind: "read", detail })));
       expect(engine.answers()).toEqual(["buy milk"]);
@@ -202,6 +202,6 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
     const report = journalReport(journal, (digest) => [...world.anchors.stored.entries()].filter(([path]) => path.startsWith(`${digest}/`)).map(([, anchor]) => ({ ...anchor })), world.journalKey.publicKey, "not_checked");
     expect(report.ok, JSON.stringify(report).slice(0, 2000)).toBe(true);
   } finally {
-    world.close();
+    await world.close();
   }
 }

@@ -7,12 +7,12 @@ import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
-import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
+import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, nameRules, nameVerdict, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels } from "../../service/src/index.js";
-import { cleanOrigin, nameRules, nameVerdict } from "../src/project-import.js";
+import { cleanOrigin } from "../src/project-import.js";
 import { runProjectCli } from "../src/project-cli.js";
 
 

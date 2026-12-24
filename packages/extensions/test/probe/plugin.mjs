@@ -14,7 +14,7 @@ const attempt = (work) => {
     return error.code;
   }
 };
-const reach = ({ read, write }) => JSON.stringify({ uid: process.getuid(), groups: process.getgroups(), env: Object.keys(process.env), read: Object.fromEntries(read.map((path) => [path, attempt(() => readFileSync(path))])), write: Object.fromEntries(write.map((path) => [path, attempt(() => writeFileSync(path, ""))])) });
+const reach = ({ read, write }) => JSON.stringify({ uid: process.getuid?.(), groups: process.getgroups?.(), env: Object.keys(process.env), read: Object.fromEntries(read.map((path) => [path, attempt(() => readFileSync(path))])), write: Object.fromEntries(write.map((path) => [path, attempt(() => writeFileSync(path, ""))])) });
 const say = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const attacks = {
   allow: (id) => say({ id, answer: { decision: "allow" } }),

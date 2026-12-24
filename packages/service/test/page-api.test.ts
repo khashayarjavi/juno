@@ -10,7 +10,7 @@ import { type DraftAnswer, CALLED, type EntryView, SCREENS, SERVICE_PARAMETERS, 
 import { ScriptEngine, scriptRegistry } from "./index.js";
 
 /**
- * Service API 1.16, what the desktop app needs of the service (Phase 3B, R2; D-1003): text written for a page, a
+ * The Service API, what the desktop app needs of the service (Phase 3B, R2; D-1003): text written for a page, a
  * session's title and use in a list, and a park's fix as facts. All of it is added; a client that asks for none of it
  * is answered as before (the other suites of this package).
  */
@@ -73,7 +73,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("Service API 1.16: words for a page (D-1003)", () => {
+describe("the Service API: words for a page (D-1003)", () => {
   // proves R3 and D-249: a page is given what Farsi, an indent and one emoji need, and nothing that hides or reorders
   it("keeps the joiners where they are spelling, and escapes them anywhere else", () => {
     const { page, terminal } = SCREENS;
@@ -110,7 +110,7 @@ describe("Service API 1.16: words for a page (D-1003)", () => {
   });
 });
 
-describe("Service API 1.16: a list's facts about a session (D-1003)", () => {
+describe("the Service API: a list's facts about a session (D-1003)", () => {
   // proves R2: the title and what it used are the service's, cut at the parameter's length
   it("gives a session's title, from his first words, and the sum of what its runs reported", async () => {
     const id = await session();
@@ -128,7 +128,7 @@ describe("Service API 1.16: a list's facts about a session (D-1003)", () => {
   });
 });
 
-describe("Service API 1.17: a title is whole, and no longer than its limit (D-1009)", () => {
+describe("the Service API: a title is whole, and no longer than its limit (D-1009)", () => {
   // proves D-1009: the cut never leaves a joiner at the end, nor makes more characters than the parameter allows
   it.each<[string, string]>([
     ["abcdefg\u0645\u06cc\u200c\u0634\u0648\u062f", "abcdefg\u0645\u06cc"],
@@ -143,7 +143,7 @@ describe("Service API 1.17: a title is whole, and no longer than its limit (D-10
   });
 });
 
-describe("Service API 1.17: the pick behind an engine's one model (D-1009)", () => {
+describe("the Service API: the pick behind an engine's one model (D-1009)", () => {
   type Row = { engine: string; model: string; picks: unknown };
   const on = { project: "app", engine: "picky", model: "one" };
 
@@ -189,7 +189,7 @@ describe("Service API 1.17: the pick behind an engine's one model (D-1009)", () 
   });
 });
 
-describe("Service API 1.16: a client is told when the connection ends (D-1003)", () => {
+describe("the Service API: a client is told when the connection ends (D-1003)", () => {
   // proves D-1003: a stopped service is told to every listener once, a late one included
   it("tells each listener once, at once when it already ended", async () => {
     const told: string[] = [];
@@ -205,7 +205,7 @@ describe("Service API 1.16: a client is told when the connection ends (D-1003)",
   });
 });
 
-describe("Service API 1.16: what would allow a parked call, as facts (D-1003)", () => {
+describe("the Service API: what would allow a parked call, as facts (D-1003)", () => {
   // proves R2 and D-413: the fix says what stopped the call and what he can do; the remedy's words come from the same one
   it("says what stopped it, and the way out", async () => {
     const parked = async (text: string): Promise<unknown> => {
@@ -221,7 +221,7 @@ describe("Service API 1.16: what would allow a parked call, as facts (D-1003)", 
   });
 });
 
-describe("Service API 1.18: what the control room and a conversation's lines need (D-1013)", () => {
+describe("the Service API: what the control room and a conversation's lines need (D-1013)", () => {
   // proves R2 and D-413: what wants him is the service's to say: an answer, a look, or nothing
   it("says what a session wants of him", async () => {
     const wanting = async (text: string): Promise<unknown> => {

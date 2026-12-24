@@ -1,7 +1,7 @@
 import { platform } from "../../platform/src/index.js";
 import { type KeyObject, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { delimiter, basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { HostPath, WORK_NAMESPACE, parseAtBoundary, hostPathsOverlap, inWorkNamespace } from "../../contracts/src/index.js";
@@ -348,7 +348,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     if (!Number.isSafeInteger(this.#timeoutMs) || this.#timeoutMs < 1) throw new AnchorSinkError("the git time limit must be a positive whole number of milliseconds");
     // Git's whole environment (D-208): nothing of the runner's own (no GIT_* variable, no HOME configuration) reaches it.
     this.#env = {
-      PATH: `${dirname(process.execPath)}:${platform().programs.searchPath}`,
+      PATH: `${dirname(process.execPath)}${delimiter}${platform().programs.searchPath}`,
       HOME: "/nonexistent",
       LC_ALL: "C",
       GIT_CONFIG_GLOBAL: platform().programs.gitNothing,

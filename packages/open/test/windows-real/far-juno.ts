@@ -40,6 +40,7 @@ const provider: ReachFetch = (url, headers) => {
 /** Starts a tool server's or a plugin's program as this account. */
 const toolLauncher: AgentLauncher = {
   account: process.getuid?.() ?? 0,
+  boxed: false,
   launch({ program, args: given, cwd, env }): AgentProcess {
     const child = execFile(program, [...given], { cwd, env: { ...env }, encoding: "buffer" }, () => undefined);
     return Object.assign(child, { started: Promise.resolve({ pid: child.pid ?? 0, uid: toolLauncher.account }) }) as unknown as AgentProcess;

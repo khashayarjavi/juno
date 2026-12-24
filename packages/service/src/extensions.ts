@@ -73,8 +73,15 @@ export type PackageView = {
   readonly waiting: { readonly version: string; readonly hash: string; readonly source: PackageSource; readonly changes: PackageChanges } | null;
   /** The version before, which `extensions.back` returns to, or null. */
   readonly before: string | null;
-  /** Whether that version was ever on (null with none). When not, going back leaves the package off until he turns it on (B-396). */
+  /**
+   * Whether that version was on (null with none): in every place the package is on now, or, where it is off, in any. When
+   * not, going back leaves the package off, wherever that version was not, until he turns it on (B-396, P3A-R6).
+   */
   readonly before_was_on: boolean | null;
+  /** Whether the package stays on somewhere when he goes back. */
+  readonly before_stays: boolean;
+  /** What holds the programs it brings on this machine now, in plain words; none when it brings none. */
+  readonly holds: readonly string[];
   /** Its files, by path. */
   readonly files: readonly string[];
 };

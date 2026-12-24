@@ -225,6 +225,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
     });
     if (home !== L.agentHome) return { ok: false, problem: `the launcher starts Claude Code with the home ${home}, not ${L.agentHome}`, fix: REINSTALL };
     file = io.enginesFile();
+    if (file.launcher === undefined) return { ok: false, problem: `the engines file names no launcher for ${L.agent}, so no AI program starts`, fix: REINSTALL };
     if (file.launcher.account !== agent.uid) return { ok: false, problem: `the engines file names uid ${String(file.launcher.account)} as the agent account, but ${L.agent} is uid ${String(agent.uid)}`, fix: REINSTALL };
     if (!io.isSocket(file.launcher.socket)) return { ok: false, problem: `the agent launcher is not running (no socket at ${file.launcher.socket})`, fix: `${commandText(launcherServiceCommand("restart"))} (from your admin account)` };
     launcher = io.launcher(file.launcher.socket, file.launcher.account);
@@ -327,7 +328,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
     const { servers } = file as EnginesFile;
     const account = io.account(L.extension);
     if (account === null || servers === undefined) return { ok: false, problem: account === null ? `the account ${L.extension} is missing, so no tool server can run on this PC` : `the engines file names no launcher for ${L.extension}, so no tool server can run on this PC`, fix: REINSTALL };
-    if (servers.account !== account.uid || servers.account === (file as EnginesFile).launcher.account) return { ok: false, problem: `the engines file names uid ${String(servers.account)} for tool servers, but ${L.extension} is uid ${String(account.uid)}`, fix: REINSTALL };
+    if (servers.account !== account.uid || servers.account === (file as EnginesFile).launcher?.account) return { ok: false, problem: `the engines file names uid ${String(servers.account)} for tool servers, but ${L.extension} is uid ${String(account.uid)}`, fix: REINSTALL };
     if (!io.isSocket(servers.socket)) return { ok: false, problem: `the tool servers' launcher is not running (no socket at ${servers.socket})`, fix: `${commandText(launcherServiceCommand("restart", "extension"))} (from your admin account)` };
     const { node } = servers.programs;
     if (node === undefined) return { ok: false, problem: "the engines file names no program to run a tool server with", fix: REINSTALL };

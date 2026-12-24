@@ -7,11 +7,11 @@ import { z } from "zod";
 import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
-import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
+import { ContentScanner, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform } from "../../platform/src/index.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_VIEW_TITLE_CHARACTERS, PROJECT_SERVER_SCRIPT } from "./parameters.js";
 import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, wants } from "./records.js";
 import { type EntryView, SCREENS, type Screen, entryView, toolTarget } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
@@ -23,7 +23,7 @@ import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
 import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, takenTools, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
 import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, type ParkFix, parkFix, parkRemedy, workPathOf } from "./trust.js";
-import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
+import { isAbsolute, join as joinPath, relative as relativePath, sep } from "node:path";
 
 /**
  * The session manager (layer L6; Phase 1 Increment 1.2; D-516): JUNO's projects and its sessions on the registered
@@ -141,11 +141,11 @@ export type ChangeView = { readonly run: string; readonly call: number; readonly
 export type SinceView = { readonly path: string; readonly shown?: string; readonly known: boolean; readonly removed: boolean; readonly lines: { readonly from: number; readonly left: readonly string[]; readonly now: readonly string[] } | null };
 
 /** An undo's answer (D-547): the outcome, its reason, each file put back or removed, what it asks about first, and the session as it is now. */
-export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean; readonly shown?: string }[]; readonly since: readonly SinceView[]; /** The mark of what this answer shows, for an undo anyway to name (Service API 1.18). */ readonly seen: string; readonly session: SessionView };
+export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean; readonly shown?: string }[]; readonly since: readonly SinceView[]; /** The mark of what this answer shows, for an undo anyway to name (D-1013). */ readonly seen: string; readonly session: SessionView };
 
 /** What a new session is asked for: the operator's own choices; what he left out is the agent's or the project's. */
 type StartRequest = { readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string };
-/** Values of the session's own layer a session starts with (Service API 1.17). */
+/** Values of the session's own layer a session starts with (D-1009). */
 type SessionValues = { readonly values?: Readonly<Record<string, unknown>> };
 /** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
 type Drafted = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly grant: Omit<Grant, "signature"> };
@@ -214,7 +214,7 @@ function pluginMayBeOn(journal: ServiceJournal): boolean {
 const HIGHEST = SENSITIVITY_LEVELS.reduce(maxSensitivity);
 
 /**
- * THE choice behind an engine's one model (Service API 1.17): the engine's own parameter that picks which model it asks
+ * THE choice behind an engine's one model (D-1009): the engine's own parameter that picks which model it asks
  * for, with every value it takes and the one in force. Null where the engine names its models itself.
  */
 export type ModelPicks = { readonly parameter: string; readonly values: readonly string[]; readonly now: string };
@@ -232,9 +232,9 @@ function bare(text: string): string {
   return text.slice(from, to);
 }
 
-/** What a list says of a session beyond its state (Service API 1.16); `title` is null until he has written in it. */
+/** What a list says of a session beyond its state (D-1003); `title` is null until he has written in it. */
 export type SessionBrief = { readonly title: string | null; /** Its place in the order he started them, from 0: a list sorts by it, for an id says nothing of time. */ readonly place: number; readonly used: { readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number };
-  /** What it wants of him, whether it is at work, and the last thing it set out to do in this turn, as a page may show it (Service API 1.18). */
+  /** What it wants of him, whether it is at work, and the last thing it set out to do in this turn, as a page may show it (D-1013). */
   readonly wants: ReturnType<typeof wants>; readonly at_work: boolean; readonly doing: { readonly tool: string; readonly target: string | null } | null };
 
 export type Watcher = (entry: NoteEntry) => void;
@@ -383,6 +383,17 @@ export class SessionManager {
     return { level: this.protection.level, says: protectionWords(this.protection), refusal: protectionRefusal(this.project(id), true, this.protection) };
   }
 
+  /** The script that runs a project's own web server when he names none: the project's own setting, else his (3A.5). */
+  serverScript(id: string): string {
+    return this.#resolution(this.#inputs({ project: this.project(id) })).read(PROJECT_SERVER_SCRIPT);
+  }
+
+  /** The files of a project no AI may open, because they are named like a secret or hold one (P3A-R3), by their paths in it. */
+  async closedFiles(id: string): Promise<readonly string[]> {
+    const parameters = this.#parameters();
+    return (await lookedThrough(this.project(id).path, new ContentScanner(loadSecretPatterns(), { parameters }), parameters)).secrets;
+  }
+
   /** How the operator approves now, and how this project's grant was approved, in plain words (D-586); null when unknown. */
   approval(id: string): { readonly now: string | null; readonly grant: string | null } {
     const words = (method: ApprovalMethod | null): string | null => (method === null ? null : approvalWords(method));
@@ -482,8 +493,8 @@ export class SessionManager {
 
   #serverView(project: ProjectView, loaded: LoadedServer): ServerView {
     const approved = this.#approvedOf(project, loaded.name);
-    const { name, title, description, version, hash, server } = loaded;
-    return { package: name, title, description, version, hash, says: serverWords(server), keys: this.#options.extensions?.keys(name) ?? [], tools: approved?.tools.length ?? 0, expires_at: approved?.grant.expires_at ?? null };
+    const { name, title, description, version, hash } = loaded;
+    return { package: name, title, description, version, hash, says: serverWords(loaded), keys: this.#options.extensions?.keys(name) ?? [], tools: approved?.tools.length ?? 0, expires_at: approved?.grant.expires_at ?? null };
   }
 
   /** The tool servers on in a project, each with what it is, its keys and how many of its tools he approved. */
@@ -548,7 +559,7 @@ export class SessionManager {
     const parameters = this.#parameters();
     const approval: ToolsApproval = { package: server, hash: loaded.hash, tools: approved.map((tool) => ApprovedTool.parse(tool)) };
     const grant = draftToolsGrant({ principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), sensitivity: this.#toolSensitivity(), approval, days: parameters.read(PROJECT_GRANT_DAYS) });
-    return this.#keepToolDraft(project, grant, approval, toolsWords(grant, loaded.title, project.path, approval, loaded.server));
+    return this.#keepToolDraft(project, grant, approval, toolsWords(grant, loaded.title, project.path, approval, loaded));
   }
 
   /** Drafts a grant for the one call a session is parked on: a tool that cannot be undone, with exactly that input. */
@@ -746,7 +757,7 @@ export class SessionManager {
     return { ...view, ...this.#brief(view, sessionsOf(this.#index)), next: continuation(view), offer: parkOffer(view, this.#remedy(view)), fix: fix === null || fix.value === null || screen === undefined ? fix : { ...fix, shown: SCREENS[screen].one(fix.value) } };
   }
 
-  /** Every session, or a project's, as a list shows it (Service API 1.16): with its title and what it used. */
+  /** Every session, or a project's, as a list shows it (D-1003): with its title and what it used. */
   listed(project?: string): (SessionView & SessionBrief)[] {
     const order = sessionsOf(this.#index);
     return this.sessions(project).map((view) => ({ ...view, ...this.#brief(view, order) }));
@@ -994,7 +1005,7 @@ export class SessionManager {
     return (this.#options.changes?.changes(view.runs) ?? []).map((change) => ({ run: change.session, call: change.call_seq, tool: change.tool, files: change.files.map((file) => ({ path: this.#shown(project, file.path), undone: file.undone })) }));
   }
 
-  /** The changes as one kind of screen may show them, and THE mark of them (Service API 1.18). */
+  /** The changes as one kind of screen may show them, and THE mark of them (D-1013). */
   shownChanges(id: string, screen?: Screen): { readonly changes: readonly ChangeView[]; readonly seen: string } {
     const changes = this.changes(id);
     return { changes: screen === undefined ? changes : changes.map((change) => ({ ...change, files: change.files.map((file) => ({ ...file, shown: SCREENS[screen].one(file.path) })) })), seen: seenHash(changes) };
@@ -1096,7 +1107,7 @@ export class SessionManager {
       const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
       this.#plugins?.open(run, { project: project.id, given: this.#workOf(id), write: (note) => this.#write(id, note) });
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
-      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
+      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
@@ -1332,7 +1343,7 @@ export class SessionManager {
   /** The kernel let the model open a file: when it is a document's, the whole of it is given once the turn ends. */
   #documentOpened(id: string, { hash, file }: { readonly hash: string; readonly file: string }): void {
     const view = this.#view(id);
-    const document = this.#documentsOf(view).find((loaded) => loaded.hash === hash && loaded.file.endsWith(`/${hash}/files/${file}`));
+    const document = this.#documentsOf(view).find((loaded) => loaded.hash === hash && loaded.file.endsWith(joinPath(sep, hash, "files", file)));
     if (document === undefined || documentsNow(this.#sessions.get(id) ?? []).some((note) => documentKey(note) === documentKey(document) && (note.outcome === "opened" || note.outcome === "given"))) return;
     this.#documentNote(view, document, "opened", this.#room(view, document.bytes));
   }
@@ -1559,7 +1570,7 @@ export class SessionManager {
     return trust === undefined || project === undefined ? null : parkRemedy(view, project, trust.levels());
   }
 
-  /** THE fix of a session's park, as facts (Service API 1.16); null when a plugin holds it, or JUNO knows none. */
+  /** THE fix of a session's park, as facts (D-1003); null when a plugin holds it, or JUNO knows none. */
   #fix(view: SessionView): ParkFix | null {
     const trust = this.#options.trust;
     const project = this.projects().find((candidate) => candidate.id === view.project);

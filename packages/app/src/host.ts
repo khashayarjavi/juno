@@ -149,7 +149,7 @@ export class BridgeHost {
   async #answer(op: string, given: Record<string, unknown>): Promise<BridgeAnswer> {
     if ((APP_OPERATIONS as readonly string[]).includes(op)) return this.#own(op as AppOperation, given);
     if (!(SCREEN_OPERATIONS as readonly string[]).includes(op)) return no("bad_request", `a page may not ask for ${op}`);
-    // Every text a page is given is written for a page (Service API 1.16).
+    // Every text a page is given is written for a page (D-1003).
     const answer = await this.#service(op, op === "sessions.watch" || op === "sessions.history" ? { ...given, screen: "page" } : given);
     if (answer.ok && op === "sessions.history") return { ok: true, result: forPage(answer.result as History) };
     if (!answer.ok || !DRAFTS.includes(op)) return answer;

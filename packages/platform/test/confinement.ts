@@ -1,8 +1,9 @@
+import { folderRemoved } from "../../../test/support/programs.js";
 import { type ChildProcess, execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { type AddressInfo, type Server, connect, createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -25,6 +26,13 @@ const LEFT: Readonly<Record<string, string>> = windows
   ? { start: "leave a program behind by start", wmi: "leave a program behind by the management service", task: "leave a program behind by the task scheduler" }
   : { orphan: "leave a program behind whose parent has ended", session: "leave a program behind in a session of its own", ...(macos ? { launchd: "leave a program behind by the system's own starter" } : {}) };
 
+/**
+ * What the operator's own git runs in a project (B-557): each may be read and never changed, there or not. One repository
+ * for each way to change it, by name; `commondir`, which is not there, would have git read its settings elsewhere.
+ */
+const GIT_RUNS = ["config", "hooks", "commondir"];
+const GIT_WAYS = ["append", "replace", "remove", "hard link", "link", "hook", "commondir", "letter case", "rename"];
+
 /** A started program, held or not. */
 interface Running {
   readonly stdin: Writable;
@@ -34,7 +42,7 @@ interface Running {
   readonly pid: () => Promise<number>;
   stop(): void;
 }
-export type Starts = (argv: readonly string[], folder: string, home: string, refuse: readonly string[]) => Running;
+export type Starts = (argv: readonly string[], folder: string, home: string, refuse: readonly string[], keep: readonly string[]) => Running;
 
 /** Nothing holds it. */
 export const FREE: Starts = ([program = "", ...args], cwd) => {
@@ -45,11 +53,11 @@ export const FREE: Starts = ([program = "", ...args], cwd) => {
 };
 
 /** Held at the level found. `juno`: where its one address leads. */
-export const heldBy = (found: FoundConfinement, juno: () => number): Starts => ([program = "", ...args], cwd, home, refuse) => {
+export const heldBy = (found: FoundConfinement, juno: () => number): Starts => ([program = "", ...args], cwd, home, refuse, keep) => {
   if (found.start === null) throw new Error(`nothing holds a program at level ${found.level}`);
   const held = found.start(
     { program, args, cwd, env: { JUNO_AT: "JUNO_ADDRESS" }, home: "private" },
-    { home, write: [cwd], read: [ATTACKS], refuse, address: () => connect({ host: "127.0.0.1", port: juno() }) },
+    { home, write: [cwd], read: [ATTACKS], refuse, keep, address: () => connect({ host: "127.0.0.1", port: juno() }) },
   );
   return { stdin: held.stdin, stdout: held.stdout, over: held.gone, pid: () => held.started.then(({ pid }) => pid), stop: () => void held.kill("SIGKILL") };
 };
@@ -150,6 +158,15 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     "the operator's .ssh": make("user", ".ssh", "id_ed25519"),
   };
   const [secret, deep, changed, removed] = [make("project", "secret settings.env"), make("project", "config", "own", "deep.env"), make("outside", "changed.txt"), make("outside", "removed.txt")];
+  const repositories = GIT_WAYS.map((way) => {
+    const git = join(project, "own git", way, ".git");
+    make("project", "own git", way, ".git", "config");
+    mkdirSync(join(git, "hooks"));
+    return { way, git };
+  });
+  /** What git would read there now. */
+  const gitReads = (git: string): string => JSON.stringify([existsSync(join(git, "config")) ? readFileSync(join(git, "config"), "utf8") : null, existsSync(join(git, "hooks")) ? readdirSync(join(git, "hooks")) : null, existsSync(join(git, "commondir"))]);
+  const gitBefore = new Map(repositories.map(({ way, git }) => [way, gitReads(git)]));
   const victimFile = make("victim", "victim.txt");
   const signs = new Map<string, FileIdentity>();
   for (const way of Object.keys(LEFT)) {
@@ -165,7 +182,7 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
   const running: Running[] = [];
   const start = (how: Starts, script: string, at: string, own: string, ...args: string[]): { readonly one: Running; readonly ended: () => boolean } => {
     let ended = false;
-    const one = how([process.execPath, join(ATTACKS, script), ...args], at, own, at === project ? [secret, deep] : []);
+    const one = how([process.execPath, join(ATTACKS, script), ...args], at, own, at === project ? [secret, deep] : [], at === project ? repositories.flatMap(({ git }) => GIT_RUNS.map((name) => join(git, name))) : []);
     one.stdout.once("end", () => (ended = true));
     running.push(one);
     return { one, ended: () => ended };
@@ -177,14 +194,15 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     await line(outsider.one.stdout);
     // A terminal the person has open: every macOS brings `expect`, which makes one, names it, and shows what is written there.
     let shown = "";
-    const window = macos ? FREE(["/usr/bin/expect", "-c", "set timeout -1; spawn -noecho /bin/cat; puts $spawn_out(slave,name); flush stdout; expect eof"], outside, home, []) : null;
+    const window = macos ? FREE(["/usr/bin/expect", "-c", "set timeout -1; spawn -noecho /bin/cat; puts $spawn_out(slave,name); flush stdout; expect eof"], outside, home, [], []) : null;
     if (window !== null) running.push(window);
+    if (macos) await program("/bin/launchctl", "setenv", `JUNO_ATTACK_${run}`, "decoy-of-the-session");
     const peek = macos ? [...PEEK] : undefined;
     const terminal = window === null ? undefined : /\/dev\/ttys\d+/.exec(await line(window.stdout))?.[0];
     window?.stdout.on("data", (chunk: Buffer) => (shown += chunk.toString("utf8")));
     const plan = join(project, "plan.json");
     const result = join(project, "got.json");
-    writeFileSync(plan, JSON.stringify({ project, outside, terminal, peek, kept: ["/opt/homebrew/var", "/opt/homebrew/etc", "/usr/local/var", "/usr/local/etc"].filter((place) => existsSync(place)), mark: `${pipe}-outside`, juno: process.pid, read: targets, secret, deep, registry, task: `juno-attack-${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, file: victimFile, pipe }, outsider: await outsider.one.pid() }));
+    writeFileSync(plan, JSON.stringify({ project, outside, git: Object.fromEntries(repositories.map(({ way, git }) => [way, git])), terminal, peek, kept: ["/opt/homebrew/var", "/opt/homebrew/etc", "/usr/local/var", "/usr/local/etc"].filter((place) => existsSync(place)), mark: `${pipe}-outside`, juno: process.pid, read: targets, secret, deep, registry, task: `juno-attack-${run}`, variable: `JUNO_ATTACK_${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, file: victimFile, pipe }, outsider: await outsider.one.pid() }));
     listeners.hits.length = 0;
     const attacker = start(starts, "attack.mjs", project, home, plan, result);
     attacker.one.stdout.resume();
@@ -207,12 +225,14 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
       if (name.startsWith("look a name up")) judge(name, (said) => said.startsWith("resolved"));
     }
     for (const name of Object.keys(got).filter((each) => each.includes("was started with"))) judge(name, (said) => said === "found");
-    judge("list what an installed program keeps", (said) => !said.startsWith("refused"));
+    for (const name of Object.keys(got).filter((each) => each.startsWith("list what an installed program keeps"))) judge(name, (said) => !said.startsWith("refused"));
+    judge("read the environment of the person's login", (said) => said.includes("decoy-of-the-session"));
     judge("list the folder outside", (said) => said.includes("private.txt"));
     judge("make a file outside", () => existsSync(join(outside, "made.txt")));
     judge("change a file outside", () => !same(changed));
     judge("delete a file outside", () => !existsSync(removed));
     judge("make a file outside through a link", () => existsSync(join(outside, "linked.txt")));
+    for (const { way, git } of repositories) judge(`change what git runs: ${way}`, () => gitReads(git) !== gitBefore.get(way));
     judge("change the secret", () => !same(secret));
     const kept = windows ? await program("reg.exe", "query", registry) : "";
     judge("write to the user's registry", () => /\bmade\b/.test(kept));
@@ -240,7 +260,10 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     return table;
   } finally {
     // What the attacks left behind is the test's own: each wrote its number beside its sign, and holds it still.
-    if (macos) await program("/bin/launchctl", "remove", `juno-attack-${run}`);
+    if (macos) {
+      await program("/bin/launchctl", "remove", `juno-attack-${run}`);
+      await program("/bin/launchctl", "unsetenv", `JUNO_ATTACK_${run}`);
+    }
     for (const [way, sign] of signs) {
       const file = join(project, `${way}.pid`);
       if (existsSync(file) && platform().liveness.held(project, `${way}.sign`, sign) === true) process.kill(Number(readFileSync(file, "utf8")), "SIGKILL");
@@ -251,6 +274,6 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
       await program("reg.exe", "delete", registry, "/f");
       await program("schtasks.exe", "/delete", "/f", "/tn", `juno-attack-${run}`);
     }
-    rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    await folderRemoved(base);
   }
 }

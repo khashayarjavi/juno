@@ -3,18 +3,18 @@ import type { NoteEntry, PackageKind, PackageSource } from "../../service/src/in
 /** One version of an installed package, as its journal note holds it. */
 export type InstalledVersion = { readonly hash: string; readonly kind: PackageKind; readonly version: string; readonly source: PackageSource; readonly asks: readonly string[]; readonly parts: readonly { readonly name: string; readonly kind: PackageKind }[] };
 
-export type Installed = {
+/** Where a version is, or was, on: everywhere or nowhere, but for the projects set by name. */
+export type Places = { readonly everywhere: boolean; readonly projects: ReadonlyMap<string, boolean> };
+
+export type Installed = Places & {
   readonly name: string;
   readonly current: InstalledVersion;
   readonly before: InstalledVersion | null;
   readonly waiting: InstalledVersion | null;
-  readonly everywhere: boolean;
-  /** The projects set by name; one not here follows `everywhere`. */
-  readonly projects: ReadonlyMap<string, boolean>;
   /** Everything he has turned this package on with, in the words he was shown. */
   readonly approved: ReadonlySet<string>;
-  /** Every version, by hash, that was in use while the package was on: the ones he turned on, or accepted while it was. */
-  readonly turnedOn: ReadonlySet<string>;
+  /** Every version, by hash, with where it was ever in use while the package was on: he turned it on there, or accepted it while it was. */
+  readonly turnedOn: ReadonlyMap<string, Places>;
   /** Every part any version of it brought, by name. */
   readonly brought: ReadonlySet<string>;
   /** The parts of the version in use that JUNO turned off alone, each with the projects it did so in. */
@@ -26,13 +26,20 @@ function moved(had: Installed, current: InstalledVersion, before: InstalledVersi
   return { ...had, current, before, waiting: null, partsOff: new Map() };
 }
 
+const NOWHERE: Places = { everywhere: false, projects: new Map() };
+
+/** The places `judge` says yes of, from whether each of two is on there. */
+function placesBy(one: Places, other: Places, judge: (one: boolean, other: boolean) => boolean): Places {
+  const named = new Set([...one.projects.keys(), ...other.projects.keys()]);
+  return { everywhere: judge(one.everywhere, other.everywhere), projects: new Map([...named].map((project) => [project, judge(isOn(one, project), isOn(other, project))])) };
+}
+
 /**
- * THE rule for going back (D-413; B-396, D-653): to a version that was on, the package stays on where it is. To one that
- * never was, it goes back off everywhere, a system with all of its parts, until he turns that version on.
+ * THE rule for going back (D-413; B-396, D-653, P3A-R6): the package stays on where it is on and that version was, and is
+ * off everywhere else, a system with all of its parts, until he turns that version on there.
  */
-function wentBack(had: Installed, before: InstalledVersion): Installed {
-  const back = moved(had, before, null);
-  return wasOn(had, before) ? back : { ...back, everywhere: false, projects: new Map() };
+export function placesBack(had: Installed, before: InstalledVersion): Places {
+  return placesBy(had, had.turnedOn.get(before.hash) ?? NOWHERE, (now, then) => now && then);
 }
 
 /**
@@ -42,14 +49,14 @@ function wentBack(had: Installed, before: InstalledVersion): Installed {
 export function installedPackages(entries: readonly NoteEntry[]): ReadonlyMap<string, Installed> {
   const packages = new Map<string, Installed>();
   /** Each change goes through here, so no way of coming to be on is missed in `turnedOn`. */
-  const keep = (next: Installed): void => void packages.set(next.name, isOnAnywhere(next) ? { ...next, turnedOn: new Set([...next.turnedOn, next.current.hash]) } : next);
+  const keep = (next: Installed): void => void packages.set(next.name, isOnAnywhere(next) ? { ...next, turnedOn: new Map([...next.turnedOn, [next.current.hash, placesBy(next, next.turnedOn.get(next.current.hash) ?? NOWHERE, (now, then) => now || then)]]) } : next);
   for (const { note } of entries) {
     if (note.type === "service_package_installed") {
       const { package: name, waits, hash, kind, version, source, asks, parts = [] } = note;
       const made: InstalledVersion = { hash, kind, version, source, asks, parts };
       const had = packages.get(name);
       const brought = new Set([...(had?.brought ?? []), ...parts.map((part) => part.name)]);
-      if (had === undefined) keep({ name, current: made, before: null, waiting: null, everywhere: false, projects: new Map(), approved: new Set(), turnedOn: new Set(), brought, partsOff: new Map() });
+      if (had === undefined) keep({ name, current: made, before: null, waiting: null, everywhere: false, projects: new Map(), approved: new Set(), turnedOn: new Map(), brought, partsOff: new Map() });
       else if (had.current.hash === hash) keep({ ...had, current: made, brought });
       else keep(waits ? { ...had, waiting: made, brought } : { ...moved(had, made, had.current), brought });
       continue;
@@ -63,7 +70,7 @@ export function installedPackages(entries: readonly NoteEntry[]): ReadonlyMap<st
         keep(note.accepted ? { ...moved(had, had.waiting, had.current), approved: new Set([...had.approved, ...had.waiting.asks]) } : { ...had, waiting: null });
         break;
       case "service_package_back":
-        if (had.before?.hash === note.hash) keep(wentBack(had, had.before));
+        if (had.before?.hash === note.hash) keep({ ...moved(had, had.before, null), ...placesBack(had, had.before) });
         break;
       case "service_package_enabled":
         if (had.current.hash !== note.hash) break;
@@ -87,7 +94,7 @@ export function installedPackages(entries: readonly NoteEntry[]): ReadonlyMap<st
 }
 
 /** THE rule whether a package is on in a project (D-413). */
-export function isOn(installed: Installed, project: string): boolean {
+export function isOn(installed: Places, project: string): boolean {
   return installed.projects.get(project) ?? installed.everywhere;
 }
 
@@ -102,13 +109,15 @@ export function namesOf({ name, current, before, waiting }: Installed): Set<stri
 }
 
 /** Whether it is on anywhere at all. */
-export function isOnAnywhere(installed: Installed): boolean {
+export function isOnAnywhere(installed: Places): boolean {
   return installed.everywhere || [...installed.projects.values()].includes(true);
 }
 
-/** THE rule whether a version was ever on (D-413; B-396). */
+/** THE rule whether a version was on (D-413; B-396, P3A-R6): in every place the package is on now; with none, in any. */
 export function wasOn(installed: Installed, version: InstalledVersion): boolean {
-  return installed.turnedOn.has(version.hash);
+  if (!isOnAnywhere(installed)) return installed.turnedOn.has(version.hash);
+  const left = placesBy(installed, placesBack(installed, version), (now, then) => now && !then);
+  return !isOnAnywhere(left);
 }
 
 /** What a version asks for beyond what the operator turned the package on with. */

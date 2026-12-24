@@ -209,7 +209,7 @@ export function showLibrary(frame: Frame, state: State): { readonly end: () => v
 
   /** The rest of a package's page. */
   const more = (view: PackageView, asks: readonly string[], again: (key: string) => () => Promise<void>): HTMLElement => {
-    const { name, title, source, parts, documents, later, files, order, before } = view;
+    const { name, title, source, parts, documents, later, holds, files, order, before } = view;
     const part = (label: string, body: Child): Child => h("section", {}, h("h3", {}, words.say(label)), body);
     const lines = (all: readonly { readonly title: string; readonly description: string }[], says: (index: number) => Child): HTMLElement => h("ul", { class: "parts" }, all.map((each, index) => h("li", {}, h("span", { class: "strong" }, own(each.title)), h("span", { class: "caption" }, says(index)), h("span", { class: "soft" }, own(each.description)))));
     const end = h("div", { class: "actions" });
@@ -229,8 +229,9 @@ export function showLibrary(frame: Frame, state: State): { readonly end: () => v
       documents.length > 0 && part("documents", lines(documents, () => null)),
       later.length > 0 && part("later", lines(later, (index) => own(later[index]?.why ?? ""))),
       order !== null && part("order", h("p", { class: "soft" }, words.say("order.says", { at: words.number(order.at), of: words.number(order.of) }))),
+      holds.length > 0 && part("holds", holds.map((line) => h("p", { class: "soft" }, own(line)))),
       part("source", [h("p", { class: "soft" }, words.say(`source.${source.kind}`)), h("p", {}, h("code", { dir: "ltr" }, source.place)), source.commit !== null && h("p", { class: "caption" }, h("code", { dir: "ltr" }, source.commit))]),
-      before !== null && part("before", [h("p", { class: "soft" }, words.say(view.before_was_on === false ? "before.off" : "before.says", { version: before })), h("div", { class: "actions" }, button("plain", words.say("before.back"), () => void act(() => link.ask("extensions.back", { package: name }), again("went_back")), { icon: "undo" }))]),
+      before !== null && part("before", [h("p", { class: "soft" }, words.say(!view.on.anywhere || view.before_was_on !== false ? "before.says" : view.before_stays ? "before.some" : "before.off", { version: before })), h("div", { class: "actions" }, button("plain", words.say("before.back"), () => void act(() => link.ask("extensions.back", { package: name }), again("went_back")), { icon: "undo" }))]),
       part("files", h("ul", { class: "paths" }, files.map((path) => h("li", {}, h("code", { dir: "ltr" }, path))))),
       end,
     );

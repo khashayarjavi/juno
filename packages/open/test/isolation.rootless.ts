@@ -45,7 +45,7 @@ describe("R2 (D-511): OpenCode under isolation", () => {
     const channel = await GovernorChannel.open(exchangeFromEnvironment());
     try {
       const launcher = agentLauncherFromEnvironment();
-      const post = async (args: string[]): Promise<{ uid: number; status: number | string }> => JSON.parse((await outputOf(launcher, agentStandIn(), ["post", channel.socket, "/ready", ...args])).trim().split("\n")[0] ?? "{}") as { uid: number; status: number | string };
+      const post = async (args: string[]): Promise<{ uid: number; status: number | string }> => JSON.parse((await outputOf(launcher, agentStandIn(), ["post", channel.socket ?? "", "/ready", ...args])).trim().split("\n")[0] ?? "{}") as { uid: number; status: number | string };
       expect(await post([])).toEqual({ uid: agentUid(), status: 401 });
       expect(await post([channel.token])).toEqual({ uid: agentUid(), status: 200 });
     } finally {
