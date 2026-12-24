@@ -15,7 +15,9 @@ export function dialog(words: Words, title: Child, body: readonly Child[], more:
   element.append(h("div", { class: "sheet" }, h("header", {}, h("h2", { id: "dialog-title" }, title), iconButton("close", words.text("close"), close)), h("div", { class: "body" }, body)));
   element.addEventListener("close", () => {
     element.remove();
-    if (before instanceof HTMLElement && before.isConnected) before.focus();
+    // What opened it may have been drawn again meanwhile: it is found by its id then.
+    const back = before instanceof HTMLElement && !before.isConnected && before.id !== "" ? document.getElementById(before.id) : before;
+    if (back instanceof HTMLElement) back.focus();
     more.closed?.();
   });
   element.addEventListener("click", (event) => {

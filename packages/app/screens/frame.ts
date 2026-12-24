@@ -1,6 +1,5 @@
 import { type Child, fill, h } from "./dom.js";
-import { orbit } from "./icons.js";
-import { icon } from "./icons.js";
+import { icon, orbit } from "./icons.js";
 import { button, iconButton, problem, waiting } from "./parts.js";
 import { openSettings } from "./settings.js";
 import type { Conversation, State } from "./state.js";
@@ -55,7 +54,7 @@ export class Frame {
 
   #side(): void {
     const { words, projects, conversations } = this.#state;
-    const held = document.activeElement instanceof HTMLElement && this.#rail.contains(document.activeElement) ? document.activeElement.dataset["key"] : undefined;
+    const held = document.activeElement instanceof HTMLElement && this.#rail.contains(document.activeElement) ? (document.activeElement.dataset["key"] ?? document.activeElement.id) : "";
     const running = conversations.is === "here" ? conversations.value.filter(atWork).length : 0;
     this.#rail.setAttribute("aria-label", words.text("side"));
     fill(
@@ -64,7 +63,7 @@ export class Frame {
       h("div", { class: "list" }, this.#list(projects, conversations)),
       h("footer", {}, button("quiet", words.text("settings"), () => openSettings(this.#state), { icon: "settings", keys: "Control+Comma", id: "open-settings" })),
     );
-    if (held !== undefined) this.#rail.querySelector<HTMLElement>(`[data-key="${CSS.escape(held)}"]`)?.focus();
+    if (held !== "") this.#rail.querySelector<HTMLElement>(`[data-key="${CSS.escape(held)}"], #${CSS.escape(held)}`)?.focus();
   }
 
   #list(projects: State["projects"], conversations: State["conversations"]): Child {
