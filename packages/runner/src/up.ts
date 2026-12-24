@@ -42,6 +42,8 @@ export type UpIo = {
   answers(): Promise<boolean>;
   /** Asks the service manager to start JUNO's service (`systemctl --user start juno-hook.service`); its exit code. */
   start(): Promise<number>;
+  /** What the service said last, once it has ended instead of starting; null while it may still answer, or where the system keeps it. */
+  gaveUp?(): string | null;
   /** Resolves after one second; the clock JUNO waits on (replaced in tests, which never wait on time, D-465). */
   tick(): Promise<void>;
   /** Writes the logon task's record. */
@@ -76,6 +78,11 @@ export async function runUp(args: readonly string[], io: UpIo): Promise<number> 
     if (await io.answers()) {
       io.out("\n");
       return 0;
+    }
+    const said = io.gaveUp?.() ?? null;
+    if (said !== null) {
+      io.err(`\njuno up: JUNO's service did not start. It said:\n${said}\n`);
+      return 1;
     }
   }
   io.out("\n");

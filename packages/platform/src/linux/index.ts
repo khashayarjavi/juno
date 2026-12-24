@@ -25,7 +25,8 @@ import { BUBBLEWRAP, linuxBoxer } from "./box.js";
  */
 
 /** Whether this is that installation: its code lies where only an administrator puts it; the tests of its accounts name it. */
-const accountsOfItsOwn = import.meta.url.startsWith(pathToFileURL(`${INSTALL_LAYOUT.code}/`).href) || process.env["JUNO_TEST_ACCOUNTS"] === "1";
+const withAccounts = (): boolean => import.meta.url.startsWith(pathToFileURL(`${INSTALL_LAYOUT.code}/`).href) || process.env["JUNO_TEST_ACCOUNTS"] === "1";
+const accountsOfItsOwn = withAccounts();
 
 const programs: PlatformPrograms = Object.freeze({
   git: "/usr/bin/git",
@@ -43,6 +44,14 @@ const programs: PlatformPrograms = Object.freeze({
   commandShell: null,
 });
 
+/** Where this person's programs keep their data. The variable counts only when it is a whole path, as its standard says. */
+const dataHome = (): string => {
+  const named = process.env["XDG_DATA_HOME"];
+  return named?.startsWith("/") === true ? named : join(homedir(), ".local", "share");
+};
+
+const background = (argv: readonly string[]): readonly string[] => ["/usr/bin/setsid", ...argv];
+
 const ownService: PlatformService = {
   unit: "juno",
   command: (verb) => ["juno", "service", verb],
@@ -50,6 +59,7 @@ const ownService: PlatformService = {
   launcherCommand: (verb) => ["juno", "service", verb],
   asAdministrator: (argv) => ["sudo", ...argv],
   findPrograms: (pattern) => ["pgrep", "-af", pattern],
+  background,
   removeFiles: (paths) => ["rm", ...paths],
 };
 
@@ -60,6 +70,7 @@ const service: PlatformService = {
   launcherCommand: (verb, which) => ["sudo", "systemctl", verb, `juno-${which}-launcher.service`],
   asAdministrator: (argv) => ["sudo", ...argv],
   findPrograms: (pattern) => ["pgrep", "-af", pattern],
+  background,
   removeFiles: (paths) => ["rm", ...paths],
 };
 
@@ -108,5 +119,5 @@ export const linux: Platform = Object.freeze({
   secrets,
   // Under WSL the operator approves on Windows' side of the same machine (D-573, D-585): Linux itself has no such prompt.
   approval: { ways: APPROVAL_WAYS },
-  places: accountsOfItsOwn ? INSTALL_LAYOUT : placesUnder(join(process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"), "juno"), userInfo().username, join, "node"),
+  places: accountsOfItsOwn ? INSTALL_LAYOUT : placesUnder(join(dataHome(), "juno"), userInfo().username, join, "node"),
 });

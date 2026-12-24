@@ -352,6 +352,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     }
   }
   const launcher = keeper;
+  // Phase 3A Increment 3A.7: its own operator may ask it to stop through the Service API, where no signal reaches it kindly.
+  let stopAsked: () => void = () => undefined;
+  const asked = new Promise<void>((resolve) => (stopAsked = resolve));
   // D-178 (plan Increment 6): the workspace must be a case-sensitive Linux file system with no folding folder, checked at
   // start as well as at every admission; a workspace JUNO cannot check is refused.
   const folding = await caseFoldingRefusals([{ what: "the workspace", path: workspace }], io.filesystem);
@@ -520,7 +523,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         if (engineOn === undefined) return Promise.reject(new Error(`engine ${engine} is not running in JUNO's service`));
         return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: temporaryFolder(), host: io.host }), sealed: launcher, hosted: sessions.hosted });
       };
-      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(hosted.servers === undefined ? {} : { servers: hosted.servers }), ...(extensions === null ? {} : { extensions }) });
+      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, stop: stopAsked, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(hosted.servers === undefined ? {} : { servers: hosted.servers }), ...(extensions === null ? {} : { extensions }) });
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -565,7 +568,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (apiSocket !== undefined) io.out(`juno hook: the Service API (version ${SERVICE_API_VERSION}) serves ${apiSocket} (D-518).\n`);
   if (consoleSocket !== undefined) io.out(`juno hook: the console's socket is ${consoleSocket}; open the console with: ${commandText(junoCommand(["console", "--control", consoleSocket]))} (D-276).\n`);
   io.ready?.({ layer });
-  await io.stopped();
+  await Promise.race([io.stopped(), asked]);
   if (ownLoopTicks !== null) clearInterval(ownLoopTicks);
   await queueRunner.stop();
   ownLoop?.close();

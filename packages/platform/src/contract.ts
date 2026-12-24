@@ -200,6 +200,8 @@ export interface PlatformService {
   asAdministrator(argv: readonly string[]): readonly string[];
   /** Lists running programs whose command line matches; prints nothing when none does. */
   findPrograms(pattern: string): readonly string[];
+  /** `argv` in a session of its own, where neither a closed window nor Ctrl+C reaches it: how JUNO's service goes on (D-731). */
+  background(argv: readonly string[]): readonly string[];
   /** Removes exactly these files. */
   removeFiles(paths: readonly string[]): readonly string[];
 }

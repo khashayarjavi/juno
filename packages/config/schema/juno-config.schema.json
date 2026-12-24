@@ -1292,6 +1292,13 @@
                 }
               }
             },
+            "log_lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+              "default": 40
+            },
             "plugins": {
               "type": "object",
               "additionalProperties": false,
@@ -1367,6 +1374,13 @@
                   "default": "internal"
                 }
               }
+            },
+            "stop_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 120
             },
             "tools": {
               "type": "object",
@@ -1455,6 +1469,13 @@
           "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
           "default": 16384
         },
+        "service.log_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+          "default": 40
+        },
         "service.plugins.max_failures": {
           "type": "integer",
           "minimum": 1,
@@ -1512,6 +1533,13 @@
           ],
           "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
           "default": "internal"
+        },
+        "service.stop_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 120
         },
         "service.tools.call_minutes": {
           "type": "integer",
@@ -2987,6 +3015,13 @@
                   }
                 }
               },
+              "log_lines": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+                "default": 40
+              },
               "plugins": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3062,6 +3097,13 @@
                     "default": "internal"
                   }
                 }
+              },
+              "stop_seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 3600,
+                "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 120
               },
               "tools": {
                 "type": "object",
@@ -3150,6 +3192,13 @@
             "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
             "default": 16384
           },
+          "service.log_lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+            "default": 40
+          },
           "service.plugins.max_failures": {
             "type": "integer",
             "minimum": 1,
@@ -3207,6 +3256,13 @@
             ],
             "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
             "default": "internal"
+          },
+          "service.stop_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3600,
+            "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 120
           },
           "service.tools.call_minutes": {
             "type": "integer",

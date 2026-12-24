@@ -340,6 +340,8 @@ export const windows: Platform = Object.freeze({
     launcherCommand: (verb: string) => ["juno", "service", verb],
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: () => ["tasklist", "/fi", "imagename eq node.exe"],
+    // Its console is its own, and hidden: whoever starts it asks for that.
+    background: (argv: readonly string[]) => argv,
     removeFiles: (paths: readonly string[]) => ["del", ...paths],
   },
   confinement: {

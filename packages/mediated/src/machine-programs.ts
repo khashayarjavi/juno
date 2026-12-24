@@ -18,6 +18,24 @@ export function runMachineProgram(program: string, argv: readonly string[]): Pro
 }
 
 /**
+ * Starts one of the machine's programs and leaves it to itself: this program may end, and nothing of it is waited for or
+ * read (JUNO's own service, D-731). Resolves once it runs, with its number; or with why it could not start.
+ */
+export function startMachineProgram(program: string, argv: readonly string[]): Promise<{ readonly pid: number } | { readonly why: string }> {
+  return new Promise((resolve) => {
+    const child = execFile(program, [...argv], { windowsHide: true });
+    child.once("error", (error) => {
+      resolve({ why: error.message });
+    });
+    child.once("spawn", () => {
+      for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
+      child.unref();
+      resolve({ pid: child.pid ?? -1 });
+    });
+  });
+}
+
+/**
  * Runs one of the machine's programs with a time bound and its own environment, for importing and exporting a project
  * (`juno project receive|export`, D-574): never through a shell (CLAUDE.md §2 rule 8). `code` is null when the program
  * was stopped at `timeoutMs`. `input` is given on its standard input; `encoding` latin1 keeps every byte of its output;

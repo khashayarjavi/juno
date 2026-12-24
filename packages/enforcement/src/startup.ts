@@ -31,6 +31,10 @@ import { type TrustAnchor, trustAnchorFromPem } from "./signature.js";
  *      root and writable by no one else, its known-hosts file likewise and holding exactly the pinned key, the git
  *      program it names (and ssh, for an SSH address) root's own too (D-211, D-213), and the journal this service was
  *      started on must be one it names.
+ *
+ * Where JUNO has no account of its own (`HostIo.own`; D-682, D-731), the anchor, the pin and the known-hosts file are the
+ * person's own: they may be this process's as well as root's, and nobody else's. What keeps an AI's program from them is
+ * the system's sandbox, without which no engine starts there.
  */
 
 /** Which service is starting. A new service adds its name here, and to the entry-point registry (D-194). */
@@ -75,6 +79,8 @@ export type HostIo = {
   readonly readFile: (path: string) => string;
   /** Whether this process could write `path`. */
   readonly writable: (path: string) => boolean;
+  /** Whether JUNO runs as the person it works for, with no account of its own: a file "it cannot change" is then nobody's (D-731). */
+  readonly own?: boolean;
 };
 
 export function systemHostIo(): HostIo {
@@ -94,6 +100,7 @@ export function systemHostIo(): HostIo {
     realpath: (path) => realpathSync.native(path),
     readFile: (path) => readFileSync(path, "utf8"),
     writable: (path) => platform().files.writable(path),
+    own: !platform().accounts.separate,
   };
 }
 
@@ -196,15 +203,18 @@ export function rootOwnedRefusals(what: string, path: string, host: HostIo): str
   return refusals;
 }
 
+/** Why a file of trust that is no program may not be used: root's own, or, where JUNO has no account of its own, the person's (D-731). */
+const trustedFileRefusals = (what: string, path: string, host: HostIo): string[] => (host.own === true ? laterFileRefusals(what, path, [], host) : rootOwnedRefusals(what, path, host));
+
 /**
  * The anchor pin rule (operator ruling D-206 item 2; D-208), the one implementation the start-up check and
  * `juno hook check` use. The pin file, and the known-hosts file it names, must be root's own
- * (`rootOwnedRefusals`: the file and its folder owned by root, writable by no one else, not a symbolic link). The known-hosts file must hold exactly the pinned host key for the pinned host. The push
+ * (`trustedFileRefusals`: the file and its folder owned by root, writable by no one else, not a symbolic link). The known-hosts file must hold exactly the pinned host key for the pinned host. The push
  * key is the runner's own file and is judged like any of JUNO's state. `journal` must be one of the journal folders
  * the pin names, as the kernel resolves both.
  */
 export function verifyAnchorPin(path: string, journal: string, workspaces: readonly string[], host: HostIo): { readonly ok: true; readonly pin: VerifiedPin } | { readonly ok: false; readonly refusals: readonly string[] } {
-  const refusals = rootOwnedRefusals("the anchor pin", path, host);
+  const refusals = trustedFileRefusals("the anchor pin", path, host);
   if (refusals.length > 0) return { ok: false, refusals };
   let parsed: ParsedPin;
   try {
@@ -233,7 +243,7 @@ function repositoryRefusals(parsed: ParsedPin, workspaces: readonly string[], ho
   if (parsed.url === null) return [];
   const refusals: string[] = [];
   if (parsed.transport === "ssh" && parsed.known_hosts !== null && parsed.push_key !== null && parsed.host_key_fingerprint !== null && parsed.host !== null) {
-    const known = rootOwnedRefusals("the pinned known-hosts file", parsed.known_hosts, host);
+    const known = trustedFileRefusals("the pinned known-hosts file", parsed.known_hosts, host);
     refusals.push(...known);
     if (known.length === 0) {
       try {
@@ -260,7 +270,7 @@ function repositoryRefusals(parsed: ParsedPin, workspaces: readonly string[], ho
 /**
  * The trust anchor rule (§3.2 C1, D-116, D-194), the one implementation every entry point uses: not in the capability
  * namespace; a file, not a symbolic link, owned by root or this process and writable by no group or other; neither it
- * nor its folder writable by this process (a runner that could replace the anchor could trust a key of its own); and an
+ * nor its folder writable by this process, where JUNO has an account of its own (a runner that could replace the anchor could trust a key of its own; D-731); and an
  * Ed25519 public key, or OpenSSH public key lines (Ed25519, or RSA of at least 2,048 bits; D-573).
  */
 export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: true; readonly anchor: TrustAnchor } | { readonly ok: false; readonly refusals: readonly string[] } {
@@ -268,7 +278,7 @@ export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: tr
   if (inWorkNamespace(path)) return { ok: false, refusals: [`the trust anchor ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`] };
   const refusals: string[] = [];
   for (const target of [path, dirname(path)]) {
-    if (host.writable(target)) refusals.push(`the trust anchor ${path} is not protected: this process can write ${target}; it must be read-only to the runner (§3.2, D-116)`);
+    if (host.own !== true && host.writable(target)) refusals.push(`the trust anchor ${path} is not protected: this process can write ${target}; it must be read-only to the runner (§3.2, D-116)`);
   }
   refusals.push(...changeableRefusals("the trust anchor", path, "anchor", host));
   if (refusals.length > 0) return { ok: false, refusals };

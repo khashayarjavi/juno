@@ -18,6 +18,7 @@ import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
 import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { installedUndoRunsIn, operatorSettings } from "./settings.js";
+import { lastWords, ownServiceLog, systemOwnServiceIo } from "./own-service.js";
 import { type KeepUpRecord, SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
 
 /**
@@ -294,7 +295,11 @@ export async function runDoctorCommand(args: readonly string[]): Promise<number>
 /** The machine as `juno up` reads it (D-569): the service's socket, juno-runner's own service manager, a one-second tick. */
 export function systemUpIo(): UpIo {
   const uid = platform().accounts.self.started;
+  // Where JUNO has no account of its own, no service manager keeps its service: this window starts it (D-731).
+  const own = platform().accounts.separate ? null : systemOwnServiceIo(() => Promise.resolve(1));
+  let started: number | null = null;
   return {
+    ...(own === null ? {} : { gaveUp: () => (started === null || own.isRunning(started) ? null : lastWords(ownServiceLog(own.places), own.logLines)) }),
     answers: async () => {
       try {
         const client = await connectService(INSTALL_LAYOUT.apiSocket);
@@ -308,6 +313,12 @@ export function systemUpIo(): UpIo {
       }
     },
     start: async () => {
+      if (own !== null) {
+        const launched = await own.launch();
+        if ("pid" in launched) started = launched.pid;
+        else err(`juno up: ${launched.why}\n`);
+        return "pid" in launched ? 0 : 1;
+      }
       // `systemctl --user start juno-hook.service`, the installer's own service manager program (one fact, the layout's).
       const argv = serviceCommand("start").slice(1);
       // wsl.exe gives juno-runner no session environment: name its own runtime folder and bus, as the installer does.

@@ -129,6 +129,8 @@ export const macos: Platform = Object.freeze({
     launcherCommand: (verb: string) => ["juno", "service", verb],
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: (pattern: string) => ["pgrep", "-lf", pattern],
+    // macOS has no program for this; its own Perl has the call, as the sandbox's first program uses it (D-704).
+    background: (argv: readonly string[]) => ["/usr/bin/perl", "-MPOSIX", "-e", "POSIX::setsid(); exec { $ARGV[0] } @ARGV or die $!", ...argv],
     removeFiles: (paths: readonly string[]) => ["rm", ...paths],
   },
   confinement: {
