@@ -215,15 +215,19 @@ describe.runIf(platform().system === "Windows")("a kept path said to Windows (3A
     const [shop, hooks, moved] = [join(folder, "shop"), join(folder, "shop", ".git", "hooks"), join(folder, "shop", "moved")];
     mkdirSync(hooks, { recursive: true });
     const other = (closed: readonly string[]) => [{ write: [shop], closed }];
-    expect(keptOnWindows(hooks, [shop], [])).toEqual({ how: "read", path: hooks });
-    expect(keptOnWindows(hooks, [shop], other([join(shop, ".git")]))).toEqual({ how: "read", path: hooks });
-    expect(keptOnWindows(hooks, [shop], other([]))).toEqual({ how: "refuse", path: hooks });
-    expect(keptOnWindows(join(folder, "own"), [shop], other([]))).toEqual({ how: "read", path: join(folder, "own") });
+    expect(keptOnWindows(hooks, [shop], [])).toEqual([{ how: "read", path: hooks }]);
+    expect(keptOnWindows(hooks, [shop], other([join(shop, ".git")]))).toEqual([{ how: "read", path: hooks }]);
+    expect(keptOnWindows(hooks, [shop], other([]))).toEqual([{ how: "refuse", path: hooks }]);
+    expect(keptOnWindows(join(folder, "own"), [shop], other([]))).toEqual([{ how: "read", path: join(folder, "own") }]);
     symlinkSync(join(shop, ".git"), moved, "junction");
-    expect(keptOnWindows(join(moved, "hooks"), [shop], [])).toEqual({ how: "refuse", path: join(moved, "hooks") });
-    symlinkSync(folder, join(shop, ".git", "config"), "junction");
-    expect(keptOnWindows(join(shop, ".git", "config"), [shop], [])).toEqual({ how: "refuse", path: join(shop, ".git") });
-    expect(() => keptOnWindows(moved, [shop], [])).toThrow(/is a link/);
+    expect(() => keptOnWindows(join(moved, "hooks"), [shop], [])).toThrow(/is a link/);
+    const [git, own] = [join(shop, ".git"), join(shop, "githooks")];
+    symlinkSync(folder, join(git, "config"), "junction");
+    expect(keptOnWindows(join(git, "config"), [shop], [])).toEqual([{ how: "refuse", path: git }]);
+    symlinkSync(own, join(git, "modules"), "junction");
+    expect(() => keptOnWindows(join(git, "modules"), [shop], [])).toThrow(/is a link/);
+    mkdirSync(own);
+    expect(keptOnWindows(join(git, "modules"), [shop], [])).toEqual([{ how: "refuse", path: git }, { how: "read", path: own }]);
   });
 });
 
@@ -330,6 +334,48 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     await one.gone;
     expect(said).toBe("closed closed closed closed open");
     expect(readdirSync(outside)).toEqual(["secret"]);
+  });
+
+  // proves B-557 (3A.7's fourth review): what a link of the operator's own leads to in the project is kept too, and every
+  // link on the way, so that no program chooses what his git runs
+  it("keeps every link on the way of a kept path, and what they lead to", async () => {
+    const [shop, git, tools] = [join(folder, "shop"), join(folder, "shop", ".git"), join(folder, "shop", "tools")];
+    for (const each of [git, join(tools, "real")]) mkdirSync(each, { recursive: true });
+    symlinkSync(join(tools, "real"), join(tools, "current"), "junction");
+    symlinkSync(join(tools, "current"), join(git, "hooks"), "junction");
+    const tries = `const fs = require("node:fs"); const can = (work) => { try { work(); return "open"; } catch { return "closed"; } }; process.stdout.write([() => fs.writeFileSync("tools/real/pre-commit", "planted"), () => fs.renameSync("tools/current", "tools/old"), () => fs.renameSync(".git/hooks", ".git/old"), () => fs.renameSync("tools", "old"), () => fs.writeFileSync("own", "made")].map(can).join(" "));`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", tries], cwd: shop, env: {}, home: "private" }, { home: join(folder, "home"), write: [shop], read: [], refuse: [], keep: [join(git, "hooks")], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toBe("closed closed closed closed open");
+  });
+
+  // proves the same for a link that leads to nothing in the project yet, which a program could make
+  it.runIf(platform().system !== "macOS")("starts nothing where a kept path leads to nothing yet", () => {
+    const git = join(folder, "shop", ".git");
+    mkdirSync(git, { recursive: true });
+    symlinkSync(join(folder, "shop", "githooks"), join(git, "hooks"), "junction");
+    expect(() => found.start?.({ program: process.execPath, args: [], cwd: join(folder, "shop"), env: {}, home: "private" }, { home: join(folder, "home"), write: [join(folder, "shop")], read: [], refuse: [], keep: [join(git, "hooks")], address: null })).toThrow(/is a link/);
+  });
+
+  // proves §5.6 (3A.7's fourth review): what a held program did to the folder of its own, or a link it left in the project,
+  // keeps no later program from starting
+  it("starts in a folder of its own that an earlier program spoiled", async () => {
+    const [shop, home] = [join(folder, "shop"), join(folder, "home")];
+    for (const each of [shop, home]) mkdirSync(each);
+    symlinkSync(join(folder, "nowhere"), join(home, "tmp"), "junction");
+    symlinkSync(shop, join(shop, "x.env"), "junction");
+    chmodSync(home, 0o500);
+    const work = `require("node:fs").writeFileSync(require("node:path").join(require("node:os").tmpdir(), "own"), "made"); process.stdout.write("works");`;
+    const one = found.start?.({ program: process.execPath, args: ["-e", work], cwd: shop, env: {}, home: "private" }, { home, write: [shop], read: [], refuse: [join(shop, "x.env")], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said).toBe("works");
+    expect(readFileSync(join(home, "tmp", "own"), "utf8")).toBe("made");
   });
 
   // proves the same where nothing can hold the link in its place: no program is started

@@ -308,7 +308,7 @@ try {
   Wait-Terminal 'It needs a key, NOTEBOOK_KEY.'
   Test-That 'Turning a tool server on says what JUNO does not control (2.4 item 7)' ((Read-Terminal).Contains('JUNO does NOT control what the program itself does'))
   Send-Key $ToolKey
-  Wait-Terminal '5. approve these tools for this project, on Windows'
+  Wait-Terminal '5. approve these tools for this project'
   $said = Read-Terminal
   Test-That 'Each tool is listed with its class in plain words, all off, and the key is not shown (2.4 items 3, 6)' ($said.Contains('1. read_note: only reads') -and $said.Contains('3. send_note: cannot be undone; each call waits for you.') -and $said.Contains('Not approved yet: it is off.') -and -not $said.Contains($ToolKey)) $said
   Send-Line '4'

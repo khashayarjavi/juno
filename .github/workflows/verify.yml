@@ -382,6 +382,10 @@ jobs:
         run: |
           sudo bash scripts/native/linux-sandbox.sh
           echo "JUNO_TEST_ACCOUNTS=0" >> "$GITHUB_ENV"
+          # Shown with the system's own limit on, as on a person's computer; then the limit goes, so that the attacks that
+          # make themselves an administrator of their own can be tried at all, held and free.
+          bwrap --ro-bind / / --unshare-all true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: What the Windows sandbox needs, at an exact version
         if: runner.os == 'Windows'

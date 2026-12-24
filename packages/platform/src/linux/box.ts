@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import type { BoxKeeper, Boxer } from "../box/boxed.js";
+import { holdsRoot, ledTo, linkNotKept } from "../box/links.js";
+import { ownFolder } from "../box/own-folder.js";
 import { files } from "./files.js";
 
 /**
@@ -206,8 +208,7 @@ export const linuxBoxer: Boxer = {
   sharesLoopback: false,
   box: (words, _port, cwd, given, { home, write, read, refuse, keep }) => {
     const bin = dirname(process.execPath);
-    const temporary = join(home, "tmp");
-    mkdirSync(temporary, { recursive: true });
+    const temporary = ownFolder(home, "tmp");
     const writable = [home, ...write].map(real);
     const roots = [home, ...write];
     const inRoot = (path: string): boolean => writable.some((root) => path === root || path.startsWith(`${root}/`));
@@ -229,9 +230,12 @@ export const linuxBoxer: Boxer = {
       for (const path of new Set(keep.map(named))) {
         const place = placeAt(path);
         if (place?.kind === "link") {
-          // Linux can hold no link in its place, only the folder it lies in; and what it leads to in the project, too.
-          if (writable.includes(dirname(path))) throw new Error(`${path} is a link, which this computer's sandbox cannot keep from being changed. Put what it leads to in its place, then start again`);
-          inPlace.push(dirname(path), ...[real(path)].filter((target) => target !== path && inRoot(target)));
+          // Linux can hold no link in its place, only the folder it lies in; so for each link on the way, and what they lead
+          // to in the project, too.
+          const { links, end, there } = ledTo(path);
+          const loose = [...links.filter((link) => writable.includes(dirname(link))), ...(there || !inRoot(end) ? [] : [end])];
+          if (loose.length > 0) throw new Error(linkNotKept(path));
+          inPlace.push(...links.map(dirname).filter(inRoot), ...[end].filter(inRoot));
           continue;
         }
         inPlace.push(path);
@@ -244,7 +248,7 @@ export const linuxBoxer: Boxer = {
       writeFileSync(closed, "");
       mkdirSync(closedFolder);
       for (const path of [closed, closedFolder]) chmodSync(path, 0);
-      const refused = [...new Set(refuse.map(named).flatMap(refusedAt))];
+      const refused = [...new Set(refuse.map(named).flatMap(refusedAt))].filter((path) => !holdsRoot(path, writable));
       // The later word on a path is the stronger one. A folder above a refused or kept path is held in its place by being a
       // mount itself, which nothing in the box can rename (3A.0's attack).
       const mounts = new Map<string, readonly [string, string]>();
