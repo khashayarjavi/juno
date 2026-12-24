@@ -1,4 +1,0 @@
-body{font:16px/1.7 "Segoe UI","SF Arabic",system-ui,sans-serif;margin:24px;background:#fbfaf8;color:#1d1c1a}
-code{font-family:ui-monospace,Consolas,Menlo,monospace;background:#efece6;padding:1px 5px;border-radius:4px}
-pre{background:#efece6;padding:10px}#streams{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
-#streams div{height:260px;overflow:hidden;border:1px solid #ddd8cf;border-radius:8px;padding:8px;font-size:12px}

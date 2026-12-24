@@ -7,9 +7,10 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 
 ## Now
 
-- 3B.0, branch `claude/phase-3b-0-shell`: the plan, these files, CI for `phase-3b`, and the shell proof.
+- 3B.0, branch `claude/phase-3b-0-shell`: the plan, these files, CI for `phase-3b`, and the shell proof with its recommendation, Tauri (D-1002).
 - Service API 1.16, branch `claude/phase-3b-api-1`: what the app needs of the service, only added.
-- 3B.1, branch `claude/phase-3b-1-foundation`: next.
+- 3B.1, branch `claude/phase-3b-1-foundation`: written and tested; its pull request follows the API's.
+- 3B.2, branch `claude/phase-3b-2-work`: the screens are written; its pictures and pull request are next.
 
 ## Taken in from phase-3a
 
