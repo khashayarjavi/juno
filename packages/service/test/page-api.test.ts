@@ -101,6 +101,10 @@ describe("Service API 1.16: a list's facts about a session (D-1003)", () => {
     expect(listed?.title).toBe("edit the l");
     expect(listed?.used.tokens_in).toBe(20);
     expect(await ok("sessions.show", { session: id })).toMatchObject({ title: "edit the l", used: { tokens_in: 20 } });
+    // Its place among all he started, whatever their ids: a list sorts by it.
+    const later = [await session(), await session()];
+    const places = new Map((await ok<{ id: string; place: number }[]>("sessions.list")).map((each) => [each.id, each.place]));
+    expect([id, ...later].map((each) => places.get(each))).toEqual([0, 1, 2]);
   });
 });
 

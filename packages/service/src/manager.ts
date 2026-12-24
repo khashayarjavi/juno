@@ -212,7 +212,7 @@ function pluginMayBeOn(journal: ServiceJournal): boolean {
 const HIGHEST = SENSITIVITY_LEVELS.reduce(maxSensitivity);
 
 /** What a list says of a session beyond its state (Service API 1.16); `title` is null until he has written in it. */
-export type SessionBrief = { readonly title: string | null; readonly used: { readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number } };
+export type SessionBrief = { readonly title: string | null; /** Its place in the order he started them, from 0: a list sorts by it, for an id says nothing of time. */ readonly place: number; readonly used: { readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number } };
 
 export type Watcher = (entry: NoteEntry) => void;
 
@@ -735,7 +735,7 @@ export class SessionManager {
       if (title === null && note.type === "service_input") title = note.text.split("\n").find((line) => line.trim() !== "")?.trim() ?? note.skill?.name ?? null;
       if (note.type === "service_event" && note.event.type === "usage") for (const key of ["tokens_in", "tokens_out", "tokens_cached"] as const) used[key] += typeof note.event[key] === "number" ? note.event[key] : 0;
     }
-    return { title: title === null ? null : SCREENS.page.one([...title].slice(0, this.#parameters().read(SERVICE_VIEW_TITLE_CHARACTERS)).join("")), used };
+    return { title: title === null ? null : SCREENS.page.one([...title].slice(0, this.#parameters().read(SERVICE_VIEW_TITLE_CHARACTERS)).join("")), place: sessionsOf(this.#index).indexOf(id), used };
   }
 
   /** THE view of a session's entries (D-534), with the diff lines its effective parameters allow. */
