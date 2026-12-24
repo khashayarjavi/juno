@@ -37,14 +37,18 @@ function ofProc(): string {
     .join("\n");
 }
 
+/** The same on Windows, from two small programs of its own, which start sooner than PowerShell. */
+async function ofWindows(): Promise<string[]> {
+  const [ports, programs] = await Promise.all([run("netstat.exe", ["-ano"]), run("tasklist.exe", ["/fo", "csv", "/nh"])]);
+  const names = new Map([...programs.matchAll(/^"([^"]*)","(\d+)"/gm)].map(([, name, pid]) => [pid, name]));
+  // A socket that listens is one whose other end is no address and no port; the word for its state is in the system's language.
+  return [...ports.matchAll(/^\s*TCP\s+(\S+)\s+(?:0\.0\.0\.0|\[::\]):0\s+\S+\s+(\d+)\s*$/gm)].map(([, at, pid]) => `${at ?? ""} ${names.get(pid) ?? "unknown"}`);
+}
+
 /** Every port of this machine something listens on, with the program that does where the system says it. */
 export async function listeners(): Promise<string[]> {
-  const said =
-    process.platform === "win32"
-      ? await powershell('Get-NetTCPConnection -State Listen | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort) $((Get-Process -Id $_.OwningProcess).ProcessName)" }')
-      : process.platform === "darwin"
-        ? (await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fcn"])).replace(/\nn/g, " ")
-        : ofProc();
+  if (process.platform === "win32") return ofWindows();
+  const said = process.platform === "darwin" ? (await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fcn"])).replace(/\nn/g, " ") : ofProc();
   return said.split(/\r?\n/).filter((line) => line.trim() !== "");
 }
 
