@@ -261,7 +261,6 @@
     "tools.gone": "دیگر وجود ندارد: {tools}",
     "tools.refused.one": "{count} ابزار که جونو نمی\u200cپذیرد",
     "tools.refused.other": "{count} ابزار که جونو نمی\u200cپذیرد",
-    "tools.unsaid": "نام یکی از ابزارهایش {name} است و جونو نمی\u200cتواند ابزاری با این نام را خاموش کند. پس هیچ\u200cکدام از ابزارهایش به کار نمی\u200cرود.",
     "found.add.named": "افزودن {title}",
     "found.take.named": "گرفتن نسخهٔ تازه: {title}",
     "on.unknown": "جونو نمی\u200cتواند بگوید در {project} روشن است یا نه.",

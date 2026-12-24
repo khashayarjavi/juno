@@ -261,7 +261,6 @@
     "tools.gone": "No longer there: {tools}",
     "tools.refused.one": "{count} tool JUNO cannot take",
     "tools.refused.other": "{count} tools JUNO cannot take",
-    "tools.unsaid": "One of its tools is named {name}, and JUNO cannot turn a tool of that name off. So none of its tools can be used.",
     "found.add.named": "Add {title}",
     "found.take.named": "Take the new one: {title}",
     "on.unknown": "JUNO cannot say whether it is on in {project}.",

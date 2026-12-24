@@ -92,4 +92,4 @@ An undo may name what he was shown (`seen`). Without "anyway" it is refused when
 
 A path has its words for a page beside it (`shown`), and never in place of it: he acts on the path and reads the words (B-1008, B-1015). A draft's words are left to the platform's approval (3B.6).
 
-A tool named `__proto__` is refused when a server lists it: it is shown as refused, never approved, and never run (B-1021, whose second half, a draft with a tool left without a class, stays open).
+A tool named `__proto__` is refused when a server lists it: it is shown as refused, never approved, and never run, so the app no longer has a rule of its own for it (B-1021, whose second half, a draft with a tool left without a class, stays open).

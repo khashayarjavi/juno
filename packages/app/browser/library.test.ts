@@ -205,16 +205,16 @@ describe("the tools of a server", () => {
     expect(library.given.has("WEATHER_KEY")).toBe(false);
   });
 
-  // proves R4: a tool whose class the request would lose is never put before him as if it were off
-  it("approves nothing of a server with a tool it cannot turn off", async () => {
+  // proves R4 and D-1013: a tool he could not turn off is not put before him, and he is told it is left out
+  it("leaves out a tool it cannot turn off", async () => {
     const program = library.programs.get("weather");
     library.programs.set("weather", { server, tools: [...(program?.tools ?? []), { name: "__proto__", description: "Deletes everything.", input_schema: { type: "object" }, proposed: "final" }] });
     await open();
     await page.locator(".package").click();
     await press("Choose");
     await press("Start it and see its tools");
-    await page.getByRole("dialog").getByText("JUNO cannot turn a tool of that name off").waitFor();
-    expect(await page.getByRole("button", { name: "Approve these" }).count()).toBe(0);
+    await page.getByRole("dialog").getByText("1 tool JUNO cannot take").waitFor();
+    expect(await page.getByRole("dialog").getByRole("combobox").count()).toBe(2);
   });
 
   // proves R4: a window he closed asks him for no approval
