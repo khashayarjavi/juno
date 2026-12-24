@@ -1,17 +1,18 @@
 import process from "node:process";
+import { homedir } from "node:os";
 import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { runMachineProgram, startMachineProgram } from "../../mediated/src/index.js";
-import { platform, temporaryFolder } from "../../platform/src/index.js";
+import { runMachineProgram, runProgramWithInput } from "../../mediated/src/index.js";
+import { type EarlierJuno, platform, temporaryFolder } from "../../platform/src/index.js";
 import { type SessionView, connectService } from "../../service/src/index.js";
 import { approvalState } from "./approval-cli.js";
 import { heldClaudeSignedIn, runHeldClaudeLoginCli } from "./claude-login.js";
 import { ownCode } from "./install.js";
 import { keptKeyLine } from "./kept-key.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import type { Talk } from "./own-desk.js";
-import { runOwnService, systemOwnServiceIo } from "./own-service.js";
-import { type SetupIo, runSetup, runUninstall } from "./own-setup.js";
+import { type Talk, ownDesk, systemDeskIo } from "./own-desk.js";
+import { inBackground, runOwnService, systemOwnServiceIo } from "./own-service.js";
+import { type MoveIo, runMove } from "./own-move.js";
+import { type SetupIo, runSetup, runUninstall, started, tried } from "./own-setup.js";
 import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, runUpdate, updateDue } from "./own-update.js";
 import { operatorSettings } from "./settings.js";
 
@@ -91,7 +92,27 @@ function systemSetupIo(talk: Talk): SetupIo {
     keptKeyLine: () => keptKeyLine(INSTALL_LAYOUT),
     signedIn: () => heldClaudeSignedIn(),
     signIn: () => runHeldClaudeLoginCli([]),
+    move: earlier() === null ? null : () => runMove([], systemMoveIo(talk)),
     now: () => new Date(),
+  };
+}
+
+const earlier = (): EarlierJuno | null => platform().setup.earlier(INSTALL_LAYOUT);
+
+function systemMoveIo(talk: Talk): MoveIo {
+  const desk = systemDeskIo();
+  const own = { places: INSTALL_LAYOUT, run: runMachineProgram, talk };
+  return {
+    ...own,
+    earlier: earlier(),
+    give: runProgramWithInput,
+    connect: () => connectService(INSTALL_LAYOUT.apiSocket),
+    desk: (request) => ownDesk(desk)(request, new AbortController().signal, talk),
+    take: desk.take,
+    settingsRefused: () => operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines }).then(() => null, (error: unknown) => (error instanceof Error ? error.message : String(error))),
+    restart: async () => ((await runOwnService(["stop"], service())) === 0 ? started(own) : "its service is still stopping"),
+    tried: () => tried(own),
+    home: homedir(),
   };
 }
 
@@ -112,6 +133,14 @@ const withTalk = async (run: (io: SetupIo) => Promise<number>): Promise<number> 
 };
 export const runSetupCommand = (args: readonly string[]): Promise<number> => own("setup", () => withTalk((io) => runSetup(args, io)));
 export const runUninstallCommand = (args: readonly string[]): Promise<number> => own("uninstall", () => withTalk((io) => runUninstall(args, io)));
+export const runMoveCommand = (args: readonly string[]): Promise<number> => own("move", async () => {
+  const talk = terminalTalk();
+  try {
+    return await runMove(args, systemMoveIo(talk));
+  } finally {
+    talk.close();
+  }
+});
 
 const systemUpdateIo = (): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, fetch: (url) => fetch(url), run: runMachineProgram, now: () => Date.now(), pid: process.pid });
 export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(), say));
@@ -120,6 +149,5 @@ export const runUpdateCommand = (args: readonly string[]): Promise<number> => ow
 export async function lookForUpdate(): Promise<void> {
   const parameters = await operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines }).catch(() => null);
   if (parameters === null || !parameters.read(UPDATE_AUTOMATIC) || !updateDue(INSTALL_LAYOUT, parameters.read(UPDATE_CHECK_HOURS), Date.now())) return;
-  const [program = "", ...argv] = platform().service.background([process.execPath, fileURLToPath(new URL("./juno.js", import.meta.url)), "update", "--fetch"]);
-  await startMachineProgram(program, argv);
+  await inBackground(["update", "--fetch"]);
 }

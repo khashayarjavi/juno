@@ -2,7 +2,7 @@
 rem JUNO Setup, and the installed JUNO in use, on a machine made clean (Phase 3A Increment 3A.8 item 1), on Windows. Only for
 rem a machine that is thrown away: it closes Anthropic's addresses. What Windows itself does not bring is not on the path.
 rem
-rem   scripts\clean-machine\run.cmd ^<folder made by tools/pack.mjs, with the certificate^>
+rem   scripts\clean-machine\run.cmd ^<folder made by tools/pack.mjs, with the certificate^> [basic]
 setlocal
 set "PACK=%~1"
 set "HERE=%~dp0"
@@ -10,6 +10,8 @@ set "JUNO=%LOCALAPPDATA%\JUNO"
 set "JUNO_SETUP_ONLY=1"
 set "JUNO_SETUP_FROM=file:///%PACK:\=/%"
 set "PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\Wbem;%SystemRoot%\System32\WindowsPowerShell\v1.0"
+rem GitHub's Windows Server brings Docker among Windows' own programs.
+if exist "%SystemRoot%\System32\docker.exe" ren "%SystemRoot%\System32\docker.exe" docker.gone
 rem WSL's own command is Windows'. What JUNO must do without is a system in it.
 echo 127.0.0.1 api.anthropic.com console.anthropic.com platform.claude.com claude.ai>> "%SystemRoot%\System32\drivers\etc\hosts"
 
@@ -20,7 +22,7 @@ for %%A in ("%PACK%\juno-%TARGET%-*.tar.gz") do tar.exe -xzf "%%A" -C "%TEMP%\ju
 "%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" before || exit /b 1
 
 (echo yes)| cmd /d /c "%PACK%\juno-setup.cmd" || exit /b 1
-"%JUNO%\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" || exit /b 1
+"%JUNO%\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" %~2 || exit /b 1
 
 for %%L in ("%JUNO%" "%LOCALAPPDATA%\Microsoft\WindowsApps\juno.cmd" "%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPROFILE%\Desktop\JUNO.lnk") do if exist %%L (
   echo The uninstall left %%L:

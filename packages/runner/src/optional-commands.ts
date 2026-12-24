@@ -2,7 +2,6 @@ import { isHostPath } from "../../contracts/src/index.js";
 import { platform, temporaryFolder } from "../../platform/src/index.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
 import { agentAccountLauncher, readLauncherConfig } from "../../engine/src/index.js";
@@ -169,7 +168,7 @@ const installedLauncher = async (): Promise<SealedLauncher> => ((await installed
 
 /** The doctor's sealed check (D-564): one sealed container keeps a scratch folder of one file, as an undo's checkpoint does. */
 async function sealedOnce(): Promise<string | null> {
-  const dir = mkdtempSync(join(tmpdir(), "juno-doctor-"));
+  const dir = mkdtempSync(join(temporaryFolder(), "juno-doctor-"));
   try {
     mkdirSync(join(dir, "project"));
     writeFileSync(join(dir, "project", "a.txt"), "juno doctor\n");

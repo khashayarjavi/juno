@@ -11,7 +11,8 @@
 //   7. an update that is ready is put in place when JUNO is opened;
 //   8. JUNO is uninstalled: nothing of it is left, and the project is as it was.
 //
-//   <JUNO's node> scripts/clean-machine/drive.mjs before | after <folder with authority.pem, key.pem and certificate.pem>
+//   <JUNO's node> scripts/clean-machine/drive.mjs before | after <folder with authority.pem, key.pem and certificate.pem> [basic]
+// `basic`: a machine whose system has no sandbox for an AI's program. JUNO says so there, and starts none (P3A-R2).
 import { execFile } from "node:child_process";
 import { strict as assert } from "node:assert";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -32,10 +33,10 @@ const root = windows ? join(process.env["LOCALAPPDATA"], "JUNO") : process.platf
 const at = (...parts) => join(root, ...parts);
 const said = (text) => process.stdout.write(`${text}\n`);
 
-const [when = "", given = ""] = process.argv.slice(2);
+const [when = "", given = "", level = "strong"] = process.argv.slice(2);
 if (when === "before") before();
 else if (when === "after") await after(resolve(given));
-else throw new Error("usage: drive.mjs before | after <folder>");
+else throw new Error("usage: drive.mjs before | after <folder> [basic]");
 
 /** Claude Code's own sign-in, with scripted words: no login. */
 function signedIn() {
@@ -109,19 +110,22 @@ async function after(made) {
   // Step 2.
   const task = [{ read: "notes.txt" }, { edit: "notes.txt", from: "red", to: "blue" }, { text: "Done." }];
   claude.play(...task);
-  const doctor = await well(["doctor"]);
-  assert.match(doctor, /level Strong/);
+  const { code: problems, text: doctor } = await juno(["doctor"]);
   said(doctor);
+  assert.equal(problems, level === "basic" ? 1 : 0, (await juno(["service", "log"])).text);
+  assert.match(doctor, level === "basic" ? /level Basic/ : /level Strong/);
   // Only now: the doctor would refuse a key to an address without TLS, as this one's.
   writeFileSync(at("settings", "scripted.key"), "scripted-stand-in\n", { mode: 0o600 });
   writeFileSync(INSTALL_LAYOUT.providers, JSON.stringify({ schema: 1, providers: { scripted: { name: "Scripted", package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: `http://127.0.0.1:${openCode.port}/v1`, apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "Scripted model" } } } }, keys: { SCRIPTED_KEY: at("settings", "scripted.key") } }), { mode: 0o600 });
   writeFileSync(INSTALL_LAYOUT.models, JSON.stringify({ schema: 1, models: { "open/scripted/model": { says: "The scripted model.", ceiling: "internal", context: 1_000_000 } } }), { mode: 0o600 });
   await well(["service", "stop"]);
   await well(["up"]);
-  openCode.play(...task);
-  const tried = await talking((ok) => ok("engines.check", { engine: "open", seconds: 60 }));
-  assert.equal(tried.ok, true, JSON.stringify(tried));
-  said(`open: ${tried.says}.`);
+  if (level !== "basic") {
+    openCode.play(...task);
+    const tried = await talking((ok) => ok("engines.check", { engine: "open", seconds: 60 }));
+    assert.equal(tried.ok, true, JSON.stringify(tried));
+    said(`open: ${tried.says}.`);
+  }
 
   // Step 3.
   const project = join(homedir(), "My shop");
@@ -180,6 +184,16 @@ async function after(made) {
   };
   const sessions = [];
   for (const [engine, model, scripted] of [["open", "scripted/model", openCode], ["claude-sdk", "claude", claude]]) {
+    if (level === "basic") {
+      const client = await connectService(INSTALL_LAYOUT.apiSocket);
+      const made = await client.request("sessions.create", { project: "my-shop", engine, model });
+      const done = made.ok ? await client.request("sessions.send", { session: made.result.id, text: "Make the light green." }) : made;
+      client.close();
+      assert.notEqual(done.result?.state, "ended", JSON.stringify(done));
+      assert.equal(scripted.asked(), "", engine);
+      said(`${engine}: was not started, since nothing here holds it.`);
+      continue;
+    }
     scripted.play({ read: skill }, { read: notes }, { edit: notes, from: "red", to: "green" }, { read: join(project, ".env") }, { text: "Done." });
     await talking(async (ok) => {
       const { id: session } = await ok("sessions.create", { project: "my-shop", engine, model });
@@ -208,7 +222,7 @@ async function after(made) {
       assert.equal((await decisions(ok, session)).at(-1), "allow");
     });
   }
-  said("JUNO was started again, and both conversations went on.");
+  if (level !== "basic") said("JUNO was started again, and both conversations went on.");
   openCode.close();
   claude.close();
 

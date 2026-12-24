@@ -201,7 +201,7 @@ export interface PlatformService {
   /** Lists running programs whose command line matches; prints nothing when none does. */
   findPrograms(pattern: string): readonly string[];
   /** `argv` in a session of its own, where neither a closed window nor Ctrl+C reaches it: how JUNO's service goes on (D-731). */
-  background(argv: readonly string[]): readonly string[];
+  background(argv: readonly string[]): BackgroundStart;
   /** Removes exactly these files. */
   removeFiles(paths: readonly string[]): readonly string[];
 }
@@ -292,9 +292,34 @@ export interface PlatformSetup {
   approver(at: PlatformPlaces): ApproverPrograms | null;
   /** Takes a `.tar.gz` apart into a folder that is there, with the system's own program. */
   unpack(archive: string, folder: string): readonly string[];
+  /** The JUNO this one takes the place of, installed another way on this computer (3A.7 item 5; D-736); null when there never was one. */
+  earlier(at: PlatformPlaces): EarlierJuno | null;
   /** How the person opens JUNO from now on, in plain words. */
   readonly opens: string;
 }
+
+/** `through` null: `argv` becomes the program itself. Else `argv` ends once it has started it, and prints its number. */
+export type BackgroundStart = { readonly argv: readonly string[]; readonly through: "starter" | null };
+
+/** How what an earlier installation holds is reached. A program with an `input` is given that file's text on its standard input. */
+export type EarlierJuno = {
+  /** Where it is, as the person knows it. */
+  readonly where: string;
+  /** Its own list of the folders its projects came from: `{ [project]: { windows } }`. */
+  readonly projects: string;
+  /** Starts its service, and waits until it answers. */
+  readonly start: readonly string[];
+  /** Prints all it holds as one JSON object. */
+  readonly read: { readonly argv: readonly string[]; readonly input: string };
+  /** Sends its commits in a project back to the folder the project came from; prints `{ status, text }`. */
+  sendBack(project: string): readonly string[];
+  /** Writes its journal and anchors into the archive `file`. */
+  journal(file: string): readonly string[];
+  /** Takes it away; prints `{ left }`, the places that stayed. */
+  readonly remove: { readonly argv: readonly string[]; readonly input: string };
+  /** Takes away what it set up on this system beside itself. */
+  readonly forget: readonly string[];
+};
 
 export type ApproverPrograms = {
   /** Prints the key as one JSON object `{ method, line }`, made when it is missing; `setting` is approval.method. */

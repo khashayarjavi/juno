@@ -14,6 +14,8 @@ export { folderRemoved, sealedFolderRemoved } from "./removed.js";
 export {
   type ApprovalWay,
   type ApproverPrograms,
+  type BackgroundStart,
+  type EarlierJuno,
   type Confines,
   type FileHolder,
   type FileIdentity,

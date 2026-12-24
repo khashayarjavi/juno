@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
 import { commandText, serviceCommand } from "../../journal/src/index.js";
-import { startMachineProgram } from "../../mediated/src/index.js";
+import { runMachineProgram, startMachineProgram } from "../../mediated/src/index.js";
 import { type PlatformPlaces, platform } from "../../platform/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { INSTALL_LAYOUT } from "./layout.js";
@@ -154,6 +154,14 @@ async function stop(io: OwnServiceIo): Promise<boolean> {
   return true;
 }
 
+/** Starts `juno <words>` so that it goes on when this process ends: its number, or why it could not be started. */
+export async function inBackground(words: readonly string[]): Promise<{ readonly pid: number } | { readonly why: string }> {
+  const { argv: [program = "", ...argv], through } = platform().service.background([process.execPath, fileURLToPath(new URL("./juno.js", import.meta.url)), ...words]);
+  if (through === null) return startMachineProgram(program, argv);
+  const { stdout, stderr } = await runMachineProgram(program, argv);
+  return /^[1-9][0-9]*$/.test(stdout) ? { pid: Number(stdout) } : { why: stderr.trim() };
+}
+
 /** The running service's answer to `op`, or null when none answers. */
 async function asked(op: string): Promise<Record<string, unknown> | null> {
   try {
@@ -191,10 +199,7 @@ export function systemOwnServiceIo(serve: OwnServiceIo["serve"]): OwnServiceIo {
     answers: async () => (await asked("engines.list"))?.["ok"] === true,
     askToStop: async () => (await asked("service.stop").then((answer) => (answer?.["result"] as { pid?: number } | undefined)?.pid)) ?? null,
     isRunning: (pid) => platform().processes.isRunning(pid) !== false,
-    launch: () => {
-      const [program = "", ...argv] = platform().service.background([process.execPath, fileURLToPath(new URL("./juno.js", import.meta.url)), "service", "run", "--background"]);
-      return startMachineProgram(program, argv);
-    },
+    launch: () => inBackground(["service", "run", "--background"]),
     serve,
     sayTo,
     tick: () => new Promise((resolve) => setTimeout(resolve, 1_000)),

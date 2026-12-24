@@ -87,7 +87,7 @@ async function answered(request: WindowsRequest, client: ServiceClient, io: Desk
   const project = request["project"] ?? "";
   switch (request["action"]) {
     case "add":
-      return add(client, io, talk);
+      return add(request, client, io, talk);
     case "renew":
     case "trust": {
       const draft = await call<DraftAnswer>(client, "grants.draft", { project, ...(request["action"] === "trust" ? { trust: request["level"] } : {}) });
@@ -112,24 +112,29 @@ async function answered(request: WindowsRequest, client: ServiceClient, io: Desk
   }
 }
 
-async function add(client: ServiceClient, io: DeskIo, talk: Talk): Promise<WindowsAnswer> {
-  const folder = await placeOf(io, talk, "Which folder should JUNO work on? Drag it into this window, or type where it is, and press Enter. JUNO works in that folder itself, and can undo what it changes there.", true);
+async function add(request: WindowsRequest, client: ServiceClient, io: DeskIo, talk: Talk): Promise<WindowsAnswer> {
+  const folder = request["place"] ?? await placeOf(io, talk, "Which folder should JUNO work on? Drag it into this window, or type where it is, and press Enter. JUNO works in that folder itself, and can undo what it changes there.", true);
   const projects = await call<readonly Listed[]>(client, "projects.list");
   const there = projects.find(({ path }) => path === folder);
   if (there !== undefined) return done(`${displayLine(folder)} is in JUNO already, as project ${there.id}.`, there.id);
   const levels = await call<readonly Level[]>(client, "grants.levels");
-  talk.say("How much may JUNO do there without asking you?");
-  levels.forEach(({ name, says }, index) => {
-    talk.say(`  ${String(index + 1)}. ${name}`);
-    for (const line of says) talk.say(`       ${line}`);
-  });
-  const level = levels[await numbered(talk, levels.length)];
+  const level = levels.find(({ name }) => name === request["level"]) ?? (await levelOf(talk, levels, folder));
   if (level === undefined) throw new Ends("cancelled", "You chose no trust level, so nothing was added.");
-  const wanted = projectNameOf(folder);
+  const wanted = request["name"] ?? projectNameOf(folder);
   let name = wanted;
   for (let next = 2; projects.some(({ id }) => id === name); next += 1) name = `${wanted}-${String(next)}`;
   await approve(client, io, talk, await call<DraftAnswer>(client, "grants.draft", { name, path: folder, trust: level.name }));
   return done(`Project ${name} is in JUNO, at trust level "${level.name}".`, name);
+}
+
+/** The trust level he chooses for `folder`; undefined when he goes back. */
+async function levelOf(talk: Talk, levels: readonly Level[], folder: string): Promise<Level | undefined> {
+  talk.say(`How much may JUNO do in ${displayLine(folder)} without asking you?`);
+  levels.forEach(({ name, says }, index) => {
+    talk.say(`  ${String(index + 1)}. ${name}`);
+    for (const line of says) talk.say(`       ${line}`);
+  });
+  return levels[await numbered(talk, levels.length)];
 }
 
 /** Shows a draft in the service's words, and has the person sign it or leave it. */
