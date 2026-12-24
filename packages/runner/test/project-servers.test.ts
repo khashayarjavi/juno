@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EffectiveParameters } from "../../config/src/index.js";
 import type { AgentLauncher, AgentProcess } from "../../engine/src/index.js";
 import { serviceRegistry } from "../../mediated/src/index.js";
-import { boxLauncher, platform } from "../../platform/src/index.js";
+import { boxLauncher, endBoxes, platform } from "../../platform/src/index.js";
 import { BoxedProjectServers, engineBoxes } from "../src/index.js";
 
 /**
@@ -63,6 +63,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await servers.stop(project.id);
+  // What JUNO itself held open for the box is let go of as it ends.
+  await endBoxes();
   rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
 

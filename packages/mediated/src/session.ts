@@ -56,7 +56,7 @@ import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
-import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
+import { type Shell, rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
@@ -365,6 +365,8 @@ export type MediatedOptions = {
    * configuration can leave the check out.
    */
   readonly filesystem: FilesystemIo;
+  /** The shell a judged command is written for (D-706): this system's own when left out. */
+  readonly commandShell?: Shell;
   /**
    * JUNO's gateway relay, by its managed MCP server name (D-190). Only then does the hook let an MCP call through, and
    * only one whose hook input says it is that server's, defined in the managed MCP file (`source: "enterprise"`): the
@@ -519,6 +521,7 @@ export class MediatedSessions {
   readonly #kept: SealedChanges | undefined;
   readonly #view: Workspace;
   readonly #filesystem: FilesystemIo;
+  readonly #commandShell: Shell | undefined;
   /** The conversations JUNO's own engine is running, for the guest hook (D-659). */
   readonly hosted: HostedCalls;
   readonly #sessions = new Map<string, Session>();
@@ -575,6 +578,7 @@ export class MediatedSessions {
     this.#kept = options.checkpoints === undefined ? undefined : new SealedChanges(options.checkpoints.workspace);
     this.#view = options.view;
     this.#filesystem = options.filesystem;
+    this.#commandShell = options.commandShell;
     // D-445: a shared lock folder is JUNO's state, judged by the start-up check like the rest (outside every workspace).
     if (options.locks instanceof LockStore) this.#layer.requireState("the lock folder", options.locks.folder);
     this.#locks = options.locks ?? new MemoryLockTable("hook");
@@ -872,7 +876,7 @@ export class MediatedSessions {
     for (const entry of request.name_map) {
       if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(programName(entry.program))) failures.push(`the name map may not name ${entry.name} (D-131)`);
     }
-    failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map));
+    failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map, this.#commandShell));
     let built: { registry: CapabilityRegistry; boundary: EnforcementBoundary } | null = null;
     try {
       built = this.#registryFor(request);
@@ -1904,7 +1908,7 @@ export class MediatedSessions {
           if (!reading.ok) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
           const fields = BashFields.safeParse(input.tool_input);
           if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
-          const rebuilt = rebuildFixedCommand(reading.program, reading.argv);
+          const rebuilt = rebuildFixedCommand(reading.program, reading.argv, this.#commandShell);
           if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
           const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
           if (cwd === null) return outside("cwd");
@@ -1917,7 +1921,7 @@ export class MediatedSessions {
         const fields = BashFields.safeParse(input.tool_input);
         if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
         // D-152: the command that will run is rebuilt from the judged program and argv; one that cannot be is never allowed.
-        const rebuilt = rebuildBashCommand(reading.program, reading.argv);
+        const rebuilt = rebuildBashCommand(reading.program, reading.argv, this.#commandShell);
         if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
         const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
         if (cwd === null) return outside("cwd");
@@ -2197,7 +2201,7 @@ function commandName(command: string): string | null {
  * THE admission check of the operator's fixed programs (D-521): each name once, its program absolute and plain, never a
  * signing or Windows-launching program (D-131), and never a name the name map also maps.
  */
-export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram>[], nameMap: readonly { readonly name: string }[] = []): string[] {
+export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram>[], nameMap: readonly { readonly name: string }[] = [], shell?: Shell): string[] {
   const failures: string[] = [];
   const names = new Set<string>();
   for (const entry of fixed) {
@@ -2206,7 +2210,7 @@ export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram
     if (names.has(entry.name)) failures.push(`the fixed programs name ${entry.name} twice`);
     names.add(entry.name);
     if (nameMap.some((member) => member.name === entry.name)) failures.push(`${entry.name} is both a fixed program and in the name map; it is one or the other`);
-    if (rebuildFixedCommand(entry.program, []) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
+    if (rebuildFixedCommand(entry.program, [], shell) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
   }
   return failures;
 }

@@ -5,6 +5,7 @@ name: proof
 on:
   pull_request:
     branches: [phase-3a]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [claude/phase-3a-0-proof]
 
@@ -17,6 +18,8 @@ concurrency:
 
 jobs:
   proof:
+    # Not on a draft (D-726): marking the pull request ready runs it on that head.
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:

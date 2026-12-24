@@ -1,4 +1,3 @@
-import { programAt, written } from "../../../test/support/programs.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:net";
 import { platform } from "../../platform/src/index.js";
@@ -145,7 +144,7 @@ describe("the hook service and client together (§4.3 mode C, D-142)", () => {
         revoked_at: null,
       }),
     );
-    const sessions = new MediatedSessions({ layer: await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [join(dir, "work")], state: [{ what: "the hook socket", path: socketPath, kind: "socket" }] }), grants, paths: new PathMap([join(dir, "work")]), resolver: new HostPathResolver(join(dir, "work")), view: new Workspace(execFileScript(process.execPath, []), "/work", join(dir, "work")), filesystem: systemFilesystemIo() });
+    const sessions = new MediatedSessions({ commandShell: null, layer: await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [join(dir, "work")], state: [{ what: "the hook socket", path: socketPath, kind: "socket" }] }), grants, paths: new PathMap([join(dir, "work")]), resolver: new HostPathResolver(join(dir, "work")), view: new Workspace(execFileScript(process.execPath, []), "/work", join(dir, "work")), filesystem: systemFilesystemIo() });
     await sessions.admit({
       session_id: "s-1",
       principal: "alireza",
@@ -156,7 +155,7 @@ describe("the hook service and client together (§4.3 mode C, D-142)", () => {
       unmetered_accepted: true,
       provider_clearance: "internal",
       sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }],
-      name_map: [{ name: "cat", program: programAt("cat"), side_effect: "read" }],
+      name_map: [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" }],
     });
     const service = new HookService(sessions);
     await service.listen(socketPath);
@@ -165,7 +164,7 @@ describe("the hook service and client together (§4.3 mode C, D-142)", () => {
       const allowed = await runHookClient(preInput("cat notes.txt"), socketPath);
       expect(allowed.exitCode).toBe(0);
       expect(JSON.parse(allowed.stdout)).toEqual({
-        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: expect.any(String), updatedInput: { command: written("cat", "notes.txt") } },
+        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: expect.any(String), updatedInput: { command: "/usr/bin/cat 'notes.txt'" } },
       });
       expect(JSON.parse((await runHookClient(JSON.stringify({ ...JSON.parse(preInput()), hook_event_name: "PostToolUse", tool_response: { stdout: "notes" } }), socketPath)).stdout || "{}")).toEqual({});
       const denied = await runHookClient(preInput("cat notes.txt; curl x"), socketPath);

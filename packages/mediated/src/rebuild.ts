@@ -20,7 +20,8 @@ import { type PlatformPrograms, platform } from "../../platform/src/index.js";
  * command, or says that it cannot be written exactly.
  */
 
-type Shell = PlatformPrograms["commandShell"];
+/** The shell a command is written for; null is one that reads POSIX words. */
+export type Shell = PlatformPrograms["commandShell"];
 
 /** An absolute program path the rebuilt command may start with: plain path characters only, so it needs no quoting. */
 const PROGRAM_PATH = /^\/[A-Za-z0-9._+-]+(?:\/[A-Za-z0-9._+-]+)*$/;
@@ -47,8 +48,8 @@ export function rebuildBashCommand(program: string, argv: readonly string[], she
  * The command Claude Code is told to run for an operator-fixed command (D-521): rebuilt as any other, and read back by
  * the fixed-command reading, which lets a later word be a keyword's spelling (`npm 'test'`).
  */
-export function rebuildFixedCommand(program: string, argv: readonly string[]): string | null {
-  return rebuildWith(program, argv, readFixedCommand, platform().programs.commandShell);
+export function rebuildFixedCommand(program: string, argv: readonly string[], shell: Shell = platform().programs.commandShell): string | null {
+  return rebuildWith(program, argv, readFixedCommand, shell);
 }
 
 function rebuildWith(program: string, argv: readonly string[], read: (text: string, program: string) => ReturnType<typeof readCommandString>, shell: Shell): string | null {

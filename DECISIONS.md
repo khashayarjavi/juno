@@ -8637,3 +8637,27 @@ macOS's disk copies a whole folder in one step and asks of no file in it, so a h
 ## D-724 — A folder JUNO may not look into is refused whole, and stops no work (autopilot ruling)
 
 A database's or a container's folder in a project can be closed to the person's own account. JUNO then cannot know which files in it are secret, so no AI's program gets at any of them, and the operator sees the folder among the closed files.
+
+## D-725 — The director, 2026-12-24: more speed, and 3A goes on to its end
+
+The operator asked on 2026-12-24 to "maximize speed right now". The director's message of 01:53 UTC, in its own words:
+
+> 1. THE STOP BEFORE 3A.7 IS LIFTED. Go on through 3A.6, 3A.7 and 3A.8 into phase-3a. The director reviews 3A.5 to 3A.8 while you build; his findings come as fixes. The new STOP is the merge of phase-3a into main: never without his word. Only the Medium driver still waits for his reading before its merge.
+> 2. D-705: keep Microsoft's signed MXC. Smart App Control must not block JUNO. Setup says before it installs what the four events are and that they cannot be switched off. Do not build MXC yourself.
+> 3. The spec lines of §3.4.1: the director sends the patch. It holds up nothing.
+> 4. LESS WAITING. While a PR is a draft, the macOS and proof jobs do not run on each push. Every job runs on the exact head you merge; the merge gate is unchanged. Collect a review's fixes in one push. Only safety, regression and North Star findings block; the rest goes to BACKLOG.
+> 5. WHEN ALL OF 3A WAITS on CI or a review, take these in order: a. Level Medium on Windows (my last message, item 2). [b. moved, see below] c. 3A.8's clean-machine tests, ahead of time.
+> 6. Usage limits: commit and push after each step, and continue from STATE.md when a limit lifts.
+>
+> At the end of 3A.8: "Report for the director", NOT PROVEN first, with the exact steps he takes on his PC and how many actions they are.
+
+At 01:54 UTC: "item 5b (the 3B shell proof) moves to a second thread, which builds Phase 3B on branch phase-3b. Do not do 5b. That thread keeps its own state, decisions and backlog files, and does not touch yours."
+This ends the STOP of D-698, and settles D-677 and D-705. The message that 5a names has not reached this thread; Medium on Windows waits for it.
+
+## D-726 — A draft runs no macOS and no proof job; marking it ready runs every job on its head (autopilot, on D-725 item 4)
+
+So a pull request is marked ready before the merge gate reads its checks, not after. The gate counts the jobs: a head whose macOS and proof jobs did not run is not green.
+
+## D-727 — The kernel's tests judge a command in one shell's words on every system (autopilot ruling)
+
+The kernel can be told which shell a judged command is written for; left out, it is the system's own (D-706), and the service never says another. The tests that read `cat`, `ls` and `rm` say "a POSIX shell", so they prove the same on Windows as elsewhere. What is written for PowerShell has its own tests, and the real Claude Code and OpenCode run it.

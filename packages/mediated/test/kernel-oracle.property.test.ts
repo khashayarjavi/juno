@@ -1,4 +1,4 @@
-import { UP_AFTER_LINK, programAt } from "../../../test/support/programs.js";
+import { UP_AFTER_LINK } from "../../../test/support/programs.js";
 import { type Stats, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
@@ -41,8 +41,8 @@ const T0 = new Date("2026-11-08T12:00:00.000Z");
 const HIGHEST: Sensitivity = "secret";
 const CLEARANCES: readonly Sensitivity[] = ["public", "internal", "secret"];
 const NAME_MAP = [
-  { name: "cat", program: programAt("cat"), side_effect: "read" as const },
-  { name: "ls", program: programAt("ls"), side_effect: "read" as const },
+  { name: "cat", program: "/usr/bin/cat", side_effect: "read" as const },
+  { name: "ls", program: "/usr/bin/ls", side_effect: "read" as const },
 ];
 const SOURCES: DeclaredSource[] = [
   { id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } },
@@ -97,6 +97,7 @@ beforeAll(async () => {
   );
   const view = new HostReadView(work);
   sessions = new MediatedSessions({
+    commandShell: null,
     layer,
     grants,
     paths: new PathMap([work]),
@@ -508,7 +509,7 @@ describe("D-178: a case-folded folder, against the kernel where it can fold case
       };
       const probe = await caseFoldingRefusals([{ what: "the workspace", path: work }], lookups);
       expect(probe).toEqual([expect.stringContaining("matches names without regard to case")]);
-      const refusing = new MediatedSessions({ layer, grants: new GrantStore(TEST_ANCHOR), paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: folds(join(project, "secrets")), clock: () => T0 });
+      const refusing = new MediatedSessions({ commandShell: null, layer, grants: new GrantStore(TEST_ANCHOR), paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: folds(join(project, "secrets")), clock: () => T0 });
       const admitted = await refusing.admit({ session_id: "casefold-described", principal: PRINCIPAL, attendance: "gated", ttl: 60_000, grants: [], budget: { tool_calls: 1, wall_clock_ms: 60_000 }, unmetered_accepted: true, provider_clearance: "secret", sources: SOURCES, name_map: NAME_MAP });
       expect(admitted).toMatchObject({ admitted: false, failures: expect.arrayContaining([expect.stringContaining("case-folding attribute")]) as unknown });
       return;
@@ -530,7 +531,7 @@ describe("D-178: a case-folded folder, against the kernel where it can fold case
       // D-178: the check and admission refuse this workspace.
       const io = systemFilesystemIo();
       expect((await caseFoldingRefusals([{ what: "the workspace", path: cfWork }], io)).join(" ")).toMatch(/case-folding attribute|without regard to case/);
-      const folded = new MediatedSessions({ layer: await openTestLayer("hook", { journal: join(state, "journal-casefold"), workspaces: [cfWork] }), grants: new GrantStore(TEST_ANCHOR), paths: new PathMap([cfWork]), resolver: new HostPathResolver(cfWork), view: new HostReadView(cfWork), filesystem: io, clock: () => T0 });
+      const folded = new MediatedSessions({ commandShell: null, layer: await openTestLayer("hook", { journal: join(state, "journal-casefold"), workspaces: [cfWork] }), grants: new GrantStore(TEST_ANCHOR), paths: new PathMap([cfWork]), resolver: new HostPathResolver(cfWork), view: new HostReadView(cfWork), filesystem: io, clock: () => T0 });
       const admitted = await folded.admit({ session_id: "casefold-real", principal: PRINCIPAL, attendance: "gated", ttl: 60_000, grants: [], budget: { tool_calls: 1, wall_clock_ms: 60_000 }, unmetered_accepted: true, provider_clearance: "secret", sources: SOURCES, name_map: NAME_MAP });
       expect(admitted).toMatchObject({ admitted: false });
       // D-182, past admission: every case spelling of every place, classified by JUNO, against what the kernel opens.
