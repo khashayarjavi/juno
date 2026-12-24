@@ -45,7 +45,7 @@ state.on("place", () => {
   state.said = null;
   show(false);
   // He picked it: he goes on writing there, even where it was open already.
-  frame.main.querySelector<HTMLElement>("textarea, h1")?.focus();
+  (frame.main.querySelector<HTMLElement>("textarea") ?? frame.main.querySelector<HTMLElement>("h1"))?.focus();
 });
 
 link.onEvent((event) => {
