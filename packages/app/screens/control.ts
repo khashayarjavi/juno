@@ -110,7 +110,11 @@ export function showControl(frame: Frame, state: State, threads: Threads): { rea
       column,
       said,
       answers.length + looks.length + works.length === 0 && notice(orbit(0, "orbit large"), words.say("control.quiet"), words.say("control.quiet.says"), button("main", words.say("untitled"), () => void state.go({ project: state.place.project, session: null }), { icon: "plus" })),
-      part("control.answer", answers.length, h("div", { class: "asking" }, answers.map(({ each, project }, index) => { const detail = details[index]; return detail === null || detail === undefined || detail.next.resume !== "park" ? null : asks(each, project, detail); }))),
+      part("control.answer", answers.length, h("ul", { class: "asking" }, answers.map(({ each, project }, index) => {
+        const detail = details[index];
+        // One whose question cannot be read here is still named: it leads to the conversation.
+        return detail === null || detail === undefined || detail.next.resume !== "park" ? line(each, project) : h("li", {}, asks(each, project, detail));
+      }))),
       part("control.work", works.length, h("ul", { class: "works" }, works.map(({ each, project }) => working(each, project)))),
       part("control.look", looks.length, h("ul", {}, looks.map(({ each, project }) => line(each, project)))),
       rest.length > 0 && h("details", { class: "rest", open: resting }, h("summary", {}, words.count("control.rest", rest.length)), h("ul", {}, rest.map(({ each, project }) => line(each, project)))),

@@ -93,3 +93,15 @@ An undo may name what he was shown (`seen`). Without "anyway" it is refused when
 A path has its words for a page beside it (`shown`), and never in place of it: he acts on the path and reads the words (B-1008, B-1015). A draft's words are left to the platform's approval (3B.6).
 
 A tool named `__proto__` is refused when a server lists it: it is shown as refused, never approved, and never run, so the app no longer has a rule of its own for it (B-1021, whose second half, a draft with a tool left without a class, stays open).
+
+## D-1014: the control room (2026-12-24, autopilot ruling)
+
+Three groups, in the order he should look: what needs his answer, what is at work, what stopped by itself and is worth a look. All others are folded away beneath. Which conversation is in which group is the service's fact (`wants`, `at_work`; D-1013), and the app only sets them out.
+
+Among those that wait for his answer the one he began first comes first, since it has most likely waited longest; the service does not give the time a wait began. In the other groups the newest comes first.
+
+He answers there. The card is the conversation's own card for a held call, with the conversation's name above it, so there is one way to say yes and it opens the platform's approval as everywhere else (R4).
+
+What a conversation uses is given in tokens, as the service counts them. No price is shown: JUNO does not know what he pays, and budgets are Phase 4's.
+
+The control room is a button in the side bar, one click from every screen, with the number of those that wait for him. R5's parameter `app.view` decides if the app opens there or on the last conversation.
