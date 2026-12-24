@@ -7,10 +7,10 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 
 ## Now
 
-- 3B.0, branch `claude/phase-3b-0-shell`: the plan, these files, CI for `phase-3b`, and the shell proof with its recommendation, Tauri (D-1002).
-- Service API 1.16, branch `claude/phase-3b-api-1`: what the app needs of the service, only added.
-- 3B.1, branch `claude/phase-3b-1-foundation`: written and tested; its pull request follows the API's.
-- 3B.2, branch `claude/phase-3b-2-work`: the screens are written; its pictures and pull request are next.
+- 3B.1, pull request 152: reviewed, MERGE on `30b6ea6`; waits for the job `verify-app (macos-15)`, run again.
+- 3B.2, branch `claude/phase-3b-2-work`: written and tested; its pull request follows 152.
+- Service API 1.17, pull request 153 (branch `claude/phase-3b-api-2`): what 3B.3 needs of the service.
+- 3B.3, branch `claude/phase-3b-3-models`: begun.
 
 ## Taken in from phase-3a
 
@@ -20,4 +20,9 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 
 ## Merge records
 
-None yet.
+| PR | Merge commit | Pinned head | CI on the head | CI on phase-3b | Verdict |
+|---|---|---|---|---|---|
+| 150 (3B.0) | `d8ba76b` | `6733f22` | green, 8 jobs | run 51516904496 | MERGE, round 1 |
+| 151 (Service API 1.16) | `a589ef4` | `99d2f39` | green, 8 jobs | run 51516927183 | MERGE, round 1 |
+
+On a pull request into `phase-3b` four jobs stand aside by D-1001 (`verify-windows`, `verify-windows-app`, `verify-confinement`, `verify-native`); they run before `phase-3b` goes into `phase-3a`.

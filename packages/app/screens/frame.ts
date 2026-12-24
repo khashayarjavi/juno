@@ -1,6 +1,7 @@
 import { type Child, fill, h } from "./dom.js";
 import { icon, orbit } from "./icons.js";
 import { button, iconButton, problem, waiting } from "./parts.js";
+import { addProject } from "./projects.js";
 import { openSettings } from "./settings.js";
 import type { Conversation, State } from "./state.js";
 
@@ -21,14 +22,14 @@ export class Frame {
     this.#state = state;
     this.#app.append(this.#rail, this.main);
     document.body.replaceChildren(this.#app);
-    state.on("settings", () => this.#look());
+    state.on("settings", () => this.look());
     state.on("lists", () => this.#side());
     state.on("service", () => this.#side());
     state.on("place", () => {
       this.showSide(false);
       this.#side();
     });
-    this.#look();
+    this.look();
   }
 
   /** On a narrow window the side lies over the screen, and opens and closes. */
@@ -37,11 +38,23 @@ export class Frame {
     if (open) this.#rail.querySelector<HTMLElement>("button")?.focus();
   }
 
+  /** The way to the side, on a screen too narrow to hold it. */
+  menu(): HTMLElement {
+    return iconButton("menu", this.#state.words.text("side.open"), () => this.showSide(true), { class: "narrow-only" });
+  }
+
+  /** Adds a project, and says on the page what came of it. */
+  async addProject(): Promise<void> {
+    this.#state.said = await addProject(this.#state);
+    this.#state.changed("said");
+  }
+
   get sideOpen(): boolean {
     return this.#app.classList.contains("side-open");
   }
 
-  #look(): void {
+  /** The language, the direction, light or dark, and the text's size. */
+  look(): void {
     const { settings, words } = this.#state;
     const root = document.documentElement;
     root.lang = words.language.code;
@@ -61,6 +74,7 @@ export class Frame {
       this.#rail,
       h("header", { class: "brand" }, orbit(running), h("span", { class: "name" }, "JUNO"), h("span", { class: "caption", role: "status" }, running > 0 && words.count("at_work", running)), iconButton("close", words.text("side.close"), () => this.showSide(false), { class: "narrow-only" })),
       h("div", { class: "list" }, this.#list(projects, conversations)),
+      projects.is === "here" && projects.value.length > 0 && h("div", { class: "add" }, button("quiet", words.text("project.new"), () => void this.addProject(), { icon: "plus" })),
       h("footer", {}, button("quiet", words.text("settings"), () => openSettings(this.#state), { icon: "settings", keys: "Control+Comma", id: "open-settings" })),
     );
     if (held !== "") this.#rail.querySelector<HTMLElement>(`[data-key="${CSS.escape(held)}"], #${CSS.escape(held)}`)?.focus();
@@ -77,7 +91,7 @@ export class Frame {
     const newest = [...conversations.value].sort((one, other) => other.place - one.place);
     return [...projects.value].reverse().map((project) => {
       const mine = newest.filter((conversation) => conversation.project === project.id);
-      return h("section", { class: "project" }, h("h2", { title: project.path }, icon("folder"), h("bdi", {}, project.name)), mine.length === 0 ? h("p", { class: "soft empty" }, words.say("side.no_conversations")) : h("ul", {}, mine.map((conversation) => h("li", {}, this.#row(conversation, conversation.id === place.session)))));
+      return h("section", { class: "project" }, h("h2", { title: project.path }, icon("folder"), h("bdi", {}, project.name), iconButton("plus", words.text("conversation.new_in", { project: project.name }), () => void this.#state.go({ project: project.id, session: null }))), mine.length === 0 ? h("p", { class: "soft empty" }, words.say("side.no_conversations")) : h("ul", {}, mine.map((conversation) => h("li", {}, this.#row(conversation, conversation.id === place.session)))));
     });
   }
 

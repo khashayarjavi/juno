@@ -82,5 +82,19 @@ export const APP_RECONNECT_SECONDS = defineParameter({
   doc: "How long the app waits before it tries again to reach JUNO's service after losing it.",
 });
 
+/** The trust level a folder he adds starts at: a level's name, from the service's own list. */
+export const APP_PROJECT_TRUST = defineParameter({
+  id: "app.project_trust",
+  type: "string",
+  pattern: "^[a-z][a-z0-9_-]*$",
+  max_length: 64,
+  default: "edit",
+  scope: ["operator"],
+  governance: "free",
+  hot: true,
+  owner: "app",
+  doc: "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time.",
+});
+
 /** Every parameter the app declares (D-485). */
-export const APP_PARAMETERS = Object.freeze([APP_LANGUAGE, APP_THEME, APP_VIEW, APP_OPENS_ON, APP_TEXT_SCALE, APP_RECONNECT_SECONDS]);
+export const APP_PARAMETERS = Object.freeze([APP_LANGUAGE, APP_THEME, APP_VIEW, APP_OPENS_ON, APP_TEXT_SCALE, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS]);

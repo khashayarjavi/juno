@@ -50,3 +50,9 @@ The engine `claude-sdk` offers one model, `claude`, and which Claude it asks for
 Also from #151's review (B-1005): a title is cut so that it never ends in a joiner and never passes its limit; the joiner is spelling after a vowel mark, and is not between digits or beside a sign; a list works the order out once.
 
 From #153's own review: a text is read once whatever it holds (a run of vowel marks a model writes, or of blanks he pastes, would have held the service for minutes), and a pick he names is kept in the session that goes on, also when it equals the one the earlier run had and the project's has changed since.
+
+## D-1010: work, as the app shows it (2026-12-24, autopilot ruling)
+
+A folder he adds starts at the trust level `edit` (`app.project_trust`, a parameter): with less, the first thing he asks for would stop. He still approves it each time, in the platform's own window (R4). From a new project to its first message is 3 clicks: choose the folder, approve, send. A call is one line, which opens to its change. A held call is a card in place of the box he writes in, with what stopped it and the ways out the service names. Undo shows what he changed since, and asks once more only then.
+
+From #152's review: nothing a model writes is laid out by work that grows with its square, and none of its words is left out without a sign; a link shows the site it truly leads to whenever its words do not begin with it; the shell's contract also takes WebRTC from every frame, for no content policy holds it; a page is given a conversation's views and never the raw notes; a settings file that cannot be read is said and never replaced, and one that is refused is kept beside the new one as `.before`.
