@@ -105,7 +105,7 @@ describe("the shell's contract (R1; D-1004)", () => {
     const closed = new Promise<void>((resolve) => (close = resolve));
     const no = (): Promise<never> => Promise.reject(new Error("not asked here"));
     if (ends === "closes") close();
-    return { version: SHELL_CONTRACT_VERSION, name: ends, open: () => Promise.resolve({ send: () => undefined, closed, close: () => Promise.resolve(close()) }), openLink: no, pickFolder: no, approve: no };
+    return { version: SHELL_CONTRACT_VERSION, name: ends, open: () => Promise.resolve({ send: () => undefined, closed, close: () => Promise.resolve(close()) }), openLink: no, over: no, pickFolder: no, pickFile: no };
   };
 
   // proves D-1015: a driver whose window closes, or whose page went elsewhere, fails the suite and does not hang it

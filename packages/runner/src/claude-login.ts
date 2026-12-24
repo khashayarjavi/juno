@@ -63,4 +63,4 @@ export type HeldLoginIo = {
   readonly confinement: () => Promise<FoundConfinement>;
 };
 
-const heldIo = (): HeldLoginIo => ({ input: process.stdin, output: process.stdout, err: (text) => process.stderr.write(text), module: loadEngineModule, confinement: () => platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()) });
+export const heldIo = (): HeldLoginIo => ({ input: process.stdin, output: process.stdout, err: (text) => process.stderr.write(text), module: loadEngineModule, confinement: () => platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()) });

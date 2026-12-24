@@ -80,7 +80,7 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
 
   // proves D-1001 (the plan of Phase 3B): six jobs stand aside for phase-3b alone, so every job runs before it goes into
   // phase-3a; no other job has a condition
-  it("lets only the six jobs on Windows and macOS stand aside, and only for phase-3b", () => {
+  it("lets only those six jobs stand aside, and only for phase-3b", () => {
     const text = readFileSync(join(DIR, "verify.yml"), "utf8");
     const conditions = [...text.matchAll(/^ {2}([a-z-]+):\n {4}if: (.*)$/gm)].map(([, job, condition]) => [job, condition]);
     expect(conditions).toEqual(["verify-windows", "verify-windows-app", "verify-confinement", "verify-engines-native", "verify-native", "verify-clean-machine"].map((job) => [job, "github.base_ref != 'phase-3b' && github.ref != 'refs/heads/phase-3b'"]));

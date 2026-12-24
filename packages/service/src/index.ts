@@ -14,6 +14,7 @@ export { API_PRINCIPAL, type Operation, SERVICE_API_VERSION, SERVICE_OPERATIONS,
 export { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 export { GRANT_PRINCIPAL, SHIPPED_TRUST_LEVELS, TRUST_SCHEMA_VERSION, type TrustAccess, type TrustLevel, TrustLevelError, accessHash, accessMatches, accessOf, draftGrant, grantPlainWords, loadTrustLevels, onThisSystem, type ParkFix, parkFix, parkRemedy, readTrustLevels, type RunValues, runRequest, sessionAccess } from "./trust.js";
 export type { EngineTasks, TaskReport } from "./tasks.js";
+export { freeProjectName, projectNameOf } from "./project-name.js";
 export { CALLED, type DiffLine, type DiffView, type EntryView, SCREENS, type Screen, entryView, screenLines, toolDiff, toolTarget } from "./view.js";
 export type { ProviderControl, ProviderOffer, ProviderView } from "./providers.js";
 export { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";

@@ -1,6 +1,7 @@
 import { Kept, h } from "./dom.js";
 import { dialog } from "./dialog.js";
 import { icon, orbit } from "./icons.js";
+import { look } from "./look.js";
 import { button, iconButton, problem, waiting } from "./parts.js";
 import { addProject } from "./projects.js";
 import { openSettings } from "./settings.js";
@@ -55,17 +56,11 @@ export class Frame {
     return this.#app.classList.contains("side-open");
   }
 
-  /** The language, the direction, light or dark, and the text's size. */
   look(): void {
     const { settings, words } = this.#state;
-    const root = document.documentElement;
     // In another language nothing stays as it was.
-    if (root.lang !== words.language.code) this.#kept = new Kept();
-    root.lang = words.language.code;
-    root.dir = words.language.direction;
-    const dark = settings.theme === "dark" || (settings.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-    root.dataset["theme"] = dark ? "dark" : "light";
-    root.style.fontSize = `${String(settings.text_scale * 100)}%`;
+    if (document.documentElement.lang !== words.language.code) this.#kept = new Kept();
+    look(settings, words);
     this.#side();
   }
 

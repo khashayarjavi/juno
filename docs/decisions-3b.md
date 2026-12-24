@@ -136,3 +136,31 @@ What of 3B.6 does not wait for 3A.7, built now: the window itself, `packages/app
 2. **Six jobs stand aside** for pull requests into `phase-3b` (D-1001): `verify-clean-machine`, five machines on Windows, macOS and Linux, is the sixth. `pack`, one Linux job, runs here, since it packs the app too once setup brings it. All run before `phase-3b` goes into `phase-3a`.
 3. **A parked call's remedy** has Phase 3A's words (`grantCommand`), and stays derived from the one fix (`parkFix`, D-1003).
 4. **The STOP of the plan has ended.** It stood while 3B.6 waited for 3A.7. That was merged into `phase-3a` at 18:54 UTC, after the report for the director, so the work goes on with 3B.6.
+
+## D-1018: the platform's own approval, in a window of its own (2026-12-24, autopilot ruling)
+
+R4 says that the app never approves by itself: a click opens the platform's own approval. On a JUNO for one person (3A's D-732, D-733) that approval has two parts, the words with his yes in JUNO's own window, and then the signature, for which Windows asks him itself or which JUNO makes with the key it keeps. The terminal app shows the words in its window. In the desktop app the window that shows the conversation also shows what models and packages say, so his yes may not be given there.
+
+1. **A second window over the app's, on a page of its own.** The two pages share nothing: another address, another web view with its own folder, another port, and each text names the window it came from by what the window's program knows, never by what the page says. The app's page can ask for an approval, as before, and hears only what came of it.
+2. **It shows the whole of what he approves**, in the service's words, above them the project, its folder, and the level in his language. His yes there lets `systemDeskIo().sign` run, the same function the terminal app uses. "Don't approve", Escape, a closed window and a text that does not read are a no.
+3. **"Don't approve" has the keyboard, and Approve cannot be pressed at first** (`app.approval_pause_seconds`, 0.7 s): a page could ask for an approval just as he clicks somewhere, and that click must not land on Approve.
+4. **The shell's contract is 2.0.0**: `over` opens the second window, `pickFile` the system's window for a file, and `approve` is gone, for no driver has a part in an approval but to show it. The conformance suite holds the second window to the same rules as the first, and checks that neither hears the other. Windows and Linux hold the first window still meanwhile; a Mac has no such state, and there the second only stays above.
+5. **A package from a folder or a zip file** (B-1018): the page asks for the system's window and never names a place (`app.pick_package`). JUNO's own side takes what he picked into the packages' inbox, and the page hears its id, which `extensions.install` adds as anything else: checked, and off until he turns it on. The bridge is 1.1.0.
+6. **The sizes of the two windows are data** (`windows` in `design/tokens.jsonc`).
+
+7. **After #168's first review:** the words of a draft, the folder's path and the project's name are written for a page before any page is told them (`SCREENS.page`, D-249, D-1003), because a folder's name can hold a line break or U+202E and so write a sentence of its own into what he approves. `app.approval_pause_seconds` is governed as the operator's, and `Settings.set`, which is the page's way, takes only free parameters: a page that is taken over cannot take the pause away. A project's name comes from its folder by the one rule the terminal has (`projectNameOf` and `freeProjectName`, now in `packages/service`), so a folder called "My Shop" can be added.
+
+## D-1019: `juno app` (2026-12-24, autopilot ruling)
+
+1. **A command of its own**, in the registry of entry points, that loads `packages/app` by name as `juno` loads the terminal app. Without the package or the window's program it says so and names the terminal app.
+2. **It lies in `packages/runner`**, though the plan keeps 3B to `packages/app`: only the runner knows where JUNO is installed, how its service starts and how the platform signs, and the plan's own 3B.6 is "shell, setup, first start". It is a new file and a line in the registry; of 3A's code one check is taken out into a function (`methodOf`), so that both apps ask it (D-413).
+3. **It starts the service once, as it opens.** A service that ends later is not started again from the app: an update and `juno service stop` end it on purpose.
+4. The app keeps its settings, where he was and the web view's folder beside the terminal app's settings.
+
+## D-1020: the first start (2026-12-24, autopilot ruling)
+
+1. **The window is there at once.** `app.open` no longer waits for the service, which may have to be started first: the page says "Starting JUNO", and goes on by itself when the service answers. Only a start that lasts is seen: the words come after 0.6 s (`late` in `design/tokens.jsonc`). A service that does not come says why, as before.
+2. **An AI comes before a folder.** Where he has no project, is not signed in to Claude and has given no other company's key, the first screen offers both, and "Later". Whether he is signed in is Claude Code's own word, whether a model can be used is the service's (`providers.list`).
+3. **He signs in to Claude inside the app.** `juno claude-login` runs Claude Code's own sign-in in its box and passes texts through; the app gives that the two texts it needs. The page is told the web address alone and hands in the code; of what Claude Code says otherwise it sees only the last line when the sign-in failed. JUNO keeps neither the code nor the sign-in: Claude Code does (D-712). It is offered in "Models and keys" too, for a sign-in that ran out. The bridge is 1.2.0.
+4. **What stays as it is**: at protection level Basic a new conversation says why no AI starts, in the service's words (`sessions.next`). A newer JUNO comes with the setup's part of 3B.6.
+5. **Not proven**: the sign-in with a real account, for no test may hold one. The real Claude Code's own sign-in is 3A's to run (D-712); a scripted one stands in here.

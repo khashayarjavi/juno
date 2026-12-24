@@ -61,7 +61,7 @@ link.onEvent((event) => {
   state.service = { up: event.up, why: event.why };
   if (event.up) threads.again();
   state.changed("service");
-  if (event.up) void state.refresh();
+  if (event.up) void (arrived ? state.refresh() : arrive());
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => frame.look());
 // What another surface did meanwhile is seen as soon as he looks here.
@@ -83,10 +83,15 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-show(true);
-if (state.service.up) await state.refresh();
-// With nothing kept of where he was, his last conversation is the newest one, wherever he began it.
-if (!state.control && state.settings.opens_on === "last_conversation" && state.place.project === null && state.conversations.is === "here") {
+/** The first reading, once the service answers: with nothing kept of where he was, his last conversation is the newest one, wherever he began it. */
+let arrived = false;
+async function arrive(): Promise<void> {
+  arrived = true;
+  await state.refresh();
+  if (state.control || state.settings.opens_on !== "last_conversation" || state.place.project !== null || state.conversations.is !== "here") return;
   const newest = state.conversations.value.reduce<Conversation | null>((last, each) => (last === null || each.place > last.place ? each : last), null);
   if (newest !== null) await state.go({ project: newest.project, session: newest.id });
 }
+
+show(true);
+if (state.service.up) await arrive();

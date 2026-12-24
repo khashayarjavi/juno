@@ -77,6 +77,13 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "approval_pause_seconds": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 0.7
+            },
             "language": {
               "type": "string",
               "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
@@ -131,6 +138,13 @@
               "default": "calm"
             }
           }
+        },
+        "app.approval_pause_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 0.7
         },
         "app.language": {
           "type": "string",
@@ -1876,6 +1890,13 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "approval_pause_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10,
+                "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 0.7
+              },
               "language": {
                 "type": "string",
                 "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
@@ -1930,6 +1951,13 @@
                 "default": "calm"
               }
             }
+          },
+          "app.approval_pause_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 0.7
           },
           "app.language": {
             "type": "string",

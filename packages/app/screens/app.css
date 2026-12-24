@@ -91,6 +91,9 @@
   .choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   .notice { display: grid; justify-items: center; align-content: center; gap: var(--space-3); flex: 1; padding: var(--space-8) var(--space-6) var(--space-16); text-align: center; }
+  /* Shown only when it lasts: most often the next screen is there first. */
+  .late { display: flex; flex: 1; animation: late var(--time-calm) ease-out var(--time-late) backwards; }
+  @keyframes late { from { opacity: 0; } }
   .notice > p { max-inline-size: 26rem; color: var(--ink-soft); text-wrap: pretty; }
   .notice > .icon { inline-size: 3rem; block-size: 3rem; color: var(--attention); stroke-width: 1.2; }
   .notice .actions { margin-block-start: var(--space-3); justify-content: center; }
@@ -133,6 +136,21 @@
   .project h2 bdi { flex: 1; }
   .project h2 .icon-button { inline-size: 1.75rem; block-size: 1.75rem; }
   .rail .add { padding: var(--space-1) var(--space-3); }
+
+  /* The approval's own window: what he approves scrolls, and his two answers stay where they are. */
+  .approval { block-size: 100%; overflow: hidden; }
+  .approval > header { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-6) var(--space-6) var(--space-4); }
+  .approval > header > div { min-inline-size: 0; }
+  .approval h1 { font: var(--type-title); font-family: var(--family); letter-spacing: var(--track-title); }
+  .approval h1 + .strong { margin-block-start: var(--space-1); }
+  .approval header :is(.strong, .caption) { overflow-wrap: anywhere; }
+  .approval .short { padding: 0 var(--space-6) var(--space-3); }
+  .approval .orbit { inline-size: 3rem; block-size: 3rem; }
+  .approval .whole { flex: 1; min-block-size: 0; overflow-y: auto; margin-inline: var(--space-6); padding: var(--space-2) var(--space-4); background: var(--sunken); border-radius: var(--corner-base); }
+  .approval .whole li { padding-block: var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; text-align: start; }
+  .approval .whole li + li { border-block-start: 1px solid var(--line); }
+  .approval > footer { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-6) var(--space-6); }
+  .approval .actions { justify-content: flex-end; min-block-size: var(--space-target); }
 
   /* A conversation: what is said in one column, what is done in quiet lines between. */
   main:has(> .scroll) { overflow: hidden; }

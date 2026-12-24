@@ -2,7 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { CONFIG_SCHEMA_VERSION, type LayerInput, ParameterRegistry, ParameterStore, parseConfigText, refusalText } from "../../config/src/index.js";
 import type { AppSettings, Place } from "./bridge.js";
-import { APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
+import { APP_APPROVAL_PAUSE_SECONDS, APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
 
 /**
  * The app's own settings and where he was (D-1006). The settings are parameters in a configuration file of the app's,
@@ -76,12 +76,18 @@ export class Settings {
     return this.#store.current.read(APP_RECONNECT_SECONDS);
   }
 
+  get approvalPauseSeconds(): number {
+    return this.#store.current.read(APP_APPROVAL_PAUSE_SECONDS);
+  }
+
   /**
-   * Sets one parameter and keeps the file. Throws, in plain words, when the registry refuses it or the file cannot be
+   * Sets one parameter for the page and keeps the file. One that only he may set is refused: he does that in the file, where
+   * no page reaches. Throws, in plain words, when the registry refuses it or the file cannot be
    * kept, and nothing is changed then. A file that was refused is kept beside the new one, as `.before`.
    */
   set(id: string, value: unknown): AppSettings {
     if (this.#closed !== null) throw new Error(this.#closed);
+    if (APP_PARAMETERS.some((parameter) => parameter.id === id && parameter.governance !== "free")) throw new Error(`${id} is changed in ${this.#paths.settings} alone`);
     const input = (values: Readonly<Record<string, unknown>>): LayerInput => ({ layer: "operator", source: this.#paths.settings, values });
     const values = { ...this.#values, [id]: value };
     const applied = this.#store.apply([input(values)]);

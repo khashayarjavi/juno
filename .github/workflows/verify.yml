@@ -3,8 +3,8 @@ name: verify
 # Runs `make verify` on every pull request into main (DECISIONS.md D-007).
 # A missing Makefile fails loudly: there is no "green by absence".
 # Phase 3B (docs/plans/phase-3b-desktop-app.md): a pull request into phase-3b, and phase-3b itself, run the Linux jobs and
-# the app's own. The five jobs on Windows and macOS stand aside there (`if:` on each); all of them run on the pull
-# request that takes phase-3b into phase-3a (D-1001).
+# the app's own. The six jobs that stand aside there are named by an `if:` on each; all of them run on the pull request
+# that takes phase-3b into phase-3a (D-1001).
 
 on:
   pull_request:

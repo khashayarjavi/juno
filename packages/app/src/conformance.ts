@@ -19,27 +19,40 @@ const SPOKEN = "JUNO \u0645\u06cc\u200c\u0634\u0648\u062f \u{1F680} \"quoted\" \
 const LONG = 1_000_000;
 const MANY = 1000;
 
+/** What the probe finds from inside a page, and what it means when it does not. */
+const RULES: Readonly<Record<string, string>> = {
+  inline_script_refused: "a script written in the page's own markup ran",
+  markup_refused: "text became markup",
+  request_refused: "the page reached the network",
+  own_request_refused: "the page made a request of its own",
+  peer_refused: "the page has WebRTC, which no content policy holds",
+  window_refused: "the page opened another window",
+  one_global: "the page sees more of the shell than window.juno",
+};
+
 export async function shellConformance(shell: Shell, read: ReadPage = builtPages, giveUp: Promise<unknown> = new Promise(() => undefined)): Promise<ShellReport> {
   const failures: string[] = [];
   const check = (held: boolean, what: string): void => void (held || failures.push(what));
-  const heard: { readonly found?: Record<string, boolean>; readonly echo?: string; readonly count?: number }[] = [];
+  type Heard = { readonly found?: Record<string, boolean>; readonly echo?: string; readonly count?: number };
+  const heard: Heard[] = [];
   const asked: string[] = [];
   let wake: () => void = () => undefined;
   let silent = false;
   const until = async (done: () => boolean): Promise<void> => {
     while (!silent && !done()) await new Promise<void>((resolve) => (wake = resolve));
   };
-  const window = await shell.open({
+  const page = (into: Heard[]): Parameters<Shell["open"]>[0] => ({
     start: PROBE[0],
     file: (address) => {
       asked.push(address);
       return (PROBE as readonly string[]).includes(address) ? { body: read(address), headers: ownHeaders(address) } : null;
     },
     heard: (text) => {
-      heard.push(JSON.parse(text) as (typeof heard)[number]);
+      into.push(JSON.parse(text) as Heard);
       wake();
     },
   });
+  const window = await shell.open(page(heard));
   void Promise.race([window.closed, giveUp]).then(() => {
     silent = true;
     wake();
@@ -51,20 +64,13 @@ export async function shellConformance(shell: Shell, read: ReadPage = builtPages
     await window.close();
     return report();
   };
+  const rules = (from: readonly Heard[], where: string): void => {
+    const found = from.find((message) => message.found !== undefined)?.found ?? {};
+    for (const [what, says] of Object.entries(RULES)) check(found[what] === true, `${where}${says}`);
+  };
   await until(() => heard.some(({ found }) => found !== undefined));
   if (silent) return lost();
-  const found = heard.find((message) => message.found !== undefined)?.found ?? {};
-  for (const [what, says] of Object.entries({
-    inline_script_refused: "a script written in the page's own markup ran",
-    markup_refused: "text became markup",
-    request_refused: "the page reached the network",
-    own_request_refused: "the page made a request of its own",
-    peer_refused: "the page has WebRTC, which no content policy holds",
-    window_refused: "the page opened another window",
-    one_global: "the page sees more of the shell than window.juno",
-  }))
-    check(found[what] === true, says);
-  check(asked.every((address) => (PROBE as readonly string[]).includes(address) || address === "/favicon.ico"), "the page was asked for an address it does not name");
+  rules(heard, "");
 
   const long = "\u0645".repeat(LONG);
   window.send(JSON.stringify({ echo: SPOKEN }));
@@ -79,6 +85,27 @@ export async function shellConformance(shell: Shell, read: ReadPage = builtPages
   await until(() => heard.filter(({ count }) => count !== undefined).length === MANY);
   if (silent) return lost();
   check(heard.flatMap(({ count }) => (count === undefined ? [] : [count])).every((count, index) => count === index), "messages came in another order");
+
+  // The window over the first: the same rules, and neither page hears the other (D-1018).
+  const above: Heard[] = [];
+  const over = await shell.over({ ...page(above), title: "JUNO", size: { width: 400, height: 300 } });
+  await until(() => above.some(({ found }) => found !== undefined));
+  if (silent) return lost();
+  rules(above, "over the first, ");
+  heard.length = 0;
+  over.send(JSON.stringify({ echo: "over" }));
+  window.send(JSON.stringify({ echo: "first" }));
+  await until(() => above.some(({ echo }) => echo !== undefined) && heard.some(({ echo }) => echo !== undefined));
+  if (silent) return lost();
+  const echoes = (from: readonly Heard[]): string => from.flatMap(({ echo }) => (echo === undefined ? [] : [echo])).join();
+  check(echoes(above) === "over" && echoes(heard) === "first", "one window heard what was said in the other");
+  await over.close();
+  await over.closed;
+  // The first is there still.
+  window.send(JSON.stringify({ echo: "after" }));
+  await until(() => heard.filter(({ echo }) => echo !== undefined).length === 2);
+  if (silent) return lost();
+  check(asked.every((address) => (PROBE as readonly string[]).includes(address) || address === "/favicon.ico"), "the page was asked for an address it does not name");
 
   await window.close();
   await window.closed;

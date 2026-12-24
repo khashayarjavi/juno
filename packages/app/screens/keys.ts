@@ -4,6 +4,7 @@ import { type Child, fill, h } from "./dom.js";
 import { Refused } from "./link.js";
 import { MANY, costOf, search } from "./models.js";
 import { button, problem, waiting } from "./parts.js";
+import { openSignIn } from "./sign-in.js";
 import type { State } from "./state.js";
 
 /**
@@ -27,6 +28,16 @@ export function openKeys(state: State): Opened {
   const good = (key: string, provider: ProviderView): HTMLElement => h("p", { class: "note good", role: "status" }, words.say(key, { provider: provider.title }));
   const back = (): HTMLButtonElement => button("quiet", words.say("back"), () => list());
 
+  /** His Claude account, where this JUNO has Claude: it takes Claude Code a moment to say. */
+  const claude = h("div", { class: "field" });
+  const account = async (): Promise<void> => {
+    const { signed_in } = await link.ask<{ signed_in: boolean | null }>("app.claude");
+    if (signed_in !== null) fill(claude, h("ul", { class: "files" }, h("li", {}, h("span", { class: "strong" }, "Claude"), h("span", { class: "caption" }, words.say(signed_in ? "claude.in" : "claude.out")), !signed_in && button("plain", words.say("claude.sign_in"), () => {
+      opened.close();
+      openSignIn(state, () => void openKeys(state));
+    }))));
+  };
+
   const list = (said: Child = null): void =>
     void attempt(
       () => link.ask<{ providers: readonly ProviderView[] }>("providers.list"),
@@ -34,6 +45,7 @@ export function openKeys(state: State): Opened {
         fill(
           holder,
           said,
+          claude,
           h("p", { class: "soft" }, words.say("keys.says")),
           providers.length === 0 && h("p", { class: "soft" }, words.say("keys.none")),
           h("ul", { class: "files" }, providers.map((provider) => h("li", {}, h("span", { class: "strong" }, h("bdi", {}, provider.title)), h("span", { class: "caption" }, provider.added ? words.count("keys.models", provider.models.length) : null), provider.added ? button("plain", words.say("keys.open"), () => one(provider)) : button("plain", words.say("keys.add"), () => give(provider))))),
@@ -114,5 +126,8 @@ export function openKeys(state: State): Opened {
 
   const opened = dialog(words, words.text("keys"), [holder], { class: "tall" });
   list();
+  account().catch((error: unknown) => {
+    if (!(error instanceof Refused)) throw error;
+  });
   return opened;
 }

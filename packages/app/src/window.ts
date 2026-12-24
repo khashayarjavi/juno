@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile } from "node:child_process";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { DraftAnswer } from "../../service/src/index.js";
-import { SHELL_CONTRACT_VERSION, type Shell, type ShellWindow } from "./shell.js";
+import { type FileKind, SHELL_CONTRACT_VERSION, type Shell, type ShellPage, type ShellWindow } from "./shell.js";
 
 /**
  * THE app's window on a person's own system (D-1002, D-1015): a driver of the shell's contract whose window is a small
@@ -11,12 +11,10 @@ import { SHELL_CONTRACT_VERSION, type Shell, type ShellWindow } from "./shell.js
 export type WindowOptions = {
   /** The window's program, by its whole path. */
   readonly program: string;
-  /** Where the system's web view may keep what it needs while it runs. Nothing of the page is kept there. */
+  /** The folder where the system's web view may keep what it needs while it runs, one for each window. Nothing of a page is kept there. */
   readonly data: string;
   readonly title: string;
   readonly size: { readonly width: number; readonly height: number };
-  /** The platform's own approval (R4). It is not the window's: what shows the page never signs. */
-  readonly approve: (draft: DraftAnswer) => Promise<string | null>;
   /** Hears what the program says went wrong. */
   readonly trouble?: (text: string) => void;
 };
@@ -24,16 +22,22 @@ export type WindowOptions = {
 /** What the window says, a line each. */
 type Said =
   | { readonly opened: Record<string, never> }
-  | { readonly file: { readonly id: number; readonly address: string } }
-  | { readonly heard: { readonly text: string } }
+  | { readonly file: { readonly id: number; readonly over: boolean; readonly address: string } }
+  | { readonly heard: { readonly over: boolean; readonly text: string } }
   | { readonly link_opened: { readonly id: number; readonly why: string | null } }
-  | { readonly folder: { readonly id: number; readonly path: string | null } };
+  | { readonly picked: { readonly id: number; readonly path: string | null } }
+  | { readonly over_opened: Record<string, never> }
+  | { readonly over_closed: { readonly why: string | null } };
+
+/** The window over the first, from the asking to its end. */
+type Over = { readonly page: ShellPage; readonly opened: () => void; readonly ended: (why: string) => void };
 
 export class WindowShell implements Shell {
   readonly version = SHELL_CONTRACT_VERSION;
   readonly name = "JUNO's window";
   readonly #options: WindowOptions;
   #program: ChildProcess | null = null;
+  #over: Over | null = null;
   #asked = 0;
   /** What waits for an answer of the window: each is settled by it, or by the window's end. */
   readonly #waiting = new Map<number, { readonly done: (answer: string | null) => void; readonly gone: () => void }>();
@@ -53,6 +57,7 @@ export class WindowShell implements Shell {
         this.#program = null;
         for (const { gone } of this.#waiting.values()) gone();
         this.#waiting.clear();
+        this.#over?.ended("the window was closed");
         ended();
         // Once it was open this changes nothing any more.
         reject(new Error(`the window did not open: ${why === "" ? (error?.message ?? "it ended") : why.trim()}`));
@@ -68,15 +73,19 @@ export class WindowShell implements Shell {
         createInterface({ input: window.stdout, crlfDelay: Number.POSITIVE_INFINITY }).on("line", (line) => {
           const said = JSON.parse(line) as Said;
           if ("file" in said) {
-            const { id, address } = said.file;
-            const given = file(address);
+            const { id, over, address } = said.file;
+            const given = over ? (this.#over?.page.file(address) ?? null) : file(address);
             this.#tell({ file: { id, body: given?.body ?? null, headers: given?.headers ?? null } });
-          } else if ("heard" in said) heard(said.heard.text);
-          else if ("folder" in said) this.#settle(said.folder.id, said.folder.path);
+          } else if ("heard" in said) {
+            if (said.heard.over) this.#over?.page.heard(said.heard.text);
+            else heard(said.heard.text);
+          } else if ("over_opened" in said) this.#over?.opened();
+          else if ("over_closed" in said) this.#over?.ended(said.over_closed.why ?? "it was closed");
+          else if ("picked" in said) this.#settle(said.picked.id, said.picked.path);
           else if ("link_opened" in said) this.#settle(said.link_opened.id, said.link_opened.why);
           else
             resolve({
-              send: (text) => this.#tell({ send: { text } }),
+              send: (text) => this.#tell({ send: { over: false, text } }),
               closed,
               close: () => {
                 this.#tell({ close: {} });
@@ -84,7 +93,35 @@ export class WindowShell implements Shell {
               },
             });
         });
-      this.#tell({ open: { start, title, width: size.width, height: size.height, data } });
+      this.#tell({ open: { start, title, width: size.width, height: size.height, data: join(data, "app") } });
+    });
+  }
+
+  over({ title, size, ...page }: Parameters<Shell["over"]>[0]): Promise<ShellWindow> {
+    if (this.#program === null) return Promise.reject(new Error("the window is not open"));
+    if (this.#over !== null) return Promise.reject(new Error("another window is open over it already"));
+    return new Promise((resolve, reject) => {
+      let settle: () => void = () => undefined;
+      const closed = new Promise<void>((ended) => (settle = ended));
+      this.#over = {
+        page,
+        opened: () =>
+          resolve({
+            send: (text) => this.#tell({ send: { over: true, text } }),
+            closed,
+            close: () => {
+              this.#tell({ close_over: {} });
+              return closed;
+            },
+          }),
+        ended: (why) => {
+          this.#over = null;
+          settle();
+          // Once it was open this changes nothing any more.
+          reject(new Error(`the window did not open: ${why}`));
+        },
+      };
+      this.#tell({ over: { start: page.start, title, width: size.width, height: size.height, data: join(this.#options.data, "over") } });
     });
   }
 
@@ -97,8 +134,8 @@ export class WindowShell implements Shell {
     return this.#ask((id) => ({ pick_folder: { id } }));
   }
 
-  approve(draft: DraftAnswer): Promise<string | null> {
-    return this.#options.approve(draft);
+  pickFile({ name, endings }: FileKind): Promise<string | null> {
+    return this.#ask((id) => ({ pick_file: { id, kind: name, endings } }));
   }
 
   #tell(what: Record<string, unknown>): void {

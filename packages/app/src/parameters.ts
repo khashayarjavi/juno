@@ -96,5 +96,20 @@ export const APP_PROJECT_TRUST = defineParameter({
   doc: "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time.",
 });
 
+/** A click that was meant for the page beneath must not land on Approve. */
+export const APP_APPROVAL_PAUSE_SECONDS = defineParameter({
+  id: "app.approval_pause_seconds",
+  type: "number",
+  range: { min: 0, max: 10 },
+  default: 0.7,
+  unit: "seconds",
+  scope: ["operator"],
+  // Not the page's to set (`Settings.set`): a page that is taken over must not take away what holds it back.
+  governance: "operator",
+  hot: true,
+  owner: "app",
+  doc: "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file.",
+});
+
 /** Every parameter the app declares (D-485). */
-export const APP_PARAMETERS = Object.freeze([APP_LANGUAGE, APP_THEME, APP_VIEW, APP_OPENS_ON, APP_TEXT_SCALE, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS]);
+export const APP_PARAMETERS = Object.freeze([APP_LANGUAGE, APP_THEME, APP_VIEW, APP_OPENS_ON, APP_TEXT_SCALE, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS, APP_APPROVAL_PAUSE_SECONDS]);
