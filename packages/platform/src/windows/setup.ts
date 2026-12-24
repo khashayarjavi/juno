@@ -8,6 +8,8 @@ import type { EarlierJuno, PlatformPlaces, PlatformSetup } from "../contract.js"
 
 const env = (name: string): string | undefined => process.env[name];
 const local = (): string => env("LOCALAPPDATA") ?? win32.join(homedir(), "AppData", "Local");
+/** Where Windows looks for a person's own commands. */
+const commandFile = (): string => win32.join(local(), "Microsoft", "WindowsApps", "juno.cmd");
 const system = win32.join(env("SystemRoot") ?? "C:\\Windows", "System32");
 const powershell = win32.join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
 /** One of JUNO's own scripts, by the PowerShell every Windows has. */
@@ -27,10 +29,13 @@ const COMMAND = lines(
   "rem JUNO. JUNO Setup writes this file.",
   "setlocal",
   'for %%I in ("%~dp0..") do set "JUNO=%%~fI"',
-  'if "%~1"=="" if exist "%JUNO%\\next\\ready" (',
+  'set "OPENS="',
+  'if "%~1"=="" set "OPENS=1"',
+  'if "%~1"=="app" set "OPENS=1"',
+  'if defined OPENS if exist "%JUNO%\\next\\ready" (',
   '  "%JUNO%\\next\\node\\node.exe" "%JUNO%\\next\\app\\dist\\runner\\src\\juno.js" setup --update',
   '  rmdir /s /q "%JUNO%\\next"',
-  '  "%~f0"',
+  '  "%~f0" %*',
   ")",
   '"%JUNO%\\node\\node.exe" "%JUNO%\\app\\dist\\runner\\src\\juno.js" %*',
   "set JUNO_CODE=%ERRORLEVEL%",
@@ -49,15 +54,17 @@ export const windowsSetup: PlatformSetup = {
   ],
   // Windows' sandbox needs no administrator; where this Windows has none, none can add it.
   administrator: () => null,
+  window: (code) => win32.join(code, "dist", "app", "window", "juno-window.exe"),
   files: (at) => [
     { path: `${at.command}.cmd`, mode: 0o755, text: COMMAND },
     // The person's own folder that Windows looks in for commands.
-    ...(existsSync(win32.join(local(), "Microsoft", "WindowsApps")) ? [{ path: win32.join(local(), "Microsoft", "WindowsApps", "juno.cmd"), mode: 0o755, text: lines("@echo off", "rem JUNO. JUNO Setup writes this file.", 'call "%LOCALAPPDATA%\\JUNO\\bin\\juno.cmd" %*') }] : []),
+    ...(existsSync(win32.dirname(commandFile())) ? [{ path: commandFile(), mode: 0o755, text: lines("@echo off", "rem JUNO. JUNO Setup writes this file.", 'call "%LOCALAPPDATA%\\JUNO\\bin\\juno.cmd" %*') }] : []),
   ],
-  menu: (at) => ({
-    add: script(at, "juno-menu.ps1", "add"),
+  outside: () => [commandFile()],
+  menu: (at, opens) => ({
+    add: script(at, "juno-menu.ps1", "add", opens),
     remove: script(at, "juno-menu.ps1", "remove"),
-    instead: [{ path: win32.join(env("APPDATA") ?? win32.join(homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs", "JUNO.cmd"), mode: 0o755, text: lines("@echo off", 'call "%LOCALAPPDATA%\\JUNO\\bin\\juno.cmd"') }],
+    instead: [{ path: win32.join(env("APPDATA") ?? win32.join(homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs", "JUNO.cmd"), mode: 0o755, text: lines("@echo off", opens === "window" ? 'start "" "%LOCALAPPDATA%\\JUNO\\app\\dist\\app\\window\\juno-window.exe"' : 'call "%LOCALAPPDATA%\\JUNO\\bin\\juno.cmd"') }],
   }),
   approver: (at) => ({
     key: (setting) => script(at, "juno-own-approve.ps1", "key", setting),
@@ -76,5 +83,5 @@ export const windowsSetup: PlatformSetup = {
       sendBack: (project) => script(at, "juno-move.ps1", "send", project), journal: (file) => script(at, "juno-move.ps1", "journal", file), forget: script(at, "juno-move.ps1", "forget"),
     };
   },
-  opens: "open JUNO from the Start menu or your desktop",
+  opens: { window: "open JUNO from the Start menu or your desktop", terminal: "open JUNO from the Start menu or your desktop" },
 };

@@ -55,7 +55,12 @@ setup() {
   "$next/node/node" "$next/app/dist/runner/src/juno.js" setup
   rm -rf "$juno/next"
   trap - EXIT
-  [ -n "${JUNO_SETUP_ONLY:-}" ] || exec "$juno/bin/juno"
+  [ -z "${JUNO_SETUP_ONLY:-}" ] || return 0
+  # JUNO opens in its window where this system can show it, and else here.
+  for window in "$juno/app/dist/app/window/juno-window" "$juno/app/dist/app/window/JUNO.app/Contents/MacOS/juno-window"; do
+    if [ -x "$window" ] && "$window" --check 2>/dev/null; then exec "$window"; fi
+  done
+  exec "$juno/bin/juno"
 }
 
 setup

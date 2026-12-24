@@ -268,8 +268,11 @@ export interface PlatformApproval {
   readonly ways: readonly ApprovalWay[];
 }
 
-/** A file JUNO Setup writes outside JUNO's own folders, or to start JUNO. */
-export type SetupFile = { readonly path: string; readonly text: string; readonly mode: number };
+/** A file JUNO Setup writes outside JUNO's own folders, or to start JUNO: what it says, or the file it is a copy of. */
+export type SetupFile = { readonly path: string; readonly mode: number } & ({ readonly text: string } | { readonly from: string });
+
+/** What opens when the person opens JUNO: its window, or the terminal app on a system that cannot show the window. */
+export type OpensIn = "window" | "terminal";
 
 /** What JUNO Setup needs to know of the system it sets JUNO up on, for one person (Phase 3A Increment 3A.7; D-733). */
 export interface PlatformSetup {
@@ -284,10 +287,14 @@ export interface PlatformSetup {
    * argument vectors; null when nothing JUNO knows of would change it. Asked only of a machine that gave less.
    */
   administrator(at: PlatformPlaces): { readonly says: string; readonly steps: readonly (readonly string[])[] } | null;
+  /** Where the JUNO in `code` has the program of its window, which opens JUNO when it is started alone. A copy of JUNO without the app has none there. */
+  window(code: string): string;
   /** The files that start JUNO, and that put it among the person's programs. */
-  files(at: PlatformPlaces): readonly SetupFile[];
+  files(at: PlatformPlaces, opens: OpensIn): readonly SetupFile[];
+  /** Every file and folder outside JUNO's own folder that `files` may have written, whatever opened then. */
+  outside(at: PlatformPlaces): readonly string[];
   /** The program that puts JUNO in the system's menu, or takes it out; null where `files` do it all. `instead`: the files where it does not run. */
-  menu(at: PlatformPlaces): { readonly add: readonly string[]; readonly remove: readonly string[]; readonly instead: readonly SetupFile[] } | null;
+  menu(at: PlatformPlaces, opens: OpensIn): { readonly add: readonly string[]; readonly remove: readonly string[]; readonly instead: readonly SetupFile[] } | null;
   /** The program that makes and uses an approval key the system itself holds; null where the system has none (D-732). */
   approver(at: PlatformPlaces): ApproverPrograms | null;
   /** Takes a `.tar.gz` apart into a folder that is there, with the system's own program. */
@@ -295,7 +302,7 @@ export interface PlatformSetup {
   /** The JUNO this one takes the place of, installed another way on this computer (3A.7 item 5; D-736); null when there never was one. */
   earlier(at: PlatformPlaces): EarlierJuno | null;
   /** How the person opens JUNO from now on, in plain words. */
-  readonly opens: string;
+  readonly opens: Readonly<Record<OpensIn, string>>;
 }
 
 /** `through` null: `argv` becomes the program itself. Else `argv` ends once it has started it, and prints its number. */

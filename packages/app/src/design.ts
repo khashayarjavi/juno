@@ -24,7 +24,7 @@ const Tokens = z.strictObject({
   corner: z.record(Name, Length),
   shadow: z.record(Name, z.strictObject({ light: z.string().regex(/^[a-z0-9 #.,()-]+$/), dark: z.string().regex(/^[a-z0-9 #.,()-]+$/) })),
   time: z.record(Name, z.string().regex(/^[0-9]+ms$/)),
-  windows: z.strictObject({ app: Size, approval: Size }),
+  windows: z.strictObject({ app: Size, least: Size, approval: Size }),
 });
 export type Tokens = z.infer<typeof Tokens>;
 

@@ -1,6 +1,7 @@
 # JUNO in a real Windows window, from the first line he pastes to its last word (Phase 3A Increment 3A.8; D-598, D-740).
 # CI's verify-windows-app job runs it with powershell.exe 5.1. Nothing is answered by a script and nothing of Windows' is
-# stood in for: JUNO Setup is started as he starts it, JUNO is opened from its place on the desktop, and hand.ps1 types into
+# stood in for: JUNO Setup is started as he starts it, JUNO is opened from its place on the desktop, in its own window
+# (Phase 3B, D-1021), and in a terminal by its command; hand.ps1 types into
 # the windows that are really in front and answers Windows' own window about JUNO's key. What a real task needs (Claude,
 # OpenCode, a model) is drive.mjs's; no AI is asked anything here.
 #
@@ -28,6 +29,16 @@ function Approve-Here {
   Invoke-Part (Wait-KeyWindow 'access your private key') 'OkButton'
 }
 
+# JUNO's own windows on the screen, one for each program that shows one.
+function Get-Apps { return @(Get-Process -Name 'juno-window' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }) }
+function Wait-App { return Wait-Until "JUNO's own window, in front" { Get-Apps | Where-Object { $_.MainWindowHandle -eq [Eyes]::Front() } | Select-Object -First 1 } }
+function Close-App($app) {
+  $app.CloseMainWindow() | Out-Null
+  Wait-Until "JUNO's own window is gone" { @(Get-Process -Name 'juno-window' -ErrorAction SilentlyContinue).Count -eq 0 } | Out-Null
+}
+# JUNO in a terminal, by its command.
+function Open-Juno { Open-Terminal { Start-Process -FilePath (Join-Path $Juno 'bin\juno.cmd') } }
+
 try {
   # Windows 11 opens a command in Windows Terminal; a Windows Server is told to.
   # https://learn.microsoft.com/en-us/windows/terminal/install#set-your-default-terminal-application
@@ -42,7 +53,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $Shop 'notes.txt'), "red`n", $Utf8)
 
   # -------------------------------------------------------------------------------------------------------------------
-  # 1. JUNO Setup: one line, one yes, one answer to Windows; then JUNO is open in the same window.
+  # 1. JUNO Setup: one line, one yes, one answer to Windows; then JUNO is open in its own window, and no terminal is left.
   $env:JUNO_SETUP_FROM = 'file:///' + ($Pack -replace '\\', '/')
   $setup = Join-Path $env:TEMP 'juno.cmd'
   Copy-Item -LiteralPath (Join-Path $Pack 'juno-setup.cmd') -Destination $setup
@@ -56,16 +67,30 @@ try {
   if ($box.Current.ToggleState -eq 'On') { $box.Toggle() }
   Invoke-Part $window 'OkButton'
   Wait-Terminal 'JUNO is set up.' $InstallSeconds
-  Wait-Terminal 'No projects yet. Type /add to add one'
+  $app = Wait-App
+  Wait-Closed
   $link = Join-Path $Desktop 'JUNO.lnk'
   Test-That "Setup asks one question and Windows one, then opens JUNO, which stands on the desktop (P3A-R3)" (Test-Path -LiteralPath $link)
-  Test-That 'JUNO opens with no model and points to /keys' (Read-Terminal).Contains('Type /keys to add') (Read-Terminal)
+  # Somewhere else in front, and then the same click again.
+  Start-Process -FilePath 'notepad.exe'
+  Wait-Until 'another program is in front' { [Eyes]::Front() -ne $app.MainWindowHandle } | Out-Null
+  $terminals = Get-Terminals
+  Invoke-Item -LiteralPath $link
+  Wait-Until 'the window that was open, in front again' { [Eyes]::Front() -eq $app.MainWindowHandle } | Out-Null
+  Test-That 'A click on the desktop brings the open window to the front, and opens no second one and no terminal (D-1021)' (@(Get-Apps).Count -eq 1 -and @(Compare-Object $terminals (Get-Terminals)).Count -eq 0)
+  Close-App $app
+  Invoke-Item -LiteralPath $link
+  Close-App (Wait-App)
+  Test-That 'JUNO opens again with one click (NS-9)' $true
+  Open-Juno
+  Wait-Terminal 'No projects yet. Type /add to add one'
+  Test-That 'JUNO in a terminal opens with no model and points to /keys' (Read-Terminal).Contains('Type /keys to add') (Read-Terminal)
   Send-Line '/quit'
   Wait-Closed
 
   # -------------------------------------------------------------------------------------------------------------------
-  # 2. From the desktop: a project is added where it lies, its path pasted, and approved in Windows' own window.
-  Open-Terminal { Invoke-Item -LiteralPath $link }
+  # 2. In a terminal: a project is added where it lies, its path pasted, and approved in Windows' own window.
+  Open-Juno
   Wait-Terminal 'No projects yet. Type /add to add one'
   Send-Line '/add'
   Wait-Terminal 'Which folder should JUNO work on?'
@@ -100,7 +125,7 @@ try {
 
   # -------------------------------------------------------------------------------------------------------------------
   # 4. JUNO opens again on the project he worked in; then it goes, from the same window he would use.
-  Open-Terminal { Invoke-Item -LiteralPath $link }
+  Open-Juno
   Wait-Terminal 'JUNO, project my-shop (read) at'
   Test-That 'JUNO opens on the last project (D-576)' $true
   Send-Line '/quit'

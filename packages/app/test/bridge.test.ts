@@ -256,7 +256,7 @@ describe("juno app (D-1019)", () => {
   // proves D-1019: a copy of JUNO without the window says so, and nothing is left on the disk
   it("says when it cannot open", async () => {
     const said: string[] = [];
-    const io = { connect: () => Promise.reject(new Error("asked to connect")), approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), claude: { signedIn: () => Promise.resolve(null), signIn: () => Promise.resolve(1) }, folder: "/nowhere/juno", err: (text: string) => void said.push(text) };
+    const io = { connect: () => Promise.reject(new Error("asked to connect")), approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), claude: { signedIn: () => Promise.resolve(null), signIn: () => Promise.resolve(1) }, program: "/nowhere/juno/juno-window", folder: "/nowhere/juno", err: (text: string) => void said.push(text) };
     expect(await runDesktop([], io)).toBe(1);
     expect(await runDesktop(["--stray"], io)).toBe(2);
     expect(said).toEqual([expect.stringContaining("the app's window is not part of this copy of JUNO"), "usage: juno app [--window <program>]\n"]);

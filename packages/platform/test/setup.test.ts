@@ -39,9 +39,11 @@ describe("D-733: what each system tells JUNO Setup", () => {
   it("runs on this system, names its download, and starts JUNO from files of the person's own", () => {
     expect(setup.refusal()).toBeNull();
     expect(setup.target).toMatch(/^(?:windows|macos|linux)-(?:x64|arm64)$/);
-    const files = setup.files(at);
+    const files = (["window", "terminal"] as const).flatMap((opens) => setup.files(at, opens));
     expect(files.length).toBeGreaterThan(0);
     for (const { path } of files) expect(path.startsWith(dir) || path.startsWith(realpathSync.native(process.env["LOCALAPPDATA"] ?? process.env["HOME"] ?? "/")) || path.startsWith(process.env["HOME"] ?? dir), path).toBe(true);
+    // proves D-733 and D-1021: an uninstall, and a JUNO that opens another way from now on, find every file of the other
+    for (const { path } of files) if (!path.startsWith(dir)) expect(setup.outside(at).some((mine) => path === mine || path.startsWith(join(mine, "/"))), path).toBe(true);
   });
 
   // proves D-725 item 2, the director's ruling of 2026-12-24: before anything is installed, setup names each of the four
@@ -56,8 +58,8 @@ describe("D-733: what each system tells JUNO Setup", () => {
   // folders away when JUNO left a word for it; the exit code is JUNO's own
   it.runIf(platform().system !== "Windows")("its juno command starts JUNO, puts a ready update in place first, and ends an uninstall", async () => {
     const base = dirname(at.code);
-    const command = setup.files(at).find(({ path }) => path === at.command);
-    if (command === undefined) throw new Error("there is no juno command");
+    const command = setup.files(at, "terminal").find(({ path }) => path === at.command);
+    if (command === undefined || !("text" in command)) throw new Error("there is no juno command");
     mkdirSync(dirname(at.command), { recursive: true });
     writeFileSync(at.command, command.text, { mode: command.mode });
     juno(base, "old", "process.exit(3)");
@@ -72,6 +74,12 @@ describe("D-733: what each system tells JUNO Setup", () => {
     expect((await runMachineProgram(at.command, ["doctor"])).stdout).toBe("old|doctor\n");
     expect((await runMachineProgram(at.command, [])).stdout).toBe("new|setup|--update\nnew\n");
     expect(existsSync(next)).toBe(false);
+
+    // proves D-1021: opened by a click it does the same, and goes on as it was asked
+    juno(next, "newer", `if (process.argv[2] === "setup") fs.cpSync(path.join(__dirname, "../../../../app"), ${JSON.stringify(at.code)}, { recursive: true, force: true });`);
+    node(next);
+    writeFileSync(join(next, "ready"), "");
+    expect((await runMachineProgram(at.command, ["app", "--opened"])).stdout).toBe("newer|setup|--update\nnewer|app|--opened\n");
 
     juno(base, "gone", `fs.rmSync(${JSON.stringify(at.code)}, { recursive: true }); fs.writeFileSync(${JSON.stringify(join(base, "leave"))}, "");`);
     expect((await runMachineProgram(at.command, ["uninstall"])).stdout).toBe("gone|uninstall\n");

@@ -15,13 +15,31 @@ export type WindowOptions = {
   readonly data: string;
   readonly title: string;
   readonly size: { readonly width: number; readonly height: number };
+  /** The smallest it can be made. */
+  readonly least: { readonly width: number; readonly height: number };
+  /** Where the window stood when it was last closed (null: nowhere yet), and what keeps where it stands as it closes. */
+  readonly stood?: { readonly last: WindowStood | null; readonly keep: (stood: WindowStood) => void };
+  /** The menu on top of the screen, where a system has one (a Mac). */
+  readonly menu?: readonly WindowMenu[];
   /** Hears what the program says went wrong. */
   readonly trouble?: (text: string) => void;
 };
 
+/** Where a window stands on the screen, and how large it is when it does not fill it. */
+export type WindowStood = { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly maximized: boolean };
+/** One menu: each line's words, the system's own name for what it does, and its key; null is a line between two. */
+export type WindowMenu = { readonly title: string; readonly items: readonly ({ readonly title: string; readonly does: string; readonly key: string } | null)[] };
+
+/** JUNO's window is open already: another program holds it, so this one opened none. */
+export class OpenElsewhere extends Error {
+  override readonly name = "OpenElsewhere";
+}
+
 /** What the window says, a line each. */
 type Said =
   | { readonly opened: Record<string, never> }
+  | { readonly elsewhere: Record<string, never> }
+  | { readonly stood: WindowStood }
   | { readonly file: { readonly id: number; readonly over: boolean; readonly address: string } }
   | { readonly heard: { readonly over: boolean; readonly text: string } }
   | { readonly link_opened: { readonly id: number; readonly why: string | null } }
@@ -48,12 +66,12 @@ export class WindowShell implements Shell {
 
   open({ start, file, heard }: Parameters<Shell["open"]>[0]): Promise<ShellWindow> {
     if (this.#program !== null) return Promise.reject(new Error("the window is open already"));
-    const { program, data, title, size, trouble } = this.#options;
+    const { program, data, title, size, least, stood, menu, trouble } = this.#options;
     return new Promise((resolve, reject) => {
       let why = "";
       let ended: () => void = () => undefined;
       const closed = new Promise<void>((settle) => (ended = settle));
-      const window = execFile(program, [], { shell: false, encoding: "utf8", maxBuffer: Number.POSITIVE_INFINITY }, (error) => {
+      const window = execFile(program, ["--page"], { shell: false, encoding: "utf8", maxBuffer: Number.POSITIVE_INFINITY }, (error) => {
         this.#program = null;
         for (const { gone } of this.#waiting.values()) gone();
         this.#waiting.clear();
@@ -81,6 +99,8 @@ export class WindowShell implements Shell {
             else heard(said.heard.text);
           } else if ("over_opened" in said) this.#over?.opened();
           else if ("over_closed" in said) this.#over?.ended(said.over_closed.why ?? "it was closed");
+          else if ("stood" in said) stood?.keep(said.stood);
+          else if ("elsewhere" in said) reject(new OpenElsewhere("JUNO is open already"));
           else if ("picked" in said) this.#settle(said.picked.id, said.picked.path);
           else if ("link_opened" in said) this.#settle(said.link_opened.id, said.link_opened.why);
           else
@@ -93,7 +113,7 @@ export class WindowShell implements Shell {
               },
             });
         });
-      this.#tell({ open: { start, title, width: size.width, height: size.height, data: join(data, "app") } });
+      this.#tell({ open: { start, title, width: size.width, height: size.height, data: join(data, "app"), least: [least.width, least.height], stood: stood?.last ?? null, alone: join(data, "open"), menu: menu ?? [] } });
     });
   }
 
@@ -123,6 +143,11 @@ export class WindowShell implements Shell {
       };
       this.#tell({ over: { start: page.start, title, width: size.width, height: size.height, data: join(this.#options.data, "over") } });
     });
+  }
+
+  /** Brings the window to the front of his screen, as when he opens JUNO again. */
+  front(): void {
+    this.#tell({ front: {} });
   }
 
   async openLink(address: string): Promise<void> {

@@ -113,3 +113,12 @@ export type AskedApproval = {
 };
 /** What it says, once. A window that is closed says nothing, and that is a no. */
 export type ApprovalAnswer = { readonly approved: boolean };
+
+/** THE language the app speaks (D-1005): the one he chose, or the first of his system's it has words for; else English. */
+export function spoken(languages: readonly Language[], chosen: string, system: readonly string[]): Language {
+  const named = (code: string | undefined): Language | undefined => languages.find((language) => language.code === code);
+  const english = named("en");
+  if (english === undefined) throw new Error("the app has no English words");
+  const wanted = chosen === "system" ? system.map((tag) => tag.toLowerCase().split("-")[0]) : [chosen];
+  return wanted.map(named).find((language) => language !== undefined) ?? english;
+}

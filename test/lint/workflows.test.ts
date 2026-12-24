@@ -146,6 +146,9 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-native", 'run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose\n'],
       // D-735: the downloads as they would be published, and a person's use of them on machines made clean.
       ["pack", 'run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"\n'],
+      // D-1021: with the window of the app for each of them.
+      ["window-linux", "        run: cargo build --release --locked && ./target/release/juno-window --check\n"],
+      ["pack", "    needs: [verify-app, window-linux]\n"],
       ["verify-clean-machine", "    needs: pack\n"],
       ["verify-clean-machine", "os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]\n"],
       ["verify-clean-machine", 'run: bash scripts/clean-machine/run.sh "$PWD/juno-download"\n'],

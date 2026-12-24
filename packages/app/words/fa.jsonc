@@ -365,6 +365,21 @@
     "settings.view.control": "اتاق کنترل",
     "settings.opens_on": "هنگام باز شدن جونو",
     "settings.opens_on.last_conversation": "آخرین گفتگو",
-    "settings.opens_on.new_conversation": "گفتگوی تازه"
+    "settings.opens_on.new_conversation": "گفتگوی تازه",
+    "menu.juno": "جونو",
+    "menu.hide": "پنهان کردن جونو",
+    "menu.others": "پنهان کردن بقیه",
+    "menu.quit": "بستن جونو",
+    "menu.edit": "ویرایش",
+    "menu.undo": "واگرد",
+    "menu.redo": "انجام دوباره",
+    "menu.cut": "برش",
+    "menu.copy": "کپی",
+    "menu.paste": "چسباندن",
+    "menu.all": "انتخاب همه",
+    "menu.window": "پنجره",
+    "menu.minimize": "کوچک کردن",
+    "menu.close": "بستن پنجره",
+    "window.failed": "پنجرهٔ جونو باز نشد. جونو در ترمینال هم کار می\u200cکند: آنجا بنویسید juno.\n\n{why}"
   }
 }
