@@ -260,6 +260,8 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           mkdir -p /d/person/t /d/person/AppData/Local
+          # Rust is found through the profile too, and stays where the machine has it.
+          for each in "RUSTUP_HOME=$USERPROFILE\\.rustup" "CARGO_HOME=$USERPROFILE\\.cargo"; do echo "$each" >> "$GITHUB_ENV"; done
           for each in 'USERPROFILE=D:\person' 'TEMP=D:\person\t' 'TMP=D:\person\t'; do echo "$each" >> "$GITHUB_ENV"; done
 
       - name: A temporary folder with no symbolic link on its path
