@@ -9,7 +9,7 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 
 - 3B.4, pull request 156: second review, MERGE on `54a0ebdf`; its first run failed on macOS on two tests that looked too early, mended in 157's branch.
 - Service API 1.18, pull request 157: merges after 156.
-- 3B.5, the control room, pull request 158: round 1 said DO NOT MERGE (a folder within a project could not be added), mended; merges after 157.
+- 3B.5, the control room, pull request 158: rounds 1 and 2 said DO NOT MERGE (a folder within a project could not be added; the side list jumped to its top), both mended; merges after 157.
 - 3B.6: next, only what does not wait for 3A.7 (B-1000, B-1010, B-1018).
 
 ## Taken in from phase-3a

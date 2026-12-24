@@ -108,4 +108,4 @@ What a conversation uses is given in tokens, as the service counts them. No pric
 
 The control room is a button in the side bar, one click from every screen, with the number of those that wait for him. R5's parameter `app.view` decides if the app opens there or on the last conversation.
 
-The room is changed in place: what did not change is not taken out and put back, so a click under way, the keyboard's place, what he marked and how far he scrolled all stand while others work (`arrange`, `dom.ts`). A card whose approval is open stands until he has answered.
+The room and the side list are changed in place: what did not change is not taken out and put back, so a click under way, the keyboard's place, what he marked and how far he scrolled all stand while others work (`Kept`, `dom.ts`). A card whose approval is open stands until he has answered.

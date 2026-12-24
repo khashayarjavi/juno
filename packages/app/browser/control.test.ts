@@ -196,4 +196,36 @@ describe("the control room (3B.5)", () => {
     decline();
     await page.getByRole("dialog").getByText("Nothing was added, because it was not approved.").waitFor();
   });
+
+  // proves the plan's "finished product": a long side list stays where he scrolled it, when he picks one and when others work on
+  it("leaves the side list where he scrolled it", async () => {
+    for (let each = 0; each < 25; each += 1) await stage.conversation(shop, `talk ${String(each)}`);
+    await stage.begin(shop, "build");
+    await open();
+    await enter();
+    await page.locator(".at-work").waitFor();
+    const list = page.locator(".rail .list");
+    const down = (): Promise<number> => list.evaluate((element) => element.scrollTop);
+    const row = page.locator(".row", { hasText: /^talk 0/ });
+    await row.scrollIntoViewIfNeeded();
+    const before = await down();
+    expect(before).toBeGreaterThan(0);
+    await stage.engine.paused();
+    stage.engine.go();
+    await page.locator(".doing", { hasText: "later.html" }).waitFor();
+    expect(await down()).toBe(before);
+    await row.click();
+    await page.locator(".his", { hasText: "talk 0" }).waitFor();
+    expect(await row.getAttribute("aria-current")).toBe("page");
+    expect(await down()).toBe(before);
+  });
+
+  // proves 3B.5: what each used and does is as it is now when he comes, and not as it was when the list was last read
+  it("opens on how things are", async () => {
+    await open();
+    await stage.begin(shop, "build");
+    await page.getByRole("button", { name: "New conversation in shop" }).waitFor();
+    await enter();
+    await page.locator(".at-work", { hasText: "Read 12.4K tokens" }).waitFor();
+  });
 });

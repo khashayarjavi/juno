@@ -94,6 +94,8 @@ export class State {
   openControl(): void {
     [this.library, this.control] = [null, true];
     this.changed("place");
+    // What each does and used since the last reading is read now, and not at the next thing that happens.
+    this.look();
   }
 
   /** Reads them again because something moved: once more after the reading under way, however much moves meanwhile. */
