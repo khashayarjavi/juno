@@ -5,7 +5,7 @@
 
 $Repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'.Replace('\', [IO.Path]::DirectorySeparatorChar)))
 $Title = 'JUNO Setup'
-$Git = if ($env:JUNO_GIT) { $env:JUNO_GIT } else { 'git' }
+. (Join-Path $PSScriptRoot 'juno-lib.ps1')
 # The line of the guide, read before the folder goes back.
 $Guide = [IO.File]::ReadAllText((Join-Path (Join-Path $Repo 'docs') 'using-juno.md'))
 $Line = [regex]::Match($Guide, '(?m)^- \*\*Windows 11:\*\* `(.+)`').Groups[1].Value
@@ -17,14 +17,10 @@ function Show-Words([string]$text) {
 }
 
 # Where the folder was before that Setup moved it, if the earlier JUNO's app is there.
-$Before = "$(& $Git -C $Repo rev-parse --verify --quiet 'HEAD@{1}^{commit}')".Trim()
+$Before = (Invoke-Git @('-C', $Repo, 'rev-parse', '--verify', '--quiet', 'HEAD@{1}^{commit}')).Out.Trim()
 $Back = $false
-if ($Before -ne '') {
-  & $Git -C $Repo cat-file -e "$($Before):scripts/windows/juno-app.ps1"
-  if ($LASTEXITCODE -eq 0) {
-    & $Git -C $Repo -c core.hooksPath=NUL checkout --quiet --detach $Before
-    $Back = ($LASTEXITCODE -eq 0)
-  }
+if ($Before -ne '' -and (Invoke-Git @('-C', $Repo, 'cat-file', '-e', "$($Before):scripts/windows/juno-app.ps1")).Code -eq 0) {
+  $Back = ((Invoke-Git @('-C', $Repo, 'checkout', '--quiet', '--detach', $Before)).Code -eq 0)
 }
 # The earlier JUNO's own windows, as it is on the disk again.
 if ($Back) { . (Join-Path $PSScriptRoot 'juno-lib.ps1') }

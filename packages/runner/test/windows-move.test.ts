@@ -127,8 +127,7 @@ describe("D-742: the JUNO Setup of an earlier JUNO, once the new JUNO is on GitH
     await commit(repo, "scripts/windows/juno-lib.ps1", `function Show-Info([string]$title, [string]$text) { [IO.File]::WriteAllText('${said}', $text) }\n`, "its windows");
     const earlier = (await git(repo, "rev-parse", "HEAD")).trim();
     await git(repo, "rm", "-q", "scripts/windows/juno-app.ps1");
-    writeFileSync(join(windows, "juno-lib.ps1"), readFileSync(script("juno-lib.ps1")));
-    writeFileSync(join(windows, "juno-setup.ps1"), readFileSync(script("juno-setup.ps1")));
+    for (const name of ["juno-lib.ps1", "juno-start.ps1", "juno-setup.ps1"]) writeFileSync(join(windows, name), readFileSync(script(name)));
     const guide = readFileSync(fileURLToPath(new URL("../../../docs/using-juno.md", import.meta.url)), "utf8");
     await commit(repo, "docs/using-juno.md", guide, "the new JUNO");
     const latest = (await git(repo, "rev-parse", "HEAD")).trim();
