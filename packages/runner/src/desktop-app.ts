@@ -72,5 +72,7 @@ export async function runDesktopApp(args: readonly string[]): Promise<number> {
     return 2;
   }
   const desk = systemDeskIo();
-  return app.runDesktop(args, { connect: serviceOnce(systemUpIo(), () => connectService(INSTALL_LAYOUT.apiSocket), lookForUpdate), approver: appApprover(desk), take: desk.take, claude, program: platform().setup.window(ownCode()), folder: dirname(INSTALL_LAYOUT.terminalSettings), err });
+  const code = await app.runDesktop(args, { connect: serviceOnce(systemUpIo(), () => connectService(INSTALL_LAYOUT.apiSocket), lookForUpdate), approver: appApprover(desk), take: desk.take, claude, program: platform().setup.window(ownCode()), folder: dirname(INSTALL_LAYOUT.terminalSettings), err });
+  // The window is gone and so is JUNO's app, whatever still runs of a sign-in he left.
+  process.exit(code);
 }

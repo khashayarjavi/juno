@@ -41,11 +41,16 @@ export class ClaudeSignIn {
 
   /** The code he pasted; false when no sign-in waits for one. */
   give(code: string): boolean {
-    if (this.#under === null) return false;
+    if (this.#under === null || this.#under.address === null) return false;
     // What it says from here on is its answer to this code.
     this.#under.text = "";
-    this.#under.input.write(`${code.trim()}\n`);
+    this.#under.input.write(`${code}\n`);
     return true;
+  }
+
+  /** Ends a sign-in that is under way, as the app closes: Claude Code hears that nobody answers any more. */
+  end(): void {
+    this.#under?.input.end();
   }
 
   #begin(): Under {

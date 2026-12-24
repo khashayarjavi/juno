@@ -104,10 +104,11 @@ export const APP_APPROVAL_PAUSE_SECONDS = defineParameter({
   default: 0.7,
   unit: "seconds",
   scope: ["operator"],
-  governance: "free",
+  // Not the page's to set (`Settings.set`): a page that is taken over must not take away what holds it back.
+  governance: "operator",
   hot: true,
   owner: "app",
-  doc: "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing.",
+  doc: "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file.",
 });
 
 /** Every parameter the app declares (D-485). */

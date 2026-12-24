@@ -148,6 +148,8 @@ R4 says that the app never approves by itself: a click opens the platform's own 
 5. **A package from a folder or a zip file** (B-1018): the page asks for the system's window and never names a place (`app.pick_package`). JUNO's own side takes what he picked into the packages' inbox, and the page hears its id, which `extensions.install` adds as anything else: checked, and off until he turns it on. The bridge is 1.1.0.
 6. **The sizes of the two windows are data** (`windows` in `design/tokens.jsonc`).
 
+7. **After #168's first review:** the words of a draft, the folder's path and the project's name are written for a page before any page is told them (`SCREENS.page`, D-249, D-1003), because a folder's name can hold a line break or U+202E and so write a sentence of its own into what he approves. `app.approval_pause_seconds` is governed as the operator's, and `Settings.set`, which is the page's way, takes only free parameters: a page that is taken over cannot take the pause away. A project's name comes from its folder by the one rule the terminal has (`projectNameOf` and `freeProjectName`, now in `packages/service`), so a folder called "My Shop" can be added.
+
 ## D-1019: `juno app` (2026-12-24, autopilot ruling)
 
 1. **A command of its own**, in the registry of entry points, that loads `packages/app` by name as `juno` loads the terminal app. Without the package or the window's program it says so and names the terminal app.
