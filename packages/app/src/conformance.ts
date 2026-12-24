@@ -6,6 +6,10 @@ import type { Shell } from "./shell.js";
  * THE conformance suite of the shell's contract (R1; D-1004). It opens a page of its own in a driver and finds out, from
  * inside the page and outside it, whether the driver keeps the contract. A driver that fails one line is not a shell of
  * JUNO's: whatever shows the screens later is chosen freely among those that pass.
+ *
+ * A page that left, or a window that closed, says nothing any more: that is a failure too, found when the window is gone
+ * or when `giveUp` settles, whose time the caller knows. What needs a person is not in it: that the folder window gives
+ * the folder he picked, that a link opens in his browser, and that an approval is his (B-1010).
  */
 export type ShellReport = { readonly driver: string; readonly bridge: string; readonly passed: boolean; readonly failures: readonly string[] };
 
@@ -15,14 +19,15 @@ const SPOKEN = "JUNO \u0645\u06cc\u200c\u0634\u0648\u062f \u{1F680} \"quoted\" \
 const LONG = 1_000_000;
 const MANY = 1000;
 
-export async function shellConformance(shell: Shell, read: ReadPage = builtPages): Promise<ShellReport> {
+export async function shellConformance(shell: Shell, read: ReadPage = builtPages, giveUp: Promise<unknown> = new Promise(() => undefined)): Promise<ShellReport> {
   const failures: string[] = [];
   const check = (held: boolean, what: string): void => void (held || failures.push(what));
   const heard: { readonly found?: Record<string, boolean>; readonly echo?: string; readonly count?: number }[] = [];
   const asked: string[] = [];
   let wake: () => void = () => undefined;
+  let silent = false;
   const until = async (done: () => boolean): Promise<void> => {
-    while (!done()) await new Promise<void>((resolve) => (wake = resolve));
+    while (!silent && !done()) await new Promise<void>((resolve) => (wake = resolve));
   };
   const window = await shell.open({
     start: PROBE[0],
@@ -35,7 +40,19 @@ export async function shellConformance(shell: Shell, read: ReadPage = builtPages
       wake();
     },
   });
+  void Promise.race([window.closed, giveUp]).then(() => {
+    silent = true;
+    wake();
+  });
+  const report = (): ShellReport => ({ driver: shell.name, bridge: BRIDGE_VERSION, passed: failures.length === 0, failures });
+  /** The page is gone, or its window: nothing further can be asked of it. */
+  const lost = async (): Promise<ShellReport> => {
+    failures.push("the page stopped answering");
+    await window.close();
+    return report();
+  };
   await until(() => heard.some(({ found }) => found !== undefined));
+  if (silent) return lost();
   const found = heard.find((message) => message.found !== undefined)?.found ?? {};
   for (const [what, says] of Object.entries({
     inline_script_refused: "a script written in the page's own markup ran",
@@ -53,15 +70,17 @@ export async function shellConformance(shell: Shell, read: ReadPage = builtPages
   window.send(JSON.stringify({ echo: SPOKEN }));
   window.send(JSON.stringify({ echo: long }));
   await until(() => heard.filter(({ echo }) => echo !== undefined).length === 2);
+  if (silent) return lost();
   const [short, back] = heard.flatMap(({ echo }) => (echo === undefined ? [] : [echo]));
   check(short === SPOKEN, "text changed on its way");
   check(back === long, "a long text changed on its way");
 
   for (let count = 0; count < MANY; count += 1) window.send(JSON.stringify({ count }));
   await until(() => heard.filter(({ count }) => count !== undefined).length === MANY);
+  if (silent) return lost();
   check(heard.flatMap(({ count }) => (count === undefined ? [] : [count])).every((count, index) => count === index), "messages came in another order");
 
   await window.close();
   await window.closed;
-  return { driver: shell.name, bridge: BRIDGE_VERSION, passed: failures.length === 0, failures };
+  return report();
 }

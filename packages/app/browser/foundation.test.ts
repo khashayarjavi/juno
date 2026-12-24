@@ -65,7 +65,7 @@ describe("the app's frame", () => {
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByLabel("Language").selectOption("fa");
     await page.getByRole("heading", { name: "\u062a\u0646\u0638\u06cc\u0645\u0627\u062a" }).waitFor();
-    expect(await page.locator("html").getAttribute("dir")).toBe("rtl");
+    await expect.poll(() => page.locator("html").getAttribute("dir")).toBe("rtl");
     const rail = await page.locator(".rail").boundingBox();
     expect(rail?.x).toBeGreaterThan(400);
     await app.window.close();

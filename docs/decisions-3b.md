@@ -41,7 +41,7 @@ After R3. Every element is made by one function, `h()`, which takes text as text
 
 ## D-1008: the job verify-app, and what its tests drive (2026-12-24, autopilot ruling)
 
-The app's browser tests run on Linux, Windows and macOS with the Chrome each machine has, driven by `playwright-core` (Apache-2.0), locked in `packages/app/browser` and never part of JUNO or its lockfile. The test's shell answers the page's requests itself, so no port is opened. Every screen is stood up in English and Farsi, light and dark, and checked for errors, stray requests, missing words and sideways cut-off; its pictures are kept with the run. The tests wait for events, never for a time; the 60 s guard is for a hang.
+The app's browser tests run on Linux, Windows and macOS with the Chrome each machine has, driven by `playwright-core` (Apache-2.0), locked in `packages/app/browser` and never part of JUNO or its lockfile. The test's shell answers the page's requests itself, so no port is opened. Every screen is stood up in English and Farsi, light and dark, and checked for errors, stray requests, missing words and sideways cut-off; its pictures are kept with the run. The tests wait for events, never for a time; the 60 s guard is for a hang. Since 3B.6 what a page comes to show is asked for until it is there (`expect.poll`, 30 s like Playwright's own waits): read once and at once it failed on a slow Mac.
 
 ## D-1009: Service API 1.17, the Claude he picks and a title that stays (2026-12-24, autopilot ruling)
 
@@ -109,6 +109,20 @@ What a conversation uses is given in tokens, as the service counts them. No pric
 The control room is a button in the side bar, one click from every screen, with the number of those that wait for him. R5's parameter `app.view` decides if the app opens there or on the last conversation.
 
 The room and the side list are changed in place: what did not change is not taken out and put back, so a click under way, the keyboard's place, what he marked and how far he scrolled all stand while others work (`Kept`, `dom.ts`). A card whose approval is open stands until he has answered.
+
+## D-1015: the app's own window (2026-12-24, autopilot ruling)
+
+What of 3B.6 does not wait for 3A.7, built now: the window itself, `packages/app/shell`, a program of some 200 lines of Rust and under 1 MB, and its driver on JUNO's side, `src/window.ts`. The rest of 3B.6 (setup, first start, the platform's approval in the app) waits.
+
+1. **It stands on the window library that Tauri is made of (`wry` and `tao`), not on Tauri's whole framework.** D-1002's reasons hold, since the web view, the size and the makers are the same. The framework would add a second way for a page to give commands, which R1 and R3 would then have to hold shut; here a page can say one text and nothing else. Tauri's tools for making installers can still be used on it in 3B.6.
+2. **It speaks over its standard input and output**, a line of JSON each way. There is no port and no file between JUNO and the window, and each ends when the other is gone.
+3. **It asks JUNO's side for every file** the page names, so which files a page may have stays decided in `pages.ts` alone.
+4. **Nothing of a page is kept**: no history, no cache, no offer to keep what he types, no download, no developer's tools, no other window and no permission.
+5. **Licences.** Every part on every system has a licence JUNO takes, and a test reads them. Two were not so: the tables for foreign alphabets in web addresses (Unicode licence) are left out, for the window opens no web address itself; `option-ext` (MPL-2.0) is a stand-in of JUNO's own, three lines. One is left, `unicode-ident`: MIT or Apache-2.0 with a Unicode table, used by the compiler and in nothing that is shipped (B-1026).
+6. A driver whose page left or whose window closed now fails the conformance suite, where it hung before (B-1010).
+7. **The window ends from the thread that hears its starter**, not from its own loop: on Windows on ARM that loop was held up at closing, and the window stayed. A dialog that is open can hold it too.
+8. **macOS 15 kept two lines of the contract less than the others** (run 51589532889), and the suite found both. Its WebKit knows no Trusted Types, which came with Safari 26, so `port.js` shuts each way from text to markup where they are missing. And a frame that a script makes and reads at once still had WebRTC: WebKit's own setting takes it from every frame. That setting has no public name; a macOS that drops it makes the window say so and the suite fail.
+9. **Tried on** Linux, Windows 11 and Windows on ARM, where the suite passed (run 51578298755 and 51585143197). CI runs it on Linux, Windows and macOS; the runs on ARM were done by hand, since GitHub's ARM machine shows Windows' first-start page over every window.
 
 ## D-1016: phase-3a taken in with 3A.5 and 3A.6 (2026-12-24, autopilot ruling)
 

@@ -120,15 +120,15 @@ describe("a conversation", () => {
     stage.engine.go();
     const line = page.locator(".call summary");
     await line.waitFor();
-    expect(await line.innerText()).toMatch(/Change\s+style\.css/);
+    await expect.poll(() => line.innerText()).toMatch(/Change\s+style\.css/);
     expect(await page.locator(".diff").isVisible()).toBe(false);
     await stage.engine.paused();
     stage.engine.go();
     await spoken("It is blue now.");
     await page.locator(".call[data-at=done]").waitFor();
     await line.click();
-    expect(await page.locator(".diff .removed code").innerText()).toBe("colour: red");
-    expect(await page.locator(".diff .added code").innerText()).toBe("colour: blue");
+    await expect.poll(() => page.locator(".diff .removed code").innerText()).toBe("colour: red");
+    await expect.poll(() => page.locator(".diff .added code").innerText()).toBe("colour: blue");
     expect(app.driver.errors).toEqual([]);
   });
 
@@ -157,8 +157,8 @@ describe("a conversation", () => {
     await spoken("one ends");
     await page.getByRole("button", { name: /^three/ }).click();
     await spoken("three ends");
-    expect(await page.locator(".composer textarea").inputValue()).toBe("half a thought");
-    expect(await page.locator(".prose").allInnerTexts()).toEqual(["three begins", "three ends"]);
+    await expect.poll(() => page.locator(".composer textarea").inputValue()).toBe("half a thought");
+    await expect.poll(() => page.locator(".prose").allInnerTexts()).toEqual(["three begins", "three ends"]);
   });
 
   // proves 3B.2: a first message an engine could not take is still his, with why; and it goes once the engine starts
@@ -193,12 +193,12 @@ describe("a conversation", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "New conversation in recipes" }).click();
     await page.getByRole("button", { name: "New conversation in shop" }).click();
-    expect(await page.locator(".his").innerText()).toBe("pay the bill");
-    expect(await page.locator(".composer textarea").inputValue()).toBe("but only half");
+    await expect.poll(() => page.locator(".his").innerText()).toBe("pay the bill");
+    await expect.poll(() => page.locator(".composer textarea").inputValue()).toBe("but only half");
     ready();
     await spoken("Done.");
-    expect(await page.locator(".his").allInnerTexts()).toEqual(["pay the bill"]);
-    expect(await page.locator(".composer textarea").inputValue()).toBe("but only half");
+    await expect.poll(() => page.locator(".his").allInnerTexts()).toEqual(["pay the bill"]);
+    await expect.poll(() => page.locator(".composer textarea").inputValue()).toBe("but only half");
     expect(await stage.as((ask) => ask<unknown[]>("sessions.list"))).toHaveLength(1);
   });
 
@@ -212,7 +212,7 @@ describe("a conversation", () => {
     await page.getByRole("button", { name: "New conversation in client-a" }).click();
     expect(await page.locator(".composer textarea").inputValue()).toBe("");
     await page.getByRole("button", { name: "New conversation in client-b" }).click();
-    expect(await page.locator(".composer textarea").inputValue()).toBe("a secret of b");
+    await expect.poll(() => page.locator(".composer textarea").inputValue()).toBe("a secret of b");
   });
 
   // proves R5: it opens where he was
@@ -260,10 +260,10 @@ describe("a conversation", () => {
     await page.getByRole("heading", { name: "JUNO is not answering" }).waitFor();
     await stage.up();
     await spoken("Done.");
-    expect(await page.locator(".composer textarea").inputValue()).toBe("half a thought");
+    await expect.poll(() => page.locator(".composer textarea").inputValue()).toBe("half a thought");
     await write("go on");
     await page.locator(".prose").nth(1).waitFor();
-    expect(await page.locator(".his").allInnerTexts()).toEqual(["first", "go on"]);
+    await expect.poll(() => page.locator(".his").allInnerTexts()).toEqual(["first", "go on"]);
   });
 });
 
@@ -288,9 +288,9 @@ describe("a call that may not run", () => {
     await write("go");
     const card = page.getByRole("region", { name: "Waiting for you" });
     await card.waitFor();
-    expect(await card.innerText()).toContain("It wants to run this command:");
-    expect(await card.innerText()).toContain("npm test");
-    expect(await card.innerText()).toContain("change files and run the usual build commands");
+    await expect.poll(() => card.innerText()).toContain("It wants to run this command:");
+    await expect.poll(() => card.innerText()).toContain("npm test");
+    await expect.poll(() => card.innerText()).toContain("change files and run the usual build commands");
     app.driver.signs = () => null;
     await card.getByRole("button", { name: "Allow it" }).click();
     await card.getByText("It was not approved, so it still waits.").waitFor();
@@ -309,9 +309,9 @@ describe("a call that may not run", () => {
     await write("go");
     const card = page.getByRole("region", { name: "Waiting for you" });
     await card.waitFor();
-    expect(await card.innerText()).toContain("It wants to reach outside this project's folder:");
+    await expect.poll(() => card.innerText()).toContain("It wants to reach outside this project's folder:");
     expect(await page.locator("main").innerText()).not.toContain("scope_violation");
-    expect(await card.getByRole("button").allInnerTexts()).toEqual(["Stop here"]);
+    await expect.poll(() => card.getByRole("button").allInnerTexts()).toEqual(["Stop here"]);
     await card.getByRole("button", { name: "Stop here" }).click();
     await page.getByText("You stopped it here.").waitFor();
   });
@@ -329,8 +329,8 @@ describe("a call that may not run", () => {
     await open();
     await write("go");
     await page.locator(".because").nth(1).waitFor();
-    expect(await page.locator(".because").allInnerTexts()).toEqual(["It reaches outside this project's folder. JUNO never allows that.", "a company rule blocks it"]);
-    expect(await page.locator(".call[data-at=refused]").count()).toBe(2);
+    await expect.poll(() => page.locator(".because").allInnerTexts()).toEqual(["It reaches outside this project's folder. JUNO never allows that.", "a company rule blocks it"]);
+    await expect.poll(() => page.locator(".call[data-at=refused]").count()).toBe(2);
   });
 
   // proves B-573 with the real engine's events, whose decisions and results name the kernel's ability and not the tool: a refused call never looks done, and what cannot be placed is said on its own
@@ -352,9 +352,9 @@ describe("a call that may not run", () => {
     await write("go");
     await page.getByText("a rule of yours").waitFor();
     // Two waited at once: the ability named says which of them was refused.
-    expect(await page.locator(".call[data-at=refused]").allInnerTexts()).toEqual([expect.stringMatching(/secret\.env\s+Not allowed/), expect.stringMatching(/two\.txt\s+Not allowed/)]);
-    expect(await page.locator(".call[data-at=done]").innerText()).toContain("notes.txt");
-    expect(await page.locator(".call[data-at=done]").count()).toBe(1);
+    await expect.poll(() => page.locator(".call[data-at=refused]").allInnerTexts()).toEqual([expect.stringMatching(/secret\.env\s+Not allowed/), expect.stringMatching(/two\.txt\s+Not allowed/)]);
+    await expect.poll(() => page.locator(".call[data-at=done]").innerText()).toContain("notes.txt");
+    await expect.poll(() => page.locator(".call[data-at=done]").count()).toBe(1);
   });
 
   // proves D-558 on a page: what JUNO says it could not keep of a command's changes stands under that command
@@ -384,11 +384,11 @@ describe("undo", () => {
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "Undo the last change" }).click();
     await dialog.getByText("Put back: ").waitFor();
-    expect(await dialog.locator(".files code").allInnerTexts()).toEqual(["style.css"]);
+    await expect.poll(() => dialog.locator(".files code").allInnerTexts()).toEqual(["style.css"]);
     keeper.since = [{ path: "/work/shop/style.css", known: true, removed: false, lines: { from: 3, left: ["colour: blue"], now: ["colour: green"] } }];
     await dialog.getByRole("button", { name: "Undo", exact: true }).click();
     await dialog.getByText("This file changed after JUNO worked on it").waitFor();
-    expect(await dialog.locator("pre").allInnerTexts()).toEqual(["colour: blue", "colour: green"]);
+    await expect.poll(() => dialog.locator("pre").allInnerTexts()).toEqual(["colour: blue", "colour: green"]);
     await dialog.getByRole("button", { name: "Keep it as it is" }).click();
     expect(keeper.kept[0]?.files[0]?.undone).toBe(false);
     await dialog.getByRole("button", { name: "Undo", exact: true }).click();
@@ -420,7 +420,7 @@ describe("hostile text (R3)", () => {
     expect(app.driver.errors).toEqual([]);
     // A link says where it truly goes, and only his click opens it, in the system's browser.
     const bank = page.locator(".link", { hasText: "https://bank.example" });
-    expect(await bank.innerText()).toContain("evil.example");
+    await expect.poll(() => bank.innerText()).toContain("evil.example");
     expect(app.driver.opened).toEqual([]);
     await bank.click();
     await expect.poll(() => app.driver.opened).toEqual(["https://evil.example/login"]);

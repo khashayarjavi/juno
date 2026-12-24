@@ -52,7 +52,7 @@ describe("choosing a model (3B.3; B-574)", () => {
     await stage.project("shop");
     await open();
     await press("Claude Sonnet");
-    expect(await page.locator(".option .title").allInnerTexts()).toEqual(["Claude Sonnet", "Claude Opus", "Claude Haiku"]);
+    await expect.poll(() => page.locator(".option .title").allInnerTexts()).toEqual(["Claude Sonnet", "Claude Opus", "Claude Haiku"]);
     await page.locator('.option[aria-current="true"]', { hasText: "Claude Sonnet" }).waitFor();
     await option("Claude Opus").click();
     await page.locator("#open-models", { hasText: "Claude Opus" }).waitFor();
@@ -74,9 +74,9 @@ describe("choosing a model (3B.3; B-574)", () => {
     await page.locator(".bar #open-models", { hasText: "Claude Haiku" }).waitFor();
     // All that was said is above, once; what he was writing is still there; the list has one conversation.
     await page.locator(".his", { hasText: "the first question" }).waitFor();
-    expect(await page.locator(".his").count()).toBe(1);
-    expect(await page.locator(".composer textarea").inputValue()).toBe("half a thought");
-    expect(await page.locator(".row").count()).toBe(1);
+    await expect.poll(() => page.locator(".his").count()).toBe(1);
+    await expect.poll(() => page.locator(".composer textarea").inputValue()).toBe("half a thought");
+    await expect.poll(() => page.locator(".row").count()).toBe(1);
     // He changed the model and stopped nothing.
     await page.getByText("Now on Claude Haiku").waitFor();
     expect(await page.getByText("You stopped it here.").count()).toBe(0);
@@ -89,7 +89,7 @@ describe("choosing a model (3B.3; B-574)", () => {
     await app.window.close();
     await open();
     await page.locator(".his").nth(1).waitFor();
-    expect(await page.locator(".his").allInnerTexts()).toEqual(["the first question", "the second question"]);
+    await expect.poll(() => page.locator(".his").allInnerTexts()).toEqual(["the first question", "the second question"]);
   });
 
   // proves B-574: the one in use is marked, and choosing it is no error and no change
@@ -112,7 +112,7 @@ describe("choosing a model (3B.3; B-574)", () => {
     await option("big-paid-model").locator(".tag.paid").waitFor();
     expect(await option("Claude").locator(".tag").count()).toBe(0);
     await page.getByRole("searchbox", { name: "Find a model" }).fill("groq LLAMA");
-    expect(await page.locator(".option:visible .title").allInnerTexts()).toEqual(["llama-versatile", "llama-instant"]);
+    await expect.poll(() => page.locator(".option:visible .title").allInnerTexts()).toEqual(["llama-versatile", "llama-instant"]);
     await option("llama-instant").click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
     // He goes on writing where he was.
@@ -136,7 +136,7 @@ describe("his keys (3B.3)", () => {
     await stage.project("shop");
     await open();
     await toKey("Groq");
-    expect(await page.locator("#key").getAttribute("type")).toBe("password");
+    await expect.poll(() => page.locator("#key").getAttribute("type")).toBe("password");
     await press("Open the page");
     await expect.poll(() => app.driver.opened).toEqual(["https://groq.example/keys"]);
     await page.locator("#key").fill(KEY);
@@ -174,7 +174,7 @@ describe("his keys (3B.3)", () => {
     await press("Check the key");
     await page.getByText("The key does not work").waitFor();
     await press("Choose its models");
-    expect(await page.getByRole("checkbox", { name: "qwen-coder" }).isChecked()).toBe(true);
+    await expect.poll(() => page.getByRole("checkbox", { name: "qwen-coder" }).isChecked()).toBe(true);
     await page.getByRole("checkbox", { name: "llama-instant" }).check();
     await press("Use 2 models");
     await page.getByText("Groq is ready.").waitFor();
