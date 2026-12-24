@@ -1,55 +1,19 @@
 name: probe
-# Throwaway: which of JUNO's suites pass on Windows and macOS today (Phase 3A.2's starting point). Never merged.
 on:
   push:
     branches: [claude/phase-3a-2-probe]
 permissions:
   contents: read
-concurrency:
-  group: probe-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  suites:
+  clone:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm]
-        part: [mediated --shard=1/8, mediated --shard=2/8, mediated --shard=3/8, mediated --shard=4/8, mediated --shard=5/8, mediated --shard=6/8, mediated --shard=7/8, mediated --shard=8/8]
+        os: [macos-latest, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
-      - run: npm ci --no-audit --no-fund
-      - run: mkdir -p /d/person/t; echo "USERPROFILE=D:\\person" >> "$GITHUB_ENV"; echo "TEMP=D:\\person\\t" >> "$GITHUB_ENV"; echo "TMP=D:\\person\\t" >> "$GITHUB_ENV"
-        if: runner.os == 'Windows'
-      - name: suites
-        timeout-minutes: 45
-        run: |
-          timeout 1700 npx vitest run $(for p in ${{ matrix.part }}; do case $p in --*) echo $p;; *) echo packages/$p/;; esac; done) --reporter=json --reporter=verbose --outputFile.json=out.json > run.log 2>&1 || true
-          sed 's/\x1b\[[0-9;]*m//g' run.log > plain.log
-          { grep -aE '[0-9]{4,} ?ms' plain.log | cut -c1-200 | sed 's/^/LINE /' | tail -150; } || true
-          grep -ao "packages/[a-z/.-]*test.ts" plain.log | sort | uniq -c | sed "s,^,SEEN ,"; echo "LAST"; tail -5 plain.log | cut -c1-200
-          node -e '
-          const r = JSON.parse(require("fs").readFileSync("out.json", "utf8"));
-          console.log("TOTAL", r.numTotalTests, "passed", r.numPassedTests, "failed", r.numFailedTests);
-          const why = new Map();
-          for (const f of r.testResults) {
-            const bad = f.assertionResults.filter((t) => t.status === "failed");
-            const ok = f.assertionResults.filter((t) => t.status === "passed").length;
-            const name = f.name.replace(/\\/g, "/").replace(/.*\/juno\/juno\//, "");
-            const first = (f.message || bad[0]?.failureMessages?.[0] || "").split("\n")[0].slice(0, 240);
-            if (f.status !== "passed") console.log("FILE", name, "ok", ok, "bad", bad.length, "|", first);
-            for (const t of f.assertionResults.filter((t) => t.duration > 2500)) console.log("SLOW", Math.round(t.duration), name, t.title.slice(0, 90));
-            for (const t of bad.slice(0, 40)) console.log("TEST", t.title.slice(0, 100), "|", (t.failureMessages[0] || "").replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => !l.includes("node_modules")).slice(0, 14).join(" / ").slice(0, 900));
-            for (const t of bad) { const m = (t.failureMessages[0] || "").split("\n")[0].slice(0, 90); why.set(m, (why.get(m) || 0) + 1); }
-          }
-          for (const [m, n] of [...why].sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log("WHY", n, m);
-          '
+      - run: bash clone-probe.sh
