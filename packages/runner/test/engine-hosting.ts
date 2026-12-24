@@ -90,7 +90,7 @@ export class HostingWorld {
     // The agent account enters the world, and reads nothing of the service's in it.
     if (HostingWorld.accounts !== null) chmodSync(this.dir, 0o711);
     // Stands in for the built `juno-mcp.js`, whose own source packages/mediated/test/gateway-service.test.ts runs.
-    writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { connect } from "node:net";\nconst socket = connect(process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
+    writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { readFileSync } from "node:fs";\nimport { connect } from "node:net";\n// On Windows the file at the path names the pipe.\nconst socket = connect(process.platform === "win32" ? readFileSync(process.argv[3], "utf8") : process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
   }
 
   close(): void {
@@ -148,6 +148,9 @@ export class HostingWorld {
           const client = await connectService(api);
           try {
             await drive(client);
+          } catch (error: unknown) {
+            if (error instanceof Error) error.message += `\nThe service said:\n${this.said.join("")}`;
+            throw error;
           } finally {
             client.close();
           }

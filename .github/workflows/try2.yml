@@ -35,4 +35,4 @@ jobs:
       - if: matrix.part != 'open'
         run: npx vitest run packages/claude-sdk packages/mediated/test/rebuild.test.ts --exclude '**/real/**' --reporter=verbose
         continue-on-error: true
-      - run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.part }} --reporter=verbose --bail=12
+      - run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.part }} --reporter=verbose --bail=20

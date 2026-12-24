@@ -389,6 +389,55 @@ jobs:
           JUNO_TEST_LEVEL: strong
         run: npx vitest run packages/platform --reporter=verbose
 
+  # Phase 3A Increment 3A.5 (D-698): the engines on a real Windows 11 and a real macOS. First their own suites; then the real
+  # Claude Code and the real OpenCode, each held by the system's sandbox and driven through JUNO's own service, with the
+  # attacks through each. Only the model is scripted (D-002). The programs come from npm, at the versions
+  # docs/evidence/phase-3a-0/package-lock.json names, and lie outside the repo (R1, D-506).
+  verify-engines-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, macos-latest]
+        engine: [claude-sdk, open]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: The real programs, and what the Windows sandbox needs, at exact versions
+        run: |
+          mkdir -p "$HOME/parts" "$HOME/programs"
+          mkdir -m 700 "$HOME/t"
+          cp docs/evidence/phase-3a-0/package.json docs/evidence/phase-3a-0/package-lock.json "$HOME/programs/"
+          npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$HOME/parts/"
+            npm ci --prefix "$HOME/parts" --ignore-scripts --no-audit --no-fund
+            for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
+          else
+            for each in "TMPDIR=$HOME/t" "JUNO_TEST_PARTS=$HOME/parts"; do echo "$each" >> "$GITHUB_ENV"; done
+          fi
+
+      - name: The engine's own suites, and a project's own web server in the box
+        env:
+          JUNO_TEST_LEVEL: strong
+        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts --reporter=verbose
+
+      - name: The real program, held and driven through JUNO
+        run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.engine }} --reporter=verbose
+
   # Phase 3A Increments 3A.2 and 3A.3 (D-682, D-686): the core's own suites on a real Windows 11 and a real macOS, by an ordinary
   # user, with nothing of Linux. Windows' temporary folder is in the user's profile, because JUNO counts any other folder
   # there as open to all; the profile is moved to D:, where a file is flushed over ten times faster than on C: (the queue's

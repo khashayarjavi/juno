@@ -54,7 +54,7 @@ export type SdkOptions = {
   readonly settingSources: readonly [];
   readonly strictMcpConfig: true;
   /** `McpStdioServerConfig` (0.3.346): JUNO's own tool server, when the session has one; never another. */
-  readonly mcpServers: Readonly<Record<string, { readonly type: "stdio"; readonly command: string; readonly args: string[] }>>;
+  readonly mcpServers: Readonly<Record<string, { readonly type: "stdio"; readonly alwaysLoad: true; readonly command: string; readonly args: string[] }>>;
   /** The stream's own events too: the only place a turn's final token count is (D-662). */
   readonly includePartialMessages: true;
   readonly permissionMode: "default";
