@@ -91,10 +91,17 @@ import { SCREENS, type Screen } from "./view.js";
  * session starts on that pick, and a switch to another pick goes on in a new session; a session that continues another
  * has its title.
  *
+ * Version 1.18 (Phase 3B, for the desktop app), additive: `sessions.list` and `sessions.show` say what a session `wants` of
+ * him, whether it is `at_work`, and on what (`doing`); a decision and a result name the tool as the model `called` it;
+ * `sessions.changes` and `sessions.undo` answer with a mark of what they showed (`seen`), which an undo may name, and is
+ * then refused when it is another by then; `projects.list`, `projects.show`, `projects.find`, `sessions.changes`,
+ * `sessions.undo` and `sessions.show` take `screen` as `sessions.history` does: each path then has its words for that
+ * screen beside it (`shown`). A tool whose name no request can carry is refused.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.17.0";
+export const SERVICE_API_VERSION = "1.18.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -103,6 +110,7 @@ const CHALLENGE_PREFIX = ".juno-api-challenge-";
 
 const Id = z.string().min(1).max(64);
 const SCREEN_NAMES = Object.keys(SCREENS) as [Screen, ...Screen[]];
+const OnScreen = z.enum(SCREEN_NAMES).optional();
 const Text = z.string().min(1).max(256);
 /** Values of a session's own layer, by parameter; each is judged as `parameters.set` judges one. */
 const Values = z.record(Text, z.unknown());
@@ -113,9 +121,9 @@ const Values = z.record(Text, z.unknown());
  */
 const OPERATIONS = {
   "projects.add": z.strictObject({ name: Text, path: z.string().min(1).max(4096) }),
-  "projects.list": z.strictObject({}),
-  "projects.show": z.strictObject({ project: Id }),
-  "projects.find": z.strictObject({ path: z.string().min(1).max(4096) }),
+  "projects.list": z.strictObject({ screen: OnScreen }),
+  "projects.show": z.strictObject({ project: Id, screen: OnScreen }),
+  "projects.find": z.strictObject({ path: z.string().min(1).max(4096), screen: OnScreen }),
   "profiles.list": z.strictObject({ project: Id.optional() }),
   "grants.levels": z.strictObject({}),
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
@@ -124,15 +132,15 @@ const OPERATIONS = {
   "sessions.next": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional() }),
   "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text, values: Values.optional() }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
-  "sessions.show": z.strictObject({ session: Id }),
+  "sessions.show": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id })]),
-  "sessions.watch": z.strictObject({ session: Id, screen: z.enum(SCREEN_NAMES).optional() }),
+  "sessions.watch": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
-  "sessions.changes": z.strictObject({ session: Id }),
-  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional() }),
-  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), screen: z.enum(SCREEN_NAMES).optional() }),
+  "sessions.changes": z.strictObject({ session: Id, screen: OnScreen }),
+  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional(), seen: Id.optional(), screen: OnScreen }),
+  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), screen: OnScreen }),
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
   "providers.list": z.strictObject({ project: Id.optional() }),
@@ -364,16 +372,18 @@ export class ServiceApiServer {
       ...(args["profile"] === undefined ? {} : { profile: text("profile") }),
       ...(args["agent"] === undefined ? {} : { agent: text("agent") }),
     });
+    const screen = args["screen"] as Screen | undefined;
+    const shown = (path: string): { readonly shown?: string } => (screen === undefined ? {} : { shown: SCREENS[screen].one(path) });
     switch (op) {
       case "projects.add":
         return manager.addProject(text("name"), text("path"));
       case "projects.list":
-        return manager.projects().map((project) => ({ ...project, grant_status: this.#status(project.id) }));
+        return manager.projects().map((project) => ({ ...project, ...shown(project.path), grant_status: this.#status(project.id) }));
       case "projects.show":
-        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")), protection: manager.protectionOf(text("project")) };
+        return { project: { ...manager.project(text("project")), ...shown(manager.project(text("project")).path) }, effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")), protection: manager.protectionOf(text("project")) };
       case "projects.find": {
         const project = manager.projectFor(text("path"));
-        return { project: project === null ? null : { ...project, grant_status: this.#status(project.id) } };
+        return { project: project === null ? null : { ...project, ...shown(project.path), grant_status: this.#status(project.id) } };
       }
       case "profiles.list":
         return manager.profiles(args["project"] === undefined ? undefined : text("project"));
@@ -402,13 +412,13 @@ export class ServiceApiServer {
       case "sessions.list":
         return manager.listed(args["project"] === undefined ? undefined : text("project"));
       case "sessions.show":
-        return manager.detail(text("session"));
+        return manager.detail(text("session"), screen);
       case "sessions.send":
         return manager.send(text("session"), text("text"), args["skill"] === undefined ? null : text("skill"));
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
         const session = text("session");
-        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry], args["screen"] as Screen | undefined)[0] ?? null })));
+        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry], screen)[0] ?? null })));
         return { watch };
       }
       case "sessions.unwatch": {
@@ -423,14 +433,14 @@ export class ServiceApiServer {
       case "sessions.resume":
         return manager.resume(text("session"), grants());
       case "sessions.changes":
-        return { changes: manager.changes(text("session")) };
+        return manager.shownChanges(text("session"), screen);
       case "sessions.undo":
-        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }), ...(args["anyway"] === true ? { anyway: true } : {}) }, API_PRINCIPAL);
+        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }), ...(args["anyway"] === true ? { anyway: true } : {}), ...(args["seen"] === undefined ? {} : { seen: text("seen") }) }, API_PRINCIPAL, screen);
       case "sessions.history": {
         const page = this.#options.parameters().read(SERVICE_HISTORY_PAGE);
         const limit = Math.min((args["limit"] as number | undefined) ?? page, page);
         const entries = manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit);
-        const views = manager.views(text("session"), entries, args["screen"] as Screen | undefined);
+        const views = manager.views(text("session"), entries, screen);
         return { entries: entries.map((entry, index) => ({ ...entry, view: views[index] ?? null })), limit };
       }
       case "engines.check": {

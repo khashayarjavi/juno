@@ -6,7 +6,7 @@ import { ParameterRegistry, ParameterStore, defineParameter } from "../../config
 import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
-import { type DraftAnswer, type EntryView, SCREENS, SERVICE_PARAMETERS, SERVICE_VIEW_TITLE_CHARACTERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../src/index.js";
+import { type DraftAnswer, CALLED, type EntryView, SCREENS, SERVICE_PARAMETERS, SERVICE_VIEW_TITLE_CHARACTERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../src/index.js";
 import { ScriptEngine, scriptRegistry } from "./index.js";
 
 /**
@@ -218,5 +218,49 @@ describe("Service API 1.16: what would allow a parked call, as facts (D-1003)", 
     expect(await parked("need cc.write")).toEqual({ what: "ability", value: "cc.write", way: "renew", level: "edit" });
     expect(await parked("need cc.bash.fixed cwd=/elsewhere")).toEqual({ what: "folder", value: "/elsewhere", way: "none", level: null });
     expect(await parked("hello")).toBeNull();
+  });
+});
+
+describe("Service API 1.18: what the control room and a conversation's lines need (D-1013)", () => {
+  // proves R2 and D-413: what wants him is the service's to say: an answer, a look, or nothing
+  it("says what a session wants of him", async () => {
+    const wanting = async (text: string): Promise<unknown> => {
+      const id = await session();
+      await ok("sessions.send", { session: id, text });
+      const listed = await ok<{ id: string; wants: unknown; at_work: unknown; doing: unknown }[]>("sessions.list");
+      expect(await ok("sessions.show", { session: id })).toMatchObject({ wants: listed.find((each) => each.id === id)?.wants });
+      return listed.find((each) => each.id === id);
+    };
+    expect(await wanting("need cc.write")).toMatchObject({ wants: "answer", at_work: false, doing: null });
+    expect(await wanting("no answer")).toMatchObject({ wants: "look", at_work: false, doing: null });
+    expect(await wanting("edit a.txt")).toMatchObject({ wants: null, at_work: false, doing: null });
+  });
+
+  // proves D-1013: an answer names the tool as the model called it, for every tool of the kernel's own table
+  it("names the tool of a capability as the kernel's table does", async () => {
+    const table = readFileSync(new URL("../../mediated/src/session.ts", import.meta.url), "utf8");
+    expect(Object.fromEntries([...table.matchAll(/^ {2}(\w+): \{ capability: "(cc\.\w+)", fields:/gm)].map(([, tool, capability]) => [capability, tool]))).toEqual(CALLED);
+    const id = await session();
+    await ok("sessions.send", { session: id, text: "need cc.bash.read command=ls" });
+    const { entries } = await ok<History>("sessions.history", { session: id });
+    expect(entries.find(({ view }) => view?.kind === "decision")?.view).toMatchObject({ tool: "cc.bash.read", called: "Bash" });
+    const other = await session();
+    await ok("sessions.send", { session: other, text: "deny" });
+    expect((await ok<History>("sessions.history", { session: other })).entries.find(({ view }) => view?.kind === "decision")?.view).not.toHaveProperty("called");
+  });
+
+  // proves R3: a path that would read as another is written out for a page, beside the path itself
+  it("gives a path's words for a page beside it", async () => {
+    const path = join(dir, "work", "a\u202etxt.exe");
+    mkdirSync(path);
+    await ok("projects.add", { name: "odd", path });
+    const shown = join(dir, "work", "a\\u{202e}txt.exe");
+    expect((await ok<{ id: string }[]>("projects.list", { screen: "page" })).find(({ id }) => id === "odd")).toMatchObject({ path, shown });
+    expect(await ok("projects.find", { path, screen: "page" })).toMatchObject({ project: { path, shown } });
+    expect(await ok("projects.show", { project: "odd", screen: "page" })).toMatchObject({ project: { path, shown } });
+    expect((await ok<{ id: string }[]>("projects.list")).find(({ id }) => id === "odd")).not.toHaveProperty("shown");
+    const id = await session();
+    await ok("sessions.send", { session: id, text: "need cc.bash.fixed command=make \u202eyolped" });
+    expect(await ok("sessions.show", { session: id, screen: "page" })).toMatchObject({ fix: { value: "make \\u{202e}yolped" } });
   });
 });

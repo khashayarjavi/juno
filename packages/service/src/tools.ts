@@ -116,9 +116,9 @@ export function approvedTools(server: ServerOrigin, tools: readonly ServerTool[]
   });
 }
 
-/** What a list of tools was when he was shown it. */
-export function seenHash(tools: readonly ServerTool[]): string {
-  return short(canonicalJson(tools), 32);
+/** THE mark of what he was shown (a server's tools; a session's changes): his answer names it, and is refused when it is another by then. */
+export function seenHash(shown: unknown): string {
+  return short(canonicalJson(shown), 32);
 }
 
 /** A call's input as he reads it: every character that does not show is written out. */

@@ -79,3 +79,17 @@ A server's tools are chosen for one project at a time: what the server is and th
 From #156's review: what he set for a tool stands when the approval is declined; the app approves nothing of a server with a tool named `__proto__`, whose class a request would lose; closing the tools window stops an approval on its way; an answer that comes after he went elsewhere changes nothing on the page; a version that only differs inside is not said to ask for more.
 
 From #155's review: a first message goes once, however long the engine takes to start, and what he writes meanwhile stays; a change of model never says that he stopped something, and names the model as the picker does; the picker warns when a held call would be dropped.
+
+## D-1013: Service API 1.18, for the control room and the conversation's lines (2026-12-24, autopilot ruling)
+
+All of it is added; a client that asks for none of it is answered as before.
+
+What a session wants of him is a fact of the service (`wants`, in `records.ts`): his answer, a look, or nothing. So are whether it is at work and the last thing it set out to do. A list of sessions carries all three, so the control room asks once.
+
+A decision and a result carry the tool as the model called it (`called`), where the kernel names only the ability. The table is the kernel's; the service keeps the names and a test holds the two together, because the service does not import the kernel's engine side.
+
+An undo may name what he was shown (`seen`). Without "anyway" it is refused when JUNO's changes are others by then. With "anyway" the question is asked again first, and only the same answer is acted on (B-1014). What is changed between that second look and the undo itself, a moment later, is still not covered.
+
+A path has its words for a page beside it (`shown`), and never in place of it: he acts on the path and reads the words (B-1008, B-1015). A draft's words are left to the platform's approval (3B.6).
+
+A tool named `__proto__` is refused when a server lists it, for every surface (B-1021).

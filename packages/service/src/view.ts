@@ -24,8 +24,8 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "input"; readonly lines: readonly string[]; readonly skill?: string }
   | { readonly seq: number; readonly kind: "text"; readonly lines: readonly string[] }
   | { readonly seq: number; readonly kind: "tool_call"; readonly call: string; readonly tool: string; /** What it is about: its file, command, pattern or address. */ readonly target: string | null; readonly diff: DiffView | null; readonly input_omitted: boolean }
-  | { readonly seq: number; readonly kind: "decision"; readonly tool: string; readonly decision: string; readonly reason: string | null }
-  | { readonly seq: number; readonly kind: "tool_result"; readonly tool: string }
+  | { readonly seq: number; readonly kind: "decision"; readonly tool: string; /** The tool as the model names it, where `tool` is the kernel's name for what it may do. */ readonly called?: string; readonly decision: string; readonly reason: string | null }
+  | { readonly seq: number; readonly kind: "tool_result"; readonly tool: string; readonly called?: string }
   | { readonly seq: number; readonly kind: "usage"; readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number }
   | { readonly seq: number; readonly kind: "park"; readonly reason: string; readonly target: { readonly field: string; readonly value: string } | null }
   | { readonly seq: number; readonly kind: "outcome"; readonly state: string; readonly reason: string | null }
@@ -157,11 +157,11 @@ type EventNote = Readonly<Record<string, unknown>>;
 const EVENT_VIEWS: Readonly<Record<string, (seq: number, event: EventNote, words: Words, maxDiffLines: number) => EntryView>> = {
   text: (seq, event, words) => ({ seq, kind: "text", lines: words.lines(str(event["text"]) ?? "") }),
   tool_call: (seq, event, words, maxDiffLines) => ({ seq, kind: "tool_call", call: words.one(str(event["call"]) ?? ""), tool: toolOf(event, words), target: str(event["target"]) ?? toolTarget(event["input"], words), diff: toolDiff(event["input"], maxDiffLines, words), input_omitted: event["input_omitted"] === true }),
-  tool_decision: (seq, event, words) => ({ seq, kind: "decision", tool: toolOf(event, words), decision: words.one(str(event["decision"]) ?? "deny"), reason: reasonOf(event, words) }),
+  tool_decision: (seq, event, words) => ({ seq, kind: "decision", tool: toolOf(event, words), ...calledOf(event), decision: words.one(str(event["decision"]) ?? "deny"), reason: reasonOf(event, words) }),
   // Whichever guard decided, he sees one thing: the call was denied, and why (D-664).
-  tool_blocked: (seq, event, words) => ({ seq, kind: "decision", tool: toolOf(event, words), decision: "deny", reason: reasonOf(event, words) }),
+  tool_blocked: (seq, event, words) => ({ seq, kind: "decision", tool: toolOf(event, words), ...calledOf(event), decision: "deny", reason: reasonOf(event, words) }),
   skill: (seq, event, words) => ({ seq, kind: "skill", skill: words.one(str(event["skill"]) ?? "?"), version: words.one(str(event["version"]) ?? "?"), file: words.one(str(event["file"]) ?? "?") }),
-  tool_result: (seq, event, words) => ({ seq, kind: "tool_result", tool: toolOf(event, words) }),
+  tool_result: (seq, event, words) => ({ seq, kind: "tool_result", tool: toolOf(event, words), ...calledOf(event) }),
   usage: (seq, event) => ({ seq, kind: "usage", tokens_in: num(event["tokens_in"]), tokens_out: num(event["tokens_out"]), tokens_cached: num(event["tokens_cached"]) }),
   parked: (seq, event, words) => {
     const target = event["target"];
@@ -173,6 +173,18 @@ const EVENT_VIEWS: Readonly<Record<string, (seq: number, event: EventNote, words
 
 function toolOf(event: EventNote, words: Words): string {
   return words.one(str(event["tool"]) ?? "unknown");
+}
+
+/**
+ * The tool each capability of the kernel's tool table is for, as the model names it. The table is the kernel's own
+ * (`packages/mediated`), which this layer does not import; `page-api.test.ts` holds the two together.
+ */
+export const CALLED: Readonly<Record<string, string>> = Object.freeze({ "cc.read": "Read", "cc.glob": "Glob", "cc.grep": "Grep", "cc.write": "Write", "cc.edit": "Edit", "cc.patch": "Patch", "cc.todo": "TodoWrite", "cc.webfetch": "WebFetch", "cc.websearch": "WebSearch", "cc.bash": "Bash" });
+
+/** The kernel narrows an ability by a further word (`cc.bash.read`): it is the same tool's. */
+function calledOf(event: EventNote): { readonly called?: string } {
+  const ability = (str(event["tool"]) ?? "").split(".").slice(0, 2).join(".");
+  return Object.hasOwn(CALLED, ability) ? { called: CALLED[ability] ?? "" } : {};
 }
 
 function reasonOf(event: EventNote, words: Words): string | null {

@@ -12,7 +12,7 @@ import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform } from "../../platform/src/index.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, wants } from "./records.js";
 import { type EntryView, SCREENS, type Screen, entryView, toolTarget } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
@@ -132,16 +132,16 @@ export type ChangeKeeper = {
 };
 
 /** A change, as the Service API shows it (D-547): its run and call, its tool, and its files with whether each is undone. */
-export type ChangeView = { readonly run: string; readonly call: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
+export type ChangeView = { readonly run: string; readonly call: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean; readonly shown?: string }[] };
 
 /**
  * A file somebody else changed after JUNO did, which an undo asks about first (D-685): whether JUNO knows what its own
  * change left there, whether the file is gone, and the lines that differ, as JUNO left them and as they are now.
  */
-export type SinceView = { readonly path: string; readonly known: boolean; readonly removed: boolean; readonly lines: { readonly from: number; readonly left: readonly string[]; readonly now: readonly string[] } | null };
+export type SinceView = { readonly path: string; readonly shown?: string; readonly known: boolean; readonly removed: boolean; readonly lines: { readonly from: number; readonly left: readonly string[]; readonly now: readonly string[] } | null };
 
 /** An undo's answer (D-547): the outcome, its reason, each file put back or removed, what it asks about first, and the session as it is now. */
-export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly since: readonly SinceView[]; readonly session: SessionView };
+export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean; readonly shown?: string }[]; readonly since: readonly SinceView[]; /** The mark of what this answer shows, for an undo anyway to name (Service API 1.18). */ readonly seen: string; readonly session: SessionView };
 
 /** What a new session is asked for: the operator's own choices; what he left out is the agent's or the project's. */
 type StartRequest = { readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string };
@@ -233,7 +233,9 @@ function bare(text: string): string {
 }
 
 /** What a list says of a session beyond its state (Service API 1.16); `title` is null until he has written in it. */
-export type SessionBrief = { readonly title: string | null; /** Its place in the order he started them, from 0: a list sorts by it, for an id says nothing of time. */ readonly place: number; readonly used: { readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number } };
+export type SessionBrief = { readonly title: string | null; /** Its place in the order he started them, from 0: a list sorts by it, for an id says nothing of time. */ readonly place: number; readonly used: { readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number };
+  /** What it wants of him, whether it is at work, and the last thing it set out to do in this turn, as a page may show it (Service API 1.18). */
+  readonly wants: ReturnType<typeof wants>; readonly at_work: boolean; readonly doing: { readonly tool: string; readonly target: string | null } | null };
 
 export type Watcher = (entry: NoteEntry) => void;
 
@@ -495,7 +497,10 @@ export class SessionManager {
     const connection = this.#options.extensions?.connect(loaded);
     if (connection === undefined) throw new ServiceError("refused", "this service has no tool servers");
     try {
-      return await connection.tools();
+      const { tools, refused } = await connection.tools();
+      // A tool of this name could be given no class: an object's key of that name is its prototype, and a request leaves it out.
+      const unsaid = ({ name }: ServerTool): boolean => name === "__proto__";
+      return { tools: tools.filter((tool) => !unsaid(tool)), refused: [...refused, ...tools.filter(unsaid).map(({ name }) => ({ name, reason: "JUNO does not take a tool of this name" }))] };
     } catch (error: unknown) {
       throw new ServiceError("refused", `${loaded.title} did not answer: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -738,9 +743,10 @@ export class SessionManager {
    * A session with what it may do next and, while parked, what its park offers (Increment 1.5 item 2): THE rules
    * (`continuation`, `parkOffer`), so a surface shows the operator's choices without deciding them.
    */
-  detail(id: string): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null; readonly fix: ParkFix | null } & SessionBrief {
+  detail(id: string, screen?: Screen): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null; readonly fix: ParkFix | null } & SessionBrief {
     const view = this.session(id);
-    return { ...view, ...this.#brief(view, sessionsOf(this.#index)), next: continuation(view), offer: parkOffer(view, this.#remedy(view)), fix: this.#fix(view) };
+    const fix = this.#fix(view);
+    return { ...view, ...this.#brief(view, sessionsOf(this.#index)), next: continuation(view), offer: parkOffer(view, this.#remedy(view)), fix: fix === null || fix.value === null || screen === undefined ? fix : { ...fix, value: SCREENS[screen].one(fix.value) } };
   }
 
   /** Every session, or a project's, as a list shows it (Service API 1.16): with its title and what it used. */
@@ -752,10 +758,18 @@ export class SessionManager {
   /** THE title of a session (D-413), and THE sum of what its runs reported. */
   #brief(view: SessionView, order: readonly string[]): SessionBrief {
     const used = { tokens_in: 0, tokens_out: 0, tokens_cached: 0 };
-    for (const { note } of this.#sessions.get(view.id) ?? []) {
+    const working = continuation(view).stop === "at_safe_point";
+    let doing: SessionBrief["doing"] = null;
+    for (const entry of this.#sessions.get(view.id) ?? []) {
+      const { note } = entry;
+      if (note.type === "service_input") doing = null;
+      if (working && note.type === "service_event" && note.event.type === "tool_call") {
+        const call = entryView(entry, 0, SCREENS.page);
+        if (call?.kind === "tool_call") doing = { tool: call.tool, target: call.target };
+      }
       if (note.type === "service_event" && note.event.type === "usage") for (const key of ["tokens_in", "tokens_out", "tokens_cached"] as const) used[key] += typeof note.event[key] === "number" ? note.event[key] : 0;
     }
-    return { title: this.#title(view.id), place: order.indexOf(view.id), used };
+    return { title: this.#title(view.id), place: order.indexOf(view.id), used, wants: wants(view), at_work: working, doing };
   }
 
   /**
@@ -982,14 +996,21 @@ export class SessionManager {
     return (this.#options.changes?.changes(view.runs) ?? []).map((change) => ({ run: change.session, call: change.call_seq, tool: change.tool, files: change.files.map((file) => ({ path: this.#shown(project, file.path), undone: file.undone })) }));
   }
 
+  /** The changes as one kind of screen may show them, and THE mark of them (Service API 1.18). */
+  shownChanges(id: string, screen?: Screen): { readonly changes: readonly ChangeView[]; readonly seen: string } {
+    const changes = this.changes(id);
+    return { changes: screen === undefined ? changes : changes.map((change) => ({ ...change, files: change.files.map((file) => ({ ...file, shown: SCREENS[screen].one(file.path) })) })), seen: seenHash({ changes, since: [] }) };
+  }
+
   /**
    * The operator undoes the session's changes (plan item 2): the last one, the last `count`, or only those to one file
    * (relative to the project's folder, or absolute). Refused while the session is running or damaged (THE rule,
    * `continuation`), so no change of its is under way. The kernel decides what is undone (THE plan) and journals it in
    * the run whose change it undid; the service journals the outcome in the session's record (`service_undo`), whatever
-   * it is, so every undo, refused ones included, is in its history. `by`: the principal who asked (the API's).
+   * it is, so every undo, refused ones included, is in its history. `by`: the principal who asked (the API's). `seen`:
+   * the mark of what he was shown; when that is no longer what stands there, nothing is undone.
    */
-  async undo(id: string, ask: { readonly count?: number; readonly file?: string; readonly anyway?: true }, by: string): Promise<UndoView> {
+  async undo(id: string, ask: { readonly count?: number; readonly file?: string; readonly anyway?: true; readonly seen?: string }, by: string, screen?: Screen): Promise<UndoView> {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.undo) throw new ServiceError("refused", `the undo is refused: ${allowed.why}`);
@@ -1002,13 +1023,30 @@ export class SessionManager {
       file = workspace === undefined ? null : workPathOf(workspace, host);
       if (file === null) throw new ServiceError("bad_request", `${ask.file} is not a file of this service's workspace`);
     }
-    const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) }, by);
+    const { changes } = this.#options;
+    const sinceOf = (settled: { readonly since?: readonly SinceView[] }): SinceView[] => (settled.since ?? []).map((each) => ({ ...each, path: this.#shown(project, each.path) }));
+    const mark = (since: readonly SinceView[]): string => seenHash({ changes: this.changes(id), since });
+    if (ask.seen !== undefined && ask.anyway === undefined && ask.seen !== mark([])) throw new ServiceError("refused", "what JUNO changed here is not as you were shown it, so nothing was undone; look at it again");
+    const undo = (anyway: boolean): ReturnType<ChangeKeeper["undo"]> => (changes === undefined ? Promise.resolve({ outcome: "refused", reason: "this service keeps no change, so there is nothing to undo", restored: [] }) : changes.undo(view.runs, { count, file, ...(anyway ? { anyway: true } : {}) }, by));
+    // "Anyway" is for what he was shown: it is asked again first, and stands only when the answer is the same one.
+    const again = ask.anyway === true && ask.seen !== undefined ? await undo(false) : null;
+    const settled = again !== null && ((again.since ?? []).length === 0 || mark(sinceOf(again)) !== ask.seen) ? again : await undo(ask.anyway === true);
     const files = settled.restored.map((entry) => ({ path: this.#shown(project, entry.path), removed: entry.to === null }));
-    const since = (("since" in settled ? settled.since : undefined) ?? []).map((file) => ({ ...file, path: this.#shown(project, file.path) }));
+    const since = sinceOf(settled);
     // The kernel names files under /work; the operator reads them as his project's.
-    const reason = since.reduce((text, file, index) => text?.replaceAll(("since" in settled ? settled.since?.[index]?.path : undefined) ?? file.path, () => file.path) ?? null, settled.reason);
+    const reason = since.reduce((text, file, index) => text?.replaceAll(settled.since?.[index]?.path ?? file.path, () => file.path) ?? null, settled.reason);
     this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason, files });
-    return { outcome: settled.outcome, reason, files, since, session: this.#view(id) };
+    const seen = mark(since);
+    if (screen === undefined) return { outcome: settled.outcome, reason, files, since, seen, session: this.#view(id) };
+    const { one } = SCREENS[screen];
+    return {
+      outcome: settled.outcome,
+      reason: reason === null ? null : one(reason),
+      files: files.map((each) => ({ ...each, shown: one(each.path) })),
+      since: since.map((each) => ({ ...each, shown: one(each.path), lines: each.lines === null ? null : { ...each.lines, left: each.lines.left.map(one), now: each.lines.now.map(one) } })),
+      seen,
+      session: this.#view(id),
+    };
   }
 
   /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */
