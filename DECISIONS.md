@@ -8630,6 +8630,7 @@ One function says it (`holdWords`), from what starts the programs here. The pack
 ## D-719 — A version is on only where he turned it on (P3A-R6; closes B-468, narrows D-653)
 
 JUNO keeps, for each version, the places it was on. Going back leaves a package on in the projects where it is on now and that version was too, and off in every other, until he turns it on there. An upgrade he accepts is accepted wherever the package is on, because he is shown it for the whole package.
+
 ## D-720 — A box is over once its program has ended, and JUNO's stop ends every box (autopilot ruling)
 
 Found on real Windows (run 51472993886): the sign a held program had open stays shut for up to a tenth of a second after Windows ended the whole box. A lock may be let go of then if nothing of the box ran any more, so the test asks that of a program that writes without end: on macOS it has written nothing since; on Windows at most the one write it had already handed to the system lands after the sign (1 of 50 tries on real Windows), and none after that (B-627). JUNO's stop now ends every box still there and waits for it, so the files it held open and the box's request file are not left behind.
