@@ -74,6 +74,7 @@ function machine(): Machine {
     journal: () => Promise.resolve({ kind: "verified" as const, waiting: 0 }),
     keepUp: () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "-1" } }),
     approval: () => Promise.resolve({ setting: "auto", now: "device" as const }),
+    own: null,
     task: () => Promise.resolve({ set_up: true, ok: true, model: "m", steps: { read: true, edit: true, undo: true }, says: "m did a real task" }),
     within: (work) => work,
     seconds: 120,

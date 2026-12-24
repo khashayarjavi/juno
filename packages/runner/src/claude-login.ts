@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import type { Readable, Writable } from "node:stream";
 import { EffectiveParameters } from "../../config/src/index.js";
-import { type EngineHostModule, serviceRegistry } from "../../mediated/src/index.js";
+import { type EngineHostModule, type SignInContext, serviceRegistry } from "../../mediated/src/index.js";
 import { type LauncherConfig, accountHome, readLauncherConfig } from "../../engine/src/index.js";
 import { loadEngineModule, readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
@@ -98,18 +98,33 @@ export async function runHeldClaudeLoginCli(args: readonly string[], io: HeldLog
     return 2;
   }
   try {
-    const settings = claudeSettings(engines);
-    const module = await io.module("claude-sdk");
-    if (module?.signIn === undefined) throw new Error("this copy of JUNO has no Claude part, so there is nothing to sign in");
-    const held = await io.confinement();
-    if (held.start === null) throw new Error(`nothing holds Claude Code on this computer (${held.how}${held.why === null ? "" : `: ${held.why}`}), so JUNO does not start it`);
+    const { module, context } = await heldClaude(io, engines);
+    if (module.signIn === undefined) throw new Error(NO_CLAUDE);
     io.output.write("juno claude-login: Claude Code's own sign-in. Open the address it shows, sign in, and paste the code the page gives you here.\n");
-    const parameters = EffectiveParameters.defaults(serviceRegistry(module.ENGINE_PARAMETERS));
-    return await module.signIn({ settings, parameters, launcher: boxLauncher(held, platform().accounts.self.acting), input: io.input, output: io.output });
+    return await module.signIn({ ...context, input: io.input, output: io.output });
   } catch (error: unknown) {
     io.err(`juno claude-login: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
+}
+
+const NO_CLAUDE = "this copy of JUNO has no Claude part, so there is nothing to sign in";
+
+/** Claude's part of this JUNO, and what its Claude Code is started with, in its box. */
+async function heldClaude(io: Pick<HeldLoginIo, "module" | "confinement">, engines: string): Promise<{ readonly module: EngineHostModule; readonly context: Omit<SignInContext, "input" | "output"> }> {
+  const settings = claudeSettings(engines);
+  const module = await io.module("claude-sdk");
+  if (module === null) throw new Error(NO_CLAUDE);
+  const held = await io.confinement();
+  if (held.start === null) throw new Error(`nothing holds Claude Code on this computer (${held.how}${held.why === null ? "" : `: ${held.why}`}), so JUNO does not start it`);
+  return { module, context: { settings, parameters: EffectiveParameters.defaults(serviceRegistry(module.ENGINE_PARAMETERS)), launcher: boxLauncher(held, platform().accounts.self.acting) } };
+}
+
+/** Whether Claude Code is signed in where the system's own sandbox holds it. */
+export async function heldClaudeSignedIn(io: Pick<HeldLoginIo, "module" | "confinement"> = heldIo(), engines: string = L.engines): Promise<boolean> {
+  const { module, context } = await heldClaude(io, engines);
+  if (module.signedIn === undefined) throw new Error(NO_CLAUDE);
+  return module.signedIn(context);
 }
 
 export type HeldLoginIo = {

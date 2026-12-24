@@ -13,6 +13,7 @@ export { temporaryFolder } from "./places.js";
 export { folderRemoved } from "./removed.js";
 export {
   type ApprovalWay,
+  type ApproverPrograms,
   type Confines,
   type FileHolder,
   type FileIdentity,
@@ -33,7 +34,9 @@ export {
   type PlatformPrograms,
   type PlatformSecrets,
   type PlatformService,
+  type PlatformSetup,
   type ProtectionLevel,
+  type SetupFile,
 } from "./contract.js";
 export { type PlatformProperty, type PlatformResult, runPlatformConformance } from "./conformance.js";
 export { POSIX_FORM_RULE, posixFormRefusal } from "./posix.js";

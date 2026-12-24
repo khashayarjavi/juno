@@ -13,6 +13,7 @@ import { connectService } from "../../service/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, DOCTOR_TASK_SECONDS, type DoctorIo, type EngineTask, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
 import { approvalState } from "./approval-cli.js";
+import { heldClaudeSignedIn } from "./claude-login.js";
 import { readEnginesFile } from "./engines.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
 import { liveJournalVerdict } from "./journal-cli.js";
@@ -255,6 +256,7 @@ export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
       };
     },
     approval: () => approvalState(),
+    own: platform().accounts.separate ? null : { confinement: () => platform().confinement.find(join(INSTALL_LAYOUT.code, "parts"), temporaryFolder()), signedIn: () => heldClaudeSignedIn() },
     within: (work, seconds) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(() => {

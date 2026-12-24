@@ -1,7 +1,8 @@
-import { realpathSync, statSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { displayLine } from "../../platform/src/index.js";
+import { runMachineProgram } from "../../mediated/src/index.js";
+import { displayLine, platform, temporaryFolder } from "../../platform/src/index.js";
 import { type ApprovalMethod, type DraftAnswer, type ServiceClient, approvalWords, connectService } from "../../service/src/index.js";
 import { runExtensionsCommand } from "./extensions.js";
 import { signKept } from "./kept-key.js";
@@ -37,6 +38,9 @@ export type DeskIo = {
   /** The folder JUNO was opened in. */
   readonly cwd: string;
 };
+
+/** What the approver's program answers when he did not allow it. */
+const DECLINED = 11;
 
 type Level = { readonly name: string; readonly says: readonly string[] };
 type Listed = { readonly id: string; readonly path: string };
@@ -175,9 +179,22 @@ async function call<T>(client: ServiceClient, op: string, args: Record<string, u
 export function systemDeskIo(): DeskIo {
   return {
     connect: () => connectService(INSTALL_LAYOUT.apiSocket),
-    sign: (method, bytes) => {
-      if (method !== "kept") throw new Error(`This JUNO cannot use ${approvalWords(method)} here. Run JUNO Setup again.`);
-      return Promise.resolve({ signature: signKept(INSTALL_LAYOUT, bytes) });
+    sign: async (method, bytes) => {
+      if (method === "kept") return { signature: signKept(INSTALL_LAYOUT, bytes) };
+      const approver = platform().setup.approver(INSTALL_LAYOUT);
+      if (approver === null) throw new Error(`This JUNO cannot use ${approvalWords(method)} here. Run JUNO Setup again.`);
+      const folder = mkdtempSync(join(temporaryFolder(), "juno-approve-"));
+      try {
+        const request = join(folder, "request");
+        writeFileSync(request, bytes, { mode: 0o600 });
+        const [program = "", ...argv] = approver.sign(method, request);
+        const ran = await runMachineProgram(program, argv);
+        if (ran.code === DECLINED) return { declined: true };
+        if (ran.code !== 0) throw new Error(ran.stderr.trim());
+        return { signature: ran.stdout.trim() };
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
     },
     take: async (kind, place) => {
       const said: string[] = [];

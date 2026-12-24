@@ -7,6 +7,7 @@ import { win32 } from "node:path";
 import process from "node:process";
 import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
 import { placesUnder } from "../places.js";
+import { windowsSetup } from "./setup.js";
 import { foundProgram, npmProgram } from "../programs-found.js";
 import { BASIC, foundBox } from "../box/boxed.js";
 import { spellingRefusals } from "../stored-names.js";
@@ -366,5 +367,6 @@ export const windows: Platform = Object.freeze({
     },
   },
   approval: { ways: APPROVAL_WAYS },
+  setup: windowsSetup,
   places: placesUnder(win32.join(env("LOCALAPPDATA") ?? win32.join(homedir(), "AppData", "Local"), "JUNO"), userInfo().username, win32.join, "node.exe"),
 } satisfies Platform);

@@ -15,6 +15,7 @@ import { HOOK_SERVICE_UNIT, INSTALL_LAYOUT } from "./places.js";
 import { processes } from "./processes.js";
 import { BASIC, foundBox } from "../box/boxed.js";
 import { placesUnder } from "../places.js";
+import { linuxSetup } from "./setup.js";
 import { BUBBLEWRAP, linuxBoxer } from "./box.js";
 
 /**
@@ -119,5 +120,6 @@ export const linux: Platform = Object.freeze({
   secrets,
   // Under WSL the operator approves on Windows' side of the same machine (D-573, D-585): Linux itself has no such prompt.
   approval: { ways: APPROVAL_WAYS },
+  setup: linuxSetup,
   places: accountsOfItsOwn ? INSTALL_LAYOUT : placesUnder(join(dataHome(), "juno"), userInfo().username, join, "node"),
 });

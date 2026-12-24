@@ -7,6 +7,7 @@ import { PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contrac
 import { holdPipe, makePipe, pipeHasReader } from "../linux/liveness.js";
 import { paths, socketChannels } from "../posix.js";
 import { placesUnder } from "../places.js";
+import { macosSetup } from "./setup.js";
 import { BASIC, foundBox } from "../box/boxed.js";
 import { foundProgram, npmProgram } from "../programs-found.js";
 import { spellingRefusals } from "../stored-names.js";
@@ -152,5 +153,6 @@ export const macos: Platform = Object.freeze({
     },
   },
   approval: { ways: APPROVAL_WAYS },
+  setup: macosSetup,
   places: placesUnder(join(homedir(), "Library", "Application Support", "JUNO"), userInfo().username, join, "node"),
 } satisfies Platform);

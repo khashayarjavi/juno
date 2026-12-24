@@ -3,6 +3,7 @@ import { defineParameter } from "../../config/src/index.js";
 import { type AgentLauncher, type LauncherConfig, accountHome } from "../../engine/src/index.js";
 import { JOURNAL_KEY_PUBLIC_FILE, commandText, launcherServiceCommand, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import { type TaskReport, approvalWords } from "../../service/src/index.js";
+import type { FoundConfinement } from "../../platform/src/index.js";
 import type { ApprovalState } from "./approval-cli.js";
 import type { EnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
@@ -132,6 +133,8 @@ export type DoctorIo = {
   keepUp(): { readonly linger: boolean; readonly enabled: boolean; readonly record: KeepUpRecord | null };
   /** How the operator approves (D-586): the setting, and the method JUNO Setup set up last. */
   approval(): Promise<ApprovalState>;
+  /** Where JUNO is installed for one person (D-733): what holds the AIs' programs, and Claude's sign-in there. Null: JUNO has accounts of its own. */
+  readonly own: { confinement(): Promise<FoundConfinement>; signedIn(): Promise<boolean> } | null;
   /** Waits for `work`, at most `seconds`; null when it did not finish in time. */
   within<T>(work: Promise<T>, seconds: number): Promise<T | null>;
   readonly seconds: number;
@@ -171,6 +174,9 @@ function claudeSettings(file: EnginesFile): { readonly sdk: string; readonly pro
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** What an installation for one person does about most of what can be wrong with it. */
+const AGAIN = "`juno setup`, which keeps everything you have";
+
 /** What a run of the doctor covers: every check, every check without the real tasks, or only what the real tasks need. */
 export type DoctorScope = "all" | "quick" | "tasks";
 
@@ -178,9 +184,10 @@ export type DoctorScope = "all" | "quick" | "tasks";
 const CLAUDE_CHECK = "Claude Code's sign-in as the agent account";
 const KEYS_CHECK = "Your provider keys";
 const SERVICE_CHECK = "JUNO's service";
-const TASK_CHECKS: ReadonlySet<string> = new Set([CLAUDE_CHECK, KEYS_CHECK]);
+const OWN_CLAUDE_CHECK = "Claude";
+const TASK_CHECKS: ReadonlySet<string> = new Set([CLAUDE_CHECK, OWN_CLAUDE_CHECK, KEYS_CHECK]);
 /** What the two depend on. */
-const TASK_NEEDS: ReadonlySet<string> = new Set([...TASK_CHECKS, "The accounts and their isolation", SERVICE_CHECK, "The Claude Agent SDK"]);
+const TASK_NEEDS: ReadonlySet<string> = new Set([...TASK_CHECKS, "The accounts and their isolation", "What holds your AIs", SERVICE_CHECK, "The Claude Agent SDK"]);
 
 /** THE checks of `juno doctor`, in their order (D-564). Answers each check's name and verdict. */
 export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Promise<readonly { readonly name: string; readonly verdict: Verdict }[]> {
@@ -210,10 +217,16 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
     return { ok: false, problem: `${found}, but ${task.says}`, fix: `do what the reason says, then run \`juno doctor\` again; if it repeats, ${commandText(serviceLogCommand())} shows what JUNO's service did` };
   };
 
+  const { own } = io;
   // 1. The accounts and their isolation: who runs this, the agent account and its home, the launcher and its socket.
   let launcher: AgentLauncher | null = null;
   let file: EnginesFile | null = null;
-  const accounts = await check("The accounts and their isolation", () => {
+  const accounts = await check(own === null ? "The accounts and their isolation" : "What holds your AIs", async () => {
+    if (own !== null) {
+      file = io.enginesFile();
+      const held = await own.confinement();
+      return held.level === "strong" ? { ok: true, says: `level Strong: ${held.how}` } : { ok: false, problem: `nothing here holds an AI's program, so JUNO starts none (level Basic${held.why === null ? "" : `: ${held.why}`})`, fix: AGAIN };
+    }
     const runner = io.account(L.runner);
     const agent = io.account(L.agent);
     if (runner === null || agent === null) return { ok: false, problem: `the account ${runner === null ? L.runner : L.agent} is missing`, fix: REINSTALL };
@@ -244,9 +257,13 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
   });
 
   // 3. OpenCode at its pinned version, started through the agent launcher as the agent account.
-  await check("OpenCode, through the agent launcher", async () => {
+  await check(own === null ? "OpenCode, through the agent launcher" : "OpenCode", async () => {
     const pin = io.openCodePin();
     if (pin === null) return { ok: true, says: "engine open is not part of this copy of JUNO, so there is no OpenCode to check" };
+    if (own !== null) {
+      const program = (file?.engines["open"] as { readonly program?: unknown } | undefined)?.program;
+      return typeof program === "string" && io.owned(program) !== null ? { ok: true, says: `OpenCode ${pin} is in place` } : { ok: false, problem: "OpenCode is not where the engines file says", fix: AGAIN };
+    }
     if (!accounts.ok || launcher === null || file === null) return { ok: false, problem: "not checked: the agent launcher is not reachable (check 1)", fix: "fix check 1 first" };
     const settings = file.engines["open"] as { readonly program?: unknown } | undefined;
     if (typeof settings?.program !== "string") return { ok: false, problem: `engine open is not in the engines file ${L.engines}`, fix: REINSTALL };
@@ -256,14 +273,23 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
   });
 
   // 4. The sealed container JUNO keeps and undoes files in (rootless Docker, no network, D-228).
-  await check("The sealed container", async () => {
+  await check(own === null ? "The sealed container" : "The program that keeps and undoes your files", async () => {
     const refused = await io.sealed();
+    if (own !== null) return refused === null ? { ok: true, says: "it kept a scratch folder" } : { ok: false, problem: `it did not run: ${refused}`, fix: AGAIN };
     return refused === null ? { ok: true, says: "a sealed container ran and kept a scratch folder" } : { ok: false, problem: `the sealed container did not run: ${refused}`, fix: `${REINSTALL}, which sets up rootless Docker for ${L.runner} and builds the sealed image` };
   });
 
   // 5. The Claude Agent SDK's path: the SDK and Claude Code, root's and writable by nobody else, in the launcher's list.
   let claude: { readonly sdk: string; readonly program: string } | null = null;
-  const sdk = await check("The Claude Agent SDK", () => {
+  if (own !== null) {
+    await check(OWN_CLAUDE_CHECK, async () => {
+      const settings = file === null ? null : claudeSettings(file);
+      if (settings === null) return { ok: true, says: "not set up; `juno setup` adds it when you want it", absent: true };
+      if ([settings.sdk, settings.program].some((path) => io.owned(path) === null)) return { ok: false, problem: "Claude's programs are not where the engines file says", fix: AGAIN };
+      return (await own.signedIn()) ? proven("claude-sdk", "Claude Code is signed in") : { ok: false, problem: "Claude Code is not signed in", fix: "`juno claude-login`, and follow what it asks" };
+    });
+  }
+  const sdk = own !== null ? null : await check("The Claude Agent SDK", () => {
     if (file === null) return { ok: false, problem: "not checked: the engines file did not read (check 1)", fix: "fix check 1 first" };
     const settings = claudeSettings(file);
     if (settings === null) return { ok: false, problem: "Claude through the SDK is not set up: the engines file names no SDK and no Claude Code", fix: "install Claude Code and its SDK, then `sudo juno install --claude-sdk <sdk.mjs> --claude <claude>` (docs/operator-install.md, step 3)" };
@@ -278,7 +304,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
   });
 
   // 6. Claude Code's sign-in, as the agent account, with exactly the home the engine starts it with.
-  await check(CLAUDE_CHECK, async () => {
+  if (sdk !== null) await check(CLAUDE_CHECK, async () => {
     if (file !== null && claudeSettings(file) === null) return { ok: false, problem: "not checked: Claude through the SDK is not set up (check 5)", fix: "fix check 5 first", absent: true };
     if (!sdk.ok || claude === null || launcher === null) return { ok: false, problem: "not checked: Claude through the SDK is not set up (check 5)", fix: "fix check 5 first" };
     const ran = await runAsAgent(launcher, (claude as { readonly program: string }).program, ["auth", "status"], "account");
@@ -305,7 +331,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
     return { ok: false, problem: `the journal does not verify: ${found.why}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints (docs/operator-setup.md, "When something goes wrong")` };
   });
   // 9. JUNO stays up while the operator is logged in to Windows (Increment 1.11 item 2; D-569).
-  await check("JUNO stays up while you are logged in to Windows", () => {
+  if (own === null) await check("JUNO stays up while you are logged in to Windows", () => {
     const keep = io.keepUp();
     const setup = `in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows: .\\juno-keepup.cmd (docs/operator-install.md, step 5)`;
     if (!keep.linger) return { ok: false, problem: `${L.runner}'s services do not run without a login, so JUNO's service does not start with WSL`, fix: `\`sudo loginctl enable-linger ${L.runner}\` (from your admin account), or ${REINSTALL}` };
@@ -317,13 +343,14 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
   // 10. How the operator approves (the director's ruling of 2026-12-22; D-586).
   await check("How you approve", async () => {
     const { setting, now } = await io.approval();
-    const again = "double-click JUNO Setup again on Windows: it makes your approval key and keeps everything you have";
+    const again = own === null ? "double-click JUNO Setup again on Windows: it makes your approval key and keeps everything you have" : AGAIN;
     if (now === null || now === "other") return { ok: false, problem: "JUNO Setup has not made an approval key on this PC, so you cannot approve anything from the JUNO app", fix: again };
     const differs = setting !== "auto" && setting !== now;
+    if (own !== null) return { ok: true, says: `with ${approvalWords(now)}${differs ? `; your setting asks for ${setting}: \`juno setup\` switches` : ""}` };
     return { ok: true, says: `with ${approvalWords(now)}${differs ? `; your setting asks for ${setting}: ${setting === "hello" ? "set up a Windows PIN if this PC has none, then " : ""}run JUNO Setup to switch` : ""}` };
   });
   // 11. The account local tool servers run as (P2-R4; Phase 2 Increment 2.4), by starting one program there.
-  await check("The account your tool servers run as", async () => {
+  if (own === null) await check("The account your tool servers run as", async () => {
     if (file === null) return { ok: false, problem: "not checked: the engines file did not read (check 1)", fix: "fix check 1 first" };
     const { servers } = file as EnginesFile;
     const account = io.account(L.extension);

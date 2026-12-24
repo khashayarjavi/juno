@@ -1,0 +1,125 @@
+import process from "node:process";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runMachineProgram, startMachineProgram } from "../../mediated/src/index.js";
+import { platform, temporaryFolder } from "../../platform/src/index.js";
+import { type SessionView, connectService } from "../../service/src/index.js";
+import { approvalState } from "./approval-cli.js";
+import { heldClaudeSignedIn, runHeldClaudeLoginCli } from "./claude-login.js";
+import { ownCode } from "./install.js";
+import { keptKeyLine } from "./kept-key.js";
+import { INSTALL_LAYOUT } from "./layout.js";
+import type { Talk } from "./own-desk.js";
+import { runOwnService, systemOwnServiceIo } from "./own-service.js";
+import { type SetupIo, runSetup, runUninstall } from "./own-setup.js";
+import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, runUpdate, updateDue } from "./own-update.js";
+import { operatorSettings } from "./settings.js";
+
+/** `juno setup`, `juno update` and `juno uninstall` on this machine (Phase 3A Increment 3A.7; D-733, D-734). */
+
+const say = (line: string): void => {
+  process.stdout.write(`${line}\n`);
+};
+
+/** The person at this terminal, or what stands in for them on the input: one line for each answer. */
+function terminalTalk(): Talk & { readonly close: () => void } {
+  const { stdin } = process;
+  let kept = "";
+  return {
+    say,
+    answer: () =>
+      new Promise((resolve) => {
+        const look = (): boolean => {
+          const end = kept.indexOf("\n");
+          if (end < 0) return false;
+          const line = kept.slice(0, end).replace(/\r$/, "");
+          kept = kept.slice(end + 1);
+          stdin.pause();
+          stdin.off("data", onData);
+          stdin.off("end", onEnd);
+          resolve(line);
+          return true;
+        };
+        const onData = (chunk: Buffer): void => {
+          kept += chunk.toString("utf8");
+          look();
+        };
+        const onEnd = (): void => {
+          stdin.off("data", onData);
+          resolve(kept === "" ? null : kept);
+          kept = "";
+        };
+        process.stdout.write("> ");
+        if (look()) return;
+        if (stdin.readableEnded) {
+          onEnd();
+          return;
+        }
+        stdin.on("data", onData);
+        stdin.once("end", onEnd);
+        stdin.resume();
+      }),
+    close: () => stdin.pause(),
+  };
+}
+
+/** The sessions of JUNO's running service; none when it does not run. */
+async function sessions(): Promise<readonly SessionView[]> {
+  const client = await connectService(INSTALL_LAYOUT.apiSocket).catch(() => null);
+  if (client === null) return [];
+  try {
+    return ((await client.request("sessions.list"))["result"] ?? []) as readonly SessionView[];
+  } finally {
+    client.close();
+  }
+}
+
+const service = (): ReturnType<typeof systemOwnServiceIo> => systemOwnServiceIo(() => Promise.resolve(1));
+
+function systemSetupIo(talk: Talk): SetupIo {
+  return {
+    places: INSTALL_LAYOUT,
+    setup: platform().setup,
+    // `app` lies in the download's folder, or in JUNO's own.
+    from: dirname(ownCode()),
+    talk,
+    run: runMachineProgram,
+    confinement: (parts) => platform().confinement.find(parts, temporaryFolder()),
+    stop: async () => (await runOwnService(["stop"], service())) === 0,
+    busy: async () => (await sessions()).some(({ state }) => state === "running"),
+    approvalSetting: async () => (await approvalState()).setting,
+    keptKeyLine: () => keptKeyLine(INSTALL_LAYOUT),
+    signedIn: () => heldClaudeSignedIn(),
+    signIn: () => runHeldClaudeLoginCli([]),
+    now: () => new Date(),
+  };
+}
+
+/** Refuses where JUNO has accounts of its own: `juno install` set it up, and does all this there. */
+async function own(command: string, run: () => Promise<number>): Promise<number> {
+  if (!platform().accounts.separate) return run();
+  process.stderr.write(`juno ${command}: this JUNO has accounts of its own, and was set up by \`juno install\`\n`);
+  return 2;
+}
+
+const withTalk = async (run: (io: SetupIo) => Promise<number>): Promise<number> => {
+  const talk = terminalTalk();
+  try {
+    return await run(systemSetupIo(talk));
+  } finally {
+    talk.close();
+  }
+};
+export const runSetupCommand = (args: readonly string[]): Promise<number> => own("setup", () => withTalk((io) => runSetup(args, io)));
+export const runUninstallCommand = (args: readonly string[]): Promise<number> => own("uninstall", () => withTalk((io) => runUninstall(args, io)));
+
+const systemUpdateIo = (): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, fetch: (url) => fetch(url), run: runMachineProgram, now: () => Date.now(), pid: process.pid });
+export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(), say));
+
+/** Has a program of its own look for a newer JUNO, when it is time to. JUNO's window never waits for it (P3A-R7). */
+export async function lookForUpdate(): Promise<void> {
+  const parameters = await operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines }).catch(() => null);
+  if (parameters === null || !parameters.read(UPDATE_AUTOMATIC) || !updateDue(INSTALL_LAYOUT, parameters.read(UPDATE_CHECK_HOURS), Date.now())) return;
+  const [program = "", ...argv] = platform().service.background([process.execPath, fileURLToPath(new URL("./juno.js", import.meta.url)), "update", "--fetch"]);
+  await startMachineProgram(program, argv);
+}

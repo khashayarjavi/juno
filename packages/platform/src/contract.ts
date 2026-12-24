@@ -268,6 +268,43 @@ export interface PlatformApproval {
   readonly ways: readonly ApprovalWay[];
 }
 
+/** A file JUNO Setup writes outside JUNO's own folders, or to start JUNO. */
+export type SetupFile = { readonly path: string; readonly text: string; readonly mode: number };
+
+/** What JUNO Setup needs to know of the system it sets JUNO up on, for one person (Phase 3A Increment 3A.7; D-733). */
+export interface PlatformSetup {
+  /** What the download for this machine is called. */
+  readonly target: string;
+  /** Why JUNO does not run on this version of the system, in one sentence (P3A-R1); null when it does. */
+  refusal(): string | null;
+  /** What the person must know before anything is installed, one paragraph each. */
+  readonly before: readonly string[];
+  /**
+   * What an administrator does once, so that this machine holds an AI's program at Strong (D-682), in plain words and as
+   * argument vectors; null when nothing JUNO knows of would change it. Asked only of a machine that gave less.
+   */
+  administrator(at: PlatformPlaces): { readonly says: string; readonly steps: readonly (readonly string[])[] } | null;
+  /** The files that start JUNO, and that put it among the person's programs. */
+  files(at: PlatformPlaces): readonly SetupFile[];
+  /** The program that puts JUNO in the system's menu, or takes it out; null where `files` do it all. `instead`: the files where it does not run. */
+  menu(at: PlatformPlaces): { readonly add: readonly string[]; readonly remove: readonly string[]; readonly instead: readonly SetupFile[] } | null;
+  /** The program that makes and uses an approval key the system itself holds; null where the system has none (D-732). */
+  approver(at: PlatformPlaces): ApproverPrograms | null;
+  /** Takes a `.tar.gz` apart into a folder that is there, with the system's own program. */
+  unpack(archive: string, folder: string): readonly string[];
+  /** How the person opens JUNO from now on, in plain words. */
+  readonly opens: string;
+}
+
+export type ApproverPrograms = {
+  /** Prints the key as one JSON object `{ method, line }`, made when it is missing; `setting` is approval.method. */
+  key(setting: string): readonly string[];
+  /** Signs what `request`, a file, holds; prints the signature. Exit 11: the person did not allow it. */
+  sign(method: string, request: string): readonly string[];
+  /** Removes the keys. */
+  readonly forget: readonly string[];
+};
+
 /** Where an installed JUNO keeps each thing (D-552). */
 export type PlatformPlaces = { readonly [Place in keyof typeof import("./linux/places.js").INSTALL_LAYOUT]: string };
 
@@ -285,5 +322,6 @@ export interface Platform {
   readonly confinement: PlatformConfinement;
   readonly secrets: PlatformSecrets;
   readonly approval: PlatformApproval;
+  readonly setup: PlatformSetup;
   readonly places: PlatformPlaces;
 }
