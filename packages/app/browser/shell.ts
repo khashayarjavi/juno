@@ -73,6 +73,7 @@ export class BrowserShell implements Shell {
           else listener(text);
       };
       window.open = () => null;
+      for (const peer of ["RTCPeerConnection", "webkitRTCPeerConnection"]) Reflect.deleteProperty(window, peer);
       bare["juno"] = Object.freeze({
         send: (text: string) => told(text),
         listen: (hear: (text: string) => void) => {

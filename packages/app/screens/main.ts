@@ -58,11 +58,11 @@ document.addEventListener("keydown", (event) => {
     frame.main.focus();
   }
   if (!(event.ctrlKey || event.metaKey) || document.querySelector("dialog") !== null) return;
-  if (event.key === ",") {
+  if (event.code === "Comma") {
     event.preventDefault();
     openSettings(state);
   }
-  if (event.key.toLowerCase() === "n" && !event.shiftKey && !event.altKey) {
+  if (event.code === "KeyN" && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     void state.go({ project: state.place.project, session: null });
   }

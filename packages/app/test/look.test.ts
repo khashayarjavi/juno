@@ -123,5 +123,24 @@ describe("the settings (R5; D-1006)", () => {
     expect(settings.shown.theme).toBe("system");
     expect(settings.place).toEqual({ project: null, session: null });
     expect(kept["app.jsonc"]).toBe("{ broken");
+    // His next choice makes a new file, and the damaged one is kept beside it.
+    settings.set("app.theme", "dark");
+    expect(kept).toMatchObject({ "app.jsonc.before": "{ broken" });
+    expect(on(kept)).toMatchObject({ refused: null, shown: { theme: "dark" } });
+  });
+
+  // proves D-1006: a file that is there and cannot be read is said, and never replaced; a choice that cannot be kept is not made
+  it("say so when their file cannot be read or written", () => {
+    const written: string[] = [];
+    const deny = (): never => {
+      throw new Error("EACCES: permission denied");
+    };
+    const closed = new Settings(paths, { read: deny, write: (path) => void written.push(path) });
+    expect(closed.refused).toMatch(/cannot be read.*EACCES/);
+    expect(() => closed.set("app.theme", "dark")).toThrow(/cannot be read/);
+    expect(written).toEqual([]);
+    const full = new Settings(paths, { read: () => null, write: deny });
+    expect(() => full.set("app.theme", "dark")).toThrow(/EACCES/);
+    expect(full.shown.theme).toBe("system");
   });
 });

@@ -42,6 +42,7 @@ export async function shellConformance(shell: Shell, read: ReadPage = builtPages
     markup_refused: "text became markup",
     request_refused: "the page reached the network",
     own_request_refused: "the page made a request of its own",
+    peer_refused: "the page has WebRTC, which no content policy holds",
     window_refused: "the page opened another window",
     one_global: "the page sees more of the shell than window.juno",
   }))
