@@ -51,7 +51,7 @@ const dataHome = (): string => {
   return named?.startsWith("/") === true ? named : join(homedir(), ".local", "share");
 };
 
-const background = (argv: readonly string[]): readonly string[] => ["/usr/bin/setsid", ...argv];
+const background = (argv: readonly string[]) => ({ argv: ["/usr/bin/setsid", ...argv], through: null });
 
 const ownService: PlatformService = {
   unit: "juno",

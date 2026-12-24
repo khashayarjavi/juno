@@ -61,6 +61,7 @@ export const linuxSetup: PlatformSetup = {
   ],
   menu: () => null,
   approver: () => null,
+  earlier: () => null,
   unpack,
   opens: "open JUNO from your programs, or type `juno` in a terminal",
 };

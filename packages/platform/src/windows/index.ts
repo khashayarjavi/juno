@@ -4,6 +4,7 @@ import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSy
 import { type Server, Socket, connect } from "node:net";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { win32 } from "node:path";
+import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
 import { placesUnder } from "../places.js";
@@ -341,8 +342,8 @@ export const windows: Platform = Object.freeze({
     launcherCommand: (verb: string) => ["juno", "service", verb],
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: () => ["tasklist", "/fi", "imagename eq node.exe"],
-    // Its console is its own, and hidden: whoever starts it asks for that.
-    background: (argv: readonly string[]) => argv,
+    // Node.js ends what it started when it ends itself: juno-background.ps1 stands between.
+    background: (argv: readonly string[]) => ({ argv: [win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("../../../../scripts/windows/juno-background.ps1", import.meta.url)), ...argv], through: "starter" as const }),
     removeFiles: (paths: readonly string[]) => ["del", ...paths],
   },
   confinement: {

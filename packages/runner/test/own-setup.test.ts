@@ -32,7 +32,7 @@ const JUNO = join("app", "dist", "runner", "src", "juno.js");
 const system = (overrides: Partial<PlatformSetup> = {}): PlatformSetup => ({
   target: "test-x64", refusal: () => null, before: ["What the sandbox tells its maker."], administrator: () => null,
   files: (places) => [{ path: places.command, text: "the juno command\n", mode: 0o755 }, { path: join(dir, "menu", "juno"), text: "opens JUNO\n", mode: 0o755 }],
-  menu: () => null, approver: () => null, unpack: platform().setup.unpack, opens: "open it", ...overrides,
+  menu: () => null, approver: () => null, earlier: () => null, unpack: platform().setup.unpack, opens: "open it", ...overrides,
 });
 
 /** A JUNO as the download brings it, in `folder`. */
@@ -67,7 +67,7 @@ function io(lines: readonly string[], overrides: Partial<SetupIo> = {}): SetupIo
       return Promise.resolve({ code: 0, stdout: argv.includes("--tasks") ? "[]" : "", stderr: "", ...found } as ProgramResult);
     },
     confinement: () => Promise.resolve(STRONG), stop: () => Promise.resolve(true), busy: () => Promise.resolve(false), approvalSetting: () => Promise.resolve("auto"),
-    keptKeyLine: () => keptKeyLine(at), signedIn: () => Promise.resolve(true), signIn: () => Promise.reject(new Error("asked to sign in")), now: () => new Date("2026-12-24T00:00:00Z"),
+    keptKeyLine: () => keptKeyLine(at), signedIn: () => Promise.resolve(true), signIn: () => Promise.reject(new Error("asked to sign in")), move: null, now: () => new Date("2026-12-24T00:00:00Z"),
     ...overrides,
   };
 }

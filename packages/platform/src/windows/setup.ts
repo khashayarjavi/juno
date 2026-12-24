@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { win32 } from "node:path";
 import process from "node:process";
-import type { PlatformPlaces, PlatformSetup } from "../contract.js";
+import type { EarlierJuno, PlatformPlaces, PlatformSetup } from "../contract.js";
 
 /** Windows' own parts of JUNO's setup (Phase 3A Increment 3A.7; D-733). */
 
@@ -65,5 +65,16 @@ export const windowsSetup: PlatformSetup = {
     forget: script(at, "juno-own-approve.ps1", "forget"),
   }),
   unpack: (archive, folder) => [win32.join(system, "tar.exe"), "-xzf", archive, "-C", folder],
+  earlier: (at) => {
+    // Its own files on Windows tell of it: a wsl.exe with nothing behind it would offer to install one, and wait for a key.
+    const own = win32.dirname(at.code);
+    if (!["projects.json", "juno.log"].some((name) => existsSync(win32.join(own, name)))) return null;
+    const inside = (account: string, ...words: readonly string[]): readonly string[] => [win32.join(system, "wsl.exe"), "-d", "Ubuntu-24.04", "-u", account, "--exec", ...words];
+    const node = (account: string, file: string): EarlierJuno["read"] => ({ argv: inside(account, "/opt/node22/bin/node", "--input-type=module", "-"), input: win32.join(at.code, "scripts", "windows", "earlier", file) });
+    return {
+      where: "WSL", projects: win32.join(own, "projects.json"), start: inside("juno-runner", "/usr/local/bin/juno", "up"), read: node("juno-runner", "read.mjs"), remove: node("root", "remove.mjs"),
+      sendBack: (project) => script(at, "juno-move.ps1", "send", project), journal: (file) => script(at, "juno-move.ps1", "journal", file), forget: script(at, "juno-move.ps1", "forget"),
+    };
+  },
   opens: "open JUNO from the Start menu or your desktop",
 };

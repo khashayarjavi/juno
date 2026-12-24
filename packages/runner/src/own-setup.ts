@@ -36,6 +36,8 @@ export type SetupIo = {
   /** Whether Claude Code is signed in; its own sign-in, whose exit code it answers. */
   signedIn(): Promise<boolean>;
   signIn(): Promise<number>;
+  /** Offers to bring over what an earlier JUNO on this computer holds (own-move.ts); null where there is none. */
+  readonly move: (() => Promise<unknown>) | null;
   now(): Date;
 };
 
@@ -111,7 +113,9 @@ async function settled(io: SetupIo): Promise<number> {
     talk.say("\nNow sign in to Claude, in Claude Code's own words. JUNO passes them on, and reads and keeps none of it.");
     if ((await io.signIn()) !== 0) talk.say("Claude is not signed in yet. `juno claude-login` asks again.");
   }
-  if (held.level === "strong") await tried(io);
+  // An earlier JUNO's keys bring AIs with them, and its own end is tried there.
+  if (io.move !== null && held.level === "strong") await io.move();
+  else if (held.level === "strong") await tried(io);
   talk.say(`\nJUNO is set up. From now on, ${setup.opens}. In JUNO, /add brings a project in and /keys adds an AI's key.`);
   return 0;
 }
@@ -185,7 +189,7 @@ function swap(root: string, part: string, next: string): string {
 }
 
 /** Starts JUNO's service as the JUNO in place does it; null once it answers, or why it does not. */
-async function started({ places: at, run }: SetupIo): Promise<string | null> {
+export async function started({ places: at, run }: Pick<SetupIo, "places" | "run">): Promise<string | null> {
   if (!existsSync(join(at.code, JUNO))) return "there was no JUNO before";
   const ran = await run(at.node, [join(at.code, JUNO), "up"]);
   return ran.code === 0 ? null : lastLines(ran);
@@ -282,8 +286,8 @@ function written({ path, text, mode }: SetupFile): void {
   renameSync(coming, path);
 }
 
-/** One small real task on each engine that is set up (D-667), by the JUNO in place. A failure is said, and stops nothing. */
-async function tried({ places: at, run, talk }: SetupIo): Promise<void> {
+/** One small real task on each engine that is set up (D-667), by the JUNO in place; whether there is one and each did it. A failure is said, and stops nothing. */
+export async function tried({ places: at, run, talk }: Pick<SetupIo, "places" | "run" | "talk">): Promise<boolean> {
   talk.say("\nTrying one small real task with each AI you have set up...");
   const ran = await run(at.node, [join(at.code, JUNO), "doctor", "--tasks"]);
   let tasks: readonly { readonly check: string; readonly passed: boolean | null; readonly says: string; readonly fix: string | null }[];
@@ -291,11 +295,12 @@ async function tried({ places: at, run, talk }: SetupIo): Promise<void> {
     tasks = JSON.parse(ran.stdout) as typeof tasks;
   } catch {
     talk.say(`JUNO could not try one: ${lastLines(ran)}`);
-    return;
+    return false;
   }
   const set = tasks.filter(({ passed }) => passed !== null);
   if (set.length === 0) talk.say("No AI is set up yet, so there was none to try. /keys in JUNO adds one.");
   for (const { check, passed, says, fix } of set) talk.say(passed === true ? `It works: ${says}.` : `Not yet: ${check}: ${says.replace(/\.$/, "")}.${fix === null ? "" : ` To fix it: ${fix}.`}`);
+  return set.length > 0 && set.every(({ passed }) => passed === true);
 }
 
 /**

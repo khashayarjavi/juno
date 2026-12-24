@@ -22,6 +22,7 @@ export const macosSetup: PlatformSetup = {
   ],
   menu: () => null,
   approver: () => null,
+  earlier: () => null,
   unpack,
   opens: "open JUNO from the Applications folder in your home folder (Finder: Go, Home, Applications)",
 };

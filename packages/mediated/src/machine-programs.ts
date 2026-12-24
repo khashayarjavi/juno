@@ -17,6 +17,18 @@ export function runMachineProgram(program: string, argv: readonly string[]): Pro
   });
 }
 
+/** The same for a program that reads `input`: a whole file's text, never a command line. */
+export function runProgramWithInput(program: string, argv: readonly string[], input: string): Promise<ProgramResult> {
+  return new Promise((resolve) => {
+    const child = execFile(program, [...argv], { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 127, stdout, stderr: error !== null && stderr === "" ? error.message : stderr });
+    });
+    // A program that ended early closes its input; its exit code already says why.
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(input);
+  });
+}
+
 /**
  * Starts one of the machine's programs and leaves it to itself: this program may end, and nothing of it is waited for or
  * read (JUNO's own service, D-731). Resolves once it runs, with its number; or with why it could not start.
