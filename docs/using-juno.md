@@ -27,6 +27,8 @@ Type **/add**. JUNO's window stays open and says what it is waiting for, while W
 
 JUNO copies the project; your folder stays exactly as it was. A git project comes in with all its branches and history, but never your logins. Secrets (such as `.env`) stay on Windows, and JUNO tells you which files it left out. If the history holds one, JUNO offers to bring in the current files without the history and without the secrets.
 
+To see a web project in your browser, type **/server**: JUNO runs the project's own start script closed in and shows the address. **/server stop** ends it. It cannot read secret files such as `.env`. On a computer without that protection JUNO says to start it yourself.
+
 ## AI models and keys
 
 Type **/keys** to add, replace, test or remove an API key. Pick the provider by its number, paste the key (it is not shown), and JUNO checks it with the provider; then pick models from the provider's own list. It works at once: **/model** in a project chooses which one works there. JUNO never shows a key again, and no AI ever sees it. Groq, OpenRouter and Google Gemini give free keys.

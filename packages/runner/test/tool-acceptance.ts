@@ -88,10 +88,10 @@ export function weatherServer(asked: Asked[]): (url: string, init: { readonly he
   };
 }
 
-/** Every file under `folder` but those under `except`, as one text. */
+/** Every file under `folder` but those under `except`, as one text. Windows opens no lock that a running service holds, and it holds nothing. */
 function everyFile(folder: string, except: string): string {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && !join(entry.parentPath, entry.name).startsWith(except))
+    .filter((entry) => entry.isFile() && !entry.name.endsWith(".lock.pipe") && !join(entry.parentPath, entry.name).startsWith(except))
     .map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"))
     .join("\n");
 }

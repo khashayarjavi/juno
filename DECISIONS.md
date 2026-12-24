@@ -8579,3 +8579,41 @@ The review of PR #141 found both open. The profile named every `/dev/ttys…` of
 ## D-711 — On macOS a held program cannot read what other programs were started with, nor the person's disk by its other name (autopilot ruling)
 
 The second review of PR #141. macOS tells any program of an account the words and the environment of the account's other programs, JUNO's own among them, and a key can be in either; the profile left that open. Two things close it, and both are needed: the profile refuses the question (`kern.procargs`) and everything else about programs outside (`process-info`), and the box is a session of its own (`warden.pl`), because a program of the same group stays open even so. Macs of different versions may differ, so the trial of a box asks for JUNO's own environment too: where it gets it, the level is Basic, not Strong. `/System` was open whole, and `/System/Volumes/Data` in it is the person's disk; now only the system's parts of it are named. Each is an attack of `verify-confinement`, with two more: Homebrew's data, and a program left behind through macOS's own starter (`launchctl`).
+
+## D-706 — A judged command is written for the shell the AI's program has (autopilot ruling)
+
+On Windows that is PowerShell. The driver writes the judged program and each of its words between single quotes, so PowerShell reads nothing in them; a word it could hand on as other words is never written, and the call is denied. Claude Code gets its own PowerShell tool there, judged as `Bash` is.
+
+## D-707 — In a sandbox OpenCode finds JUNO's plugin as one file it cannot change (autopilot ruling)
+
+Elsewhere JUNO names the plugin's folder and a socket. In a box OpenCode has one address, JUNO's, and the plugin is a file of OpenCode's settings folder that no program of the box may write. JUNO looks at that folder after the start and before each allowed call: anything beside its own file there, and OpenCode is stopped.
+
+## D-708 — A trust level names programs, and JUNO finds them on this machine (autopilot ruling)
+
+A level's `node` or `git` is looked for when the project is trusted. A command whose program is not there is not allowed, and he sees which. So one level works on three systems.
+
+## D-709 — A project's own web server is started by the person, in a box of its own (autopilot ruling; D-698, ruling 8)
+
+`/server` runs the project's script (`dev`, by `project.server.script`) held as an AI's program is: no secret file such as `.env`, no network but `project.server.hosts`. JUNO listens for his browser on 127.0.0.1 alone and carries each connection in. No AI can start, stop or reach it, and no byte of it is journalled. Only at level Strong; elsewhere JUNO says to start it in a terminal.
+A shop that needs its `.env` to run shows its pages without what those keys give. Which files of his a server may read is for him to say, not built yet (B-615).
+
+## D-712 — Claude signs in inside the sandbox it works in (autopilot ruling)
+
+Where JUNO has no account of its own, `juno claude-login` needs no administrator. It runs Claude Code's own sign-in in a box with the same addresses and the same kept folder as its work. The person opens the address it shows and pastes the code. The sign-in lies in that folder, which only a box of Claude Code's is given. JUNO passes both sides on and reads and keeps none of it.
+
+## D-713 — A held program reads only the packages that are on in its project (autopilot ruling; closes B-426)
+
+Of the packages' store a box is given the folders of the skills and systems on in that project, read when its program starts. When one is turned on or off, Claude Code reads the new state at the next input, since each input starts it anew; OpenCode is started anew in the same folder, once nothing of the box before is alive, and goes on with the same conversation.
+
+## D-714 — Who asks about a call is known by the box it comes from (autopilot ruling; closes B-475 where a box holds the engine)
+
+Each box has its own way to JUNO, over its own input and output, and it leads to its own conversation alone. A program of another conversation that has learned a call's id, or even the other's word, is refused. Where JUNO has an account of its own instead (Linux, his WSL installation) B-475 stays open: those programs share one account.
+
+## D-715 — Git's own settings are read in the box and never changed there (closes B-557, answers B-123)
+
+`project.kept_paths` names what the person's own programs run: `.git/config`, `.git/hooks` and what else git reads a program's name from, in every repository of the project. An AI's file tools are refused them by the kernel, and a program in a box by the system, with an attack for each way (append, replace, remove, links, a new hook, `commondir`, letter case, renaming).
+What the kernel allowed until now (B-123): a write to `.git/config` or `.git/hooks` was judged like a write to any file of the project, so at the trust level `edit` or above it was allowed.
+
+## D-716 — A turn's program is never started unheld, at any level (the director, D-698, ruling 4)
+
+At level Basic, with neither a sandbox nor an account of JUNO's own, no engine is registered, and JUNO says why. 3A.7 asks an administrator once there.
