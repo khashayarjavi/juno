@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
+import { ParameterRegistry, ParameterStore, defineParameter } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
-import { ROUTER_PARAMETERS } from "../../router/src/index.js";
+import { ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
 import { type DraftAnswer, type EntryView, SCREENS, SERVICE_PARAMETERS, SERVICE_VIEW_TITLE_CHARACTERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../src/index.js";
-import { ScriptEngine, scriptModels, scriptRegistry } from "./index.js";
+import { ScriptEngine, scriptRegistry } from "./index.js";
 
 /**
  * Service API 1.16, what the desktop app needs of the service (Phase 3B, R2; D-1003): text written for a page, a
@@ -15,7 +15,16 @@ import { ScriptEngine, scriptModels, scriptRegistry } from "./index.js";
  * is answered as before (the other suites of this package).
  */
 
-const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
+/** An engine that names one model and picks behind it by a parameter of its own, as `claude-sdk` does (D-543). */
+const PICK = defineParameter({ id: "engine.picky.model", type: "enum", values: ["small", "large"], default: "small", scope: ["operator", "project", "session"], governance: "free", hot: false, owner: "picky", doc: "Which model the picky engine asks for." });
+class PickyEngine extends ScriptEngine {
+  override describe(): ReturnType<ScriptEngine["describe"]> {
+    return { ...super.describe(), parameters: [PICK] };
+  }
+}
+let picky: PickyEngine;
+
+const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS, PICK]);
 type History = { entries: { seq: number; view: EntryView | null }[] };
 /** "it becomes" as Farsi writes it, with the zero-width non-joiner between two letters. */
 const FARSI = "\u0645\u06cc\u200c\u0634\u0648\u062f";
@@ -43,12 +52,12 @@ beforeEach(async () => {
   const store = new ParameterStore(REGISTRY, base);
   const manager = SessionManager.open({
     journal: layerJournal(layer),
-    engines: await scriptRegistry(new ScriptEngine()),
+    engines: await scriptRegistry(new ScriptEngine(), (picky = new PickyEngine("picky", { models: ["one"] }))),
     settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
     registry: REGISTRY,
     base: () => base,
     trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: () => null },
-    models: scriptModels("confidential"),
+    models: () => readModelCatalogue([{ source: "the test's catalogue", text: JSON.stringify({ schema: 1, models: Object.fromEntries(["script/script-model", "picky/one"].map((key) => [key, { says: "Scripted.", ceiling: "confidential", fallback: [] }])) }) }]),
   });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
@@ -72,7 +81,18 @@ describe("Service API 1.16: words for a page (D-1003)", () => {
     expect(terminal.one(FARSI)).toContain("\\u{200c}");
     expect(page.one("\tx")).toBe("\tx");
     expect(page.one("\u{1f469}\u200d\u{1f4bb}")).toBe("\u{1f469}\u200d\u{1f4bb}");
+    // Beside a letter with its vowel mark it is spelling; between digits, or beside a sign, it only hides.
+    expect(page.one("\u0633\u064e\u200c\u0633")).toBe("\u0633\u064e\u200c\u0633");
+    for (const beside of ["\u0661", "\u061c", "\u0600"]) expect(page.one(`${beside}\u200c${beside}`)).toContain("\\u{200c}");
     for (const [hidden, shown] of [["pay\u200cpal", "pay\\u{200c}pal"], ["a\u200db", "a\\u{200d}b"], ["\u0633\u200c", "\u0633\\u{200c}"], ["x\u202egnp.exe", "x\\u{202e}gnp.exe"], ["\u0633\u2067\u0633", "\u0633\\u{2067}\u0633"], ["\u001b[2J", "\\u{1b}[2J"]] as const) expect(page.one(hidden)).toBe(shown);
+  });
+
+  // proves the service cannot be held by what a model writes (review of #153): the work grows with the text and not with its
+  // square. 400,000 marks take about 10 ms so; looked behind at each place they would take over an hour, and the test's
+  // ordinary limit of 5 s ends it on any machine (D-465: nothing here depends on how fast one is).
+  it("reads a long run of marks once", () => {
+    const marks = "\u0301".repeat(400_000);
+    expect(SCREENS.page.one(`${marks}\u0633${marks}\u200c\u0633`)).toBe(`${marks}\u0633${marks}\u200c\u0633`);
   });
 
   // proves the additive rule: only a client that asks for a page's words is given them, in the history and the stream
@@ -105,6 +125,67 @@ describe("Service API 1.16: a list's facts about a session (D-1003)", () => {
     const later = [await session(), await session()];
     const places = new Map((await ok<{ id: string; place: number }[]>("sessions.list")).map((each) => [each.id, each.place]));
     expect([id, ...later].map((each) => places.get(each))).toEqual([0, 1, 2]);
+  });
+});
+
+describe("Service API 1.17: a title is whole, and no longer than its limit (D-1009)", () => {
+  // proves D-1009: the cut never leaves a joiner at the end, nor makes more characters than the parameter allows
+  it.each<[string, string]>([
+    ["abcdefg\u0645\u06cc\u200c\u0634\u0648\u062f", "abcdefg\u0645\u06cc"],
+    ["\u202e\u202e\u202e", "\\u{202e}"],
+    ["\u200c\nthe next", "the next"],
+    // A long run of blanks inside a line is read once: with work that grows with its square this would take over a minute.
+    [`a${" ".repeat(400_000)}b`, "a"],
+  ])("%j is called %j", async (said, title) => {
+    const id = await session();
+    await ok("sessions.send", { session: id, text: said });
+    expect(await ok("sessions.show", { session: id })).toMatchObject({ title });
+  });
+});
+
+describe("Service API 1.17: the pick behind an engine's one model (D-1009)", () => {
+  type Row = { engine: string; model: string; picks: unknown };
+  const on = { project: "app", engine: "picky", model: "one" };
+
+  // proves R2: which models there are behind the name, and which is in force, are the engine's and the service's facts
+  it("says what an engine lets him pick, and nothing for one that names its models itself", async () => {
+    const rows = await ok<Row[]>("models.list", { project: "app" });
+    expect(rows.find(({ engine }) => engine === "picky")?.picks).toEqual({ parameter: PICK.id, values: ["small", "large"], now: "small" });
+    expect(rows.find(({ engine }) => engine === "script")?.picks).toBeNull();
+    await ok("parameters.set", { scope: "project", target: "app", id: PICK.id, value: "large" });
+    expect((await ok<Row[]>("models.list", { project: "app" })).find(({ engine }) => engine === "picky")?.picks).toMatchObject({ now: "large" });
+  });
+
+  // proves D-1009: the first run already has the pick; another pick goes on in a new session that has the first one's title
+  it("starts a session on a pick, and goes on under the same title on another", async () => {
+    const made = await ok<{ id: string }>("sessions.create", { ...on, values: { [PICK.id]: "large" } });
+    expect(picky.started.at(-1)?.parameters?.read(PICK)).toBe("large");
+    await ok("sessions.send", { session: made.id, text: "hello" });
+    const next = await ok<{ id: string; handoff: unknown }>("sessions.switch", { session: made.id, model: "one", values: { [PICK.id]: "small" } });
+    expect(next).toMatchObject({ handoff: { from: made.id, to: null }, values: { [PICK.id]: "small" }, effective: { [PICK.id]: { value: "small" } } });
+    expect(picky.started.at(-1)?.parameters?.read(PICK)).toBe("small");
+    expect(await ok("sessions.show", { session: next.id })).toMatchObject({ title: "hello" });
+    // The pick already in force is no switch, as the model already in use is none.
+    expect(await client.request("sessions.switch", { session: next.id, model: "one", values: { [PICK.id]: "small" } })).toMatchObject({ ok: false, error: { code: "bad_request" } });
+  });
+
+  // proves the review of #153: a pick he names is the one the next run has, also when the project's changed meanwhile
+  it("keeps the pick he names, whatever the project's is by then", async () => {
+    const made = await ok<{ id: string }>("sessions.create", on);
+    await ok("parameters.set", { scope: "project", target: "app", id: PICK.id, value: "large" });
+    const next = await ok<{ values: unknown; handoff: unknown }>("sessions.switch", { session: made.id, model: "one", values: { [PICK.id]: "small" } });
+    expect(next).toMatchObject({ handoff: { from: made.id }, values: { [PICK.id]: "small" } });
+    expect(picky.started.at(-1)?.parameters?.read(PICK)).toBe("small");
+  });
+
+  // proves architecture 5.2: these values have the session's authority and no more, and a wrong one starts nothing
+  it("refuses a value of no such pick, and one the session's layer may not set", async () => {
+    const before = (await ok<unknown[]>("sessions.list")).length;
+    for (const values of [{ [PICK.id]: "huge" }, { "no.such": 1 }, { [ROUTER_PARAMETERS[0]?.id ?? ""]: "picky" }]) expect(await client.request("sessions.create", { ...on, values })).toMatchObject({ ok: false });
+    expect(await ok("sessions.list")).toHaveLength(before);
+    const made = await ok<{ id: string }>("sessions.create", on);
+    expect(await client.request("sessions.switch", { session: made.id, model: "one", values: { [PICK.id]: "huge" } })).toMatchObject({ ok: false });
+    expect(await ok("sessions.show", { session: made.id })).toMatchObject({ handoff: { to: null }, values: {} });
   });
 });
 

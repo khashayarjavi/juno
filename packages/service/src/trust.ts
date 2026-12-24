@@ -214,6 +214,7 @@ export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLev
 /**
  * What a park needs, as facts a surface can act on (Service API 1.16): `what` stopped the call, with the exact `value`;
  * `way`: what the operator can do about it, and the trust `level` it takes. `list`: he has to add it to a level first.
+ * `value` is the model's own text, as it is: a surface shows it as text, never as anything else.
  */
 export type ParkFix = {
   readonly what: "outside" | "call" | "command" | "address" | "folder" | "tools" | "ability";

@@ -43,6 +43,14 @@ After R3. Every element is made by one function, `h()`, which takes text as text
 
 The app's browser tests run on Linux, Windows and macOS with the Chrome each machine has, driven by `playwright-core` (Apache-2.0), locked in `packages/app/browser` and never part of JUNO or its lockfile. The test's shell answers the page's requests itself, so no port is opened. Every screen is stood up in English and Farsi, light and dark, and checked for errors, stray requests, missing words and sideways cut-off; its pictures are kept with the run. The tests wait for events, never for a time; the 60 s guard is for a hang.
 
+## D-1009: Service API 1.17, the Claude he picks and a title that stays (2026-12-24, autopilot ruling)
+
+The engine `claude-sdk` offers one model, `claude`, and which Claude it asks for is its own parameter (D-543). The plan wants that choice in the app, "as the engine truly offers them", and the app may not know an optional package's parameter. So `models.list` says it: `picks` is the engine's own declared parameter, its values and the one in force. `sessions.create` takes `values`, which the first run already has; `sessions.switch` takes them too, and goes on in a new session, as a switch to another engine does (D-544), because such a parameter is read when a run starts. The values have the session's authority and no more: the same rule judges them as in `parameters.set`. A session that continues another has its title, so a conversation keeps its name.
+
+Also from #151's review (B-1005): a title is cut so that it never ends in a joiner and never passes its limit; the joiner is spelling after a vowel mark, and is not between digits or beside a sign; a list works the order out once.
+
+From #153's own review: a text is read once whatever it holds (a run of vowel marks a model writes, or of blanks he pastes, would have held the service for minutes), and a pick he names is kept in the session that goes on, also when it equals the one the earlier run had and the project's has changed since.
+
 ## D-1010: work, as the app shows it (2026-12-24, autopilot ruling)
 
 A folder he adds starts at the trust level `edit` (`app.project_trust`, a parameter): with less, the first thing he asks for would stop. He still approves it each time, in the platform's own window (R4). From a new project to its first message is 3 clicks: choose the folder, approve, send. A call is one line, which opens to its change. A held call is a card in place of the box he writes in, with what stopped it and the ways out the service names. Undo shows what he changed since, and asks once more only then.
