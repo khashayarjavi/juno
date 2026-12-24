@@ -28,6 +28,8 @@ describe("the window's port on an older web view (D-1015)", () => {
     "document.body.insertAdjacentHTML('beforeend', '<b>x</b>')",
     "document.body.setHTMLUnsafe('<b>x</b>')",
     "document.createElement('iframe').srcdoc = '<b>x</b>'",
+    "document.createElement('iframe').setAttribute('SrcDoc', '<b>x</b>')",
+    "document.createElement('iframe').setAttributeNS(null, 'srcdoc', '<b>x</b>')",
     "document.write('<b>x</b>')",
     "document.writeln('<b>x</b>')",
     "document.execCommand('insertHTML', false, '<b>x</b>')",

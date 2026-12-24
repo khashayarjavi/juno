@@ -13,6 +13,17 @@
     };
     for (const kind of [Element, ShadowRoot]) for (const name of ["innerHTML", "outerHTML"]) if (name in kind.prototype) Object.defineProperty(kind.prototype, name, { set: shut });
     Object.defineProperty(HTMLIFrameElement.prototype, "srcdoc", { set: shut });
+    // The same by the attribute's name, however it is written.
+    for (const name of ["setAttribute", "setAttributeNS"]) {
+      const set = Element.prototype[name];
+      const at = name === "setAttribute" ? 0 : 1;
+      Object.defineProperty(Element.prototype, name, {
+        value(...given) {
+          given[at] = String(given[at]);
+          return /^(.*:)?srcdoc$/i.test(given[at]) ? shut() : Reflect.apply(set, this, given);
+        },
+      });
+    }
     for (const [kind, names] of [[Element, ["insertAdjacentHTML", "setHTMLUnsafe"]], [ShadowRoot, ["setHTMLUnsafe"]], [Document, ["write", "writeln", "execCommand"]], [Range, ["createContextualFragment"]], [DOMParser, ["parseFromString"]]])
       for (const name of names) Object.defineProperty(kind.prototype, name, { value: shut });
     Object.defineProperty(Document, "parseHTMLUnsafe", { value: shut });
