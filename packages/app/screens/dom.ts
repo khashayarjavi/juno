@@ -34,7 +34,7 @@ export type Props = {
 /** The elements a screen is made of. */
 export type Tag = "a" | "article" | "aside" | "b" | "bdi" | "blockquote" | "br" | "button" | "code" | "dd" | "details" | "dialog" | "div" | "dl" | "dt" | "em" | "fieldset" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "header" | "hr" | "input" | "kbd" | "label" | "legend" | "li" | "main" | "nav" | "ol" | "option" | "p" | "pre" | "section" | "select" | "span" | "strong" | "summary" | "table" | "tbody" | "td" | "textarea" | "th" | "thead" | "tr" | "ul";
 
-const PLAIN = ["class", "id", "type", "role", "dir", "lang", "name", "for", "title", "placeholder", "rows", "tabindex", "scope", "autocomplete", "spellcheck"] as const;
+const PLAIN = ["class", "id", "type", "role", "lang", "name", "for", "title", "placeholder", "rows", "tabindex", "scope", "autocomplete", "spellcheck"] as const;
 
 export function h<T extends Tag>(tag: T, props: Props = {}, ...children: readonly Child[]): HTMLElementTagNameMap[T] {
   const made = document.createElement(tag);
@@ -44,6 +44,8 @@ export function h<T extends Tag>(tag: T, props: Props = {}, ...children: readonl
   for (const name of ["hidden", "disabled", "checked", "open"] as const) if (props[name] === true) made.setAttribute(name, "");
   for (const [name, heard] of Object.entries(props.on ?? {})) made.addEventListener(name, heard as EventListener);
   add(made, children);
+  // Last: a direction taken from the words is worked out once then, and not again for each child.
+  if (props.dir !== undefined) made.dir = props.dir;
   if (props.value !== undefined) (made as unknown as { value: string }).value = props.value;
   return made;
 }

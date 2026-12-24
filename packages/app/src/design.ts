@@ -4,8 +4,8 @@ import { parseJsonc } from "../../config/src/index.js";
 
 /**
  * The app's look as data (D-1005): `design/tokens.jsonc` holds every colour (light and dark), type size, space, corner
- * and duration. This turns it into the style sheet's variables; no other file of the app names a colour or a size, and a
- * test holds the style sheets to that.
+ * and duration. This turns it into the style sheet's variables; no other file of the app names a colour, and a test
+ * holds the style sheets to that (sizes still written there: B-1009).
  */
 export const TOKENS_FILE = new URL("../design/tokens.jsonc", import.meta.url);
 

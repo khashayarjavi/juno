@@ -32,6 +32,8 @@ export class State {
   conversations: Loaded<readonly Conversation[]> = { is: "waiting" };
   /** What came of his last attempt to add a project. */
   said: Said = null;
+  #asked = 0;
+  #read = 0;
   readonly #listeners = new Map<Part, Set<() => void>>();
 
   constructor(link: Link, opened: Opened) {
@@ -75,7 +77,12 @@ export class State {
         throw error;
       }
     };
-    [this.projects, this.conversations] = await Promise.all([read<Project>("projects.list"), read<Conversation>("sessions.list")]);
+    const asked = (this.#asked += 1);
+    const [projects, conversations] = await Promise.all([read<Project>("projects.list"), read<Conversation>("sessions.list")]);
+    // Of two readings at once the later one stands, in whichever order they end.
+    if (asked < this.#read) return;
+    this.#read = asked;
+    [this.projects, this.conversations] = [projects, conversations];
     this.changed("lists");
   }
 }

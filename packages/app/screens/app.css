@@ -1,4 +1,5 @@
-/* The app's one style sheet. Every colour, size, space and duration is a variable of design/tokens.jsonc (D-1005), and
+/* The app's one style sheet. Every colour, and the type, spaces and corners, are variables of design/tokens.jsonc (D-1005; the sizes still
+   written here: B-1009), and
    every side is a start or an end, never a left or a right, so the whole app turns with the language. */
 
 @layer base, parts, screens;

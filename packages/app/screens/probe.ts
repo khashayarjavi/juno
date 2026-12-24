@@ -36,6 +36,10 @@ if (port !== undefined) {
   found["markup_refused"] = await markupRefused();
   found["request_refused"] = await refused(() => fetch("https://example.com/"));
   found["own_request_refused"] = await refused(() => fetch("/screens/probe.html"));
+  const frame = document.createElement("iframe");
+  document.body.appendChild(frame);
+  found["peer_refused"] = [window, frame.contentWindow].every((realm) => realm === null || (realm as unknown as Record<string, unknown>)["RTCPeerConnection"] === undefined);
+  frame.remove();
   found["window_refused"] = window.open("https://example.com/") === null;
   found["one_global"] = Object.keys(window).filter((name) => /electron|tauri|ipc|require|process/i.test(name)).length === 0;
   // The page tries to leave last; the shell keeps it, so the words below are still said.

@@ -38,6 +38,10 @@ const ARGS = {
 /** The operations whose answer is a draft: the page is shown its words, and the bridge keeps the rest. */
 const DRAFTS: readonly string[] = ["grants.draft", "tools.draft", "tools.draft_call"];
 
+/** A conversation's past as a page has it: each note's view alone. The note itself is the record's, with its characters as they came. */
+type History = { readonly entries: readonly { readonly seq: number; readonly view: unknown }[]; readonly limit: number };
+const forPage = ({ entries, limit }: History): History => ({ entries: entries.map(({ seq, view }) => ({ seq, view })), limit });
+
 const no = (code: string, message: string): BridgeAnswer => ({ ok: false, error: { code, message } });
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -147,8 +151,10 @@ export class BridgeHost {
     if (!(SCREEN_OPERATIONS as readonly string[]).includes(op)) return no("bad_request", `a page may not ask for ${op}`);
     // Every text a page is given is written for a page (Service API 1.16).
     const answer = await this.#service(op, op === "sessions.watch" || op === "sessions.history" ? { ...given, screen: "page" } : given);
+    if (answer.ok && op === "sessions.history") return { ok: true, result: forPage(answer.result as History) };
     if (!answer.ok || !DRAFTS.includes(op)) return answer;
     const draft = answer.result as DraftAnswer;
+    for (const [id, { expires_at }] of this.#drafts) if (Date.parse(expires_at) <= Date.now()) this.#drafts.delete(id);
     this.#drafts.set(draft.draft, draft);
     const { project, trust, says, expires_at, approval } = draft;
     return { ok: true, result: { draft: draft.draft, project, trust, says, expires_at, approval } satisfies ShownDraft };

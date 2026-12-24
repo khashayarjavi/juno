@@ -12,7 +12,10 @@ export async function openApp(shell: Shell, options: { readonly connect: () => P
   const waiting: string[] = [];
   let window: ShellWindow | null = null;
   const host = new BridgeHost({ connect: options.connect, driver: shell, settings: options.settings, languages: loadLanguages(), send: (text) => (window === null ? void waiting.push(text) : window.send(text)) });
-  const opened = await shell.open({ start: START_PAGE, file: (address) => pageFile(address, options.read), heard: (text) => void host.heard(text) });
+  const opened = await shell.open({ start: START_PAGE, file: (address) => pageFile(address, options.read), heard: (text) => void host.heard(text) }).catch((error: unknown) => {
+    host.close();
+    throw error;
+  });
   window = opened;
   for (const text of waiting.splice(0)) opened.send(text);
   void opened.closed.then(() => host.close());
