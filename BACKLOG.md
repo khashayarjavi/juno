@@ -671,3 +671,7 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-665 | 2026-12-24 | PR #160 review round 1 | L0 | A folder that lies directly in JUNO's own folder can be added as a project, and the uninstall would take it along. Refuse all of JUNO's folder. |
 | B-666 | 2026-12-24 | PR #160 review round 1 | L0 | When a step of setup after the new JUNO is in place fails (its menu entry, its settings), the JUNO before is not put back; only a failed start does that. |
 | B-667 | 2026-12-24 | PR #160 review round 1 | L8 | In JUNO's window a line typed ahead can answer the question "Type yes to approve". They are the person's own keys; drop them, as for a key. |
+| B-668 | 2026-12-24 | PR #160 review round 3 | L0 | A held program that closes a repository's folder to everyone (its mode) makes the next box of that project start nothing, with the system's own words: say it plainly, and offer to open the folder again. |
+| B-669 | 2026-12-24 | PR #160 review round 3 | L0 | One package whose name is odd stops the whole of `juno move`; leave that one behind and say so. |
+| B-670 | 2026-12-24 | PR #160 review round 3 | L0 | On Linux a held program can use up the watches the system gives the person, and other boxes then end; they fail closed. |
+| B-671 | 2026-12-24 | PR #160 review round 3 | L0 | On Windows, while an AI is at work in a project, a second one cannot read the git settings of a repository made there since: Windows could not say whether a link was put there. It can once the first has ended. |
