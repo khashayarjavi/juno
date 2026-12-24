@@ -63,8 +63,10 @@ const TERMINAL = wordsWith(displayLine);
  * What a page may show as it is, where a terminal may not (Service API 1.16): a tab, the zero-width non-joiner between
  * two letters of the Arabic script (the first with its vowel marks), without which Farsi is misspelt, and the joiner inside one emoji. Anywhere else those
  * two show nothing and could make one name look like another, so they stay escaped, as every direction override does.
+ * It finds the joiner first and only then looks behind it: looked behind at every place, a long run of marks a model
+ * writes would hold the service for minutes.
  */
-const ON_A_PAGE = /(\t|(?<=(?=\p{L})\p{Script=Arabic}\p{M}*)\u200c(?=(?=\p{L})\p{Script=Arabic})|(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?\uFE0F?)\u200d(?=\p{Extended_Pictographic}))/u;
+const ON_A_PAGE = /(\t|\u200c(?<=(?=\p{L})\p{Script=Arabic}\p{M}*\u200c)(?=(?=\p{L})\p{Script=Arabic})|(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?\uFE0F?)\u200d(?=\p{Extended_Pictographic}))/u;
 
 /** For a page (the desktop app). */
 const PAGE = wordsWith((text) => text.split(ON_A_PAGE).map((part, index) => (index % 2 === 1 ? part : displayLine(part))).join(""));

@@ -87,6 +87,14 @@ describe("Service API 1.16: words for a page (D-1003)", () => {
     for (const [hidden, shown] of [["pay\u200cpal", "pay\\u{200c}pal"], ["a\u200db", "a\\u{200d}b"], ["\u0633\u200c", "\u0633\\u{200c}"], ["x\u202egnp.exe", "x\\u{202e}gnp.exe"], ["\u0633\u2067\u0633", "\u0633\\u{2067}\u0633"], ["\u001b[2J", "\\u{1b}[2J"]] as const) expect(page.one(hidden)).toBe(shown);
   });
 
+  // proves the service cannot be held by what a model writes (review of #153): the work grows with the text and not with its
+  // square. 400,000 marks take about 10 ms so; looked behind at each place they would take over an hour, and the test's
+  // ordinary limit of 5 s ends it on any machine (D-465: nothing here depends on how fast one is).
+  it("reads a long run of marks once", () => {
+    const marks = "\u0301".repeat(400_000);
+    expect(SCREENS.page.one(`${marks}\u0633${marks}\u200c\u0633`)).toBe(`${marks}\u0633${marks}\u200c\u0633`);
+  });
+
   // proves the additive rule: only a client that asks for a page's words is given them, in the history and the stream
   it("gives them in the history and the stream when asked, and a terminal's otherwise", async () => {
     const id = await session();
@@ -122,10 +130,12 @@ describe("Service API 1.16: a list's facts about a session (D-1003)", () => {
 
 describe("Service API 1.17: a title is whole, and no longer than its limit (D-1009)", () => {
   // proves D-1009: the cut never leaves a joiner at the end, nor makes more characters than the parameter allows
-  it.each([
+  it.each<[string, string]>([
     ["abcdefg\u0645\u06cc\u200c\u0634\u0648\u062f", "abcdefg\u0645\u06cc"],
     ["\u202e\u202e\u202e", "\\u{202e}"],
     ["\u200c\nthe next", "the next"],
+    // A long run of blanks inside a line is read once: with work that grows with its square this would take over a minute.
+    [`a${" ".repeat(400_000)}b`, "a"],
   ])("%j is called %j", async (said, title) => {
     const id = await session();
     await ok("sessions.send", { session: id, text: said });
@@ -157,6 +167,15 @@ describe("Service API 1.17: the pick behind an engine's one model (D-1009)", () 
     expect(await ok("sessions.show", { session: next.id })).toMatchObject({ title: "hello" });
     // The pick already in force is no switch, as the model already in use is none.
     expect(await client.request("sessions.switch", { session: next.id, model: "one", values: { [PICK.id]: "small" } })).toMatchObject({ ok: false, error: { code: "bad_request" } });
+  });
+
+  // proves the review of #153: a pick he names is the one the next run has, also when the project's changed meanwhile
+  it("keeps the pick he names, whatever the project's is by then", async () => {
+    const made = await ok<{ id: string }>("sessions.create", on);
+    await ok("parameters.set", { scope: "project", target: "app", id: PICK.id, value: "large" });
+    const next = await ok<{ values: unknown; handoff: unknown }>("sessions.switch", { session: made.id, model: "one", values: { [PICK.id]: "small" } });
+    expect(next).toMatchObject({ handoff: { from: made.id }, values: { [PICK.id]: "small" } });
+    expect(picky.started.at(-1)?.parameters?.read(PICK)).toBe("small");
   });
 
   // proves architecture 5.2: these values have the session's authority and no more, and a wrong one starts nothing
