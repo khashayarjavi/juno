@@ -115,7 +115,8 @@ describe("the box of a program at work in a project (3A.5)", () => {
       await child.gone;
       // On Linux JUNO ends a box that closes a folder of the project, so its last word may be missing.
       expect(["closed", ""]).toContain(said);
-      expect(lstatSync(join(project, ".env.shop"), { throwIfNoEntry: false })).toBeUndefined();
+      // macOS holds the link in its place (D-741).
+      expect(lstatSync(join(project, ".env.shop"), { throwIfNoEntry: false }) === undefined).toBe(platform().system !== "macOS");
       box.remove();
     }
     chmodSync(join(project, above), 0o700);

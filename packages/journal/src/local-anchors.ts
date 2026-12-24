@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { HostPath, WORK_NAMESPACE, inWorkNamespace, parseAtBoundary } from "../../contracts/src/index.js";
 import { type Anchor, Anchor as AnchorSchema, anchorPath, encodeAnchor } from "./anchor.js";
 import { ensureDir, fsyncDir, replaceDurably } from "./files.js";
 import { AnchorDisagreesError, AnchorExistsError, type AnchorSink, AnchorSinkError, readAnchorDirectory } from "./sinks.js";
+import { platform } from "../../platform/src/index.js";
 
 const TASK = /^[0-9a-f]{64}$/;
 const FILE = /^[0-9]{12}\.json$/;
@@ -58,7 +59,7 @@ export class LocalAnchorStore implements AnchorSink {
       }
     }
     fsyncDir(fresh);
-    renameSync(fresh, this.#dir);
+    platform().files.replace(fresh, this.#dir);
     fsyncDir(parent);
   }
 

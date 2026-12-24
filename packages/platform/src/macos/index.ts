@@ -1,5 +1,5 @@
 import { APPROVAL_WAYS } from "../approval-ways.js";
-import { closeSync, constants, fstatSync, fsyncSync, openSync, realpathSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, fsyncSync, openSync, realpathSync, renameSync, writeSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -57,6 +57,7 @@ export const files: PlatformFiles = {
         return "(a folder JUNO held open, which is gone)";
       }
     }),
+  replace: renameSync,
   syncFolder: (path) => {
     const fd = openSync(path, "r");
     try {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -8,6 +8,7 @@ import { defineParameter } from "../../config/src/index.js";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import type { PlatformPlaces, PlatformSetup } from "../../platform/src/index.js";
 import { base } from "./own-setup.js";
+import { platform } from "../../platform/src/index.js";
 
 /**
  * How a JUNO installed for one person brings itself up to date (Phase 3A Increment 3A.7; D-734). While JUNO is open, a
@@ -122,7 +123,7 @@ export async function fetchUpdate(io: UpdateIo, asked: boolean): Promise<"none" 
     if (ran.code !== 0) throw new Error(`the download could not be taken apart: ${ran.stderr.trim()}`);
     writeFileSync(join(coming, "ready"), "");
     // Another window's download may have come first: it is as good.
-    if (!existsSync(next)) renameSync(coming, next);
+    if (!existsSync(next)) platform().files.replace(coming, next);
     return "ready";
   } finally {
     for (const left of [archive, coming]) rmSync(left, { recursive: true, force: true });

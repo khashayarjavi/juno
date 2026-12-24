@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
@@ -106,7 +106,7 @@ export async function runOwnService(args: readonly string[], io: OwnServiceIo): 
     case "run": {
       makeOwnFolders(io.places);
       if (background) {
-        if (existsSync(log)) renameSync(log, `${log}.before`);
+        if (existsSync(log)) platform().files.replace(log, `${log}.before`);
         io.sayTo(log);
       }
       return io.serve(ownServiceArguments(io.places));
