@@ -61,7 +61,7 @@ beforeEach(async () => {
   const work = join(dir, "work");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the hook socket", path: join(dir, "run", "hook.sock"), kind: "socket" }], clock: () => T0 });
   sessions = new MediatedSessions({
-    layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0,
+    layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0,
     restrict: () => {
       asked();
       return answer;

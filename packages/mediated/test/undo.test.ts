@@ -98,7 +98,7 @@ function open(): MediatedSessions {
       grants.add(grant("grant-all"));
       return grants;
     })(),
-    paths: new PathMap([work]),
+    paths: new PathMap(work),
     resolver: new HostPathResolver(work),
     view: new HostReadView(work),
     filesystem: systemFilesystemIo(),

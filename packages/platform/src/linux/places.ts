@@ -49,8 +49,6 @@ export const INSTALL_LAYOUT = Object.freeze({
   anchors: "/var/lib/juno-runner/juno-anchors",
   admitSocket: "/var/lib/juno-runner/admit.sock",
   apiSocket: "/var/lib/juno-runner/api.sock",
-  /** What the Windows logon task last recorded (`juno up --logon`, D-569), read by `juno doctor`. */
-  keepUp: "/var/lib/juno-runner/keep-up.json",
   providers: "/var/lib/juno-runner/providers/providers.jsonc",
   providerKeys: "/var/lib/juno-runner/providers/keys",
   models: "/var/lib/juno-runner/models.jsonc",

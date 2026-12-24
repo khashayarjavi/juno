@@ -15,8 +15,7 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
 
 /**
  * The app's actions, each a command may name. `add`, `sendback`, `renew` and `trust` (Increment 1.12 items 3 and 4;
- * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592); so is the
- * picker of `install` (Phase 2 Increment 2.1).
+ * D-576) are the desk's, which asks in this window (D-732); so is where the package of `install` lies.
  */
 export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve", "server"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
@@ -126,9 +125,7 @@ const Words = z.strictObject({
   project_pick: z.string(),
   project_unknown: z.string(),
   project_first: z.string(),
-  windows_only: z.string(),
-  waiting_stop: z.string(),
-  waiting_stopped: z.string(),
+  desk_none: z.string(),
   no_model: z.string(),
   keys_heading: z.string(),
   keys_added: z.string(),
@@ -321,8 +318,6 @@ export const TuiConfig = z.strictObject({
   /** The most lines of each side of a change somebody made after JUNO, before an undo asks (D-685). */
   since_lines: z.int().min(1).max(500),
   words: Words,
-  /** What the app says while Windows does each action. */
-  waiting: z.record(z.string(), z.string()),
   states: z.record(z.string(), z.string()),
   decisions: z.record(z.string(), z.string()),
 });

@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -65,5 +67,22 @@ describe("the platform contract (spec/architecture.md §5.6; D-680)", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  // proves D-745: where another program on Windows, as a virus scanner does, holds a file for a moment and lets nobody
+  // replace it, JUNO's own writing waits for it. Hang guard (D-471): 9 s measured on Windows 11 ARM64, times about 3.
+  it.runIf(platform().system === "Windows")("replaces a file once another program lets go of it", { timeout: 30_000 }, async () => {
+    const [next, file, go] = [join(folder, "next"), join(folder, "file"), join(folder, "go")];
+    writeFileSync(next, "new");
+    writeFileSync(file, "old");
+    const words = "$held = [IO.File]::Open($env:JUNO_HELD, 'Open', 'Read', 'Read'); 'held'; while (-not [IO.File]::Exists($env:JUNO_GO)) { }; $held.Close()";
+    const other = execFile(join(process.env["SystemRoot"] ?? "", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", words], { env: { ...process.env, JUNO_HELD: file, JUNO_GO: go } });
+    const ended = once(other, "close");
+    await once(other.stdout as NodeJS.ReadableStream, "data");
+    expect(() => { renameSync(next, file); }).toThrow(/EPERM|EACCES|EBUSY/);
+    writeFileSync(go, "");
+    platform().files.replace(next, file);
+    expect(readFileSync(file, "utf8")).toBe("new");
+    await ended;
   });
 });

@@ -39,7 +39,7 @@ beforeEach(async () => {
   mkdirSync(join(dir, "sock"), { mode: 0o700 });
   socket = join(dir, "sock", "hook.sock");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [join(dir, "work")], state: [{ what: "the hook socket", path: socket, kind: "socket" }] });
-  const sessions = new MediatedSessions({ layer, grants: new GrantStore(TEST_ANCHOR), paths: new PathMap([join(dir, "work")]), resolver: new HostPathResolver(join(dir, "work")), view: new Workspace(execFileScript(process.execPath, []), "/work", join(dir, "work")), filesystem: systemFilesystemIo() });
+  const sessions = new MediatedSessions({ layer, grants: new GrantStore(TEST_ANCHOR), paths: new PathMap(join(dir, "work")), resolver: new HostPathResolver(join(dir, "work")), view: new Workspace(execFileScript(process.execPath, []), "/work", join(dir, "work")), filesystem: systemFilesystemIo() });
   service = new HookService(sessions);
   await service.listen(socket);
 });

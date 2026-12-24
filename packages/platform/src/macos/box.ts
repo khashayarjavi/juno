@@ -1,8 +1,10 @@
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import type { Boxer } from "../box/boxed.js";
+import { holdsRoot, ledTo } from "../box/links.js";
+import { ownFolder } from "../box/own-folder.js";
 
 /**
  * macOS's own sandbox (Seatbelt), with JUNO's own profile (Phase 3A Increment 3A.4): Microsoft's lets a refused file be
@@ -100,6 +102,12 @@ export function profile(port: number, files: { readonly write: readonly string[]
 /** A path as the system itself writes it, which is what a profile is held to; one that is not there yet, by its folder. */
 const real = (path: string): string => (existsSync(path) || dirname(path) === path ? realpathSync.native(path) : join(real(dirname(path)), basename(path)));
 
+/** What a path the box may not have or not change stands for: itself, or each link on its way that the box could change, and what they lead to. */
+function places(path: string, write: readonly string[]): readonly string[] {
+  const { links, end } = ledTo(path);
+  return [...links.filter((link) => write.some((root) => link.startsWith(`${root}/`))), end];
+}
+
 export const macosBoxer: Boxer = {
   how: "macOS's own sandbox can hold a program an AI starts: of your files it reaches the project's folder and its own, and beside them only the system's and your installed programs",
   // A program that leaves its parent goes on, still held; the box's first program, held with it, ends them all (D-704).
@@ -107,11 +115,11 @@ export const macosBoxer: Boxer = {
   sharesLoopback: true,
   peek: PEEK,
   box: (words, port, _cwd, given, { home, write, read, refuse, keep }) => {
-    const temporary = join(home, "tmp");
-    mkdirSync(temporary, { recursive: true });
+    const temporary = ownFolder(home, "tmp");
     const bin = dirname(process.execPath);
     const tools = [bin, join(dirname(bin), "lib")].filter((folder) => existsSync(folder));
-    const held = profile(port, { write: [home, ...write].map(real), read: [...tools, WARDEN, ...read].map(real), refuse: refuse.map(real), keep: keep.map(real) });
+    const writable = [home, ...write].map(real);
+    const held = profile(port, { write: writable, read: [...tools, WARDEN, ...read].map(real), refuse: refuse.flatMap((path) => places(path, writable)).filter((path) => !holdsRoot(path, writable)), keep: keep.flatMap((path) => places(path, writable)) });
     return {
       program: SANDBOX,
       args: ["-p", held, PERL, WARDEN, ...words],

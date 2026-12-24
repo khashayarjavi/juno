@@ -483,26 +483,23 @@ export type GrantStatus = {
 };
 
 /**
- * THE words naming the Windows command that signs a project's grant (D-413; Increment 1.11 item 1; D-568): the
- * operator's key lives only in Windows' OpenSSH agent, so add, trust and renew run in PowerShell, from his Windows copy
- * of JUNO, never in WSL. Every message that tells him to sign a grant names it through this function.
+ * THE words naming where a project's grant is approved (D-413, D-568, D-732): JUNO's own window. Every message that tells
+ * the operator to approve a grant names it through this function.
  */
-export function windowsGrantCommand(words: string): string {
-  // Increment 1.12 item 3 (D-574): grants are signed from the JUNO app, with Windows Hello; the PowerShell command
-  // (juno-project.cmd) stays for support only.
+export function grantCommand(words: string): string {
   const [command, project, level] = words.split(" ");
-  if (command === "add") return "the JUNO app's /add (Add project), from the JUNO shortcut";
-  if (command === "trust") return `in the JUNO app, on project ${project ?? "<project>"}, type /trust ${level ?? "<level>"}`;
-  return `in the JUNO app, on project ${project ?? "<project>"}, type /renew`;
+  if (command === "add") return "type /add in JUNO";
+  if (command === "trust") return `in JUNO, on project ${project ?? "<project>"}, type /trust ${level ?? "<level>"}`;
+  return `in JUNO, on project ${project ?? "<project>"}, type /renew`;
 }
 
 /** THE status of a project's grant at `now` (D-413; plan item 3): expiring once fewer than `warnDays` days are left. */
 export function grantStatus(project: ProjectView, now: Date, warnDays: number): GrantStatus {
-  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${windowsGrantCommand(`trust ${project.id} <level>`)}` };
+  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${grantCommand(`trust ${project.id} <level>`)}` };
   const { grant } = project.grant;
   const left = instant(grant.expires_at) - now.getTime();
   const days = Math.max(0, Math.floor(left / 86_400_000));
-  const renew = windowsGrantCommand(`renew ${project.id}`);
+  const renew = grantCommand(`renew ${project.id}`);
   if (left <= 0) return { state: "expired", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: 0, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expired at ${grant.expires_at}; its sessions can do nothing until you renew it: ${renew}` };
   if (left <= warnDays * 86_400_000) return { state: "expiring", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expires at ${grant.expires_at}, in ${String(days)} day(s). Renew it in one step: ${renew}` };
   return { state: "valid", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: null };

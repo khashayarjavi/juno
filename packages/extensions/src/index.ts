@@ -2,7 +2,8 @@
  * Extensions: packages and their store (layer L5; architecture §5.4, §7; Phase 2 Increment 2.1). An optional package:
  * the service loads it by name at run time, and runs without it. The package's public entry point (D-481).
  */
-export { type PackageConformance, type PackageFixture, packZip, runPackageConformance } from "./conformance.js";
+export { type PackageConformance, type PackageFixture, runPackageConformance } from "./conformance.js";
+export { packZip } from "./zip-made.js";
 export { Extensions, type ExtensionsOptions } from "./control.js";
 export { AGENT_FILE, AGENT_PROMPT_FILE, PLUGIN_FILE, PROFILE_FILE, SERVER_FILE } from "./definition.js";
 export { type GitPrograms, SYSTEM_GIT, readAddress } from "./git.js";

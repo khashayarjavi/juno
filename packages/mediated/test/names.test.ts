@@ -28,7 +28,7 @@ afterEach(() => {
 
 /** What the kernel is told of the file at `path`, as a tool names it: null when it lies in no workspace. */
 async function judged(path: string): Promise<CanonicalPath | null> {
-  const work = new PathMap([project]).toWork(path);
+  const work = new PathMap(project).toWork(path);
   if (work === null) return null;
   return (await new HostPathResolver(project).resolve([work])).get(work) ?? null;
 }
@@ -121,7 +121,7 @@ describe("names on every system (Phase 3A Increment 3A.2; D-683)", () => {
 
   // proves D-173: a path that does not say its drive or its root is in no workspace
   it("maps nothing that is not a whole path of this system", () => {
-    const map = new PathMap([project]);
+    const map = new PathMap(project);
     for (const path of ["note.txt", "./note.txt", "//server/share/note.txt", "\\\\server\\share\\note.txt", "C:note.txt", "\\\\?\\C:\\note.txt", ""]) expect(map.toWork(path), path).toBeNull();
     expect(map.toWork(project)).toBe("/work");
     expect(map.toWork(join(base, "project-two", "note.txt"))).toBeNull();

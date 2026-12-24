@@ -1,6 +1,6 @@
 import { platform } from "../../platform/src/index.js";
 import { type KeyObject, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { delimiter, basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -530,8 +530,8 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     // the old one away if this one does not.
     const old = `${this.#clone}.fetch-old`;
     rmSync(old, { recursive: true, force: true });
-    if (existsSync(this.#clone)) renameSync(this.#clone, old);
-    renameSync(fresh, this.#clone);
+    if (existsSync(this.#clone)) platform().files.replace(this.#clone, old);
+    platform().files.replace(fresh, this.#clone);
     this.#configs.set(this.#clone, this.#configs.get(fresh) ?? "");
     this.#configs.delete(fresh);
     this.#at = this.#clone;

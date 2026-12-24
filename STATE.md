@@ -61,7 +61,27 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** on Windows and macOS each tool server's and each plugin's program runs in a sandbox of its own, with its own folder and key and only the internet addresses its package names and he accepted; each is attacked from inside (`own-box.test.ts`). Where nothing can hold a program JUNO starts none and says why. Going back a version counts for each project. No parameter was added.
 
-**Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650.
+**Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650. Round 2 said MERGE on 8c07446; its notes are B-658 to B-660.
+
+## Phase 3A, Increment 3A.7: setup, update, uninstall, and the move from WSL (D-729 to D-736)
+
+**NOT PROVEN:** Windows 11 on x64, as on the operator's PC: GitHub's x64 Windows is a Server without the sandbox, so it is tried there at level Basic only. A real download from the internet: nothing is published before the merge into main (D-735). Windows Hello's own window in a new installation. The move from a real WSL on a real Windows: the old installation is read and removed on a real Ubuntu, the Windows half is tried with stand-ins.
+
+**Done:** one pasted line and one question set JUNO up for one person, with no administrator but on a Linux that needs a profile for its sandbox (D-733). It updates itself (D-734), and uninstalls whole. Projects are worked on where they lie (D-729). Linux holds an AI's program at Strong with bubblewrap (D-730). `juno move` brings an old JUNO's projects, settings, keys, packages and journal over (D-736). CI packs the downloads (`pack`) and uses them on clean machines of each system (`verify-clean-machine`, 3A.8 item 1).
+
+**Review:** round 1 on fe6da6e said DO NOT MERGE on three findings, each mended: the earlier installer read the wrong places from `/opt/juno.next`; a program that used up the watches Linux gives the person could end JUNO's service; a folder the operator keeps from change was writable beside a secret file in it. Round 2 on de289d8 said DO NOT MERGE on two more ways a held program on Linux could use the rights of its own folder: to end the service, and to have a secret file forgotten by the next box. Both are mended, with an attack for each. Round 3 on 3195450 said DO NOT MERGE on three: a link that an AI's program put in the place of a kept path opened what it leads to, outside the project, to the next AI's program (Linux; Windows is closed against the same); and a pipe put in a file's place, in two readings of JUNO's, could freeze its service. All are mended: a kept path is never taken where a link leads, the box's own first program looks whether each place is the one JUNO meant, and JUNO opens a project's file without waiting. The attacks are tests. Round 4 on 78fd242 confirmed them (2,493 starts beside two attacking programs, no leak) and said DO NOT MERGE on two more, about links the operator made himself: a program could take away a link with a secret's name, and the next one could read what it had led to; and a kept path that led to nothing yet, or through a second link, let a program choose what his git runs. Both are closed on the three systems, with the attacks (D-741); so are a program's own folder that it spoiled, and a planted link to the whole project. That test showed that Windows points each held program at a folder for temporary files that nobody made; the box now gives it JUNO's, and Windows PowerShell a place for its own files, which it had put into the project, where an undo took them for the AI's work (D-743, D-744). Round 5 on b6f8b2d, the last the rules allow, said DO NOT MERGE on two, both in what was new since round 4: a program that closed the folder above a secret made JUNO forget it (D-741), and JUNO's clearing away of earlier boxes' folders on Windows could be led through a link (D-744). Both are mended, each with its test; the first fails without the mend, and both ran on a real Windows 11. CI then met a journal write that a scanner of Windows' own stood in the way of; JUNO tries again now (D-745). The operator allowed a sixth review (a tap on 2026-12-24): on 654a29e it confirmed the first mend with 12 attacks and said DO NOT MERGE on the second, because another JUNO process does not see that a program is alive in Claude's folder; tried on a real Windows 11 and mended (D-746). He then allowed up to three more; the seventh said MERGE on 4e90be0. After it only the name of a variable in a test changed, which a structural check took for a walk of the source tree. The rest are B-663 to B-673.
+
+**Parameters added:** `service.stop_seconds`, `service.log_lines`, `update.automatic`, `update.check_hours`.
+
+## Phase 3A, Increment 3A.8: acceptance (D-737 to D-740, D-742)
+
+**NOT PROVEN:** what 3A.7 names. In the clean-machine try the models are scripted, and Windows' own question about the key is answered only in the real-window check, where no AI runs.
+
+**Done:** item 1, CI sets the packed JUNO up on clean Windows, macOS and Linux machines and uses it there: a project, a real edit on each engine, a denied call, undo, a skill, the invented system, a restart, the uninstall (`verify-clean-machine`). Item 2, the scripts that installed JUNO into WSL are gone (D-737). Item 3, one page for all three systems (D-739).
+
+**Parameters removed:** `install.service_start_seconds`, `project.import.max_bytes`, `project.import.git_seconds`, `app.windows_link_seconds`, `app.windows_link_poll_ms` (D-738). None was added.
+
+**Review:** round 1 on e26b58e said DO NOT MERGE on one finding: the Setup of the JUNO on his PC brings its folder to GitHub's `main` first, so once this is there it would have broken the JUNO he has without a word. Mended (D-742): it is put back and says how the new one is set up; the real old Setup is run against it in CI. The rest is B-674. Round 2 on e704aac said MERGE; its notes are B-675 to B-679. The clean Windows 11 then showed an undo that gave back nothing, mended in 3A.7 (D-743, D-744). Round 3 looked at what changed since and said MERGE on 384f09f; its notes are B-692. After it only what 3A.7 brought and these records changed.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -378,6 +398,11 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, Increment 3A.6: tool servers and plugins, PR #159
+- **PR:** [khashayarjavi/juno#159](https://github.com/khashayarjavi/juno/pull/159), merged into `phase-3a` 2026-12-24 as `93670218549633d5ab793f2015f86922b45d4697`, pinned to head `8c0744682afa0cfcbfcc4681c9e95a5c6eb11f6b`, branch `claude/phase-3a-6-servers`.
+- Reviewer: MERGE on 8c07446 (round 2), nothing blocking.
+- CI on the head: verify run 51567607942 (two Mac jobs on a later attempt: GitHub had no free Mac before), proof 51567608017, north-star 51567147304, all 25 checks green. On `phase-3a` for the merge commit: verify run 51585129821.
 
 ### Phase 3A, Increment 3A.5: the engines, PR #149
 - **PR:** [khashayarjavi/juno#149](https://github.com/khashayarjavi/juno/pull/149), merged into `phase-3a` 2026-12-24 as `9c16bc4bb78f2d31c80a2f0ae8856a616706e253`, pinned to head `1f527f78f2bb0d285e32209a8f36a136cf418cc3`, branch `claude/phase-3a-5-engines`.

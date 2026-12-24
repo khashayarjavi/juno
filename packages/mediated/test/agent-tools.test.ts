@@ -37,7 +37,7 @@ const request = (id: string, tools?: string[]): SessionRequest => ({
 const open = async (): Promise<void> => {
   const work = join(dir, "work");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [], clock: () => T0 });
-  sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, skills: (_session, path) => (path.startsWith("/store/") ? { ok: true, skill: "tidy", version: "1.0.0", hash: "a".repeat(64), file: "SKILL.md", sensitivity: "internal" } : null) });
+  sessions = new MediatedSessions({ layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, skills: (_session, path) => (path.startsWith("/store/") ? { ok: true, skill: "tidy", version: "1.0.0", hash: "a".repeat(64), file: "SKILL.md", sensitivity: "internal" } : null) });
 };
 
 let uses = 0;

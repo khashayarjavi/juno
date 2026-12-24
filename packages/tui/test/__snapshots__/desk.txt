@@ -1,0 +1,9 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
+Sent back.
+Nothing was approved and nothing changed.
+It failed.
+The details are in C:\juno.log
+Project second is in JUNO.
+JUNO, project second (build) at <tmp>/work/second. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
