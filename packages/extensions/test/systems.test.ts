@@ -127,6 +127,17 @@ describe("Increment 2.6 item 1: a system is one package", () => {
     expect(extensions.plugins("app")).toEqual([]);
   });
 
+  // proves D-718 for a version that waits: before he accepts it he reads what holds the program it adds, though the version in use has none
+  it("says what would hold a program that a waiting version adds", async () => {
+    const { package: view } = await install(system());
+    await extensions.enable("studio", view.hash, "app");
+    const { package: now } = await install(system({ parts: [{ folder: "writer" }, { folder: "draft" }, { folder: "guard" }] }, plugin("guard"), { version: "1.0.1" }));
+    expect(now.holds).toEqual([]);
+    const next = now.waiting?.holds ?? [];
+    expect(next.length).toBeGreaterThan(0);
+    expect((await extensions.decide("studio", now.waiting?.hash ?? "", true)).holds).toEqual(next);
+  });
+
   // proves D-637 for a system: what JUNO turned off failed in one version; the next one, and the one he goes back to, run whole
   it("turns a failing part off in the version that failed only", async () => {
     const parts = { parts: [{ folder: "writer" }, { folder: "draft" }, { folder: "guard" }] };

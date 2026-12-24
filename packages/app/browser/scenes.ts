@@ -382,7 +382,7 @@ async function shelf(stage: Stage, language: Tongue): Promise<void> {
   const digit = (each: string): string => each.repeat(64);
   stage.extensions.put(
     packageView({ name: "invoice-writer", title: invoice[0], description: invoice[1], version: "1.4.0", asks: [invoice[2], invoice[3]], source: git("invoice-writer"), on: { here: null, anywhere: true, everywhere: true, projects: [], except: [] }, before: "1.3.2", before_was_on: true, files: ["SKILL.md", "templates/invoice-en.md", "templates/invoice-fa.md"] }),
-    packageView({ name: "photo-tidy", title: photo[0], description: photo[1], version: "0.9.0", asks: [photo[2]], source: git("photo-tidy"), on: on(shop), waiting: { version: "1.0.0", hash: digit("b"), source: git("photo-tidy"), changes: { from: "0.9.0", to: "1.0.0", added: [], removed: [], changed: ["SKILL.md"], asks_more: [photo[3]], asks_less: [], parts: [], moved_from: null } } }),
+    packageView({ name: "photo-tidy", title: photo[0], description: photo[1], version: "0.9.0", asks: [photo[2]], source: git("photo-tidy"), on: on(shop), waiting: { version: "1.0.0", hash: digit("b"), source: git("photo-tidy"), changes: { from: "0.9.0", to: "1.0.0", added: [], removed: [], changed: ["SKILL.md"], asks_more: [photo[3]], asks_less: [], parts: [], moved_from: null }, holds: [] } }),
     packageView({ name: "weather", title: weather[0], description: weather[1], kind: "mcp-server", asks: [photo[3]], source: git("weather"), on: on(shop) }),
   );
   stage.extensions.programs.set("weather", {

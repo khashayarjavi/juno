@@ -150,7 +150,7 @@ describe("a package's page (B-572)", () => {
   // proves D-601 on a page: a version that asks for more is never taken by itself; what more it asks stands before his choice
   it("shows what a new version asks for, and takes it only when he says so", async () => {
     const changes = { from: "1.0.0", to: "2.0.0", added: [], removed: [], changed: ["SKILL.md"], asks_more: ["use the network"], asks_less: [], parts: [], moved_from: null };
-    const view = packageView({ on: { here: null, anywhere: true, everywhere: true, projects: [], except: [] }, waiting: { version: "2.0.0", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes } });
+    const view = packageView({ on: { here: null, anywhere: true, everywhere: true, projects: [], except: [] }, waiting: { version: "2.0.0", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes, holds: ["JUNO does NOT control what the program itself does"] } });
     library.put(view);
     await open();
     await page.locator(".package", { hasText: "New version" }).click();
@@ -161,6 +161,7 @@ describe("a package's page (B-572)", () => {
     library.put(view);
     await press("Back to the library");
     await page.locator(".package", { hasText: "New version" }).click();
+    await page.locator(".held", { hasText: "JUNO does NOT control what the program itself does" }).waitFor();
     await press("Use the new version");
     await said("Tidy notes is on its new version.");
     expect(library.asked.at(-1)).toEqual({ decide: "tidy-notes", hash: hash("c"), accept: true });
@@ -264,7 +265,7 @@ describe("a page that says enough", () => {
   // proves 3B.4: a version that only differs inside does not claim to ask for more, and what differs is there on request
   it("says what is different in a new version", async () => {
     const changes = { from: "1.0.0", to: "1.0.1", asks_more: [], asks_less: [], added: [], changed: ["SKILL.md"], removed: ["old.md"], parts: [], moved_from: null };
-    library.put(packageView({ waiting: { version: "1.0.1", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes } }));
+    library.put(packageView({ waiting: { version: "1.0.1", hash: hash("c"), source: { kind: "git", place: "https://example.com/tidy-notes", commit: null }, changes, holds: [] } }));
     await open();
     await page.locator(".package").click();
     await page.getByText("Version 1.0.1 is different inside. It asks for nothing more.").waitFor();

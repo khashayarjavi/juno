@@ -655,7 +655,7 @@ describe("Phase 2 Increment 2.9 item 7: the screens", () => {
 
 describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /extensions", () => {
   const upgrade = { from: "1.0.0", to: "2.0.0", added: ["b.md"], removed: ["old.md"], changed: ["SKILL.md"], asks_more: ["reach https://example.com"], asks_less: [], parts: [], moved_from: null };
-  const waiting = { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null }, changes: upgrade } as const;
+  const waiting = { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null }, changes: upgrade, holds: [] } as const;
 
   // proves item 7: /install asks Windows for a folder or a zip file, or takes an address; what the package wants is
   // shown, then it is turned on by a number with the hash he was shown; nothing needs a name typed
@@ -801,7 +801,7 @@ describe("Phase 2 Increment 2.6: a system in the app", () => {
   // off and how to turn it on again, and what an upgrade changes part by part; three numbers, nothing typed by name
   it("shows what it brings, what waits, and what an upgrade changes", async () => {
     const changes = { from: "1.0.0", to: "2.0.0", added: [], removed: [], changed: ["rules.md"], asks_more: [], asks_less: [], parts: [{ name: "rules", title: "Rules", kind: "document", from: "2.1.0", to: "3.0.0" }, { name: "polish", title: "polish", kind: "skill", from: null, to: "1.0.0" }, { name: "log", title: "log", kind: "plugin", from: "1.0.0", to: null }], moved_from: null } as const;
-    packages.packages = [system({ on: { here: null, anywhere: true, everywhere: false, projects: ["app"], except: [] }, waiting: { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\studio", commit: null }, changes } })];
+    packages.packages = [system({ on: { here: null, anywhere: true, everywhere: false, projects: ["app"], except: [] }, waiting: { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\studio", commit: null }, changes, holds: [] } })];
     const { code, screen } = await juno(["/extensions", "1", "3", "", "/quit"]);
     expect(code).toBe(0);
     expect(packages.asked).toEqual([{ enable: "studio", hash: HASH("a"), project: "app" }]);

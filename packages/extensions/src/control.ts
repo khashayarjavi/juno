@@ -641,7 +641,7 @@ export class Extensions implements ExtensionControl {
       not_yet: notYet(current.kind),
       order: this.#place(name, project),
       ...brings,
-      waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting) },
+      waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting), holds: this.#holds({ ...installed, current: waiting }) },
       before: before?.version ?? null,
       before_was_on: before === null ? null : wasOn(installed, before),
       before_stays: before !== null && isOnAnywhere(placesBack(installed, before)),
