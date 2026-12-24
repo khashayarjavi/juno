@@ -1,0 +1,32 @@
+name: try6
+on:
+  push:
+    branches: [claude/phase-3a-try-box]
+permissions:
+  contents: read
+jobs:
+  engines:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, macos-15]
+        part: [own-box]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 1, persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: "22" }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          mkdir -p "$HOME/t" "$HOME/parts" "$HOME/programs"
+          cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$HOME/parts/"
+          cp docs/evidence/phase-3a-0/package.json docs/evidence/phase-3a-0/package-lock.json "$HOME/programs/"
+          [ "$RUNNER_OS" != Windows ] || npm ci --prefix "$HOME/parts" --ignore-scripts --no-audit --no-fund
+          npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
+          if [ "$RUNNER_OS" = Windows ]; then { echo "TEMP=$USERPROFILE\\t"; echo "TMP=$USERPROFILE\\t"; } >> "$GITHUB_ENV"; else echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"; fi
+          if [ "$RUNNER_OS" = Windows ]; then echo "JUNO_TEST_PARTS=$(cygpath -w "$HOME/parts")" >> "$GITHUB_ENV"; else echo "JUNO_TEST_PARTS=$HOME/parts" >> "$GITHUB_ENV"; fi
+      - run: npx vitest run packages/extensions/test/own-box.test.ts packages/extensions/test/plugins.test.ts packages/engine/test/door.test.ts --reporter=verbose
+        env: { JUNO_TEST_LEVEL: strong }
