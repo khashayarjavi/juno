@@ -214,7 +214,7 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
     // Step 5.
     const seen = `${before}\n${everyFile(world.dir, "/none")}\n${world.said.join("")}\n${engine.given()}\n${JSON.stringify(launcher.launches.map(({ args, cwd, program }) => ({ args, cwd, program })))}`;
     for (const [, key] of Object.values(KEYS)) expect(seen.includes(key), key).toBe(false);
-    expect(new Set(launcher.launches.map(({ env }) => JSON.stringify(env)))).toEqual(new Set([JSON.stringify({ NOTEBOOK_KEY: KEYS.notebook[1] })]));
+    expect(new Set(launcher.launches.map(({ env }) => JSON.stringify(env)))).toEqual(new Set(HostingWorld.box === null ? [JSON.stringify({ NOTEBOOK_KEY: KEYS.notebook[1] })] : []));
     expect(new Set(asked.map(({ url, headers }) => `${url} ${String(headers.get("authorization"))}`))).toEqual(new Set([`https://weather.example/mcp Bearer ${KEYS.weather[1]}`]));
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);
   } finally {

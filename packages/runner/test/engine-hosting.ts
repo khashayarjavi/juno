@@ -133,7 +133,9 @@ export class HostingWorld {
     // The workspace is open to both accounts, as `juno install` opens his (setfacl on the workspace's folder).
     if (accounts !== null) for (const how of [["-R", "-m"], ["-R", "-d", "-m"]]) await promisify(execFile)("/usr/bin/setfacl", [...how, `u:${String(process.getuid?.() ?? 0)}:rwx,u:${String(accounts.launcher.account)}:rwx`, join(this.dir, "work")]);
     const hosting = await engineHosting(engines, { host: ordinaryHost(), ...(modules === undefined ? {} : { modules }) });
-    const packages = await extensionsHosting(undefined, this.servers);
+    // Where the system holds a program itself, a package's runs as it would on the operator's machine, never by a test's own launcher.
+    const { local, ...far } = this.servers;
+    const packages = await extensionsHosting(undefined, HostingWorld.box !== null || local === undefined ? far : { ...far, local });
     const api = join(this.dir, "sock", "api.sock");
     let driving: Promise<void> = Promise.resolve();
     const io: HookServeIo = {

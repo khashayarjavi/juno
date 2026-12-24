@@ -44,6 +44,13 @@ describe("JUNO's one address, as a program in a box reaches it (spec/architectur
     expect(await refused()).toBe(true);
   });
 
+  // proves P3A-R5: a host a package names is one of the internet; a name of its own that stands for this machine or its
+  // network leads nowhere, where a host the engine opens may
+  it("reaches no address of this machine by a name a package gave", async () => {
+    expect(await ask(new Door({ hosts: ["localhost"], publicOnly: true }), connectTo("localhost:443"))).toMatch(/^HTTP\/1\.1 502 [^]*\(ERR_IP_BLOCKED\)/);
+    expect(await ask(new Door({ hosts: ["localhost"] }), connectTo("localhost:443"))).not.toContain("ERR_IP_BLOCKED");
+  });
+
   // proves 3A.5: JUNO's own services are reached by name at any port and by no name that is not one; what an object
   // answers to by itself is no service
   it("carries a service JUNO names, both ways, and no other", async () => {

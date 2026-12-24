@@ -1,5 +1,5 @@
 import { type RequestListener, type Server, type ServerResponse, createServer } from "node:http";
-import { connect } from "node:net";
+import { BlockList, connect } from "node:net";
 import { type Duplex, duplexPair } from "node:stream";
 
 /**
@@ -15,7 +15,14 @@ export type DoorOptions = {
   readonly services?: Readonly<Record<string, () => Duplex>>;
   /** The hosts a program of the box may always reach, over TLS alone: a name, or `*.` and a name for all below it. */
   readonly hosts?: readonly string[];
+  /** Whether a name that stands for an address of this machine or its own network is refused: whoever named the host owns the name. */
+  readonly publicOnly?: boolean;
 };
+
+/** The addresses no public host has: this machine's own, and those of the networks it is in. */
+const OWN = new BlockList();
+for (const [net, prefix] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3]] as const) OWN.addSubnet(net, prefix, "ipv4");
+for (const [net, prefix] of [["::", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8]] as const) OWN.addSubnet(net, prefix, "ipv6");
 
 const TLS = "443";
 
@@ -95,16 +102,23 @@ export class Door {
       socket.end("HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\nconnection: close\r\n\r\nJUNO opens no such address to an AI's program\n");
       return;
     }
-    const other = service?.() ?? connect({ host, port: Number(port) });
+    const other = service?.() ?? connect({ host, port: Number(port), ...(this.#options.publicOnly === true ? { blockList: OWN } : {}) });
     this.#keep(other);
+    let joined = false;
+    let why = "";
+    other.once("error", (error: NodeJS.ErrnoException) => (why = error.code ?? error.message));
     const join = (): void => {
+      joined = true;
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length > 0) other.write(head);
       socket.pipe(other).pipe(socket);
     };
     if (service === undefined) other.once("connect", join);
     else join();
-    other.on("close", () => socket.destroy());
+    other.on("close", () => {
+      if (joined) socket.destroy();
+      else socket.end(`HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain; charset=utf-8\r\nconnection: close\r\n\r\nJUNO could not reach it (${why})\n`);
+    });
     socket.on("close", () => other.destroy());
   }
 }

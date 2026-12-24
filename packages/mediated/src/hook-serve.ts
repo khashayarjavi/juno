@@ -124,7 +124,7 @@ export type HookServeIo = {
    * Phase 2 Increment 2.1: the installed packages, from the store `--extensions` names. Unset, or null when this copy of
    * JUNO has no extensions package: the Service API says it has none.
    */
-  readonly extensions?: (host: { readonly root: string; /** Where the tool servers' keys are kept: beside the journal, in the service's own state. */ readonly keys: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[] }) => Promise<ExtensionControl | null>;
+  readonly extensions?: (host: { readonly root: string; /** Where the tool servers' keys are kept: beside the journal, in the service's own state. */ readonly keys: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[]; /** What holds a program on this machine, which decides how the packages' own run (P3A-R5). */ readonly by: FoundConfinement }) => Promise<ExtensionControl | null>;
   /** Tests only: the program an engine starts to reach its tools, in place of this copy's built `juno-mcp.js`. */
   readonly toolShim?: NonNullable<ToolDoorOptions["shim"]>;
   /** Called once the service listens; tests use it to drive it. */
@@ -480,7 +480,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     // Phase 2 Increment 2.1: the installed packages. A store that cannot be used leaves the service without packages, and says so.
     if (extensionsDir !== undefined && io.extensions !== undefined) {
       try {
-        extensions = await io.extensions({ root: extensionsDir, keys: join(dirname(journal), "tool-keys"), journal: layerJournal(layer), parameters: () => parameterStore.current, base });
+        extensions = await io.extensions({ root: extensionsDir, keys: join(dirname(journal), "tool-keys"), journal: layerJournal(layer), parameters: () => parameterStore.current, base, by: protection });
         if (extensions === null) io.err("juno hook: packages cannot be installed: this copy of JUNO has no extensions part\n");
       } catch (error: unknown) {
         packagesOff = displayLine(operatorText(error instanceof Error ? error.message : String(error)));

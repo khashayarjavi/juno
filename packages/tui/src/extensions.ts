@@ -79,8 +79,8 @@ async function choose(at: At, view: PackageView, offered: readonly Choice[]): Pr
   say("allow", choice.done, { package: shown(view), ...choice.values });
   // What he turned on may be a tool server, or a system that brings some: their tools need his approval in this project (Increment 2.4 item 3).
   const turnedOn = choice.op === "extensions.enable" || (choice.op === "extensions.decide" && choice.args["decision"] === "accept");
-  // B-396: the version before was never on, so the service left it off: what it is, and whether to turn it on.
-  if (choice.done === "ext_done_back_off" && "kind" in after) {
+  // B-396, P3A-R6: the version before was never on, or not in every place, so the service left it off there: what it is, and whether to turn it on.
+  if ((choice.done === "ext_done_back_off" || choice.done === "ext_done_back_some") && "kind" in after) {
     showPackage(at, after);
     return choose(at, after, turnOn(at, after));
   }
@@ -104,8 +104,8 @@ const decideWaiting = (view: PackageView): Choice[] => {
 
 const goBack = (view: PackageView): Choice[] => {
   if (view.before === null) return [];
-  const leftOff = view.on.anywhere && view.before_was_on === false;
-  return [{ word: leftOff ? "ext_do_back_off" : "ext_do_back", values: { version: view.before }, op: "extensions.back", args: {}, done: leftOff ? "ext_done_back_off" : "ext_done_back" }];
+  const [word, done] = !view.on.anywhere || view.before_was_on !== false ? (["ext_do_back", "ext_done_back"] as const) : view.before_stays ? (["ext_do_back_some", "ext_done_back_some"] as const) : (["ext_do_back_off", "ext_done_back_off"] as const);
+  return [{ word, values: { version: view.before }, op: "extensions.back", args: {}, done }];
 };
 
 function where(at: At, view: PackageView): string {
@@ -145,6 +145,7 @@ function showAsks(at: At, view: PackageView, all = false): void {
   for (const ask of asks) say("text", "ext_asks", { ask });
   if (!all && asks.length < view.asks_grouped.length) say("text", "ext_asks_left", { count: view.asks_grouped.length - asks.length });
   if (view.asks.length > 0) say("dim", "ext_asks_only");
+  for (const words of view.holds) say("dim", "ext_holds", { words });
   if (view.not_yet !== null) say("park", "ext_not_yet", { why: view.not_yet });
 }
 

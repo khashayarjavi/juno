@@ -17,7 +17,7 @@ export type PluginPoint = (typeof PLUGIN_POINTS)[number];
 export const RESTRICT_POINT = "tool.call.before" satisfies PluginPoint;
 
 /** What a plugin package runs, as its `plugin.jsonc` says: a program of its own files, as a local tool server's. */
-export const PluginDefinition = z.strictObject({ run: ServerDefinition.options[0].shape.run });
+export const PluginDefinition = z.strictObject({ network: ServerDefinition.options[0].shape.network, run: ServerDefinition.options[0].shape.run });
 export type PluginDefinition = z.output<typeof PluginDefinition>;
 
 /** What each point sends a plugin. */

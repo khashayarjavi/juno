@@ -6,8 +6,10 @@ import { ContentScanner, holdsSecret, loadSecretPatterns } from "../../enforceme
 import type { HookServeIo } from "../../mediated/src/index.js";
 import type { ExtensionControl, ServiceJournal } from "../../service/src/index.js";
 import { type AgentLauncher, agentAccountLauncher } from "../../engine/src/index.js";
+import { temporaryFolder } from "../../platform/src/index.js";
 import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
+import { type LocalHost, inOneAccount, packagePrograms } from "./package-programs.js";
 
 /**
  * The extensions package, hosted (Phase 2 Increment 2.1): an optional package (architecture §5.3), so it is loaded here
@@ -15,7 +17,7 @@ import { INSTALL_LAYOUT } from "./layout.js";
  * package's file is the project import's own (`holdsSecret`, D-596).
  */
 
-/** What starts local tool servers (P2-R4): their own account's launcher, never the engines', and the programs it lists. */
+/** The account the packages' programs run as at level Medium (P2-R4): its launcher, never the engines', and the programs it lists. */
 type LocalServers = { readonly launcher: AgentLauncher; readonly programs: Readonly<Partial<Record<"node" | "python3", string>>> };
 type RemoteCall = (url: string, init: { readonly method: "POST"; readonly headers: Readonly<Record<string, string>>; readonly body: string; readonly redirect: "manual"; readonly signal: AbortSignal }) => Promise<Response>;
 
@@ -23,7 +25,7 @@ const EXTENSIONS_MODULE = "../../extensions/src/index.js";
 
 type ExtensionsModule = {
   readonly EXTENSIONS_PARAMETERS: readonly Parameter[];
-  readonly hostExtensions: (host: { readonly root: string; readonly keys: string; readonly local: LocalServers | null; readonly remote?: RemoteCall; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[]; readonly secret: (content: Buffer) => Promise<boolean> }) => ExtensionControl;
+  readonly hostExtensions: (host: { readonly root: string; readonly keys: string; readonly local: LocalHost; readonly remote?: RemoteCall; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[]; readonly secret: (content: Buffer) => Promise<boolean> }) => ExtensionControl;
   readonly runExtensionsCli: (args: readonly string[], io: { readonly root: string; readonly parameters: EffectiveParameters; readonly stdin: AsyncIterable<Buffer>; readonly out: (text: string) => void; readonly err: (text: string) => void }) => Promise<number>;
 };
 
@@ -40,16 +42,16 @@ async function loadExtensions(): Promise<ExtensionsModule | null> {
 export type ExtensionsHosting = { readonly parameters: readonly Parameter[]; readonly extensions: NonNullable<HookServeIo["extensions"]> };
 
 /** `engines`: the operator's engines file, which names the tool servers' account; `remote`: the call to a remote server, node's `fetch` unless a test gives its own. */
-export async function extensionsHosting(load: () => Promise<ExtensionsModule | null> = loadExtensions, options: { readonly engines?: string; readonly remote?: RemoteCall; /** Tests only: what starts local servers, in place of the engines file's launcher. */ readonly local?: LocalServers } = {}): Promise<ExtensionsHosting> {
+export async function extensionsHosting(load: () => Promise<ExtensionsModule | null> = loadExtensions, options: { readonly engines?: string; readonly remote?: RemoteCall; /** Tests only: what starts local servers, in place of what this machine holds them with. */ readonly local?: LocalServers } = {}): Promise<ExtensionsHosting> {
   const module = await load();
   if (module === null) return { parameters: [], extensions: () => Promise.resolve(null) };
   const file = options.engines === undefined ? undefined : readEnginesFile(options.engines);
   if (file?.servers !== undefined && file.servers.account === file.launcher?.account) throw new Error("the engines file gives tool servers the engines' own account, so nothing is served (P2-R4)");
-  const local = options.local ?? (file?.servers === undefined ? null : { launcher: agentAccountLauncher({ socket: file.servers.socket, account: file.servers.account }), programs: definedOnly(file.servers.programs) });
+  const accounts = file?.servers === undefined ? null : inOneAccount(agentAccountLauncher({ socket: file.servers.socket, account: file.servers.account }), definedOnly(file.servers.programs));
   const scanner = new ContentScanner(loadSecretPatterns());
   return {
     parameters: module.EXTENSIONS_PARAMETERS,
-    extensions: (host) => Promise.resolve(module.hostExtensions({ ...host, local, ...(options.remote === undefined ? {} : { remote: options.remote }), secret: (content) => holdsSecret(scanner, content) })),
+    extensions: ({ by, ...host }) => Promise.resolve(module.hostExtensions({ ...host, local: options.local === undefined ? packagePrograms(by, file?.exchange ?? temporaryFolder(), accounts) : inOneAccount(options.local.launcher, options.local.programs), ...(options.remote === undefined ? {} : { remote: options.remote }), secret: (content) => holdsSecret(scanner, content) })),
   };
 }
 

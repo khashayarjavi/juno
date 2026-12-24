@@ -10,6 +10,7 @@ export { OWN_LOOP_MAX_TASKS, RUNNER_PARAMETERS, runnerDefaults } from "./paramet
 export { NATIVE_ENGINE_VERSION, NativeEngine, type NativeEngineOptions } from "./native-engine.js";
 export { type ExtensionsHosting, extensionsHosting } from "./extensions.js";
 export { engineBoxes } from "./boxes.js";
+export { inOneAccount, packagePrograms } from "./package-programs.js";
 export { BoxedProjectServers } from "./project-servers.js";
 export { EnginesFile, type EngineHosting, engineHosting, readEnginesFile } from "./engines.js";
 export { INSTALL_LAYOUT } from "./layout.js";

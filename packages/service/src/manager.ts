@@ -462,8 +462,8 @@ export class SessionManager {
 
   #serverView(project: ProjectView, loaded: LoadedServer): ServerView {
     const approved = this.#approvedOf(project, loaded.name);
-    const { name, title, description, version, hash, server } = loaded;
-    return { package: name, title, description, version, hash, says: serverWords(server), keys: this.#options.extensions?.keys(name) ?? [], tools: approved?.tools.length ?? 0, expires_at: approved?.grant.expires_at ?? null };
+    const { name, title, description, version, hash } = loaded;
+    return { package: name, title, description, version, hash, says: serverWords(loaded), keys: this.#options.extensions?.keys(name) ?? [], tools: approved?.tools.length ?? 0, expires_at: approved?.grant.expires_at ?? null };
   }
 
   /** The tool servers on in a project, each with what it is, its keys and how many of its tools he approved. */
@@ -528,7 +528,7 @@ export class SessionManager {
     const parameters = this.#parameters();
     const approval: ToolsApproval = { package: server, hash: loaded.hash, tools: approved.map((tool) => ApprovedTool.parse(tool)) };
     const grant = draftToolsGrant({ principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), sensitivity: this.#toolSensitivity(), approval, days: parameters.read(PROJECT_GRANT_DAYS) });
-    return this.#keepToolDraft(project, grant, approval, toolsWords(grant, loaded.title, project.path, approval, loaded.server));
+    return this.#keepToolDraft(project, grant, approval, toolsWords(grant, loaded.title, project.path, approval, loaded));
   }
 
   /** Drafts a grant for the one call a session is parked on: a tool that cannot be undone, with exactly that input. */

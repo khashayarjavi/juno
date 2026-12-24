@@ -52,6 +52,12 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Parameters added:** `engine.claude_sdk.hosts`, `project.kept_paths`, `project.server.script`, `project.server.hosts`, `project.server.start_seconds`, `project.server.lines`.
 
+## Phase 3A, Increment 3A.6: tool servers and plugins (D-717 to D-719)
+
+**NOT PROVEN:** Windows 11 on x64. A real tool server of somebody else's: the ones tried are JUNO's own test packages. Python servers in the sandbox (B-624). In WSL and on Linux all of them still share one account, and JUNO says so.
+
+**Done:** on Windows and macOS each tool server's and each plugin's program runs in a sandbox of its own, with its own folder and key and only the internet addresses its package names and he accepted; each is attacked from inside (`own-box.test.ts`). Where nothing can hold a program JUNO starts none and says why. Going back a version counts for each project. No parameter was added.
+
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)

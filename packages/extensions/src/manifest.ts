@@ -23,7 +23,7 @@ export const FRONT_CHARACTERS = 16_384;
 export const SKILL_FILE = "SKILL.md";
 
 /** The package format's own version, and every contract a package may need, each at the version this JUNO has. */
-export const PACKAGE_CONTRACT_VERSION = "1.1.0";
+export const PACKAGE_CONTRACT_VERSION = "1.2.0";
 export const CONTRACTS: Readonly<Record<string, string>> = Object.freeze({ package: PACKAGE_CONTRACT_VERSION, "service-api": SERVICE_API_VERSION, engine: ENGINE_CONTRACT_VERSION, plugin: PLUGIN_CONTRACT_VERSION });
 
 /** What a hook at a point may do (architecture §5.4: a hook never widens what is allowed). */
@@ -157,7 +157,7 @@ export function asksOf(manifest: Manifest, definition: Definition | null = null,
 }
 
 /** How the asks begin that reach furthest: what runs, what leaves the machine, what is given a key. They are said first. */
-const FURTHEST = ["run ", "use the tool server at ", "be given a key", "use every tool", "look at a tool call"];
+const FURTHEST = ["run ", "use the tool server at ", "reach ", "be given a key", "use every tool", "look at a tool call"];
 
 /**
  * A package's asks as few lines (D-666): what several of its parts ask for is one line that counts them, and what reaches
