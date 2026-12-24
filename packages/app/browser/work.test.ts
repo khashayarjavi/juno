@@ -1,0 +1,335 @@
+import type { Browser, Page } from "playwright-core";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { ChangeKeeper } from "../../service/src/index.js";
+import { ScriptedChanges, Stage } from "../test/stage.js";
+import { type Running, runApp } from "./app.js";
+import { startBrowser } from "./shell.js";
+
+/** Phase 3B Increment 3B.2: his work in the app, in a real browser against the real service with a scripted engine. */
+
+let browser: Browser;
+let stage: Stage;
+let keeper: ScriptedChanges;
+let app: Running;
+let page: Page;
+
+beforeAll(async () => {
+  browser = await startBrowser();
+});
+afterAll(() => browser.close());
+beforeEach(async () => {
+  keeper = new ScriptedChanges();
+  stage = new Stage({ manager: { changes: keeper satisfies ChangeKeeper } });
+  await stage.up();
+});
+afterEach(async () => {
+  await app.window.close();
+  await stage.close();
+});
+
+const open = async (more: Parameters<typeof runApp>[2] = {}): Promise<void> => {
+  app = await runApp(browser, stage, more);
+  page = app.page;
+};
+const write = async (text: string): Promise<void> => {
+  await page.locator(".composer textarea").fill(text);
+  await page.keyboard.press("Enter");
+};
+const spoken = (text: string): Promise<void> => page.locator(".prose", { hasText: text }).waitFor();
+
+describe("a project (NS-8)", () => {
+  // proves NS-8 and R4: from a new project to its first message in three clicks, one of them the platform's own approval
+  it("takes three clicks from nothing to the first message", async () => {
+    await open();
+    let clicks = 0;
+    const click = async (name: string): Promise<void> => {
+      clicks += 1;
+      await page.getByRole("button", { name }).click();
+    };
+    app.driver.folder = stage.folder("flower-shop");
+    // The folder window and the approval are the system's: choosing the folder is one click there, approving another.
+    const { pickFolder, approve } = app.driver;
+    app.driver.pickFolder = () => ((clicks += 1), pickFolder.call(app.driver));
+    app.driver.approve = (draft) => ((clicks += 1), approve.call(app.driver, draft));
+    await click("Choose a folder");
+    await page.getByRole("heading", { name: "What should we do in flower-shop?" }).waitFor();
+    await write("Make the header smaller");
+    await spoken("Done.");
+    expect(clicks).toBe(3);
+    expect(app.driver.drafts).toMatchObject([{ trust: "edit", project: { name: "flower-shop" } }]);
+    expect(app.driver.errors).toEqual([]);
+  });
+
+  // proves R4: nothing is added by the app alone; what he did not approve is not there, and he is told
+  it("adds nothing he does not approve, and nothing when he closes the folder window", async () => {
+    await open();
+    await page.getByRole("button", { name: "Choose a folder" }).click();
+    app.driver.folder = stage.folder("flower-shop");
+    app.driver.signs = () => null;
+    await page.getByRole("button", { name: "Choose a folder" }).click();
+    await page.getByText("Nothing was added, because it was not approved.").waitFor();
+    expect(await stage.as((ask) => ask("projects.list"))).toEqual([]);
+  });
+
+  // proves 3B.2: a folder he added before is opened, not added again
+  it("opens a folder that is a project already", async () => {
+    await stage.project("shop");
+    await stage.project("recipes");
+    await open();
+    app.driver.folder = stage.folder("shop");
+    await page.getByRole("button", { name: "New project" }).click();
+    await page.getByRole("heading", { name: "What should we do in shop?" }).waitFor();
+    expect(app.driver.drafts).toEqual([]);
+  });
+});
+
+describe("a conversation", () => {
+  // proves 3B.2: what the model says and does comes as it happens, and each call is one line that opens to its change
+  it("shows words and calls as they come, and a call's change when he opens it", async () => {
+    const project = await stage.project("shop");
+    stage.engine.parts.set("go", async (say, next) => {
+      say({ type: "text", text: "First I **look**." });
+      await next();
+      say({ type: "tool_call", call: "e1", tool: "Edit", input: { tool: "Edit", fields: { file_path: `${stage.folder("shop")}/style.css`, old_string: "colour: red", new_string: "colour: blue" } } });
+      await next();
+      say({ type: "tool_decision", tool: "Edit", decision: "allow", reason: null });
+      say({ type: "tool_result", tool: "Edit" });
+      say({ type: "text", text: "It is blue now." });
+      return "ended" as const;
+    });
+    await stage.conversation(project);
+    await open();
+    await write("go");
+    await page.locator(".prose strong", { hasText: "look" }).waitFor();
+    expect(await page.getByRole("button", { name: "Stop" }).isVisible()).toBe(true);
+    await stage.engine.paused();
+    stage.engine.go();
+    const line = page.locator(".call summary");
+    await line.waitFor();
+    expect(await line.innerText()).toMatch(/Change\s+style\.css/);
+    expect(await page.locator(".diff").isVisible()).toBe(false);
+    await stage.engine.paused();
+    stage.engine.go();
+    await spoken("It is blue now.");
+    await page.locator(".call[data-at=done]").waitFor();
+    await line.click();
+    expect(await page.locator(".diff .removed code").innerText()).toBe("colour: red");
+    expect(await page.locator(".diff .added code").innerText()).toBe("colour: blue");
+    expect(app.driver.errors).toEqual([]);
+  });
+
+  // proves 3B.2: several go on at once; leaving one stops nothing, loses nothing, and keeps what he was writing
+  it("lets several go on at once, and keeps each one's words and draft", async () => {
+    for (const name of ["one", "two", "three"])
+      stage.engine.parts.set(name, async (say, next) => {
+        say({ type: "text", text: `${name} begins` });
+        await next();
+        say({ type: "text", text: `${name} ends` });
+        return "ended" as const;
+      });
+    await stage.project("shop");
+    await open();
+    for (const [index, name] of ["one", "two", "three"].entries()) {
+      if (index > 0) await page.getByRole("button", { name: "New conversation in shop" }).click();
+      await write(name);
+      await spoken(`${name} begins`);
+      await stage.engine.paused(index + 1);
+    }
+    await page.getByRole("status").filter({ hasText: "3 working" }).waitFor();
+    await page.locator(".composer textarea").fill("half a thought");
+    await page.getByRole("button", { name: /^one/ }).click();
+    await spoken("one begins");
+    stage.engine.go();
+    await spoken("one ends");
+    await page.getByRole("button", { name: /^three/ }).click();
+    await spoken("three ends");
+    expect(await page.locator(".composer textarea").inputValue()).toBe("half a thought");
+    expect(await page.locator(".prose").allInnerTexts()).toEqual(["three begins", "three ends"]);
+  });
+
+  // proves R5: it opens where he was
+  it("opens on his last conversation", async () => {
+    const project = await stage.project("shop");
+    await stage.conversation(project, "first");
+    await stage.conversation(project, "second");
+    await open();
+    await page.getByRole("button", { name: "first" }).click();
+    await spoken("Done.");
+    const { kept } = app;
+    await app.window.close();
+    await open({ kept });
+    await page.getByRole("heading", { name: "first" }).waitFor();
+  });
+
+  // proves 3B.2: a turn that failed says so, and he can go on; one he stopped starts again when he writes
+  it("goes on after a failure and after a stop", async () => {
+    stage.engine.parts.set("break", () => "failed");
+    stage.engine.parts.set("long", async (say, next) => {
+      say({ type: "text", text: "on it" });
+      await next();
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    await write("break");
+    await page.getByText("This did not work.").waitFor();
+    await write("long");
+    await spoken("on it");
+    await page.getByRole("button", { name: "Stop" }).click();
+    await page.getByText("You stopped it here.").waitFor();
+    await write("again");
+    await spoken("Done.");
+    expect(app.driver.errors).toEqual([]);
+  });
+
+  // proves 3B.1 and 3B.2: when the service comes back, the conversation is whole and what he was writing is still there
+  it("is whole after the service was away", async () => {
+    await stage.conversation(await stage.project("shop"), "first");
+    await open({ settings: { "app.reconnect_seconds": 0.1 } });
+    await spoken("Done.");
+    await page.locator(".composer textarea").fill("half a thought");
+    await stage.down();
+    await page.getByRole("heading", { name: "JUNO is not answering" }).waitFor();
+    await stage.up();
+    await spoken("Done.");
+    expect(await page.locator(".composer textarea").inputValue()).toBe("half a thought");
+    await write("go on");
+    await page.locator(".prose").nth(1).waitFor();
+    expect(await page.locator(".his").allInnerTexts()).toEqual(["first", "go on"]);
+  });
+});
+
+describe("a call that may not run", () => {
+  const held = (target: { readonly field: string; readonly value: string }, capability: string, reason = "awaiting_grant") =>
+    stage.engine.parts.set("go", (say) => {
+      say({ type: "tool_call", call: "c", tool: capability });
+      say({ type: "tool_decision", tool: capability, decision: "park", reason });
+      say({ type: "parked", reason, target });
+      return "parked";
+    });
+
+  // proves 3B.2 and R4: a held call says what it wants and what to do; his approval lets it go on
+  it("waits with what it wants and one thing to do, and goes on once he approves", async () => {
+    held({ field: "command", value: "npm test" }, "cc.bash.fixed");
+    stage.engine.parts.set("resumed", (say) => {
+      say({ type: "text", text: "The tests pass." });
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    await write("go");
+    const card = page.getByRole("region", { name: "Waiting for you" });
+    await card.waitFor();
+    expect(await card.innerText()).toContain("It wants to run this command:");
+    expect(await card.innerText()).toContain("npm test");
+    expect(await card.innerText()).toContain("change files and run the usual build commands");
+    app.driver.signs = () => null;
+    await card.getByRole("button", { name: "Allow it" }).click();
+    await card.getByText("It was not approved, so it still waits.").waitFor();
+    app.driver.signs = stage.sign;
+    await card.getByRole("button", { name: "Allow it" }).click();
+    await spoken("The tests pass.");
+    expect(app.driver.drafts.at(-1)).toMatchObject({ trust: "build" });
+    await card.waitFor({ state: "detached" });
+  });
+
+  // proves B-573: a reason is a sentence, and what JUNO never allows offers no approval
+  it("says in plain words what JUNO never allows, with no way to approve it", async () => {
+    held({ field: "path", value: "/etc/passwd" }, "cc.read", "scope_violation");
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    await write("go");
+    const card = page.getByRole("region", { name: "Waiting for you" });
+    await card.waitFor();
+    expect(await card.innerText()).toContain("It wants to reach outside this project's folder:");
+    expect(await page.locator("main").innerText()).not.toContain("scope_violation");
+    expect(await card.getByRole("button").allInnerTexts()).toEqual(["Stop here"]);
+    await card.getByRole("button", { name: "Stop here" }).click();
+    await page.getByText("You stopped it here.").waitFor();
+  });
+
+  // proves B-573: a denied call is marked where it stands, with why
+  it("marks a denied call and says why", async () => {
+    stage.engine.parts.set("go", (say) => {
+      say({ type: "tool_call", call: "c", tool: "Read", input: { tool: "Read", fields: { file_path: "/etc/passwd" } } });
+      say({ type: "tool_decision", tool: "Read", decision: "deny", reason: "scope_violation" });
+      say({ type: "tool_call", call: "d", tool: "Bash", input: { tool: "Bash", fields: { command: "make" } } });
+      say({ type: "tool_blocked", call: "d", tool: "Bash", reason: "a company rule blocks it" });
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    await write("go");
+    await page.locator(".because").nth(1).waitFor();
+    expect(await page.locator(".because").allInnerTexts()).toEqual(["It reaches outside this project's folder. JUNO never allows that.", "a company rule blocks it"]);
+    expect(await page.locator(".call[data-at=refused]").count()).toBe(2);
+  });
+});
+
+describe("undo", () => {
+  // proves 3B.2: his changes are put back, and first he is shown what he changed since
+  it("puts a file back, and asks first when he changed it since", async () => {
+    keeper.kept.push({ session: "run", call_seq: 1, tool: "Edit", files: [{ path: "/work/shop/style.css", undone: false, made: false }] });
+    keeper.kept.push({ session: "run", call_seq: 2, tool: "Write", files: [{ path: "/work/shop/new.css", undone: false, made: true }] });
+    await stage.conversation(await stage.project("shop"), "go");
+    await open();
+    await page.getByRole("button", { name: "Changes" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Undo the last change" }).click();
+    await dialog.getByText("Put back: ").waitFor();
+    expect(await dialog.locator(".files code").allInnerTexts()).toEqual(["style.css"]);
+    keeper.since = [{ path: "/work/shop/style.css", known: true, removed: false, lines: { from: 3, left: ["colour: blue"], now: ["colour: green"] } }];
+    await dialog.getByRole("button", { name: "Undo", exact: true }).click();
+    await dialog.getByText("You changed this file after JUNO did").waitFor();
+    expect(await dialog.locator("pre").allInnerTexts()).toEqual(["colour: blue", "colour: green"]);
+    await dialog.getByRole("button", { name: "Keep my changes" }).click();
+    expect(keeper.kept[0]?.files[0]?.undone).toBe(false);
+    await dialog.getByRole("button", { name: "Undo", exact: true }).click();
+    await dialog.getByRole("button", { name: "Undo anyway" }).click();
+    await dialog.getByText("There is nothing to undo here.").waitFor();
+    expect(keeper.kept[0]?.files[0]?.undone).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Changes" }).waitFor({ state: "hidden" });
+  });
+});
+
+describe("hostile text (R3)", () => {
+  // proves R3 by attack: what a model says, a tool's name and a file's text are shown as text; nothing runs, loads or leaves
+  it("is shown and never run", async () => {
+    const attack = '<img src=x onerror="document.title=1"><script>document.title=2</script><svg onload=document.title=3><style>*{display:none}</style>';
+    stage.engine.parts.set(attack, (say) => {
+      for (const text of [attack, `**${attack}**`, `\`\`\`html\n${attack}\n\`\`\``, `[${attack.slice(0, 20)}](https://evil.example/)`, `![x](https://evil.example/pixel.png)`, "[x](javascript:document.title=4)", "[y](data:text/html,<script>1</script>)", "[https://bank.example](https://evil.example/login)", `| ${attack} | b |\n|---|---|\n| ${attack} | c |`]) say({ type: "text", text });
+      say({ type: "tool_call", call: attack, tool: attack, input: { tool: "Edit", fields: { file_path: attack, old_string: attack, new_string: attack } } });
+      say({ type: "tool_decision", tool: attack, decision: "deny", reason: attack });
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    await write(attack);
+    await page.locator(".because").waitFor();
+    expect(await page.title()).toBe("JUNO");
+    expect(await page.locator("img, iframe, object, embed, video, audio, link:not(head link), main script, main style, main a, main form").count()).toBe(0);
+    expect(app.driver.strays).toEqual([]);
+    expect(app.driver.errors).toEqual([]);
+    // A link says where it truly goes, and only his click opens it, in the system's browser.
+    const bank = page.locator(".link", { hasText: "https://bank.example" });
+    expect(await bank.innerText()).toContain("evil.example");
+    expect(app.driver.opened).toEqual([]);
+    await bank.click();
+    await expect.poll(() => app.driver.opened).toEqual(["https://evil.example/login"]);
+    expect(await page.locator(".link", { hasText: /^[xy]$/ }).count()).toBe(0);
+  });
+
+  // proves R3: text made to be costly to read is read all the same; the hang guard is the test's own
+  it("does not hang the page", async () => {
+    stage.engine.parts.set("go", (say) => {
+      for (const text of ["**a".repeat(20_000), "`".repeat(50_000), "[".repeat(50_000), ">".repeat(20_000), `${"- ".repeat(5_000)}x`, "*a ".repeat(20_000), "https://a".repeat(10_000)]) say({ type: "text", text });
+      say({ type: "text", text: "the end" });
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    await write("go");
+    await spoken("the end");
+  });
+});

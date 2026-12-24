@@ -9,6 +9,6 @@ export { BridgeHost, type HostOptions, webAddress } from "./host.js";
 export { WORDS_FOLDER, loadLanguages, readLanguage } from "./languages.js";
 export { openApp } from "./open.js";
 export { CONTENT_POLICY, PAGE_FILES, type PageFile, type ReadPage, START_PAGE, builtPages, ownHeaders, pageFile } from "./pages.js";
-export { APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
+export { APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
 export { type AppFiles, Settings, diskFiles } from "./settings.js";
 export { SHELL_CONTRACT_VERSION, type Shell, type ShellWindow } from "./shell.js";

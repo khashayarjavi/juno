@@ -2,7 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { CONFIG_SCHEMA_VERSION, type LayerInput, ParameterRegistry, ParameterStore, parseConfigText, refusalText } from "../../config/src/index.js";
 import type { AppSettings, Place } from "./bridge.js";
-import { APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
+import { APP_LANGUAGE, APP_OPENS_ON, APP_PARAMETERS, APP_PROJECT_TRUST, APP_RECONNECT_SECONDS, APP_TEXT_SCALE, APP_THEME, APP_VIEW } from "./parameters.js";
 
 /**
  * The app's own settings and where he was (D-1006). The settings are parameters in a configuration file of the app's,
@@ -56,7 +56,7 @@ export class Settings {
 
   get shown(): AppSettings {
     const now = this.#store.current;
-    return { language: now.read(APP_LANGUAGE), theme: now.read(APP_THEME) as AppSettings["theme"], view: now.read(APP_VIEW) as AppSettings["view"], opens_on: now.read(APP_OPENS_ON) as AppSettings["opens_on"], text_scale: now.read(APP_TEXT_SCALE) };
+    return { language: now.read(APP_LANGUAGE), theme: now.read(APP_THEME) as AppSettings["theme"], view: now.read(APP_VIEW) as AppSettings["view"], opens_on: now.read(APP_OPENS_ON) as AppSettings["opens_on"], text_scale: now.read(APP_TEXT_SCALE), project_trust: now.read(APP_PROJECT_TRUST) };
   }
 
   get reconnectSeconds(): number {

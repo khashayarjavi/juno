@@ -2,6 +2,7 @@ import type { AppSettings, Language, Opened, Place } from "../src/bridge.js";
 import type { ProjectView, SessionBrief, SessionView } from "../../service/src/index.js";
 import type { Link } from "./link.js";
 import { Refused } from "./link.js";
+import type { Said } from "./projects.js";
 import { Words } from "./words.js";
 
 /** A conversation in the list, as the service gives it. */
@@ -15,7 +16,7 @@ export type Loaded<T> = { readonly is: "waiting" } | { readonly is: "here"; read
  * What the screens share: the settings, the words, and the projects and conversations as the service last gave them. It
  * holds answers and decides nothing (R2). A screen that shows a part of it listens for that part.
  */
-export type Part = "settings" | "service" | "lists" | "place";
+export type Part = "settings" | "service" | "lists" | "place" | "said";
 
 export class State {
   readonly link: Link;
@@ -24,9 +25,13 @@ export class State {
   words: Words;
   place: Place;
   readonly settingsRefused: string | null;
+  /** What he has written for a conversation that is not begun. */
+  draft = "";
   service: { up: boolean; why: string | null };
   projects: Loaded<readonly Project[]> = { is: "waiting" };
   conversations: Loaded<readonly Conversation[]> = { is: "waiting" };
+  /** What came of his last attempt to add a project. */
+  said: Said = null;
   readonly #listeners = new Map<Part, Set<() => void>>();
 
   constructor(link: Link, opened: Opened) {

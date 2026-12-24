@@ -5,8 +5,8 @@ import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import type { EngineEvent, EngineOutcome, EngineSession, EngineSessionSpec } from "../../engine/src/index.js";
-import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type DraftAnswer, type ManagerOptions, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_PARAMETERS } from "../../router/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ManagerOptions, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 
 /**
@@ -38,7 +38,7 @@ class StageSession implements EngineSession {
     };
     const part = this.#engine.parts.get(input) ?? this.#engine.otherwise;
     const state = await part(say, () => (this.#stopped ? Promise.resolve() : this.#engine.pause()));
-    const reason = state === "parked" ? "awaiting_grant" : state === "failed" ? "the model did not answer" : null;
+    const reason = state === "parked" ? (this.#events.findLast((event) => event.type === "parked")?.reason ?? "awaiting_grant") : state === "failed" ? "the model did not answer" : null;
     if (state !== "parked") say({ type: "done", state: this.#stopped ? "stopped" : state, reason });
     return { session: this.id, state: this.#stopped ? "stopped" : state, reason };
   }
@@ -107,6 +107,27 @@ export class StageEngine extends ScriptEngine {
   }
 }
 
+/** The kernel's record of changes, scripted: each undo marks the newest not undone (the kernel's own is proven in packages/mediated). */
+export class ScriptedChanges implements ChangeKeeper {
+  /** What somebody changed since; his `anyway` passes it. */
+  since: NonNullable<Awaited<ReturnType<ChangeKeeper["undo"]>>["since"]> = [];
+  readonly kept: { session: string; call_seq: number; tool: string; files: { path: string; undone: boolean; made: boolean }[] }[] = [];
+
+  changes(): ReturnType<ChangeKeeper["changes"]> {
+    return this.kept.map((change) => ({ ...change, files: change.files.map(({ path, undone }) => ({ path, undone })) }));
+  }
+
+  undo(_runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }): ReturnType<ChangeKeeper["undo"]> {
+    if (this.since.length > 0 && ask.anyway !== true) return Promise.resolve({ outcome: "refused", reason: "somebody changed it after JUNO did", restored: [], since: this.since });
+    const left = this.kept.toReversed().flatMap(({ files }) => files.filter((file) => !file.undone && (ask.file === null || file.path === ask.file)));
+    const restored = left.slice(0, ask.count).map((file) => {
+      file.undone = true;
+      return { path: file.path, to: file.made ? null : "0".repeat(64) };
+    });
+    return Promise.resolve(restored.length === 0 ? { outcome: "refused", reason: "there is no change left to undo", restored } : { outcome: "undone", reason: null, restored });
+  }
+}
+
 export type StageOptions = { readonly models?: readonly string[]; readonly parameters?: Readonly<Record<string, unknown>>; readonly manager?: Partial<ManagerOptions>; readonly engines?: readonly ScriptEngine[] };
 
 export class Stage {
@@ -134,7 +155,7 @@ export class Stage {
     const layer = await openTestLayer("hook", { journal: join(this.dir, "journal"), workspaces: [this.work], state: [{ what: "the Service API socket", path: this.#socket, kind: "socket" }] });
     this.#layer = layer;
     const registry = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
-    const base = [{ layer: "operator" as const, source: "operator.jsonc", values: this.#options.parameters ?? {} }];
+    const base = [{ layer: "operator" as const, source: "operator.jsonc", values: { [ROUTER_DEFAULT_ENGINE.id]: "script", [ROUTER_DEFAULT_MODEL.id]: "script-model", ...this.#options.parameters } }];
     const store = new ParameterStore(registry, base);
     const manager = SessionManager.open({
       journal: layerJournal(layer),

@@ -107,7 +107,7 @@ describe("the settings (R5; D-1006)", () => {
   it("keep each choice, and refuse one that is not allowed", () => {
     const kept: Record<string, string> = {};
     const settings = on(kept);
-    expect(settings.shown).toEqual({ language: "system", theme: "system", view: "calm", opens_on: "last_conversation", text_scale: 1 });
+    expect(settings.shown).toEqual({ language: "system", theme: "system", view: "calm", opens_on: "last_conversation", text_scale: 1, project_trust: "edit" });
     expect(settings.set("app.theme", "dark").theme).toBe("dark");
     expect(() => settings.set("app.theme", "pink")).toThrow();
     expect(() => settings.set("kernel.anything", 1)).toThrow();

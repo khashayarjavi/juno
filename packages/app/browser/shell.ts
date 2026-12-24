@@ -83,6 +83,8 @@ export class BrowserShell implements Shell {
     });
     const page = await context.newPage();
     this.page = page;
+    // Sooner than the test's own hang guard, so that what was waited for is named.
+    page.setDefaultTimeout(Number(process.env["JUNO_APP_WAIT_MS"] ?? 30_000));
     page.on("pageerror", (error) => this.errors.push(error.message));
     page.on("console", (message) => {
       if (message.type() === "error") this.errors.push(message.text());

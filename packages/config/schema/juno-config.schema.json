@@ -92,6 +92,13 @@
               "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
               "default": "last_conversation"
             },
+            "project_trust": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "maxLength": 64,
+              "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+              "default": "edit"
+            },
             "reconnect_seconds": {
               "type": "number",
               "minimum": 0.1,
@@ -153,6 +160,13 @@
           ],
           "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
           "default": "last_conversation"
+        },
+        "app.project_trust": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 64,
+          "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+          "default": "edit"
         },
         "app.reconnect_seconds": {
           "type": "number",
@@ -1783,6 +1797,13 @@
                 "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
                 "default": "last_conversation"
               },
+              "project_trust": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "maxLength": 64,
+                "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+                "default": "edit"
+              },
               "reconnect_seconds": {
                 "type": "number",
                 "minimum": 0.1,
@@ -1844,6 +1865,13 @@
             ],
             "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
             "default": "last_conversation"
+          },
+          "app.project_trust": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 64,
+            "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+            "default": "edit"
           },
           "app.reconnect_seconds": {
             "type": "number",
