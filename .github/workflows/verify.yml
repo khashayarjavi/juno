@@ -301,11 +301,66 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then run=(dbus-run-session -- xvfb-run -a -s "-screen 0 1100x800x24" "${run[@]}"); fi
           "${run[@]}"
 
+      # For the downloads (`pack`): the window for both kinds of machine this system runs on. Linux has its own job below.
+      - name: The window for JUNO's downloads
+        if: runner.os != 'Linux'
+        working-directory: packages/app/shell
+        run: |
+          case "$RUNNER_OS" in
+            Windows) kinds="x86_64-pc-windows-msvc:windows-x64 aarch64-pc-windows-msvc:windows-arm64"; file=juno-window.exe ;;
+            *) kinds="x86_64-apple-darwin:macos-x64 aarch64-apple-darwin:macos-arm64"; file=juno-window ;;
+          esac
+          for each in $kinds; do
+            rustup target add "${each%%:*}"
+            cargo build --release --locked --target "${each%%:*}"
+            mkdir -p "../../../build/windows/${each##*:}"
+            cp "target/${each%%:*}/release/$file" "../../../build/windows/${each##*:}/"
+          done
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: runner.os != 'Linux'
+        with:
+          name: window-${{ matrix.os }}
+          path: build/windows
+          retention-days: 3
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: pictures-${{ matrix.os }}
           path: build/pictures
+
+  # The window for JUNO's downloads on Linux (Phase 3B Increment 3B.6; docs/decisions-3b.md D-1021), compiled on the oldest
+  # Ubuntu there is a machine of: a program made on a newer one does not start on an older.
+  window-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, kind: linux-x64 }
+          - { os: ubuntu-22.04-arm, kind: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev
+
+      - working-directory: packages/app/shell
+        run: cargo build --release --locked && ./target/release/juno-window --check
+
+      - run: mkdir -p build/windows/${{ matrix.kind }} && cp packages/app/shell/target/release/juno-window build/windows/${{ matrix.kind }}/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: window-${{ matrix.kind }}
+          path: build/windows
+          retention-days: 3
+          if-no-files-found: error
 
   verify-slow-disk:
     runs-on: ubuntu-24.04
@@ -599,6 +654,7 @@ jobs:
   # certificate made for this run alone that the scripted Claude model of the next job answers with. The archives stay
   # three days, for whoever may read this run; nothing is published.
   pack:
+    needs: [verify-app, window-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -614,6 +670,17 @@ jobs:
       - run: npm ci --no-audit --no-fund
 
       - run: make build
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: window-*
+          path: build/windows
+          merge-multiple: true
+
+      # A draft runs no macOS (D-726), so its downloads for one have no window.
+      - name: A window for every kind of machine
+        if: ${{ !github.event.pull_request.draft }}
+        run: ls build/windows/linux-x64/juno-window build/windows/linux-arm64/juno-window build/windows/macos-x64/juno-window build/windows/macos-arm64/juno-window build/windows/windows-x64/juno-window.exe build/windows/windows-arm64/juno-window.exe
 
       - run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"
 

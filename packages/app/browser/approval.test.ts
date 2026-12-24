@@ -104,6 +104,8 @@ describe("the approval's window (R4; D-1018)", () => {
     app = await runApp(browser, stage, { settings: { "app.language": "en", "app.approval_pause_seconds": 10 } });
     app.driver.shows = true;
     const folder = stage.folder("flower-shop");
+    // The app hears first, and the page that is taken over takes its place: before that the app would take the page's.
+    await app.page.getByRole("button", { name: "Choose a folder" }).waitFor();
     const answers = await app.page.evaluate(async (path) => {
       const { juno } = window as unknown as { juno: { send: (text: string) => void; listen: (hear: (text: string) => void) => void } };
       const heard: Record<number, Record<string, unknown>> = {};

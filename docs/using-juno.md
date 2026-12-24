@@ -17,19 +17,21 @@ If there is a JUNO inside WSL on this PC, Setup offers to bring its projects, se
 
 ## Every day: open JUNO
 
-Click **JUNO** (Windows: Start menu or desktop; macOS: Applications in your home folder; Linux: your applications). It opens on your last project, or on your list of projects. A newer JUNO is fetched by itself and put in place when you open JUNO.
+Click **JUNO** (Windows: Start menu or desktop; macOS: Applications in your home folder; Linux: your applications). It opens in its own window, on your last conversation. The first time it leads you: an AI to work with, then a folder. A newer JUNO is fetched by itself and put in place when you open JUNO, which then takes some seconds.
+
+JUNO also works in a terminal: type `juno` there (on Linux and macOS in full, as at the end of this page, if it is not found). Where this page names something with a **/**, that is what you type in the terminal. In the window the same is a button: **New project**, **Library**, and **Models and keys** in the settings.
 
 Type what you want done, in plain words, and press Enter. JUNO's AIs work in the project's own folder. When an AI wants to do more than its trust level allows, JUNO pauses and asks you.
 
 ## Add a project
 
-Type **/add**, then the project's folder: type it, paste it, or drag the folder into the window. Choose how much JUNO may do there, read what you are approving, and approve it.
+In the window press **New project** and choose the folder. In a terminal type **/add**, then the folder: type it, paste it, or drag it in. Choose how much JUNO may do there, read what you are approving, and approve it.
 
 Files that hold secrets (such as `.env`) stay closed to every AI, and JUNO tells you which. To see a web project in your browser, type **/server**: JUNO runs the project's own start script closed in and shows the address; **/server stop** ends it.
 
 ## Approving
 
-JUNO shows the project, the action and what it may do, and you type **yes**. Your computer may then ask you itself: with Windows Hello (PIN, fingerprint or face), or with a window where you choose **Allow**. Say yes only right after you asked JUNO for something. **/grant** shows how you approve now.
+JUNO shows the project, the action and what it may do, and you press **Approve**, or type **yes** in a terminal. Your computer may then ask you itself: with Windows Hello (PIN, fingerprint or face), or with a window where you choose **Allow**. Say yes only right after you asked JUNO for something. **/grant** shows how you approve now.
 
 ## AI models and keys
 

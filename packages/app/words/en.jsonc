@@ -365,6 +365,21 @@
     "settings.view.control": "The control room",
     "settings.opens_on": "When JUNO opens",
     "settings.opens_on.last_conversation": "My last conversation",
-    "settings.opens_on.new_conversation": "A new conversation"
+    "settings.opens_on.new_conversation": "A new conversation",
+    "menu.juno": "JUNO",
+    "menu.hide": "Hide JUNO",
+    "menu.others": "Hide Others",
+    "menu.quit": "Quit JUNO",
+    "menu.edit": "Edit",
+    "menu.undo": "Undo",
+    "menu.redo": "Redo",
+    "menu.cut": "Cut",
+    "menu.copy": "Copy",
+    "menu.paste": "Paste",
+    "menu.all": "Select All",
+    "menu.window": "Window",
+    "menu.minimize": "Minimize",
+    "menu.close": "Close",
+    "window.failed": "JUNO's window did not open. JUNO also works in a terminal: type juno there.\n\n{why}"
   }
 }

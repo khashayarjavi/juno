@@ -34,9 +34,29 @@ tar -xzf "$pack"/juno-"$target"-*.tar.gz -C "$scratch" node/node
 "$scratch/node/node" "$here/drive.mjs" before
 
 echo yes | sh "$pack/juno-setup.sh"
+
+# JUNO opens in its own window by a click on it, and a second click opens no second one (Phase 3B, D-1021). A machine
+# without a screen shows none, which is Linux here: the window's own tests are in verify-app.
+if [ "$(uname -s)" = Darwin ]; then
+  windows() { pgrep -f 'juno-window --page' || true; }
+  open "$HOME/Applications/JUNO.app"
+  for _ in $(seq 60); do
+    if [ -n "$(windows)" ]; then break; fi
+    sleep 1
+  done
+  one=$(windows)
+  open "$HOME/Applications/JUNO.app"
+  "$juno/bin/juno" app
+  if [ -z "$one" ] || [ "$(windows)" != "$one" ]; then
+    echo "JUNO's window: first \"$one\", and after a second start \"$(windows)\"" >&2
+    exit 1
+  fi
+  echo "JUNO opened in its own window, once."
+  kill "$one"
+fi
 "$scratch/node/node" "$here/drive.mjs" after "$pack/certificate"
 
-for left in "$juno" "$HOME/.local/bin/juno" "$HOME/.local/share/applications/juno.desktop" "$HOME/Applications/JUNO.command"; do
+for left in "$juno" "$HOME/.local/bin/juno" "$HOME/.local/share/applications/juno.desktop" "$HOME/Applications/JUNO.command" "$HOME/Applications/JUNO.app"; do
   if [ -e "$left" ]; then
     echo "the uninstall left $left:" >&2
     ls -la "$left" >&2

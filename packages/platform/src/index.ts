@@ -22,6 +22,7 @@ export {
   type FileUse,
   type FoundConfinement,
   type NamedPath,
+  type OpensIn,
   PLATFORM_CONTRACT,
   PROTECTION_LEVELS,
   type Platform,

@@ -56,7 +56,8 @@ describe("the words (D-1005)", () => {
   // proves D-1005: every key a screen names is a word, and a word nothing uses is not kept
   it("are the ones the screens use", () => {
     const words = Object.keys(loadLanguages()[0]?.words ?? {});
-    const text = own.map((script) => script.text).join("\n");
+    // A Mac's menu and what a window that did not open says are words too, and no screen shows them.
+    const text = [...own.map((script) => script.text), ...["menu.ts", "run.ts"].map((file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"))].join("\n");
     const named = [...text.matchAll(/words\.(?:say|text|count|has)\(\s*"([a-z][\w.]*)"/g)].map(([, key]) => key ?? "");
     for (const key of named) expect(words.some((word) => word === key || word === `${key}.other`), key).toBe(true);
     const starts = [...text.matchAll(/`([a-z][\w.]*\.)\$\{/g)].map(([, start]) => start ?? "");

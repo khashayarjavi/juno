@@ -3,6 +3,7 @@ import { platform } from "../../platform/src/index.js";
 import { type DraftAnswer, type ServiceClient, connectService } from "../../service/src/index.js";
 import type { Readable, Writable } from "node:stream";
 import { heldClaudeSignedIn, heldIo, runClaudeLoginCli } from "./claude-login.js";
+import { ownCode } from "./own-code.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { systemUpIo } from "./optional-commands.js";
 import { lookForUpdate } from "./own-commands.js";
@@ -19,7 +20,7 @@ const DESKTOP_APP: string = "../../app/src/index.js";
 type Approver = { ready: (draft: DraftAnswer) => void; sign: (draft: DraftAnswer) => Promise<string | null> };
 type Claude = { readonly signedIn: () => Promise<boolean | null>; readonly signIn: (input: Readable, output: Writable) => Promise<number> };
 type DesktopModule = {
-  readonly runDesktop: (args: readonly string[], io: { readonly connect: () => Promise<ServiceClient>; readonly approver: Approver; readonly take: (kind: string, place: string) => Promise<string>; readonly claude: Claude; readonly folder: string; readonly err: (text: string) => void }) => Promise<number>;
+  readonly runDesktop: (args: readonly string[], io: { readonly connect: () => Promise<ServiceClient>; readonly approver: Approver; readonly take: (kind: string, place: string) => Promise<string>; readonly claude: Claude; readonly program: string; readonly folder: string; readonly err: (text: string) => void }) => Promise<number>;
 };
 
 /** The platform's approval as the app asks for it: the app has shown the words and has his yes before `sign` (R4). */
@@ -71,7 +72,7 @@ export async function runDesktopApp(args: readonly string[]): Promise<number> {
     return 2;
   }
   const desk = systemDeskIo();
-  const code = await app.runDesktop(args, { connect: serviceOnce(systemUpIo(), () => connectService(INSTALL_LAYOUT.apiSocket), lookForUpdate), approver: appApprover(desk), take: desk.take, claude, folder: dirname(INSTALL_LAYOUT.terminalSettings), err });
+  const code = await app.runDesktop(args, { connect: serviceOnce(systemUpIo(), () => connectService(INSTALL_LAYOUT.apiSocket), lookForUpdate), approver: appApprover(desk), take: desk.take, claude, program: platform().setup.window(ownCode()), folder: dirname(INSTALL_LAYOUT.terminalSettings), err });
   // The window is gone and so is JUNO's app, whatever still runs of a sign-in he left.
   process.exit(code);
 }

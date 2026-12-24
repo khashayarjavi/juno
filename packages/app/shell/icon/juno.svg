@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The app's mark (screens/icons.ts): a planet, its orbit and one moon, in the colours of design/tokens.jsonc. -->
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e2624"/><stop offset="1" stop-color="#0b0f0e"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#night)"/>
+  <circle cx="512" cy="512" r="266" fill="none" stroke="#94a19c" stroke-width="26"/>
+  <circle cx="512" cy="512" r="132" fill="#5cc8b0"/>
+  <circle cx="700" cy="324" r="80" fill="#151b1a"/>
+  <circle cx="700" cy="324" r="56" fill="#5cc8b0"/>
+</svg>

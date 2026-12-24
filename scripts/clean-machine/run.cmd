@@ -26,6 +26,12 @@ for %%L in ("%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPRO
   echo Setup made no %%L
   exit /b 1
 )
+rem A bracket in a person's own words, as in a folder's name, reaches JUNO, which says here how the word is used.
+call "%JUNO%\bin\juno.cmd" app work(1)
+if not "%ERRORLEVEL%"=="2" (
+  echo The juno command did not pass on a word with a bracket.
+  exit /b 1
+)
 "%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" %~2 || exit /b 1
 
 for %%L in ("%JUNO%" "%LOCALAPPDATA%\Microsoft\WindowsApps\juno.cmd" "%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPROFILE%\Desktop\JUNO.lnk") do if exist %%L (

@@ -22,6 +22,8 @@ describe("Increment 3A.8 item 3: one page, Using JUNO, for all three systems (D-
     expect([...GUIDE.matchAll(/`([^`]*)`/g)].map((match) => match[1])).toEqual([
       'cmd /c "curl -fsSLo %TEMP%\\juno.cmd https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.cmd && %TEMP%\\juno.cmd"',
       "curl -fsSL https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.sh | sh",
+      // Only for someone who wants JUNO in a terminal: its window is opened by a click (docs/decisions-3b.md D-1021).
+      "juno",
       ".env",
       "~/Library/JUNO/bin/juno uninstall",
       "~/.local/share/juno/bin/juno uninstall",

@@ -1,4 +1,4 @@
-import type { Language } from "../src/bridge.js";
+import { type Language, spoken } from "../src/bridge.js";
 import { type Child, h } from "./dom.js";
 
 /**
@@ -14,11 +14,8 @@ export class Words {
   readonly #number: Intl.NumberFormat;
 
   constructor(languages: readonly Language[], chosen: string, system: readonly string[]) {
-    const english = languages.find(({ code }) => code === "en");
-    if (english === undefined) throw new Error("the app has no English words");
-    const wanted = chosen === "system" ? system.map((tag) => tag.toLowerCase().split("-")[0]) : [chosen];
-    this.#english = english;
-    this.language = wanted.map((code) => languages.find((language) => language.code === code)).find((language) => language !== undefined) ?? english;
+    this.#english = spoken(languages, "en", []);
+    this.language = spoken(languages, chosen, system);
     this.#plural = new Intl.PluralRules(this.language.code);
     this.#number = new Intl.NumberFormat(this.language.code);
   }

@@ -147,7 +147,7 @@
   .approval .short { padding: 0 var(--space-6) var(--space-3); }
   .approval .orbit { inline-size: 3rem; block-size: 3rem; }
   .approval .whole { flex: 1; min-block-size: 0; overflow-y: auto; margin-inline: var(--space-6); padding: var(--space-2) var(--space-4); background: var(--sunken); border-radius: var(--corner-base); }
-  .approval .whole li { padding-block: var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; text-align: start; }
+  .approval .whole li { padding-block: var(--space-2); overflow-wrap: anywhere; text-align: start; }
   .approval .whole li + li { border-block-start: 1px solid var(--line); }
   .approval > footer { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-6) var(--space-6); }
   .approval .actions { justify-content: flex-end; min-block-size: var(--space-target); }

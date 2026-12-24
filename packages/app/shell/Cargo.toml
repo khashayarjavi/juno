@@ -18,10 +18,16 @@ open = { version = "5", features = ["shellexecute-on-windows"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKPreferences", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 
 # And tao: for the one thing it has no word for, a window that holds the one under it (`hold`).
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 gtk = { version = "0.19", default-features = false }
+
+# The mark and the name a Windows program carries in its own file.
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
 
 [patch.crates-io]
 option-ext = { path = "option-ext" }

@@ -8,7 +8,7 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 ## Now
 
 - 3B.0 to 3B.5 are merged into `phase-3b`, and the app's own window (3B.6, D-1015) with them. The report for the director on them is `/mnt/project-files/phase-3b/report-for-the-director.md`.
-- 3A.7 and 3A.8 are merged into `phase-3a`, so the rest of 3B.6 no longer waits (D-1017 item 4): the platform's approval in the app, the first start, the app in the setup (B-1000, B-1018, B-1019, B-1027). It begins on top of this take-in, in two pull requests: the approval, `juno app`, a package from a folder or a zip file and the first start (D-1018 to D-1020; branch `claude/phase-3b-6-first-start`); the app in the setup (D-1021; branch `claude/phase-3b-6-setup`).
+- The approval, `juno app`, a package from a folder or a zip file and the first start (D-1018 to D-1020) are merged. The app in the setup (D-1021) is on the branch `claude/phase-3b-6-setup`, the last part of 3B.6.
 - Then 3B.7, his own week with the app.
 
 ## Taken in from phase-3a
@@ -35,6 +35,7 @@ Decisions: `docs/decisions-3b.md` (from D-1000). Backlog: `docs/backlog-3b.md` (
 | 163 (phase-3a taken in) | `aae249e` | `c4abdb7` | green (run 51589531739) | run 51631741738: the Linux app job failed on a race in a test, mended in 164; no machine took macOS | MERGE, round 3 |
 | 164 (3B.6, the window) | `b8332e0` | `e1a9f7f` | green (run 51607416937, its macOS app job on a re-run) | run 51631776179, green | MERGE, round 3 |
 | 165 (3B.6, last mends) | `82ef0a6` | `cda7c93` | green (run 51632870355, its macOS app job on a re-run) | run 51644233384, green but for macOS, which no machine took | MERGE, round 2 |
-| 167 (phase-3a taken in: 3A.7, 3A.8) | `c571344` | `38bcdeb` | green (run 51656193479) | see the next record | MERGE, round 1 |
+| 167 (phase-3a taken in: 3A.7, 3A.8) | `c571344` | `38bcdeb` | green (run 51656193479) | run 51662399105, green | MERGE, round 1 |
+| 168 (3B.6, approval, `juno app`, first start) | `1ae3ebe` | `b92c17f` | green (run 51664130154, its macOS app job on a re-run) | see the next record | MERGE, round 2 |
 
 On a pull request into `phase-3b` six jobs stand aside by D-1001 and D-1017 (`verify-windows`, `verify-windows-app`, `verify-confinement`, `verify-engines-native`, `verify-native`, `verify-clean-machine`); they run before `phase-3b` goes into `phase-3a`.
