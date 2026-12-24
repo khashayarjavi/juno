@@ -5,8 +5,7 @@ import { parseJsonc } from "../../config/src/index.js";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import { type EarlierJuno, type PlatformPlaces, displayLine, platform, temporaryFolder } from "../../platform/src/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
-import type { Talk } from "./own-desk.js";
-import type { WindowsAnswer, WindowsRequest } from "./windows-link.js";
+import type { DeskAnswer, DeskRequest, Talk } from "./own-desk.js";
 
 /**
  * `juno move` (Phase 3A Increment 3A.7 item 5; D-736): brings over what an earlier JUNO on this computer holds, the one
@@ -41,7 +40,7 @@ export type MoveIo = {
   give(program: string, argv: readonly string[], input: string): Promise<ProgramResult>;
   connect(): Promise<ServiceClient>;
   /** What JUNO's own window does for a request (own-desk.ts). */
-  desk(request: WindowsRequest): Promise<WindowsAnswer>;
+  desk(request: DeskRequest): Promise<DeskAnswer>;
   take(kind: string, place: string): Promise<string>;
   /** Why JUNO refuses the settings that are in place now; null when it takes them. */
   settingsRefused(): Promise<string | null>;

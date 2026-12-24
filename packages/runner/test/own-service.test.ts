@@ -11,7 +11,7 @@ import type { PlatformPlaces } from "../../platform/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { engineHosting } from "../src/engines.js";
 import { keptKeyLine, signKept } from "../src/kept-key.js";
-import { type DeskIo, type Talk, ownDesk, typedPath } from "../src/own-desk.js";
+import { type DeskIo, type Talk, ownDesk, projectNameOf, typedPath } from "../src/own-desk.js";
 import { type OwnServiceIo, makeOwnFolders, ownServiceLog, runOwnService } from "../src/own-service.js";
 import { runUp } from "../src/up.js";
 
@@ -112,7 +112,7 @@ afterEach(async () => {
 
 /** `juno up`, whose every second is one more look at a service that is on its way in this same process. */
 const up = (own: OwnServiceIo, words = (): string | null => (ended ? "it ended" : null)): Promise<number> =>
-  runUp([], { answers: () => own.answers(), start: async () => ("pid" in (await own.launch()) ? 0 : 1), gaveUp: words, tick: () => new Promise((resolve) => void setImmediate(resolve)), record: () => undefined, now: () => new Date(), seconds: 100_000, out: () => undefined, err: (text) => said.push(text) });
+  runUp([], { answers: () => own.answers(), start: async () => ("pid" in (await own.launch()) ? 0 : 1), gaveUp: words, tick: () => new Promise((resolve) => void setImmediate(resolve)), seconds: 100_000, out: () => undefined, err: (text) => said.push(text) });
 
 describe("D-731: JUNO's service on an installation for one person", () => {
   // proves 3A.7 item 1: the service starts on the person's own trust anchor and pin, answers, stops when it is asked to
@@ -233,6 +233,11 @@ describe("D-732: the person adds and approves in JUNO's own window", () => {
     expect(await desk()({ action: "install", kind: "folder" }, going, window(join(dir, "skill.zip"), "My shop"))).toMatchObject({ status: "done", upload: "u-folder-My shop" });
     expect(await desk()({ action: "install", kind: "zip" }, going, window(join(dir, "skill.zip")))).toMatchObject({ status: "done", upload: "u-zip-skill.zip" });
     expect(await desk()({ action: "sendback", project: "shop" }, going, window())).toMatchObject({ status: "done", project: null });
+  });
+
+  // proves D-413: a project's name comes from its folder's name, whatever that is, on either system
+  it.each([["/x/My App", "my-app"], ["C:\\x\\My App\\", "my-app"], ["/x/9 Lives", "p-9-lives"], ["/x/\u0641\u0631\u0648\u0634\u06af\u0627\u0647", "p-project"]])("names the project in %s", (folder, name) => {
+    expect(projectNameOf(folder)).toBe(name);
   });
 
   // proves D-732: a path as each system's window writes a dragged one

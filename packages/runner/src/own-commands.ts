@@ -5,8 +5,8 @@ import { runMachineProgram, runProgramWithInput } from "../../mediated/src/index
 import { type EarlierJuno, platform, temporaryFolder } from "../../platform/src/index.js";
 import { type SessionView, connectService } from "../../service/src/index.js";
 import { approvalState } from "./approval-cli.js";
-import { heldClaudeSignedIn, runHeldClaudeLoginCli } from "./claude-login.js";
-import { ownCode } from "./install.js";
+import { heldClaudeSignedIn, runClaudeLoginCli } from "./claude-login.js";
+import { ownCode } from "./own-code.js";
 import { keptKeyLine } from "./kept-key.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { type Talk, ownDesk, systemDeskIo } from "./own-desk.js";
@@ -91,7 +91,7 @@ function systemSetupIo(talk: Talk): SetupIo {
     approvalSetting: async () => (await approvalState()).setting,
     keptKeyLine: () => keptKeyLine(INSTALL_LAYOUT),
     signedIn: () => heldClaudeSignedIn(),
-    signIn: () => runHeldClaudeLoginCli([]),
+    signIn: () => runClaudeLoginCli([]),
     move: earlier() === null ? null : () => runMove([], systemMoveIo(talk)),
     now: () => new Date(),
   };
@@ -116,10 +116,10 @@ function systemMoveIo(talk: Talk): MoveIo {
   };
 }
 
-/** Refuses where JUNO has accounts of its own: `juno install` set it up, and does all this there. */
+/** Refuses where JUNO has accounts of its own, as CI's machines give it: nothing of a person's own installation is there. */
 async function own(command: string, run: () => Promise<number>): Promise<number> {
   if (!platform().accounts.separate) return run();
-  process.stderr.write(`juno ${command}: this JUNO has accounts of its own, and was set up by \`juno install\`\n`);
+  process.stderr.write(`juno ${command}: this JUNO has accounts of its own, so it is not one person's installation\n`);
   return 2;
 }
 

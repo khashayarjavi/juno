@@ -1,5 +1,5 @@
 # JUNO for Windows: how every Windows script starts a program (the field fix of 2026-12-21; D-580). Dot-sourced by
-# juno-lib.ps1, juno-project.ps1, juno-keepup.ps1 and juno-up.ps1, never run alone. Runs on Windows PowerShell 5.1 and 7.
+# juno-lib.ps1, never run alone. Runs on Windows PowerShell 5.1 and 7.
 #
 # A Windows program receives ONE command line, and splits it into its arguments itself. Almost every program (the C
 # runtime, git, ssh-keygen, PowerShell, wt.exe) splits it by the same documented rules, the ones CommandLineToArgvW
@@ -10,8 +10,8 @@
 # shell as a command. So an argument is quoted only when it needs it, and then escaped by those rules: the command line
 # below splits back into exactly the arguments given, and wsl.exe's options reach it bare.
 #
-# ConvertTo-WindowsCommandLine is the one place a command line is made from arguments (D-413): every program start, every
-# Start-Process, the logon task and the shortcut use it. Nothing here goes through a shell (CLAUDE.md rule 8).
+# ConvertTo-WindowsCommandLine is the one place a command line is made from arguments (D-413): every program start
+# uses it. Nothing here goes through a shell (CLAUDE.md rule 8).
 
 $script:Utf8 = New-Object System.Text.UTF8Encoding $false
 
@@ -96,13 +96,4 @@ function Invoke-Program([string]$program, [string[]]$arguments, [string]$InputFi
   if ($null -ne $sink) { $sink.Dispose() }
   $out = if ($OutputFile -eq '') { $copied.Result } else { '' }
   return @{ Code = $process.ExitCode; Out = $out; Err = $errors.Result }
-}
-
-# Runs a program in this window (its input, output and errors are this script's own); its exit code.
-function Invoke-Inherited([string]$program, [string[]]$arguments) {
-  $start = New-StartInfo $program $arguments
-  $start.CreateNoWindow = $false
-  $process = [Diagnostics.Process]::Start($start)
-  $process.WaitForExit()
-  return $process.ExitCode
 }
