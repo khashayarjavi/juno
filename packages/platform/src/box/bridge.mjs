@@ -16,8 +16,9 @@
  */
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
+import { dirname } from "node:path";
 import process from "node:process";
 import { PassThrough, duplexPair } from "node:stream";
 
@@ -128,6 +129,21 @@ export function outside(child, open) {
   return { stdin, stdout, started, reach, code: () => code, swept: () => swept };
 }
 
+/** Does `work` on a folder that is the held program's own, and which it may have spoiled: nothing depends on it. */
+function tried(work) {
+  try {
+    work();
+  } catch {
+    // The program that spoiled it goes without.
+  }
+}
+
+/** Makes a folder, in the place of what an earlier program of the box put there instead. */
+function ownedFolder(folder) {
+  if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === false) unlinkSync(folder);
+  mkdirSync(folder, { recursive: true });
+}
+
 /** Whether each place of the box that JUNO names in the file `list` is the one it meant; no list, nothing to look at. */
 function asMeant(list) {
   if (list === undefined) return true;
@@ -145,10 +161,12 @@ function inside(port, words) {
   }
   delete process.env.JUNO_MEANT;
   // Windows points a program it holds at folders for its own files that nobody made (D-744). Windows PowerShell would then
-  // write its own into the project. They are made here, the first place that knows them; TEMP is JUNO's.
+  // write its own into the project. They are made here, the first place that knows them, and taken away here once the
+  // program ended: JUNO itself is held by nothing, and a link could lead it elsewhere. TEMP is JUNO's.
   const { JUNO_TEMP, TEMP } = process.env;
+  const named = JUNO_TEMP === undefined ? undefined : /^.*[\\/]Packages[\\/]sandbox\.[^\\/]+(?=[\\/])/iu.exec(TEMP)?.[0];
   if (JUNO_TEMP !== undefined) {
-    mkdirSync(TEMP, { recursive: true });
+    for (const folder of [process.env.APPDATA, ...(named === undefined ? [] : [dirname(dirname(named)), dirname(named)]), TEMP]) tried(() => ownedFolder(folder));
     Object.assign(process.env, { TEMP: JUNO_TEMP, TMP: JUNO_TEMP });
   }
   delete process.env.JUNO_TEMP;
@@ -186,6 +204,7 @@ function inside(port, words) {
       const said = Buffer.alloc(4);
       said.writeInt32LE(code ?? 1);
       send(KIND.exit, 0, said);
+      if (named !== undefined) tried(() => rmSync(named, { recursive: true, force: true }));
       leave(code ?? 1);
     });
     frames(process.stdin, (kind, id, bytes) => {
