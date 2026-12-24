@@ -12,7 +12,7 @@ After the plan: a pull request into `phase-3b`, and each push to it, run the sev
 
 ## D-1002: the app's shell is Tauri (2026-12-24, autopilot ruling)
 
-After the proof of 3B.0 (`docs/evidence/phase-3b-0-shell.md`). It did all that was asked on every system measured, ships no browser and needs nothing installed on Windows or macOS. JUNO's own Node runs the bridge's host beside it; the shell only opens the window and passes lines (R1). Electron is the way back if a system's web view fails the conformance suite in 3B.6: only the thin driver would change. On Linux it needs the system's web view, or an AppImage that carries it: 3B.6 settles which.
+After the proof of 3B.0 (`docs/evidence/phase-3b-0-shell.md`). It did what was asked on every system measured, except that smooth streaming on macOS is not shown; it ships no browser and needs nothing installed on Windows or macOS. JUNO's own Node runs the bridge's host beside it; the shell only opens the window and passes lines (R1). Electron is the way back if a system's web view fails the conformance suite in 3B.6: only the thin driver would change. On Linux it needs the system's web view, or an AppImage that carries it: 3B.6 settles which.
 
 ## D-1003: Service API 1.16, what the app needs of the service (2026-12-24, autopilot ruling)
 
