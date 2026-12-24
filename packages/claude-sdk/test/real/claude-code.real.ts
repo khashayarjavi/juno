@@ -2,12 +2,14 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { PassThrough } from "node:stream";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
-import { platform } from "../../../platform/src/index.js";
+import { parametersWith } from "../../../config/test/index.js";
+import { boxLauncher, platform } from "../../../platform/src/index.js";
 import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
-import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
+import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine, signIn } from "../../src/index.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
 
 /**
@@ -248,6 +250,29 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
   // proves architecture §5.6 (3A.5) on the real program, where the system holds it: a program its allowed command starts
   // gets at nothing outside the project, at no secret file, at git's settings, at no other program, port or host
   it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("holds what an allowed command starts", () => runAttackAcceptance(claude), GUARD);
+
+  // proves D-712 on the real program, where the system holds it: its own sign-in runs in the box, shows the person an
+  // address and takes what is pasted. No login: it reaches no address, so any code fails, and it says so and ends
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("shows the sign-in's address in its box, and takes the code", async () => {
+    const world = new HostingWorld();
+    try {
+      const { box } = HostingWorld;
+      if (box === null) throw new Error("this machine holds no program");
+      const [input, output] = [new PassThrough(), new PassThrough()];
+      let said = "";
+      output.on("data", (chunk: Buffer) => {
+        const before = said;
+        said += chunk.toString("utf8");
+        if (/Paste code/.test(said) && !/Paste code/.test(before)) input.write("not-a-code#of-nobody\n");
+      });
+      const parameters = parametersWith(ENGINE_PARAMETERS, { operator: { "engine.claude_sdk.hosts": "nowhere.invalid" } });
+      const code = await signIn({ settings: { ...(claude.settings as object), home: join(world.dir, "claude-home") }, parameters, launcher: boxLauncher(box, platform().accounts.self.acting), input, output });
+      expect(said).toMatch(/https:\/\/claude\.ai\/oauth\/authorize\?/);
+      expect([code === 0, /Couldn't log in|failed/i.test(said)], said).toEqual([false, true]);
+    } finally {
+      world.close();
+    }
+  }, GUARD);
 
   // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(claude), GUARD);

@@ -27,7 +27,13 @@ export function engineBoxes(exchange: string, parameters: EffectiveParameters, r
     if (kept !== undefined) mkdirSync(kept, { recursive: true, mode: 0o700 });
     const home = realpathSync.native(kept ?? mkdtempSync(join(exchange, "box-")));
     return box(cwd, home, () => {
-      if (kept === undefined) rmSync(home, { recursive: true, force: true, maxRetries: 10 });
+      if (kept !== undefined) return;
+      try {
+        // Windows lets go of an ended program's own files a moment after it.
+        rmSync(home, { recursive: true, force: true, maxRetries: 10 });
+      } catch {
+        // What stays is an ended box's own folder, which no other program is given: no reason to stop the service.
+      }
     });
   };
 }

@@ -56,7 +56,7 @@ export function readEnginesFile(path: string): EnginesFile {
 }
 
 /** Loads an engine package by name; null when this copy of JUNO does not have it (it was removed, R1). */
-async function loadEngineModule(name: string): Promise<EngineHostModule | null> {
+export async function loadEngineModule(name: string): Promise<EngineHostModule | null> {
   const path = ENGINE_MODULES[name];
   if (path === undefined) return null;
   try {

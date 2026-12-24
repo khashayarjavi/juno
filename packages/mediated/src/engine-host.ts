@@ -1,4 +1,4 @@
-import type { Duplex } from "node:stream";
+import type { Duplex, Readable, Writable } from "node:stream";
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 import type { AgentLauncher, ConformanceSubject, Engine } from "../../engine/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
@@ -66,4 +66,9 @@ export type HostedEngine = {
 export type EngineHostModule = {
   readonly ENGINE_PARAMETERS: readonly Parameter[];
   readonly hostEngine: (context: EngineHostContext) => Promise<HostedEngine>;
+  /** The program's own sign-in, held as the engine holds the program; none: its models need none. Answers its exit code. */
+  readonly signIn?: (context: SignInContext) => Promise<number>;
 };
+
+/** What an engine package signs its program in with. The person answers it at `input`; JUNO reads and keeps nothing of it. */
+export type SignInContext = Pick<EngineHostContext, "settings" | "parameters" | "launcher"> & { readonly input: Readable; readonly output: Writable };

@@ -98,7 +98,8 @@ export class HostingWorld {
     // A test that failed before it removed its packages: the store's folders are read-only, and would hide its own error.
     const kept = join(this.dir, "store", "kept");
     if (lstatSync(kept, { throwIfNoEntry: false })?.isDirectory() === true) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
-    rmSync(this.dir, { recursive: true, force: true });
+    // Windows lets go of an ended program's files a moment after it.
+    rmSync(this.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 
   /** The operator's engines file, with `engines` as its engines' sections. */

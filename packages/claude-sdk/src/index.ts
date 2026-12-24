@@ -8,4 +8,4 @@ export { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CL
 export { type ClaudeSdk, ClaudeSdkLoadError, type PreToolUseOutput, type SdkCanUseTool, type SdkContentBlock, type SdkEffort, type SdkHookCallback, type SdkHookMatcher, type SdkMessage, type SdkOptions, type SdkPermission, type SdkQuery, type SdkSpawnOptions, type SdkSpawnedProcess, type SdkUsage, loadClaudeSdk } from "./sdk.js";
 export { ClaudeSdkWorld, type WorldOptions as ClaudeSdkWorldOptions, claudeSdkParameters, claudeSdkSubject } from "./conformance.js";
 export { type FakeCall, FakeClaudeSdk, type FakeTurn } from "./scripted-sdk.js";
-export { ClaudeSdkHostSettings, ENGINE_PARAMETERS, hostEngine } from "./host.js";
+export { ClaudeSdkHostSettings, ENGINE_PARAMETERS, hostEngine, signIn } from "./host.js";

@@ -23,5 +23,5 @@ export { PhoneService } from "./phone-service.js";
 export { runTelegramRelayCli } from "./relay-link.js";
 export { hookEngineEvents } from "./engine-events.js";
 export { CLAUDE_CODE_TOOLS, FIXED_BARRED_PROGRAMS, FIXED_COMMAND_CAPABILITY, FixedProgram, type HookDecision, MediatedSessions, PathMap, SUPPORTED_TOOLS, SessionRequest, fixedCommandRefusal, fixedProgramRefusals } from "./session.js";
-export { type EngineBox, type EngineBoxes, type EngineHostContext, type EngineHostModule, type HostedEngine, type ModelsFile } from "./engine-host.js";
+export { type EngineBox, type EngineBoxes, type EngineHostContext, type EngineHostModule, type HostedEngine, type ModelsFile, type SignInContext } from "./engine-host.js";
 export { runBoundedProgram, runMachineProgram, type ProgramResult } from "./machine-programs.js";
