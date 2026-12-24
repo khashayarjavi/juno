@@ -12,5 +12,8 @@ export default defineConfig({
     // A hang guard, sized from the slowest machine measured (D-471): see docs/decisions-3b.md D-1008.
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    // What a page comes to show is asked for until it is there, as long as Playwright's own `waitFor` waits (30 s), and
+    // never once and at once: a slow machine draws later (D-465). It ends a hang and proves no speed.
+    expect: { poll: { timeout: 30_000 } },
   },
 });

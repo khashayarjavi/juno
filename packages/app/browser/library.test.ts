@@ -50,11 +50,11 @@ describe("adding (3B.4)", () => {
     await page.keyboard.press("Enter");
     await said("Tidy notes is added. It does nothing until you turn it on.");
     expect(library.asked).toEqual([{ address: "https://example.com/tidy" }]);
-    expect(await page.getByRole("switch").evaluateAll((all) => all.map((each) => (each as HTMLInputElement).checked))).toEqual([false, false]);
+    await expect.poll(() => page.getByRole("switch").evaluateAll((all) => all.map((each) => (each as HTMLInputElement).checked))).toEqual([false, false]);
     await page.getByRole("switch", { name: "shop" }).click();
     await said("Tidy notes is on.");
     expect(library.asked.at(-1)).toEqual({ enable: "tidy-notes", hash: hash("a"), project: shop });
-    expect(await page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
+    await expect.poll(() => page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
     await page.getByRole("switch", { name: "shop" }).click();
     await said("Tidy notes is off where you chose.");
     expect(library.asked.at(-1)).toEqual({ disable: "tidy-notes", project: shop });
@@ -71,7 +71,7 @@ describe("adding (3B.4)", () => {
     await dialog.getByLabel("Its address on the web").fill("https://example.com/nothing");
     await press("Add it");
     await dialog.getByText("there is no package at that address").waitFor();
-    expect(await dialog.getByLabel("Its address on the web").inputValue()).toBe("https://example.com/nothing");
+    await expect.poll(() => dialog.getByLabel("Its address on the web").inputValue()).toBe("https://example.com/nothing");
     await dialog.getByLabel("Its address on the web").fill("https://example.com/many");
     await press("Add it");
     await dialog.getByText("1 thing JUNO cannot take").waitFor();
@@ -100,10 +100,10 @@ describe("a package's page (B-572)", () => {
     await open();
     await page.locator(".package").click();
     await page.locator(".big", { hasText: "Tidy notes" }).waitFor();
-    expect(await page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four"]);
+    await expect.poll(() => page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four"]);
     expect(await page.getByText("notes.md").isVisible()).toBe(false);
     await page.getByText("More about it").click();
-    expect(await page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four", "five"]);
+    await expect.poll(() => page.locator(".asks li:visible").allInnerTexts()).toEqual(["one", "two", "three", "four", "five"]);
     await page.getByText("notes.md").waitFor();
     await page.getByText("You never turned it on, so it stays off").waitFor();
     await press("Go back");
@@ -202,16 +202,16 @@ describe("the tools of a server", () => {
     await dialog.getByText("JUNO has it and never shows it again.").waitFor();
     expect(library.given.get("WEATHER_KEY")).toBe("an-invented-key-5555");
     await press("Start it and see its tools");
-    expect(await dialog.getByLabel("wipe").inputValue()).toBe("final");
+    await expect.poll(() => dialog.getByLabel("wipe").inputValue()).toBe("final");
     await dialog.getByLabel("wipe").selectOption("off");
     app.driver.signs = () => null;
     await press("Approve these");
     await dialog.getByText("Nothing changed, because it was not approved.").waitFor();
     // What he set stands, though he did not approve it yet, and also when he goes back and looks again.
-    expect(await dialog.getByLabel("wipe").inputValue()).toBe("off");
+    await expect.poll(() => dialog.getByLabel("wipe").inputValue()).toBe("off");
     await press("Back");
     await press("Start it and see its tools");
-    expect(await dialog.getByLabel("wipe").inputValue()).toBe("off");
+    await expect.poll(() => dialog.getByLabel("wipe").inputValue()).toBe("off");
     app.driver.signs = stage.sign;
     await press("Approve these");
     await said("JUNO may use the tools of Weather as you chose.");
@@ -238,7 +238,7 @@ describe("the tools of a server", () => {
     await press("Choose");
     await press("Start it and see its tools");
     await page.getByRole("dialog").getByText("1 tool JUNO cannot take").waitFor();
-    expect(await page.getByRole("dialog").getByRole("combobox").count()).toBe(2);
+    await expect.poll(() => page.getByRole("dialog").getByRole("combobox").count()).toBe(2);
   });
 
   // proves R4: a window he closed asks him for no approval
@@ -283,7 +283,7 @@ describe("a page that says enough", () => {
     await open();
     await page.locator(".package").click();
     await page.getByText("JUNO cannot say whether it is on in lost.").waitFor();
-    expect(await page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
+    await expect.poll(() => page.getByRole("switch", { name: "shop" }).isChecked()).toBe(true);
   });
 });
 

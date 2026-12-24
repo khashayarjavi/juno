@@ -41,7 +41,7 @@ After R3. Every element is made by one function, `h()`, which takes text as text
 
 ## D-1008: the job verify-app, and what its tests drive (2026-12-24, autopilot ruling)
 
-The app's browser tests run on Linux, Windows and macOS with the Chrome each machine has, driven by `playwright-core` (Apache-2.0), locked in `packages/app/browser` and never part of JUNO or its lockfile. The test's shell answers the page's requests itself, so no port is opened. Every screen is stood up in English and Farsi, light and dark, and checked for errors, stray requests, missing words and sideways cut-off; its pictures are kept with the run. The tests wait for events, never for a time; the 60 s guard is for a hang.
+The app's browser tests run on Linux, Windows and macOS with the Chrome each machine has, driven by `playwright-core` (Apache-2.0), locked in `packages/app/browser` and never part of JUNO or its lockfile. The test's shell answers the page's requests itself, so no port is opened. Every screen is stood up in English and Farsi, light and dark, and checked for errors, stray requests, missing words and sideways cut-off; its pictures are kept with the run. The tests wait for events, never for a time; the 60 s guard is for a hang. Since 3B.6 what a page comes to show is asked for until it is there (`expect.poll`, 30 s like Playwright's own waits): read once and at once it failed on a slow Mac.
 
 ## D-1009: Service API 1.17, the Claude he picks and a title that stays (2026-12-24, autopilot ruling)
 

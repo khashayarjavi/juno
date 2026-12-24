@@ -61,12 +61,12 @@ describe("the control room (3B.5)", () => {
     await page.getByRole("heading", { name: "Control room" }).waitFor();
     await page.locator(".at-work").waitFor();
     expect(await sections()).toEqual([expect.stringContaining("Needs you"), expect.stringContaining("At work"), expect.stringContaining("Worth a look")]);
-    expect(await page.locator(".held").innerText()).toContain("npm test");
+    await expect.poll(() => page.locator(".held").innerText()).toContain("npm test");
     const work = await page.locator(".at-work").innerText();
     expect(work).toMatch(/Change\s+page\.html/);
     expect(work).toContain("Read 12.4K tokens, wrote 900.");
-    expect(await page.locator(".control > section .package").innerText()).toMatch(/break[\s\S]*Went wrong/);
-    expect(await page.locator("#open-control").innerText()).toMatch(/Control room\s*1/);
+    await expect.poll(() => page.locator(".control > section .package").innerText()).toMatch(/break[\s\S]*Went wrong/);
+    await expect.poll(() => page.locator("#open-control").innerText()).toMatch(/Control room\s*1/);
     await page.getByText("1 other conversation").click();
     await page.locator(".rest .package", { hasText: "hello" }).click();
     await page.locator(".his", { hasText: "hello" }).waitFor();
@@ -115,7 +115,7 @@ describe("the control room (3B.5)", () => {
     await stage.conversation(shop, "hello");
     await open({ settings: { "app.view": "control" } });
     await page.getByRole("heading", { name: "All quiet" }).waitFor();
-    expect(await page.locator("#open-control").getAttribute("aria-current")).toBe("page");
+    await expect.poll(() => page.locator("#open-control").getAttribute("aria-current")).toBe("page");
     await page.locator(".row", { hasText: "hello" }).click();
     await page.locator(".his", { hasText: "hello" }).waitFor();
     expect(await page.locator("#open-control").getAttribute("aria-current")).toBeNull();
@@ -134,7 +134,7 @@ describe("the control room (3B.5)", () => {
     await enter();
     await page.locator(".held pre").waitFor();
     expect(await page.locator("main").innerText()).not.toContain("\u202e");
-    expect(await page.locator(".held pre").innerText()).toContain("\\u{202e}<img src=x");
+    await expect.poll(() => page.locator(".held pre").innerText()).toContain("\\u{202e}<img src=x");
     expect(await page.locator("main :is(img, script, a, iframe)").count()).toBe(0);
     expect(app.driver.errors).toEqual([]);
   });
@@ -216,7 +216,7 @@ describe("the control room (3B.5)", () => {
     expect(await down()).toBe(before);
     await row.click();
     await page.locator(".his", { hasText: "talk 0" }).waitFor();
-    expect(await row.getAttribute("aria-current")).toBe("page");
+    await expect.poll(() => row.getAttribute("aria-current")).toBe("page");
     expect(await down()).toBe(before);
   });
 
