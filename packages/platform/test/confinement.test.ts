@@ -378,6 +378,29 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     expect(readFileSync(join(home, "tmp", "own"), "utf8")).toBe("made");
   });
 
+  // proves D-744: Windows PowerShell has a folder for its own files in the box, so it leaves none in the project.
+  // Guard (D-471): 47 s measured on Windows 11 ARM64 for the two, times about 3.
+  it.runIf(platform().system === "Windows")("gives Windows PowerShell a folder of its own, outside the project", { timeout: 150_000 }, async () => {
+    const [shop, home] = [join(folder, "shop"), join(folder, "home")];
+    const packages = join(home, "AppData", "Local", "Packages");
+    mkdirSync(shop);
+    const words = "[Environment]::GetFolderPath('LocalApplicationData') + '|' + $env:PSModuleAnalysisCachePath; Get-ChildItem | Out-Null";
+    const shell = join(process.env["SystemRoot"] ?? "", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const seen: string[] = [];
+    for (let turn = 0; turn < 2; turn += 1) {
+      const one = found.start?.({ program: shell, args: ["-NoProfile", "-NonInteractive", "-Command", words], cwd: shop, env: {}, home: "private" }, { home, write: [shop], read: [], refuse: [], keep: [], address: null });
+      if (one === undefined) throw new Error("unreachable");
+      let said = "";
+      one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+      await one.gone;
+      const [own = "", cache = ""] = said.trim().split("|");
+      expect([own.startsWith(packages), cache.startsWith(home)], said).toEqual([true, true]);
+      seen.push(own);
+    }
+    expect(readdirSync(shop)).toEqual([]);
+    expect(seen[0]).not.toBe(seen[1]);
+  });
+
   // proves the same where nothing can hold the link in its place: no program is started
   it.runIf(platform().system !== "macOS")("starts nothing where the kept path at the top of the project is a link", () => {
     const [shop, outside] = [join(folder, "shop"), join(folder, "outside")];

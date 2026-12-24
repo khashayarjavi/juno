@@ -8736,3 +8736,11 @@ A file named like a secret may be a link to one with another name (`.env` to `co
 ## D-742 — The earlier JUNO's own Setup, run once the new JUNO is on GitHub, changes nothing (autopilot ruling)
 
 The Setup of 87be211 brings its folder to GitHub's `main` first and then starts `scripts/windows/juno-setup.ps1` there. With that file gone, his shortcut, his start at logon and Setup itself would all have ended without a word (#162's first review). A small file of that name stays: it puts the folder back as it was and says in a window how the new JUNO is set up. `scripts/rootless/upgrade-check.sh` runs the real old Setup against it. It can go once no JUNO inside WSL is left.
+
+## D-743 — A command that left a file as it was has not changed it (autopilot ruling)
+
+A file's times move without a change of what it holds: `touch` does it. D-558 counted that as the command's change, so the next undo said "undone" and gave back nothing, and the edit before it stayed. The files whose fingerprint moved are now read after the command, and one that holds the same is no change. One that cannot be read stays a change.
+
+## D-744 — A program held on Windows has the folders Windows names for it (autopilot ruling)
+
+Windows' sandbox points each held program at folders for its own files, under a name of that box alone, and nobody makes them. A program that wrote a temporary file failed; and Windows PowerShell, finding no folder for its own files, wrote its list of modules into the project, where the next undo took that back instead of the AI's edit. JUNO now makes the folders inside the box, gives temporary files and that list a lasting place in the box's own folder, and takes away what earlier boxes left.
