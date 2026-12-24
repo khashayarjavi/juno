@@ -61,6 +61,8 @@ The director has read the proof and accepts D-673 to D-676 (D-698).
 
 **Done:** on Windows and macOS each tool server's and each plugin's program runs in a sandbox of its own, with its own folder and key and only the internet addresses its package names and he accepted; each is attacked from inside (`own-box.test.ts`). Where nothing can hold a program JUNO starts none and says why. Going back a version counts for each project. No parameter was added.
 
+**Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650.
+
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)

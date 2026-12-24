@@ -32,15 +32,24 @@ export function loopback(port) {
 const REACHED = 0x8000_0000;
 const HEAD = 9;
 
-/** Calls `take(kind, connection, bytes)` for each whole frame `stream` brings. */
-export function frames(stream, take) {
+/** The most bytes one frame from inside holds: the bridge passes on what it reads, 64 KiB at a time. More is no bridge's word. */
+const FROM_INSIDE = 1_048_576;
+
+/** Calls `take(kind, connection, bytes)` for each whole frame `stream` brings; `refuse` is told of one longer than `most`. */
+export function frames(stream, take, most = Infinity, refuse = () => undefined) {
   let rest = Buffer.alloc(0);
   stream.on("data", (chunk) => {
+    if (rest === null) return;
     rest = rest.length === 0 ? chunk : Buffer.concat([rest, chunk]);
     while (rest.length >= HEAD && rest.length >= HEAD + rest.readUInt32LE(0)) {
       const length = rest.readUInt32LE(0);
+      if (length > most) break;
       take(rest[4], rest.readUInt32LE(5), rest.subarray(HEAD, HEAD + length));
       rest = rest.subarray(HEAD + length);
+    }
+    if (rest.length >= HEAD && rest.readUInt32LE(0) > most) {
+      rest = null;
+      refuse();
     }
   });
 }
@@ -65,7 +74,7 @@ function carried(sockets, kind, id, bytes) {
   if (kind === KIND.end) sockets.get(id)?.end();
 }
 
-/** `open()` gives the connection to JUNO that one of the program's is carried to. */
+/** `open()` gives the connection to JUNO that one of the program's is carried to, or null: the program has none, and is told it ended. */
 export function outside(child, open) {
   const sockets = new Map();
   const stdin = new PassThrough();
@@ -98,13 +107,17 @@ export function outside(child, open) {
   let begun = () => undefined;
   const started = new Promise((resolve) => (begun = resolve));
   frames(child.stdout, (kind, id, bytes) => {
-    if (kind === KIND.open) carry(sockets, send, id, open());
+    if (kind === KIND.open) {
+      const socket = open();
+      if (socket === null) send(KIND.end, id);
+      else carry(sockets, send, id, socket);
+    }
     else if (kind === KIND.output) stdout.write(bytes);
     else if (kind === KIND.started) begun();
     else if (kind === KIND.swept) swept = true;
     else if (kind === KIND.exit && bytes.length === 4) code = bytes.readInt32LE(0);
     else carried(sockets, kind, id, bytes);
-  });
+  }, FROM_INSIDE, () => child.stdin.destroy());
   child.once("close", () => {
     over = true;
     stdout.end();

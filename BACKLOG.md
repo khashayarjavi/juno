@@ -651,3 +651,6 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-645 | 2026-12-24 | PR #149 review round 3 | L2 | A detached program that an allowed command started outlives its input, inside the box, until the box ends. |
 | B-646 | 2026-12-24 | PR #149 review round 3 | L2 | When OpenCode's settings were changed, JUNO ends the session without closing its door at once; a later stop does. |
 | B-647 | 2026-12-24 | PR #149 review round 3 | L2 | A project path that is not in its real form makes OpenCode load the folder twice. Give it the real path. |
+| B-648 | 2026-12-24 | 3A.6 review round 1 | L0 | A hostile program in a box can open connections, or send output, faster than JUNO reads them, and so grow the service's memory. Bound the connections of a box and pass on its pauses. (The length one frame may claim is bounded.) |
+| B-649 | 2026-12-24 | 3A.6 review round 1 | L4 | While a new version waits, a package's page says "it reaches X and nothing else" of the version in use without naming that version. |
+| B-650 | 2026-12-24 | 3A.6 review round 1 | L4 | A package may declare `*.github.io` or `*.co.uk`, as wide as a top-level domain. It is shown to the operator, but nothing warns. |
