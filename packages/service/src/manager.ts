@@ -11,9 +11,9 @@ import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureVali
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform } from "../../platform/src/index.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
 import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
-import { type EntryView, entryView, toolTarget } from "./view.js";
+import { type EntryView, SCREENS, type Screen, entryView, toolTarget } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedDocument, LoadedPackage, ProjectFolder } from "./extensions.js";
@@ -22,7 +22,7 @@ import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
 import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
-import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
+import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, type ParkFix, parkFix, parkRemedy, workPathOf } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
 
 /**
@@ -210,6 +210,9 @@ function pluginMayBeOn(journal: ServiceJournal): boolean {
 
 /** What data whose class is not known counts as. */
 const HIGHEST = SENSITIVITY_LEVELS.reduce(maxSensitivity);
+
+/** What a list says of a session beyond its state (Service API 1.16); `title` is null until he has written in it. */
+export type SessionBrief = { readonly title: string | null; readonly used: { readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number } };
 
 export type Watcher = (entry: NoteEntry) => void;
 
@@ -714,17 +717,33 @@ export class SessionManager {
    * A session with what it may do next and, while parked, what its park offers (Increment 1.5 item 2): THE rules
    * (`continuation`, `parkOffer`), so a surface shows the operator's choices without deciding them.
    */
-  detail(id: string): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null } {
+  detail(id: string): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null; readonly fix: ParkFix | null } & SessionBrief {
     const view = this.session(id);
-    return { ...view, next: continuation(view), offer: parkOffer(view, this.#remedy(view)) };
+    return { ...view, ...this.#brief(id), next: continuation(view), offer: parkOffer(view, this.#remedy(view)), fix: this.#fix(view) };
+  }
+
+  /** Every session, or a project's, as a list shows it (Service API 1.16): with its title and what it used. */
+  listed(project?: string): (SessionView & SessionBrief)[] {
+    return this.sessions(project).map((view) => ({ ...view, ...this.#brief(view.id) }));
+  }
+
+  /** THE title of a session (D-413), the first line he wrote in it, cut at the parameter's length, and THE sum of what its runs reported. */
+  #brief(id: string): SessionBrief {
+    let title: string | null = null;
+    const used = { tokens_in: 0, tokens_out: 0, tokens_cached: 0 };
+    for (const { note } of this.#sessions.get(id) ?? []) {
+      if (title === null && note.type === "service_input") title = note.text.split("\n").find((line) => line.trim() !== "")?.trim() ?? note.skill?.name ?? null;
+      if (note.type === "service_event" && note.event.type === "usage") for (const key of ["tokens_in", "tokens_out", "tokens_cached"] as const) used[key] += typeof note.event[key] === "number" ? note.event[key] : 0;
+    }
+    return { title: title === null ? null : SCREENS.page.one([...title].slice(0, this.#parameters().read(SERVICE_VIEW_TITLE_CHARACTERS)).join("")), used };
   }
 
   /** THE view of a session's entries (D-534), with the diff lines its effective parameters allow. */
-  views(id: string, entries: readonly NoteEntry[]): (EntryView | null)[] {
+  views(id: string, entries: readonly NoteEntry[], screen: Screen = "terminal"): (EntryView | null)[] {
     const view = this.session(id);
     const resolution = resolveParameters(this.#options.registry, this.#inputs({ project: this.project(view.project), session: view }));
     const lines = resolution.ok ? resolution.parameters.read(SERVICE_VIEW_DIFF_LINES) : 0;
-    return entries.map((entry) => entryView(entry, lines));
+    return entries.map((entry) => entryView(entry, lines, SCREENS[screen]));
   }
 
   session(id: string): SessionView {
@@ -1449,6 +1468,13 @@ export class SessionManager {
     const trust = this.#options.trust;
     const project = this.projects().find((candidate) => candidate.id === view.project);
     return trust === undefined || project === undefined ? null : parkRemedy(view, project, trust.levels());
+  }
+
+  /** THE fix of a session's park, as facts (Service API 1.16); null when a plugin holds it, or JUNO knows none. */
+  #fix(view: SessionView): ParkFix | null {
+    const trust = this.#options.trust;
+    const project = this.projects().find((candidate) => candidate.id === view.project);
+    return trust === undefined || project === undefined || view.reason === "plugin_hold" ? null : parkFix(view, project, trust.levels());
   }
 
   /** The operator's decision on a park: resume (with grants) or stop; refused for a session that is not parked. */

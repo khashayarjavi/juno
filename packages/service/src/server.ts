@@ -14,6 +14,7 @@ import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameter
 import { PACKAGE_HASH } from "./records.js";
 import type { EngineTasks } from "./tasks.js";
 import { TOOL_CLASSES, type ToolClass } from "./tools.js";
+import { SCREENS, type Screen } from "./view.js";
 
 /**
  * The Service API, version 1 (layer L0; spec/architecture.md §3; Phase 1 Increment 1.2 item 1; D-514, D-515).
@@ -80,10 +81,15 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.15 (Phase 3A Increment 3A.4), additive: `projects.show` says how strongly this machine holds an AI's program
  * (`protection`), and a draft's words say it before he signs.
  *
+ * Version 1.16 (Phase 3B, for the desktop app), additive: `sessions.watch` and `sessions.history` take the `screen` their
+ * views are for (`page` keeps what Farsi needs; without it they are a terminal's, as before); `sessions.list` and
+ * `sessions.show` give a session's `title` and what it `used`; `sessions.show` says what would allow a parked call as
+ * facts (`fix`), beside the remedy's words.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.15.0";
+export const SERVICE_API_VERSION = "1.16.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -91,6 +97,7 @@ export const API_PRINCIPAL = "operator";
 const CHALLENGE_PREFIX = ".juno-api-challenge-";
 
 const Id = z.string().min(1).max(64);
+const SCREEN_NAMES = Object.keys(SCREENS) as [Screen, ...Screen[]];
 const Text = z.string().min(1).max(256);
 
 /**
@@ -112,13 +119,13 @@ const OPERATIONS = {
   "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id }),
   "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id })]),
-  "sessions.watch": z.strictObject({ session: Id }),
+  "sessions.watch": z.strictObject({ session: Id, screen: z.enum(SCREEN_NAMES).optional() }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
   "sessions.changes": z.strictObject({ session: Id }),
   "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional() }),
-  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
+  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), screen: z.enum(SCREEN_NAMES).optional() }),
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
   "providers.list": z.strictObject({ project: Id.optional() }),
@@ -384,7 +391,7 @@ export class ServiceApiServer {
       case "sessions.switch":
         return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }) });
       case "sessions.list":
-        return manager.sessions(args["project"] === undefined ? undefined : text("project"));
+        return manager.listed(args["project"] === undefined ? undefined : text("project"));
       case "sessions.show":
         return manager.detail(text("session"));
       case "sessions.send":
@@ -392,7 +399,7 @@ export class ServiceApiServer {
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
         const session = text("session");
-        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry])[0] ?? null })));
+        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry], args["screen"] as Screen | undefined)[0] ?? null })));
         return { watch };
       }
       case "sessions.unwatch": {
@@ -414,7 +421,7 @@ export class ServiceApiServer {
         const page = this.#options.parameters().read(SERVICE_HISTORY_PAGE);
         const limit = Math.min((args["limit"] as number | undefined) ?? page, page);
         const entries = manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit);
-        const views = manager.views(text("session"), entries);
+        const views = manager.views(text("session"), entries, args["screen"] as Screen | undefined);
         return { entries: entries.map((entry, index) => ({ ...entry, view: views[index] ?? null })), limit };
       }
       case "engines.check": {

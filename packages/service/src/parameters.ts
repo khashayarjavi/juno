@@ -110,6 +110,20 @@ export const SERVICE_VIEW_DIFF_LINES = defineParameter({
   doc: "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown.",
 });
 
+/** The longest title a list shows for a session (Service API 1.16). */
+export const SERVICE_VIEW_TITLE_CHARACTERS = defineParameter({
+  id: "service.view.title_characters",
+  type: "integer",
+  range: { min: 10, max: 1_000 },
+  default: 80,
+  unit: "characters",
+  scope: ["operator"],
+  governance: "free",
+  hot: true,
+  owner: "service",
+  doc: "The longest title JUNO gives a conversation in a list; the title is the start of the first message.",
+});
+
 /**
  * The most bytes of a session's transcript summary handed to the session that continues it on another engine (Phase 1
  * Increment 1.6 item 2; D-544): the newest lines are kept, the oldest left out first.
@@ -301,4 +315,4 @@ export const SERVICE_DOCUMENTS_WORKING_TOKENS = defineParameter({
 });
 
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_VIEW_TITLE_CHARACTERS, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS]);
