@@ -5,6 +5,8 @@ import type { Running } from "./app.js";
 /** What a screen is pictured with. The content is invented, in the language of the picture. */
 export type Tongue = "en" | "fa";
 export type Scene = {
+  readonly connect?: Stage["connect"];
+  readonly claude?: Running["driver"]["claude"];
   readonly stage?: (language: Tongue) => StageOptions;
   readonly settings?: Readonly<Record<string, unknown>>;
   readonly look?: BrowserContextOptions;
@@ -118,6 +120,36 @@ export const SCENES: Readonly<Record<string, Scene>> = {
   "01-first-start": {
     set: (stage) => stage.up(),
     show: async ({ page }) => page.locator(".notice .orbit").waitFor(),
+  },
+  "31-starting": {
+    connect: () => new Promise(() => undefined),
+    set: () => undefined,
+    show: async ({ page }) => page.locator(".late").evaluate((late) => Promise.all(late.getAnimations().map(({ finished }) => finished))).then(() => undefined),
+  },
+  "32-an-ai-first": {
+    claude: { signedIn: () => Promise.resolve(false), signIn: () => Promise.resolve(1) },
+    set: (stage) => stage.up(),
+    show: async ({ page }) => page.locator(".notice .button.main").waitFor(),
+  },
+  "33-sign-in": {
+    claude: { signedIn: () => Promise.resolve(false), signIn: (_input, output) => (output.write("https://claude.example/oauth?state=s1 \n"), new Promise(() => undefined)) },
+    set: (stage) => stage.up(),
+    show: async ({ page }) => {
+      await page.locator(".notice .button.main").click();
+      await page.locator("#code").waitFor();
+    },
+  },
+  "34-models-and-keys": {
+    claude: { signedIn: () => Promise.resolve(true), signIn: () => Promise.resolve(0) },
+    set: async (stage, language) => {
+      stage.providers.kept.set("groq", ["llama-versatile", "qwen-coder"]);
+      await stage.up();
+      await twoProjects(stage, language, false);
+    },
+    show: async (app) => {
+      await keys(app);
+      await app.page.locator(".keys .field li").waitFor();
+    },
   },
   "02-home": {
     set: async (stage, language) => {

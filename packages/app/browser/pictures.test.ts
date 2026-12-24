@@ -31,7 +31,7 @@ describe("every screen (3B, DESIGN)", () => {
         try {
           await scene.set(stage, language);
           const settings = { "app.language": language, "app.reconnect_seconds": 60, ...scene.settings };
-          const app = await runApp(browser, stage, { settings, look: { deviceScaleFactor: 2, reducedMotion: "reduce", colorScheme: "light", ...scene.look } });
+          const app = await runApp(browser, stage, { ...(scene.connect === undefined ? {} : { connect: scene.connect }), ...(scene.claude === undefined ? {} : { claude: scene.claude }), settings, look: { deviceScaleFactor: 2, reducedMotion: "reduce", colorScheme: "light", ...scene.look } });
           await scene.show?.(app, stage, language);
           const page = (scene.over === true ? app.driver.above : null) ?? app.page;
           for (const theme of ["light", "dark"] as const) {

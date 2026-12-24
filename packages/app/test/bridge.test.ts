@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SERVICE_OPERATIONS } from "../../service/src/index.js";
-import { APP_OPERATIONS, type AppFiles, type BridgeEvent, BridgeHost, SCREEN_OPERATIONS, Settings, loadLanguages, runDesktop, webAddress } from "../src/index.js";
+import { APP_OPERATIONS, type AppFiles, type BridgeEvent, BridgeHost, SCREEN_OPERATIONS, Settings, type ClaudeAccount, loadLanguages, runDesktop, webAddress } from "../src/index.js";
 import { Stage } from "./stage.js";
 
 /** Phase 3B Increment 3B.1: the bridge against JUNO's real service (D-1004). */
@@ -18,6 +18,8 @@ let folder: string | null;
 let file: string | null;
 let taken: (readonly [string, string])[];
 /** What the host asked to be called back for, instead of a clock. */
+let signedIn: boolean | null;
+let signIn: ClaudeAccount["signIn"];
 let later: (() => void)[];
 let next = 1;
 
@@ -44,10 +46,17 @@ beforeEach(async () => {
   folder = null;
   file = null;
   taken = [];
+  signedIn = null;
+  signIn = () => Promise.resolve(1);
   approve = () => null;
-  host = new BridgeHost({
-    connect: stage.connect,
+  host = make();
+});
+
+const make = (connect = stage.connect): BridgeHost =>
+  new BridgeHost({
+    connect,
     settings: new Settings({ settings: "app.jsonc", place: "place.json" }, files),
+    claude: { signedIn: () => Promise.resolve(signedIn), signIn: (input, output) => signIn(input, output) },
     languages: loadLanguages(),
     driver: { openLink: (address) => Promise.resolve(void opened.push(address)), pickFolder: () => Promise.resolve(folder), pickFile: (kind) => Promise.resolve(kind.endings.includes("zip") ? file : null) },
     approve: (draft) => Promise.resolve(approve(draft)),
@@ -65,7 +74,6 @@ beforeEach(async () => {
       } else waiting.get(message.id)?.(message);
     },
   });
-});
 
 afterEach(async () => {
   host.close();
@@ -105,6 +113,52 @@ describe("the bridge (R1; D-1004)", () => {
     for (const args of [{}, { kind: "git" }, { kind: "folder", place: "/etc" }]) expect(await ask("app.pick_package", args)).toMatchObject({ ok: false, error: { code: "bad_request" } });
   });
 
+  // proves NS-9: the window is there at once, however long the service takes to start
+  it("answers the page before the service does", async () => {
+    let come: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => (come = resolve));
+    host.close();
+    host = make(() => slow.then(stage.connect));
+    expect((await ask("app.open")).result).toMatchObject({ service: { up: false, why: null } });
+    expect(events).toEqual([]);
+    const up = new Promise<void>((resolve) => (wake = resolve));
+    come();
+    await up;
+    expect(events).toEqual([{ kind: "service", up: true, why: null }]);
+  });
+
+  // proves D-1020 and R3: the page hears one web address and hands in a code; what else Claude Code says stays here
+  it("lets him sign in to Claude, one sign-in at a time", async () => {
+    signedIn = false;
+    expect((await ask("app.claude")).result).toEqual({ signed_in: false });
+    expect(await ask("app.claude_code", { code: "x" })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    let begun = 0;
+    signIn = (input, output) => {
+      begun += 1;
+      output.write("\u001b[1mBrowser did not open\u001b[0m, use https://claude.example/oauth?sta");
+      output.write("te=s1\nsecret account sara@example.org\nPaste code here > ");
+      return new Promise((ended) => input.once("data", (code: Buffer) => {
+        output.write(code.toString() === "good\n" ? "ok\n" : "Login failed: that code is not valid\n");
+        setImmediate(() => ended(code.toString() === "good\n" ? 0 : 1));
+      }));
+    };
+    const shown = async (doing: () => Promise<Answer>): Promise<Promise<Answer>[]> => {
+      const heard = new Promise<void>((resolve) => (wake = resolve));
+      const answer = doing();
+      await heard;
+      return [answer];
+    };
+    const [first] = await shown(() => ask("app.claude_sign_in"));
+    const [second] = await shown(() => ask("app.claude_sign_in"));
+    expect([begun, events]).toEqual([1, [{ kind: "sign_in", address: "https://claude.example/oauth?state=s1" }, { kind: "sign_in", address: "https://claude.example/oauth?state=s1" }]]);
+    expect(await ask("app.claude_code", { code: " bad " })).toMatchObject({ ok: true });
+    for (const answer of [first, second]) expect(await answer).toMatchObject({ ok: false, error: { message: "Login failed: that code is not valid" } });
+    const [third] = await shown(() => ask("app.claude_sign_in"));
+    await ask("app.claude_code", { code: "good" });
+    expect(await third).toMatchObject({ ok: true, result: { signed_in: true } });
+    expect(said.join("")).not.toContain("sara");
+  });
+
   // proves R2: the service's own refusal reaches the page unchanged
   it("gives the service's refusal as the service says it", async () => {
     const direct = await stage.as(async () => (await (await stage.connect()).request("projects.show", { project: "none" }))["error"]);
@@ -131,7 +185,7 @@ describe("the bridge (R1; D-1004)", () => {
     const gone = heardEvent();
     await stage.down();
     await gone;
-    expect(events).toMatchObject([{ kind: "service", up: false }]);
+    expect(events).toMatchObject([{ kind: "service", up: true }, { kind: "service", up: false }]);
     expect(await ask("projects.list")).toMatchObject({ ok: false, error: { code: "no_service" } });
     await stage.up();
     const back = heardEvent();
@@ -202,7 +256,7 @@ describe("juno app (D-1019)", () => {
   // proves D-1019: a copy of JUNO without the window says so, and nothing is left on the disk
   it("says when it cannot open", async () => {
     const said: string[] = [];
-    const io = { connect: () => Promise.reject(new Error("asked to connect")), approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), folder: "/nowhere/juno", err: (text: string) => void said.push(text) };
+    const io = { connect: () => Promise.reject(new Error("asked to connect")), approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), claude: { signedIn: () => Promise.resolve(null), signIn: () => Promise.resolve(1) }, folder: "/nowhere/juno", err: (text: string) => void said.push(text) };
     expect(await runDesktop([], io)).toBe(1);
     expect(await runDesktop(["--stray"], io)).toBe(2);
     expect(said).toEqual([expect.stringContaining("the app's window is not part of this copy of JUNO"), "usage: juno app [--window <program>]\n"]);

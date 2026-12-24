@@ -11,7 +11,7 @@ export function windowProgram(folder: URL = new URL("../window/", import.meta.ur
   return ["juno-window", "juno-window.exe"].map((name) => fileURLToPath(new URL(name, folder))).find((path) => existsSync(path)) ?? null;
 }
 
-export type DesktopIo = Pick<AppOptions, "connect" | "approver" | "take"> & {
+export type DesktopIo = Pick<AppOptions, "connect" | "approver" | "take" | "claude"> & {
   /** The folder the app keeps its settings and where he was in. */
   readonly folder: string;
   readonly err: (text: string) => void;
@@ -32,8 +32,8 @@ export async function runDesktop(args: readonly string[], io: DesktopIo): Promis
   mkdirSync(io.folder, { recursive: true, mode: 0o700 });
   const shell = new WindowShell({ program, data: join(io.folder, "app-window"), title: "JUNO", size: readTokens().windows.app, trouble: io.err });
   try {
-    const { connect, approver, take } = io;
-    const window = await openApp(shell, { connect, approver, take, settings: new Settings({ settings: join(io.folder, "app.jsonc"), place: join(io.folder, "app-place.json") }) });
+    const { connect, approver, take, claude } = io;
+    const window = await openApp(shell, { connect, approver, take, claude, settings: new Settings({ settings: join(io.folder, "app.jsonc"), place: join(io.folder, "app-place.json") }) });
     await window.closed;
     return 0;
   } catch (error) {

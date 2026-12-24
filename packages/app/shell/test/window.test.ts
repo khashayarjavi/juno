@@ -76,7 +76,7 @@ describe("the app's window (D-1015)", () => {
       expect(before.some((line) => line.includes(`:${String((known.address() as AddressInfo).port)}`))).toBe(true);
       const window = new Heard();
       const kept = new Map([["app.jsonc", JSON.stringify({ schema: 1, parameters: { "app.language": language } })]]);
-      const opened = await openApp(window, { connect: stage.connect, approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), settings: new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => kept.get(path) ?? null, write: (path, text) => void kept.set(path, text) }), read: sourcePages });
+      const opened = await openApp(window, { connect: stage.connect, approver: { ready: () => undefined, sign: () => Promise.resolve(null) }, take: () => Promise.resolve(""), claude: { signedIn: () => Promise.resolve(null), signIn: () => Promise.resolve(1) }, settings: new Settings({ settings: "app.jsonc", place: "place.json" }, { read: (path) => kept.get(path) ?? null, write: (path, text) => void kept.set(path, text) }), read: sourcePages });
       await window.asked("sessions.history");
       const ours = /juno|webkit|edge|webview/i;
       expect((await listeners()).filter((line) => ours.test(line) && !before.includes(line))).toEqual([]);

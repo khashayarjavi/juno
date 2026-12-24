@@ -4,6 +4,7 @@
  */
 export { type Approver, approvalIn } from "./approval.js";
 export { APP_OPERATIONS, type AppOperation, type AppSettings, type ApprovalAnswer, type AskedApproval, BRIDGE_MAJOR, BRIDGE_VERSION, type BridgeAnswer, type BridgeEvent, type BridgeOperation, type BridgePort, type Language, type Opened, PACKAGE_KINDS, type PackageKind, type Place, SCREEN_OPERATIONS, type ScreenOperation, type ShownDraft } from "./bridge.js";
+export type { ClaudeAccount } from "./claude.js";
 export { type ShellReport, shellConformance } from "./conformance.js";
 export { TOKENS_FILE, type Tokens, readTokens, tokensCss } from "./design.js";
 export { BridgeHost, type HostOptions, webAddress } from "./host.js";

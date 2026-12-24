@@ -19,6 +19,9 @@ export function lastOf(conversations: readonly Conversation[], of: Conversation)
 /** What a screen shows while it waits for an answer, and when none came. */
 export type Loaded<T> = { readonly is: "waiting" } | { readonly is: "here"; readonly value: T } | { readonly is: "lost"; readonly error: Refused };
 
+/** Whether he is signed in to Claude (null: this JUNO has none), whether another company's key is there, and whether the service has any model to use. */
+export type Ais = { readonly claude: boolean | null; readonly keys: boolean; readonly usable: boolean };
+
 /**
  * What the screens share: the settings, the words, and the projects and conversations as the service last gave them. It
  * holds answers and decides nothing (R2). A screen that shows a part of it listens for that part.
@@ -51,6 +54,10 @@ export class State {
   #looking = false;
   #asked = 0;
   #read = 0;
+  /** What there is for a conversation to run on, read when he has no project yet: null before it is asked for. */
+  ais: Loaded<Ais> | null = null;
+  /** He chose to see to it later. */
+  aisLater = false;
   readonly #listeners = new Map<Part, Set<() => void>>();
 
   constructor(link: Link, opened: Opened) {
@@ -113,6 +120,19 @@ export class State {
         this.#looking = false;
       }
     })();
+  }
+
+  /** Reads what there is to run on, again after he changed it. */
+  async readAis(): Promise<void> {
+    this.ais ??= { is: "waiting" };
+    try {
+      const [{ signed_in }, { providers, usable }] = await Promise.all([this.link.ask<{ signed_in: boolean | null }>("app.claude"), this.link.ask<{ providers: readonly { readonly added: boolean }[]; usable: boolean }>("providers.list")]);
+      this.ais = { is: "here", value: { claude: signed_in, keys: providers.some(({ added }) => added), usable } };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      this.ais = { is: "lost", error };
+    }
+    this.changed("lists");
   }
 
   /** Reads the projects and the conversations again. */

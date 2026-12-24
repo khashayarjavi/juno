@@ -5,7 +5,7 @@ import { type ReadPage, START_PAGE, pageFile } from "./pages.js";
 import type { Settings } from "./settings.js";
 import { SHELL_CONTRACT_VERSION, type Shell, type ShellWindow } from "./shell.js";
 
-export type AppOptions = Pick<HostOptions, "connect" | "take"> & {
+export type AppOptions = Pick<HostOptions, "connect" | "take" | "claude"> & {
   readonly settings: Settings;
   readonly approver: Approver;
   readonly read?: ReadPage;
@@ -17,10 +17,10 @@ export async function openApp(shell: Shell, options: AppOptions): Promise<ShellW
   // The page may speak before `open` settles: what it is told waits for the window.
   const waiting: string[] = [];
   let window: ShellWindow | null = null;
-  const { connect, take, settings, approver, read } = options;
+  const { connect, take, claude, settings, approver, read } = options;
   const languages = loadLanguages();
   const approve = approvalIn(shell, { approver, settings, languages, read });
-  const host = new BridgeHost({ connect, take, driver: shell, approve, settings, languages, send: (text) => (window === null ? void waiting.push(text) : window.send(text)) });
+  const host = new BridgeHost({ connect, take, claude, driver: shell, approve, settings, languages, send: (text) => (window === null ? void waiting.push(text) : window.send(text)) });
   const opened = await shell.open({ start: START_PAGE, file: (address) => pageFile(address, read), heard: (text) => void host.heard(text) }).catch((error: unknown) => {
     host.close();
     throw error;

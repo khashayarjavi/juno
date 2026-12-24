@@ -154,3 +154,11 @@ R4 says that the app never approves by itself: a click opens the platform's own 
 2. **It lies in `packages/runner`**, though the plan keeps 3B to `packages/app`: only the runner knows where JUNO is installed, how its service starts and how the platform signs, and the plan's own 3B.6 is "shell, setup, first start". It is a new file and a line in the registry; of 3A's code one check is taken out into a function (`methodOf`), so that both apps ask it (D-413).
 3. **It starts the service once, as it opens.** A service that ends later is not started again from the app: an update and `juno service stop` end it on purpose.
 4. The app keeps its settings, where he was and the web view's folder beside the terminal app's settings.
+
+## D-1020: the first start (2026-12-24, autopilot ruling)
+
+1. **The window is there at once.** `app.open` no longer waits for the service, which may have to be started first: the page says "Starting JUNO", and goes on by itself when the service answers. Only a start that lasts is seen: the words come after 0.6 s (`late` in `design/tokens.jsonc`). A service that does not come says why, as before.
+2. **An AI comes before a folder.** Where he has no project, is not signed in to Claude and has given no other company's key, the first screen offers both, and "Later". Whether he is signed in is Claude Code's own word, whether a model can be used is the service's (`providers.list`).
+3. **He signs in to Claude inside the app.** `juno claude-login` runs Claude Code's own sign-in in its box and passes texts through; the app gives that the two texts it needs. The page is told the web address alone and hands in the code; of what Claude Code says otherwise it sees only the last line when the sign-in failed. JUNO keeps neither the code nor the sign-in: Claude Code does (D-712). It is offered in "Models and keys" too, for a sign-in that ran out. The bridge is 1.2.0.
+4. **What stays as it is**: at protection level Basic a new conversation says why no AI starts, in the service's words (`sessions.next`). A newer JUNO comes with the setup's part of 3B.6.
+5. **Not proven**: the sign-in with a real account, for no test may hold one. The real Claude Code's own sign-in is 3A's to run (D-712); a scripted one stands in here.

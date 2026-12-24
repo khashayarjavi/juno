@@ -4,7 +4,7 @@ import type { Browser, BrowserContextOptions, Page } from "playwright-core";
 import { chromium } from "playwright-core";
 import ts from "typescript";
 import type { DraftAnswer } from "../../service/src/index.js";
-import { APPROVAL_PAGE, type Approver, type FileKind, type PackageKind, type ReadPage, SHELL_CONTRACT_VERSION, type Shell, type ShellPage, type ShellWindow } from "../src/index.js";
+import { APPROVAL_PAGE, type Approver, type ClaudeAccount, type FileKind, type PackageKind, type ReadPage, SHELL_CONTRACT_VERSION, type Shell, type ShellPage, type ShellWindow } from "../src/index.js";
 
 /**
  * A shell for the tests: a browser driven from outside, keeping the shell's contract as any driver must (D-1004). It
@@ -53,6 +53,8 @@ export class BrowserShell implements Shell {
   /** Every folder and file that was taken in as a package, and the id each arrived under. */
   readonly taken: string[] = [];
   take = (kind: PackageKind, place: string): Promise<string> => Promise.resolve(`upload-${String(this.taken.push(`${kind} ${place}`))}`);
+  /** His Claude account: null is a JUNO without Claude, which most tests are of. */
+  claude: ClaudeAccount = { signedIn: () => Promise.resolve(null), signIn: () => Promise.reject(new Error("no sign-in here")) };
   page: Page | null = null;
   /** The page of the window over the app, while one is shown. */
   above: Page | null = null;

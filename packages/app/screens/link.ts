@@ -14,6 +14,8 @@ export class Link {
   readonly #port: BridgePort;
   readonly #waiting = new Map<number, { readonly done: (result: unknown) => void; readonly failed: (error: Error) => void }>();
   readonly #listeners = new Set<(event: BridgeEvent) => void>();
+  /** What happened before anything on the page listened: the service may be there as soon as the page is. */
+  readonly #early: BridgeEvent[] = [];
   #next = 1;
 
   constructor(port: BridgePort) {
@@ -21,6 +23,7 @@ export class Link {
     port.listen((text) => {
       const message = JSON.parse(text) as { readonly event?: BridgeEvent; readonly id?: number; readonly ok?: boolean; readonly result?: unknown; readonly error?: BridgeError };
       if (message.event !== undefined) {
+        if (this.#listeners.size === 0) this.#early.push(message.event);
         for (const listener of this.#listeners) listener(message.event);
         return;
       }
@@ -43,6 +46,7 @@ export class Link {
   /** Hears every event, until the answer is called. */
   onEvent(listener: (event: BridgeEvent) => void): () => void {
     this.#listeners.add(listener);
+    for (const event of this.#early.splice(0)) listener(event);
     return () => this.#listeners.delete(listener);
   }
 }

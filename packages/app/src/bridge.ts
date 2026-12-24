@@ -11,7 +11,7 @@
  * An operation is one of the Service API's (`SCREEN_OPERATIONS`), passed on as it is, or one of the app's own (`app.*`).
  * A version is MAJOR.MINOR.PATCH: the page names the major it speaks, and another major is refused.
  */
-export const BRIDGE_VERSION = "1.1.0";
+export const BRIDGE_VERSION = "1.2.0";
 export const BRIDGE_MAJOR = 1;
 
 /**
@@ -42,6 +42,12 @@ export const APP_OPERATIONS = Object.freeze([
   "app.pick_folder",
   /** Shows the system's window for a folder or a zip file, and takes what he picks into JUNO; adding it is another step (B-1018). */
   "app.pick_package",
+  /** Whether he is signed in to Claude; null where this JUNO has none. */
+  "app.claude",
+  /** Claude Code's own sign-in: answers once he is signed in. The address he opens comes as an event (D-1020). */
+  "app.claude_sign_in",
+  /** The code that address gave him. */
+  "app.claude_code",
   /** Opens the platform's own approval for a draft the service made (R4). */
   "app.approve",
 ] as const);
@@ -53,6 +59,8 @@ export type BridgeAnswer = { readonly ok: true; readonly result: unknown } | { r
 export type BridgeEvent =
   /** A note of a watched session, as its view; null for one that shows nothing. */
   | { readonly kind: "entry"; readonly watch: string; readonly view: unknown }
+  /** The address of Claude's sign-in, for him to open. */
+  | { readonly kind: "sign_in"; readonly address: string }
   /** The service answers now, or does not and why. After `up`, every watch is gone: the page asks again. */
   | { readonly kind: "service"; readonly up: boolean; readonly why: string | null };
 
@@ -84,7 +92,7 @@ export type Opened = {
   readonly place: Place;
   /** Why the settings file was not used, or null: he sees the defaults, and his file is as it was. */
   readonly settings_refused: string | null;
-  /** Whether the service answers, and its own words when it does not. */
+  /** Whether the service answers, and its own words when it does not; without words it is being started, and an event says what comes of it. */
   readonly service: { readonly up: boolean; readonly why: string | null };
 };
 
