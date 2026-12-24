@@ -14,6 +14,11 @@ wry = { version = "0.58", default-features = false, features = ["os-webview", "x
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 open = { version = "5", features = ["shellexecute-on-windows"] }
 
+# The parts wry itself stands on there: for the one setting of WebKit's it has no word for (`build`).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKPreferences", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+
 [patch.crates-io]
 option-ext = { path = "option-ext" }
 

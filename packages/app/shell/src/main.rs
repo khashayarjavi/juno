@@ -216,7 +216,26 @@ fn build(builder: WebViewBuilder, window: &tao::window::Window) -> wry::Result<W
 
 #[cfg(target_os = "macos")]
 fn build(builder: WebViewBuilder, window: &tao::window::Window) -> wry::Result<WebView> {
-    builder.build(window)
+    use objc2::{MainThreadMarker, msg_send, runtime::NSObjectProtocol, sel};
+    use objc2_web_kit::{WKWebViewConfiguration, WKWebsiteDataStore};
+    use wry::WebViewBuilderExtMacos;
+    let here = MainThreadMarker::new().expect("the window's loop runs on the main thread");
+    // SAFETY: plain settings of a configuration that is made here and used by nothing yet.
+    let configuration = unsafe {
+        let configuration = WKWebViewConfiguration::new(here);
+        // With a configuration of ours wry leaves the store to us: this one keeps nothing.
+        configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(here));
+        // No content policy holds WebRTC, and a frame that is made and read at once has not seen `port.js`. WebKit's own
+        // setting takes it from every frame; it has no public name, so it is asked for first.
+        let preferences = configuration.preferences();
+        if preferences.respondsToSelector(sel!(_setPeerConnectionEnabled:)) {
+            let _: () = msg_send![&*preferences, _setPeerConnectionEnabled: false];
+        } else {
+            eprintln!("juno-window: this system's web view does not let WebRTC be turned off");
+        }
+        configuration
+    };
+    builder.with_webview_configuration(configuration).build(window)
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
