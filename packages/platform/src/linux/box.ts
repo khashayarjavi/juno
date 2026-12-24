@@ -65,9 +65,20 @@ const above = (path: string, roots: readonly string[]): string[] => {
 /** A path as the system itself writes it; one that is not there yet, by its folder. */
 const real = (path: string): string => (existsSync(path) || dirname(path) === path ? realpathSync.native(path) : join(real(dirname(path)), basename(path)));
 
+/** What lies at `path`: which file, "nothing", or "closed" where a folder above it lets nobody look, as a held program can make its own. */
 const identity = (path: string): string => {
-  const facts = lstatSync(path, { throwIfNoEntry: false });
-  return facts === undefined ? "nothing" : `${String(facts.dev)}:${String(facts.ino)}`;
+  try {
+    const facts = lstatSync(path);
+    return `${String(facts.dev)}:${String(facts.ino)}`;
+  } catch (error) {
+    return ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "") ? "nothing" : "closed";
+  }
+};
+
+/** What is refused for `path`: itself, nothing where nothing lies there, and where nobody can look, the folder that is closed. */
+const refusedAt = (path: string): readonly string[] => {
+  const there = identity(path);
+  return there === "nothing" ? [] : there === "closed" ? refusedAt(dirname(path)) : [path];
 };
 
 /** Of the program JUNO started, the one that is the box's first: with it everything in the box ends, says Linux. */
@@ -150,7 +161,7 @@ export const linuxBoxer: Boxer = {
     writeFileSync(closed, "");
     mkdirSync(closedFolder);
     for (const path of [closed, closedFolder]) chmodSync(path, 0);
-    const refused = refuse.map(real).filter((path) => existsSync(path));
+    const refused = [...new Set(refuse.map(real).flatMap(refusedAt))];
     // The later word on a path is the stronger one. A folder above a refused or kept path is held in its place by being a
     // mount itself, which nothing in the box can rename (3A.0's attack).
     const mounts = new Map<string, readonly [string, string]>();
