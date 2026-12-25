@@ -193,6 +193,9 @@ describe("3A.9: models that write their calls wrongly", () => {
       expect(objectOf(`${sign}${blanks}x`)).toHaveProperty("why");
     }
   });
+  it("takes no words after Mistral's sign for its list", () => {
+    expect(writtenCalls('[TOOL_CALLS] {"name":"Read","arguments":{}} see [1]', tools)).toBeNull();
+  });
   it("takes no example of a call for a call", () => {
     expect(writtenCalls('You could write {"name":"Read"} for that.', tools)).toBeNull();
   });
