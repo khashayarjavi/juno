@@ -55,6 +55,14 @@ class ScriptSession implements EngineSession {
       this.#emit({ type: "parked", reason: "awaiting_grant", ...(field === undefined || value === undefined ? {} : { target: { field, value } }) });
       return Promise.resolve({ session: this.id, state: "parked", reason: "awaiting_grant" });
     }
+    // `park <reason> command=<text> [cwd=<folder>] [never=<why>]`: a park that names a command, as mode C's events do (D-764).
+    const parks = /^park (\S+) command=(.+?)(?: cwd=(\S+))?(?: never=(.+))?$/.exec(input);
+    if (parks !== null) {
+      const [, reason = "", value = "", cwd, never] = parks;
+      this.#emit({ type: "tool_decision", tool: "Bash", decision: "park", reason });
+      this.#emit({ type: "parked", reason, target: { field: "command", value, ...(cwd === undefined ? {} : { cwd }), ...(never === undefined ? {} : { never }) } });
+      return Promise.resolve({ session: this.id, state: "parked", reason });
+    }
     // `edit <file>`: an Edit the kernel allows, its proposed input reported (contract 1.1, D-533).
     const edit = /^edit (\S+)$/.exec(input);
     if (edit !== null) {

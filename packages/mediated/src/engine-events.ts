@@ -1,5 +1,5 @@
 import type { TrajectoryEntry } from "../../contracts/src/index.js";
-import { type EngineEvent, kernelDecisionOf } from "../../engine/src/index.js";
+import { type EngineEvent, type ParkTarget, kernelDecisionOf } from "../../engine/src/index.js";
 import { ASKER_GONE } from "./hosted-calls.js";
 import { journalledCall } from "../../enforcement/src/index.js";
 import { shownName } from "../../journal/src/index.js";
@@ -51,12 +51,19 @@ function saysOf(judged: Record<string, unknown>): string | null {
   return typeof says === "string" ? says : null;
 }
 
+/** One character more than an approval holds, so that a text cut here is known to be too long for one. */
+const SHOWN = 4_097;
+
 /**
- * What a park needs allowed, when its journal entry names it (D-522): a Bash command the session could not map (the
- * park's `command`), or the first target value §2.2.2 refused (its `detail.effects[].refused[]`). Null otherwise.
+ * What a park needs allowed, when its journal entry names it (D-522, D-764): the command or the web address of the call,
+ * whole, with the folder a command would run in and why no approval opens it, where the kernel says so; or the first
+ * target value §2.2.2 refused (its `detail.effects[].refused[]`). Null otherwise.
  */
-function parkTarget(body: Record<string, unknown>): { readonly field: string; readonly value: string } | null {
-  if (typeof body["command"] === "string") return { field: "command", value: body["command"].slice(0, 1024) };
+function parkTarget(body: Record<string, unknown>): ParkTarget | null {
+  const text = (key: string): string | null => (typeof body[key] === "string" ? body[key] : null);
+  const [command, url, cwd, never] = [text("command"), text("url"), text("cwd"), text("never")];
+  if (command !== null) return { field: "command", value: command.slice(0, SHOWN), ...(cwd === null ? {} : { cwd }), ...(never === null ? {} : { never }) };
+  if (url !== null) return { field: "url", value: url.slice(0, SHOWN) };
   const detail = typeof body["detail"] === "object" && body["detail"] !== null ? (body["detail"] as Record<string, unknown>) : {};
   const effects = Array.isArray(detail["effects"]) ? (detail["effects"] as unknown[]) : [];
   for (const effect of effects) {
@@ -64,7 +71,7 @@ function parkTarget(body: Record<string, unknown>): { readonly field: string; re
     for (const item of refused) {
       if (typeof item !== "object" || item === null) continue;
       const { field, value } = item as Record<string, unknown>;
-      if (typeof field === "string" && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) return { field, value: String(value).slice(0, 1024) };
+      if (typeof field === "string" && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) return { field, value: String(value).slice(0, SHOWN) };
     }
   }
   return null;

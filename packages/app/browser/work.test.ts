@@ -401,9 +401,37 @@ describe("a call that may not run", () => {
     await card.waitFor();
     await expect.poll(() => card.innerText()).toContain("It wants to reach outside this project's folder:");
     expect(await page.locator("main").innerText()).not.toContain("scope_violation");
-    await expect.poll(() => card.getByRole("button").allInnerTexts()).toEqual(["Stop here"]);
+    await expect.poll(() => card.getByRole("button").allInnerTexts()).toEqual(["No, go on without it", "Stop here"]);
     await card.getByRole("button", { name: "Stop here" }).click();
     await page.getByText("You stopped it here.").waitFor();
+  });
+
+  // proves D-764: a command no trust level lists offers once, always in this project, no, and stop. Each approval names
+  // exactly this command, and going on without it needs none
+  it("lets him allow a command once or always, or go on without it", async () => {
+    held({ field: "command", value: "node --version" }, "Bash");
+    stage.engine.parts.set("resumed", (say) => {
+      say({ type: "text", text: "I went on." });
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    const card = page.getByRole("region", { name: "Waiting for you" });
+    for (const [times, name] of ["Allow once", "Always allow in this project", "No, go on without it"].entries()) {
+      await write("go");
+      await card.waitFor();
+      await expect.poll(() => card.innerText()).toContain("node --version");
+      await expect.poll(() => card.getByRole("button").allInnerTexts()).toEqual(["Allow once", "Always allow in this project", "No, go on without it", "Stop here"]);
+      const before = app.driver.drafts.length;
+      app.driver.signs = stage.sign;
+      await card.getByRole("button", { name }).click();
+      await page.getByText("I went on.").nth(times).waitFor();
+      await card.waitFor({ state: "detached" });
+      const drafts = app.driver.drafts.slice(before);
+      expect(drafts).toHaveLength(name.startsWith("No") ? 0 : 1);
+      for (const draft of drafts) expect(draft).toMatchObject({ grant: { max_invocations: name === "Allow once" ? 1 : null, enumerated_targets: expect.arrayContaining([{ field: "command", value: "node --version" }]) as unknown } });
+    }
+    expect(app.driver.errors).toEqual([]);
   });
 
   // proves B-573: a denied call is marked where it stands, with why

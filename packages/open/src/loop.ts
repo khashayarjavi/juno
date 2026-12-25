@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { HostAddress, type TrajectoryEntry } from "../../contracts/src/index.js";
-import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
+import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
 import { type EngineBoxes, type HookDecision, hookEngineEvents, withinTools } from "../../mediated/src/index.js";
 import { AskFailed, type Limits, type To, ask } from "./ask.js";
 import { type Clock, machineClock, unlessAborted } from "./clock.js";
@@ -68,7 +68,7 @@ export type LoopEngineOptions = {
 };
 
 const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string(), z.unknown()) });
-const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
+const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional(), answered: z.strictObject({ answer: z.enum(HELD_ANSWERS), call: z.string().nullable() }).optional() });
 const REFERENCE = /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
 /** Whether an address is this computer's own: no key and no word leaves it. */
@@ -241,12 +241,13 @@ class LoopSession implements EngineSession {
   async resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
     if (this.#state !== "parked") throw new EngineError(`session ${this.id} is ${this.#state}; only a parked session resumes`);
     const parsed = Resume.safeParse(state);
-    if (!parsed.success) throw new EngineError(`engine open resumes with { grants? }: ${parsed.error.message}`);
+    if (!parsed.success) throw new EngineError(`engine open resumes with { grants?, answered? }: ${parsed.error.message}`);
     if (parsed.data.grants !== undefined && parsed.data.grants.length > 0) {
       const added = this.#options.kernel.addGrants(this.id, parsed.data.grants);
       if (!added.ok) throw new EngineError(`the kernel refused the grants: ${added.failures.join("; ")}`);
     }
-    const words = filled(WORDS.resume, { reason: this.#parked ?? "parked" });
+    const { answered } = parsed.data;
+    const words = answered === undefined ? filled(WORDS.resume, { reason: this.#parked ?? "parked" }) : filled(WORDS.answered[answered.answer], { call: answered.call ?? WORDS.answered.that_call });
     this.#parked = null;
     return this.#run(words);
   }

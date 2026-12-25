@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { platform } from "../src/index.js";
-import { STANDS, powershellCommand } from "../src/windows/command.js";
+import { STANDS, powershellAsWritten, powershellCommand } from "../src/windows/command.js";
 
 const NODE = "C:\\Program Files\\nodejs\\node.exe";
 const NPM = "C:\\Program Files\\nodejs\\npm.cmd";
@@ -66,5 +66,10 @@ describe.runIf(shell !== null)("the same, run by the shell itself", () => {
   it("gives a batch file exactly the words judged", async () => {
     const words = ["run", "dev", "--", "--port=3000", "src/a.ts", "a\\b", "@scope/name", "x:y"];
     expect(await run(shell?.write(join(dir, "one", "words.cmd"), words) ?? "")).toEqual(words);
+  });
+
+  // proves D-764: a text he approved word for word is handed on as it stands, standing in the project like any other
+  it("hands a text he approved on unchanged", () => {
+    expect(powershellAsWritten("Get-ChildItem | Select-Object -First 3")).toBe(`${STANDS}Get-ChildItem | Select-Object -First 3`);
   });
 });

@@ -1,11 +1,17 @@
 # STATE
 
-**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), merged into `main` and published (step 3 below); the director has the report, and his word is next. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
+**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), merged into `main` and published (step 3 below); the director has ruled on it (D-765), and Increment 3A.13 is under way. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
 **Main** took the director's Part 1 (PR #147, merge commit 40bc5f6), and since 2026-12-25 all of Phase 3A and 3B (PR #180, merge commit d469d02a). New work branches from `main`.
 **Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing (done). **STOPPED there, as ordered, with the report.** Step 4 (B-616, B-615) comes next, after his word.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
+
+## Phase 3A, Increment 3A.13: what his first use showed (D-764, D-765; under way)
+
+The director's order of 2026-12-25, limit 6 build days from that day: nine items, one pull request each into `phase-3a`, then one into `main`, which publishes. In order: (1) held commands, (2) Claude keeps its conversation, (3) undo and EPERM, (4) Gemini's silence, (5) `npm install`, (6) a secret file for his own server, (7) git in JUNO's own container, (8) web search for every model, (9) a model knows its name. Then the proof end to end on a clean Windows on both engines, the publishing, an installed JUNO updating itself from the public address, the report, STOP.
+
+**Item 1, held commands (D-764): built, in review.** Tried with the real Claude Code and JUNO's own engine on Linux. NOT PROVEN yet: on Windows, in JUNO's own container.
 
 ## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal merged, #174)
 

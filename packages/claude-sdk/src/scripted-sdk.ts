@@ -28,6 +28,8 @@ export type FakeTurn = { readonly calls: readonly FakeCall[]; readonly usage: Sd
 export class FakeClaudeSdk implements ClaudeSdk {
   /** The options of every conversation the engine started, in order: what the engine asked the SDK for. */
   readonly received: SdkOptions[] = [];
+  /** What each conversation was asked, in order. */
+  readonly prompts: string[] = [];
   /** The Claude Code process of each conversation, as the engine's spawner answered it. */
   readonly spawned: SdkSpawnedProcess[] = [];
   /** The tools each MCP server listed as a conversation started, and every answer one gave to a call. */
@@ -43,8 +45,9 @@ export class FakeClaudeSdk implements ClaudeSdk {
     this.#run = run;
   }
 
-  readonly query = ({ options }: { readonly prompt: string; readonly options: SdkOptions }): SdkQuery => {
+  readonly query = ({ prompt, options }: { readonly prompt: string; readonly options: SdkOptions }): SdkQuery => {
     this.received.push(options);
+    this.prompts.push(prompt);
     const conversation = this.#conversation(options);
     return Object.assign(conversation, { interrupt: () => Promise.resolve(options.abortController.abort()) });
   };

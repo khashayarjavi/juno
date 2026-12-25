@@ -117,7 +117,7 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
 
   // proves item 1: the greeting names the version and every operation; another major is refused; so is an unknown op
   it("greets with its version and operations, and refuses another major version and an unknown operation", async () => {
-    expect(client?.api).toEqual({ version: "1.22.0", operations: SERVICE_OPERATIONS });
+    expect(client?.api).toEqual({ version: "1.23.0", operations: SERVICE_OPERATIONS });
     expect(SERVICE_OPERATIONS).toEqual(["agents.list", "engines.check", "engines.list", "extensions.back", "extensions.decide", "extensions.disable", "extensions.enable", "extensions.install", "extensions.list", "extensions.remove", "extensions.show", "grants.draft", "grants.held", "grants.levels", "grants.sign", "models.list", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.closed", "projects.find", "projects.list", "projects.serve", "projects.served", "projects.show", "projects.unserve", "providers.add", "providers.list", "providers.offer", "providers.remove", "providers.test", "queue.decide", "queue.list", "service.stop", "sessions.changes", "sessions.create", "sessions.history", "sessions.list", "sessions.next", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.switch", "sessions.undo", "sessions.unwatch", "sessions.watch", "skills.found", "skills.list", "tools.draft", "tools.draft_call", "tools.key", "tools.list", "tools.look"]);
     const other = await client?.request("projects.list", {}, 2);
     expect(other).toMatchObject({ ok: false, error: { code: "bad_request", message: expect.stringMatching(/speaks Service API 1/) } });
@@ -139,7 +139,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
 
   // proves item 1 (engines and models: list, with their parameters)
   it("lists the registered engines with their models and parameters", async () => {
-    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.6.0", models: ["script-model"], parameters: [] }]);
+    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.7.0", models: ["script-model"], parameters: [] }]);
   });
 
   // proves item 1 (parameters: the schema, the effective values) and architecture §5.2's descriptor fields
@@ -253,7 +253,7 @@ describe("Increment 1.2 item 1: the queue (parks waiting, the operator's decisio
   it("lists a park with what it offers, resumes it with a grant, and refuses a decision on a session not parked", async () => {
     const id = await session();
     expect(await ok("sessions.send", { session: id, text: "park" })).toMatchObject({ state: "parked", reason: "awaiting_grant" });
-    expect(await ok("queue.list")).toEqual([{ session: id, project: "app", reason: "awaiting_grant", decisions: ["resume", "stop"], resume_takes: expect.any(String), remedy: null }]);
+    expect(await ok("queue.list")).toEqual([{ session: id, project: "app", reason: "awaiting_grant", decisions: ["resume", "decline", "stop"], resume_takes: expect.any(String), remedy: null }]);
     expect((await refusal("sessions.send", { session: id, text: "x" })).message).toMatch(/parked/);
     expect(await ok("queue.decide", { session: id, decision: "resume", grants: ["grant-1"] })).toMatchObject({ state: "ended" });
     expect(await ok("queue.list")).toEqual([]);

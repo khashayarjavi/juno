@@ -52,6 +52,43 @@ export function rebuildFixedCommand(program: string, argv: readonly string[], sh
   return rebuildWith(program, argv, readFixedCommand, shell);
 }
 
+/** What starts a program by its name, found as the machine finds it, on a system whose shell reads POSIX words. */
+const BY_NAME = "/usr/bin/env";
+
+/**
+ * The command that runs for a text his signature names exactly (D-764). One program and its words is rebuilt as any other,
+ * with the program where the operator's list or the machine has it. Anything else is the text as he read it, for the
+ * shell of the AI's own program: JUNO runs no shell, and an engine without one never asks for such a text.
+ */
+export function writeSignedCommand(text: string, program: string | null, shell: Shell = platform().programs.commandShell): string | null {
+  const reading = readFixedCommand(text, program ?? BY_NAME);
+  if (!reading.ok) return shell === null ? text : shell.asWritten(text);
+  if (shell === null) return rebuildFixedCommand(reading.program, program === null ? [reading.name, ...reading.argv] : reading.argv, shell);
+  const found = program ?? platform().programs.find(reading.name, reading.name);
+  return (found === null ? null : shell.write(found, reading.argv)) ?? shell.asWritten(text);
+}
+
+/** Words that start the word after them. */
+const STARTERS: ReadonlySet<string> = new Set(["env", "command", "exec", "xargs", "nohup", "time", "sudo", "start", "start-process", "call", "then", "do", "else", "if", "while", "!", "&"]);
+
+/**
+ * The programs a command's text starts, as far as its words say it: each one's own name, in lower case, without its folder
+ * and ending. For a rule about names only; it splits more than a shell would, never less.
+ */
+export function commandStarts(text: string): readonly string[] {
+  return text.split(/[|&;<>(){}`$\n\r]+/).flatMap((part) => {
+    const words = part.replace(/['"^]/g, "").split(/\s+/).filter((word) => word !== "");
+    const names: string[] = [];
+    for (const word of words) {
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || word.startsWith("-")) continue;
+      const name = (word.split(/[\\/]/).pop() ?? "").toLowerCase().replace(/\.(?:exe|com|cmd|bat)$/, "");
+      names.push(name);
+      if (!STARTERS.has(name)) break;
+    }
+    return names;
+  });
+}
+
 function rebuildWith(program: string, argv: readonly string[], read: (text: string, program: string) => ReturnType<typeof readCommandString>, shell: Shell): string | null {
   if (shell !== null) return shell.write(program, argv);
   if (!PROGRAM_PATH.test(program) || program.split("/").includes("..")) return null;

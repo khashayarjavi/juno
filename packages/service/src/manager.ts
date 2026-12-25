@@ -4,15 +4,15 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
+import { GRANT_TARGETS, type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
-import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
+import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, type HeldAnswer, NeedsNewRun } from "../../engine/src/index.js";
 import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, wants } from "./records.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, wants } from "./records.js";
 import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
@@ -22,7 +22,7 @@ import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
 import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, takenTools, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
-import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, type ParkFix, parkFix, parkRemedy } from "./trust.js";
+import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, WEB_CAPABILITY, draftGrant, grantPlainWords, type ParkFix, parkFix, parkRemedy } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath, sep } from "node:path";
 
 /**
@@ -92,6 +92,8 @@ export type ManagerOptions = {
     readonly grants: GrantStore;
     readonly workspace: string | WorkFolders;
     readonly checkCommand: (command: string, programs: TrustAccess["fixed_programs"]) => string | null;
+    /** Brings a project's new grant into a run of it that is under way (D-764). */
+    readonly bring?: (run: string, grant: string) => void;
     /** The trust anchor's own text, as the grant store's anchor was read from it: it names each key's approval method (D-586). */
     readonly anchorText?: string;
   };
@@ -428,16 +430,20 @@ export class SessionManager {
    * and folder), or an existing one (a changed level, or the same level renewed). Nothing is journalled or granted until
    * the operator's signature verifies (`signGrant`).
    */
-  draftGrant(request: { readonly project?: string; readonly name?: string; readonly path?: string; readonly trust?: string }): DraftAnswer {
+  draftGrant(request: { readonly project?: string; readonly name?: string; readonly path?: string; readonly trust?: string }, more: OwnAllowed = { commands: [], web: [] }): DraftAnswer {
     const trust = this.#trust();
     let target: Draft["project"];
     let isNew: boolean;
+    // D-764: what he always allows here stays until he picks a trust level again, which then holds alone.
+    let [own, before]: [OwnAllowed, OwnAllowed] = [more, more];
     let levelName: string | undefined = request.trust;
     if (request.project !== undefined) {
       if (request.name !== undefined || request.path !== undefined) throw new ServiceError("bad_request", "a draft names an existing project, or a new project's name and folder, not both");
       const project = this.project(request.project);
       target = { id: project.id, name: project.name, path: project.path };
       isNew = false;
+      before = project.grant?.access.own ?? { commands: [], web: [] };
+      if (levelName === undefined) own = { commands: [...new Set([...before.commands, ...more.commands])], web: [...new Set([...before.web, ...more.web])] };
       levelName ??= project.trust ?? undefined;
       if (levelName === undefined) throw new ServiceError("bad_request", `project ${project.id} has no trust level yet; name one`);
     } else {
@@ -450,7 +456,9 @@ export class SessionManager {
     const levels = trust.levels();
     const level = levels.find((candidate) => candidate.name === levelName);
     if (level === undefined) throw new ServiceError("not_found", `no trust level named ${String(levelName)} (the levels are: ${levels.map((candidate) => candidate.name).join(", ")})`);
-    const { grant, access } = draftGrant({ project: target.id, work, level, now: this.#now(), days: this.#parameters().read(PROJECT_GRANT_DAYS) });
+    const targets = new Set([...level.commands, ...own.commands]).size + new Set([...level.web, ...own.web]).size;
+    if (targets > GRANT_TARGETS) throw new ServiceError("refused", `project ${target.id} would always allow ${String(targets)} commands and addresses, and one approval holds ${String(GRANT_TARGETS)}; allow this one once, or pick the trust level again to begin anew`);
+    const { grant, access } = draftGrant({ project: target.id, work, level, own, now: this.#now(), days: this.#parameters().read(PROJECT_GRANT_DAYS) });
     // The kernel's own check of every allowlisted command, so the operator never signs one no session could run.
     const refusals = level.commands.map((command) => trust.checkCommand(command, access.fixed_programs)).filter((why): why is string => why !== null);
     if (refusals.length > 0) throw new ServiceError("refused", `trust level ${level.name} lists commands no session could run: ${refusals.join("; ")}`);
@@ -458,7 +466,7 @@ export class SessionManager {
     // D-568: a draft waits `project.draft.minutes` for its signature, then a signature for it is refused.
     const expiresAt = new Date(this.#now().getTime() + this.#parameters().read(PROJECT_DRAFT_MINUTES) * 60_000);
     this.#drafts.set(target.id, { id, project: target, isNew, grant, access, expiresAt });
-    return { draft: id, project: target, trust: level.name, grant, says: [...grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), ...protectionWords(this.protection)], signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
+    return { draft: id, project: target, trust: level.name, grant, says: [...grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters()), { now: own, before }), ...protectionWords(this.protection)], signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
   }
 
   /**
@@ -483,6 +491,8 @@ export class SessionManager {
     this.#drafts.delete(draft.project.id);
     trust.grants.add(grant);
     if (previous !== null && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());
+    // His other conversations of the project go on under what he just signed: what it replaced opens nothing any more.
+    for (const view of this.sessions()) if (view.project === draft.project.id && holdsRun(view)) trust.bring?.(view.runs.at(-1) ?? "", grant.id);
     return { project: this.project(draft.project.id), status: this.grantStatus(draft.project.id) };
   }
 
@@ -580,21 +590,32 @@ export class SessionManager {
     return this.#keepToolDraft(project, grant, approval, toolsWords(grant, loaded.title, project.path, approval, loaded));
   }
 
-  /** Drafts a grant for the one call a session is parked on: a tool that cannot be undone, with exactly that input. */
-  draftToolCall(sessionId: string): DraftAnswer {
+  /**
+   * Drafts his approval of what a session is parked on, exactly as it is (D-764): once, for a tool's call that cannot be
+   * undone, a command or a web address; or `always`, as a renewal of the project's own grant with this command or address in it.
+   */
+  draftToolCall(sessionId: string, always = false): DraftAnswer {
     const view = this.session(sessionId);
     const project = this.project(view.project);
+    const fix = this.#fix(view);
+    if (fix?.why !== undefined) throw new ServiceError("refused", `JUNO never allows that: ${fix.why}`);
+    if (always) {
+      if (fix?.always !== true || fix.value === null) throw new ServiceError("refused", `what session ${sessionId} waits for cannot be allowed always in ${project.id}`);
+      return this.draftGrant({ project: project.id }, fix.what === "command" ? { commands: [fix.value], web: [] } : { commands: [], web: [fix.value] });
+    }
     const target = view.park?.target ?? null;
     const work = this.#folder(project.id, project.path);
     const held = target?.field === "input" ? (this.#tools?.approved(project.id) ?? []).find(({ tool }) => tool.capability === view.park?.tool || `${DOOR_TOOL_PREFIX}${tool.offered}` === view.park?.tool) : undefined;
-    const command = target?.field === "command" && view.park?.tool === FIXED_COMMAND_CAPABILITY;
-    if (target === null || (held === undefined && !command) || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call he can approve by itself`);
+    const own = fix?.once === true && fix.what !== "call" ? fix.what : null;
+    if (target === null || (held === undefined && own === null) || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call he can approve by itself`);
     if (target.value.length > 4_096) throw new ServiceError("refused", "what that call was given is longer than 4096 characters, which is more than one approval can hold");
     const parameters = this.#parameters();
     const made = { principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) };
-    const grant = draftCallGrant(held === undefined ? { ...made, sensitivity: sessionSensitivity(project), capability: FIXED_COMMAND_CAPABILITY, exactly: [target, { field: "cwd", value: work }] } : { ...made, sensitivity: this.#toolSensitivity(), capability: held.tool.capability, exactly: [target] });
+    const grant = draftCallGrant(held === undefined ? { ...made, sensitivity: sessionSensitivity(project), ...(own === "command" ? { capability: FIXED_COMMAND_CAPABILITY, exactly: [{ field: "command", value: target.value }, { field: "cwd", value: target.cwd ?? work }] } : { capability: WEB_CAPABILITY, exactly: [{ field: "url", value: target.value }] }) } : { ...made, sensitivity: this.#toolSensitivity(), capability: held.tool.capability, exactly: [target] });
     const says = held === undefined
-      ? ["One command, which cannot be undone as a whole.", `Exactly this one: ${shownInput(target.value)}`, `It runs in the project's folder: ${project.path}`, ...(this.protection.level === "basic" ? protectionWords(this.protection) : [])]
+      ? own === "address"
+        ? ["One web address, to be opened.", `Exactly this one: ${shownInput(target.value)}`, "Whoever runs that address learns that it was opened."]
+        : ["One command, which cannot be undone as a whole.", `Exactly this one: ${shownInput(target.value)}`, `It runs in ${shownInput(target.cwd === undefined || target.cwd === work ? project.path : joinPath(project.path, relativePath(work, target.cwd)))}`, ...(this.protection.level === "basic" ? protectionWords(this.protection) : [])]
       : [`One call of the tool ${held.tool.name} of ${held.server}, which cannot be undone.`, `With exactly this input: ${shownInput(target.value)}`];
     return this.#keepToolDraft(project, grant, null, [...says, `Once, until ${grant.expires_at}.`]);
   }
@@ -1507,16 +1528,18 @@ export class SessionManager {
    * Resumes a session: a park goes on with the operator's decision (the grants he brings in); an interrupted, stopped,
    * failed or refused session starts a new engine run, and takes input again (D-516).
    */
-  async resume(id: string, grants: readonly string[]): Promise<SessionView> {
+  async resume(id: string, grants: readonly string[], declined = false): Promise<SessionView> {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.resume) throw new ServiceError("refused", `the resume is refused: ${allowed.why}`);
     this.#agentStillOn(view);
     if (allowed.resume === "park") {
       const live = this.#live_(id);
-      this.#write(id, { type: "service_decision", decision: "resume", grants: [...grants] });
-      this.#plugins?.release(live.id);
-      await this.#drive(id, live, () => live.resume(grants.length === 0 ? {} : { grants: [...grants] }));
+      this.#write(id, { type: "service_decision", decision: declined ? "decline" : "resume", grants: [...grants] });
+      this.#plugins?.release(live.id, !declined);
+      const call = ["command", "url"].includes(view.park?.target?.field ?? "") ? (view.park?.target?.value ?? null) : null;
+      const answered: HeldAnswer = { answer: declined ? "declined" : "allowed", call };
+      await this.#drive(id, live, () => live.resume({ ...(grants.length === 0 ? {} : { grants: [...grants] }), ...(declined || grants.length > 0 ? { answered } : {}) }));
       await this.#giveDocuments(id, live);
       return this.#view(id);
     }
@@ -1664,12 +1687,13 @@ export class SessionManager {
     return trust === undefined || project === undefined || view.reason === "plugin_hold" ? null : parkFix(view, project, trust.levels());
   }
 
-  /** The operator's decision on a park: resume (with grants) or stop; refused for a session that is not parked. */
-  decide(id: string, decision: "resume" | "stop", grants: readonly string[]): Promise<SessionView> {
+  /** The operator's decision on a park: resume (with grants), decline its call and go on, or stop; refused for a session that is not parked. */
+  decide(id: string, decision: ParkDecision, grants: readonly string[]): Promise<SessionView> {
     const offer = parkOffer(this.session(id));
     if (offer === null) return Promise.reject(new ServiceError("refused", `session ${id} is not parked, so there is nothing to decide`));
     if (!offer.decisions.includes(decision)) return Promise.reject(new ServiceError("refused", `the park does not offer ${decision}`));
-    return decision === "resume" ? this.resume(id, grants) : this.#stopSession(id, decision);
+    if (decision === "decline" && grants.length > 0) return Promise.reject(new ServiceError("bad_request", "a call he declined brings no grant in"));
+    return decision === "stop" ? this.#stopSession(id, decision) : this.resume(id, grants, decision === "decline");
   }
 
   // Writes.

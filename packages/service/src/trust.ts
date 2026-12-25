@@ -7,8 +7,8 @@ import { parseJsonc } from "../../config/src/index.js";
 import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, type WorkFolders, isHostPath } from "../../contracts/src/index.js";
 import { type CheckpointIgnore, FIXED_COMMAND_CAPABILITY } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
-import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, grantCommand } from "./records.js";
-import type { RunTool } from "./tools.js";
+import { type OwnAllowed, type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, grantCommand } from "./records.js";
+import { type RunTool, shownInput } from "./tools.js";
 
 /**
  * Trust levels (layer L1, L0; Phase 1 Increment 1.3 item 1; D-519, D-520): each a named profile in configuration, from
@@ -138,17 +138,23 @@ export type TrustAccess = {
   readonly names: readonly { readonly name: string; readonly program: string; readonly side_effect: (typeof SIDE_EFFECTS)[number] }[];
   readonly fixed_programs: readonly { readonly name: string; readonly program: string }[];
   readonly reversible: boolean;
+  /** What he always allows in this project beside its level (D-764); absent when that is nothing. */
+  readonly own?: OwnAllowed | undefined;
 };
 
-/** The access a level gives beyond its grant, in a fixed order. */
-export function accessOf(level: TrustLevel): TrustAccess {
+/** The access a level gives beyond its grant, in a fixed order, and what he allows beside it. */
+export function accessOf(level: TrustLevel, own?: OwnAllowed): TrustAccess {
   return {
     level: level.name,
     names: Object.entries(level.names).sort(([a], [b]) => a.localeCompare(b)).map(([name, entry]) => ({ name, program: entry.program, side_effect: entry.effect })),
     fixed_programs: Object.entries(level.programs).sort(([a], [b]) => a.localeCompare(b)).map(([name, program]) => ({ name, program })),
     reversible: level.reversible,
+    ...(own === undefined || own.commands.length + own.web.length === 0 ? {} : { own }),
   };
 }
+
+/** The capability of opening one web address. */
+export const WEB_CAPABILITY = "cc.webfetch";
 
 /** The short hash of a project's access that its grant's id carries (D-520). */
 export function accessHash(access: TrustAccess): string {
@@ -161,20 +167,22 @@ export function accessHash(access: TrustAccess): string {
  * external effects, its data classes, issued now and expiring after `days`. The id names the project, the level, the
  * time with a random part (two drafts in one second differ), and the hash of the access the grant comes with.
  */
-export function draftGrant(input: { readonly project: string; readonly work: string; readonly level: TrustLevel; readonly now: Date; readonly days: number }): { readonly grant: Omit<Grant, "signature">; readonly access: TrustAccess } {
+export function draftGrant(input: { readonly project: string; readonly work: string; readonly level: TrustLevel; readonly own?: OwnAllowed | undefined; readonly now: Date; readonly days: number }): { readonly grant: Omit<Grant, "signature">; readonly access: TrustAccess } {
   const { project, work, level, now, days } = input;
-  const access = accessOf(level);
+  const access = accessOf(level, input.own);
+  const commands = [...new Set([...level.commands, ...(access.own?.commands ?? [])])];
+  const web = [...new Set([...level.web, ...(access.own?.web ?? [])])];
   const issued = new Date(Math.floor(now.getTime() / 1000) * 1000);
   const expires = new Date(issued.getTime() + days * 86_400_000);
   const enumerated = [
-    ...level.commands.map((value) => ({ field: "command", value })),
-    ...(level.commands.length > 0 ? [{ field: "cwd", value: work }] : []),
-    ...level.web.map((value) => ({ field: "url", value })),
+    ...commands.map((value) => ({ field: "command", value })),
+    ...(commands.length > 0 ? [{ field: "cwd", value: work }] : []),
+    ...web.map((value) => ({ field: "url", value })),
   ];
   const fields = {
     id: `${project}.${level.name}.${issued.getTime().toString(36)}${randomBytes(4).toString("hex")}.${accessHash(access)}`,
     principal: GRANT_PRINCIPAL,
-    capability_selector: { capabilities: [...level.capabilities] },
+    capability_selector: { capabilities: [...new Set([...level.capabilities, ...(commands.length > 0 ? [FIXED_COMMAND_CAPABILITY] : []), ...(web.length > 0 ? [WEB_CAPABILITY] : [])])] },
     resource_scope: [{ kind: "path" as const, prefix: work }],
     data_class_bounds: { ...level.data },
     enumerated_targets: enumerated.length === 0 ? null : enumerated,
@@ -200,12 +208,16 @@ export function accessMatches(grantId: string, access: TrustAccess): boolean {
  * THE plain words a grant is shown in before the operator signs it (D-413; plan item 2): the level's own words, the
  * folder, the allowlist and web addresses it names, and when it expires.
  */
-export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLevel, folder: string, ignore: CheckpointIgnore): string[] {
+export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLevel, folder: string, ignore: CheckpointIgnore, own?: { readonly now: OwnAllowed; readonly before: OwnAllowed }): string[] {
+  const ends = own === undefined ? [] : [...own.before.commands.filter((each) => !own.now.commands.includes(each)), ...own.before.web.filter((each) => !own.now.web.includes(each))];
   return [
     `Trust level "${level.name}" for the folder ${folder} (and everything under it), and nothing outside it.`,
     ...level.says,
     ...(level.commands.length === 0 ? [] : [`The allowed commands, exactly as written: ${level.commands.join(" | ")}.`]),
     ...(level.web.length === 0 ? [] : [`The allowed web addresses: ${level.web.join(" ")}.`]),
+    ...(own === undefined || own.now.commands.length === 0 ? [] : [`You also always allow these commands here, exactly as written: ${own.now.commands.map(shownInput).join(" | ")}.`]),
+    ...(own === undefined || own.now.web.length === 0 ? [] : [`You also always allow these web addresses here: ${own.now.web.map(shownInput).join(" ")}.`]),
+    ...(ends.length === 0 ? [] : [`What you always allowed here until now ends: ${ends.map(shownInput).join(" | ")}.`]),
     ...(level.reversible
       ? [
           "Each file is checkpointed before it is first changed (by an edit, a write or a command), so you can undo the changes file by file.",
@@ -218,7 +230,8 @@ export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLev
 
 /**
  * What a park needs, as facts a surface can act on (D-1003): `what` stopped the call, with the exact `value`;
- * `way`: what the operator can do about it, and the trust `level` it takes. `list`: he has to add it to a level first.
+ * `way`: what the operator can do about it, and the trust `level` it takes. `once` and `always` (D-764): whether he may
+ * allow exactly this once, or always in this project; `why`: why no approval opens it, where JUNO never allows it.
  * `value` is the model's own text, as it is: a surface shows it as text, never as anything else.
  */
 export type ParkFix = {
@@ -226,25 +239,44 @@ export type ParkFix = {
   readonly value: string | null;
   /** Its words for the kind of screen that was asked for (D-1013). */
   readonly shown?: string;
-  readonly way: "renew" | "trust" | "list" | "approve_call" | "new_session" | "none";
+  readonly way: "renew" | "trust" | "approve_call" | "new_session" | "none";
   readonly level: string | null;
+  readonly once: boolean;
+  readonly always: boolean;
+  readonly why?: string;
 };
+
+/** The parks that say only that his approval is missing: his signature on exactly this opens them, and no other. */
+const APPROVAL_MISSING: readonly (string | null)[] = ["awaiting_grant", "integrity_floor"];
+/** The longest text one approval holds (`EnumeratedTarget`). */
+const APPROVAL_CHARACTERS = 4_096;
 
 /** THE fix of a park (D-413; Increment 1.3 item 4, D-522), or null when it names nothing JUNO knows how to allow. */
 export function parkFix(view: SessionView, project: ProjectView, levels: readonly TrustLevel[]): ParkFix | null {
   const park = view.park;
   if (park === null) return null;
   const { target } = park;
-  const at = (what: ParkFix["what"], value: string, level: TrustLevel | undefined, without: ParkFix["way"]): ParkFix => ({ what, value, way: level === undefined ? without : level.name === project.trust ? "renew" : "trust", level: level?.name ?? null });
-  if (view.reason === "scope_violation") return { what: "outside", value: target?.value ?? null, way: "none", level: null };
-  if (target?.field === "input") return { what: "call", value: target.value, way: "approve_call", level: null };
-  if (target?.field === "command") return at("command", target.value, levels.find((level) => level.commands.includes(target.value)), park.tool === FIXED_COMMAND_CAPABILITY ? "approve_call" : "list");
-  if (target?.field === "url") return at("address", target.value, levels.find((level) => level.web.includes(target.value)), "list");
-  if (target?.field === "cwd") return { what: "folder", value: target.value, way: "none", level: null };
+  const no = { once: false, always: false };
+  const at = (what: ParkFix["what"], value: string, level: TrustLevel | undefined): Omit<ParkFix, "once" | "always"> => ({ what, value, way: level === undefined ? "none" : level.name === project.trust ? "renew" : "trust", level: level?.name ?? null });
+  /** A command or an address: exactly this, by his approval alone (D-764). */
+  const exactly = (what: "command" | "address", value: string, level: TrustLevel | undefined): ParkFix => {
+    const [work] = project.grant?.grant.resource_scope.flatMap((selector) => (selector.kind === "path" ? [selector.prefix] : [])) ?? [];
+    const why = target?.never ?? (value.length > APPROVAL_CHARACTERS ? `it is longer than ${String(APPROVAL_CHARACTERS)} characters, which is more than one approval can hold` : undefined);
+    if (why !== undefined) return { what, value, way: "none", level: null, ...no, why };
+    const once = APPROVAL_MISSING.includes(view.reason);
+    const always = once && work !== undefined && (target?.cwd === undefined || target.cwd === work);
+    const listed = at(what, value, level);
+    return { ...listed, way: level === undefined && once ? "approve_call" : listed.way, once, always };
+  };
+  if (view.reason === "scope_violation") return { what: "outside", value: target?.value ?? null, way: "none", level: null, ...no };
+  if (target?.field === "input") return { what: "call", value: target.value, way: "approve_call", level: null, once: true, always: false };
+  if (target?.field === "command") return exactly("command", target.value, levels.find((level) => level.commands.includes(target.value)));
+  if (target?.field === "url") return exactly("address", target.value, levels.find((level) => level.web.includes(target.value)));
+  if (target?.field === "cwd") return { what: "folder", value: target.value, way: "none", level: null, ...no };
   const capability = park.tool;
   if (capability === null || !capability.includes(".")) return null;
-  if (capability.startsWith("mcp.")) return { what: "tools", value: capability, way: "new_session", level: null };
-  return at("ability", capability, levels.find((level) => level.capabilities.includes(capability)), "none");
+  if (capability.startsWith("mcp.")) return { what: "tools", value: capability, way: "new_session", level: null, ...no };
+  return { ...at("ability", capability, levels.find((level) => level.capabilities.includes(capability))), ...no };
 }
 
 /** THE remedy of a park in the terminal app's words, from THE fix: how the operator allows its call, or null. */
@@ -259,12 +291,13 @@ export function parkRemedy(view: SessionView, project: ProjectView, levels: read
     case "call":
       return "That tool's call cannot be undone, so each one waits for you. In the JUNO app, type /approve to look at this call and approve it once.";
     case "command":
-      if (level !== null) return `The command \`${value ?? ""}\` is on the allowlist of trust level "${level}". ${at}`;
-      if (fix.way === "approve_call") return `No trust level lists the command \`${value ?? ""}\`. In the JUNO app, type /approve to look at it and allow it once. To allow it always, add it exactly to the "commands" allowlist of a level in your trust-levels file, then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
-      return `No trust level lists the command \`${value ?? ""}\`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
-    case "address":
-      if (level !== null) return `The address ${value ?? ""} is listed by trust level "${level}". ${at}`;
-      return `No trust level lists the address ${value ?? ""}. To allow it, add it exactly to the "web" list of a level in your trust-levels file, then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
+    case "address": {
+      const it = fix.what === "command" ? `The command \`${value ?? ""}\`` : `The address ${value ?? ""}`;
+      if (fix.why !== undefined) return `${it} is one JUNO never allows: ${fix.why}. You can go on without it.`;
+      if (level !== null) return `${it} is on the allowlist of trust level "${level}". ${at}${fix.once ? ". To allow only this one, type /approve" : ""}`;
+      if (!fix.once) return null;
+      return `${it} waits for you. In the JUNO app, type /approve to look at it and allow it once${fix.always ? ", or /approve always to always allow exactly this in this project" : ""}.`;
+    }
     case "folder":
       return `Allowed commands run only in the project's folder itself (${project.path}).`;
     case "tools":

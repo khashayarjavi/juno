@@ -20,6 +20,7 @@ Done: the colour is blue.
 [33mParked: awaiting_grant[0m
 [2m[parked: awaiting_grant][0m
 [33m  What would allow it: cc.write is allowed from trust level "edit". It is allowed at this project's own level, "edit", so its grant needs renewing: in JUNO, on project app, type /renew[0m
+[33mType no to go on without it: it is not done, and the AI is told so.[0m
 [33mGo on? y / n[0m
 [2mYou decided: stop[0m
 [2m[stopped: stopped][0m

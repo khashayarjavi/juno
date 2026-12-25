@@ -211,7 +211,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:service_input": { not_counted: "the operator's input to a session (D-516)" },
   "note:service_event": { not_counted: "an event an engine reported for a session (D-516); its calls are judged and counted in the run's own record" },
   "note:service_outcome": { not_counted: "where an engine's send, resume or stop ended (D-516)" },
-  "note:service_decision": { not_counted: "the operator's decision on a session: resume a park, or stop (D-516)" },
+  "note:service_decision": { not_counted: "the operator's decision on a session: resume a park, go on without the call (D-764), or stop (D-516)" },
   "note:service_route": { not_counted: "the router's choice for a session created, switched or run: the model asked, the model chosen or none, any fallback and every refusal (D-539)" },
   "note:service_switched": { not_counted: "a session's model switched in place, within its engine (D-542)" },
   "note:service_handoff": { not_counted: "a session handed off to a new session on another engine, recorded on both sides (D-544)" },

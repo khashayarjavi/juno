@@ -96,6 +96,9 @@ export const EnumeratedTarget = z.strictObject({
 });
 export type EnumeratedTarget = z.infer<typeof EnumeratedTarget>;
 
+/** How many exact targets one grant may name. */
+export const GRANT_TARGETS = 256;
+
 /**
  * The longest signature a grant may carry, in base64 characters (D-573). Not a tunable: it is the format's size. An
  * Ed25519 SSHSIG blob is about 200 characters; an RSA SSHSIG blob grows with the key, about 810 for the 2,048-bit
@@ -115,7 +118,7 @@ export const Grant = z
      * §3.2 `list | null`: absent and `null` both mean none. Not defaulted, so a grant signed without the field keeps
      * its canonical bytes (D-133).
      */
-    enumerated_targets: z.array(EnumeratedTarget).max(256).nullable().optional(),
+    enumerated_targets: z.array(EnumeratedTarget).max(GRANT_TARGETS).nullable().optional(),
     /** When the grant was created, not what it permits (§3.2). */
     issuance: Issuance,
     issued_by: Ref,

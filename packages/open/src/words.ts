@@ -12,6 +12,8 @@ const File = z.strictObject({
   system: z.array(Text),
   own_shell: Text,
   resume: Text,
+  /** What he answered to a call that was held for him. */
+  answered: z.strictObject({ allowed: Text, declined: Text, that_call: Text }),
   /** What a model reads in the place of something: a result nobody has, one cleared away, the start of a long conversation. */
   conversation: z.strictObject({ interrupted: Text, cleared: Text, summary: Text }),
   summarise: Text,

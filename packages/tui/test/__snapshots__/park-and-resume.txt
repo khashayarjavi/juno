@@ -8,9 +8,15 @@ cc.bash.fixed
 Parked: awaiting_grant
   It needs command = make deploy.
 [parked: awaiting_grant]
-  What would allow it: No trust level lists the command `make deploy`. In the JUNO app, type /approve to look at it and allow it once. To allow it always, add it exactly to the "commands" allowlist of a level in your trust-levels file, then sign this project's grant again: in JUNO, on project app, type /renew
+  What would allow it: The command `make deploy` waits for you. In the JUNO app, type /approve to look at it and allow it once, or /approve always to always allow exactly this in this project.
+Type once to look at exactly this and allow it once.
+Type always to always allow exactly this in this project.
+Type no to go on without it: it is not done, and the AI is told so.
 Type r to resume or s to stop.
-  What would allow it: No trust level lists the command `make deploy`. In the JUNO app, type /approve to look at it and allow it once. To allow it always, add it exactly to the "commands" allowlist of a level in your trust-levels file, then sign this project's grant again: in JUNO, on project app, type /renew
+  What would allow it: The command `make deploy` waits for you. In the JUNO app, type /approve to look at it and allow it once, or /approve always to always allow exactly this in this project.
+Type once to look at exactly this and allow it once.
+Type always to always allow exactly this in this project.
+Type no to go on without it: it is not done, and the AI is told so.
 Type r to resume or s to stop.
 You decided: stop
 [stopped: stopped]

@@ -962,4 +962,28 @@ describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the a
     expect(asked).toEqual([{ action: "approve", draft: "d0" }, { action: "approve", draft: "d0" }]);
     expect(decided).toEqual([{ session: "s1", decision: "resume", grants: ["app.call.1"] }]);
   });
+
+  // proves D-764: a held command is answered in place: once, always here, or no; an address too, and /approve always
+  it("allows a held command once or always, or goes on without it", async () => {
+    const asked: [string, unknown][] = [];
+    const { screen } = await juno(["/model script script-model", "need cc.bash.fixed command=make deploy", "always", "once", "no", "need cc.webfetch url=https://example.com/", "/approve always", "/approve now", "no", "/quit"], {
+      desk: () => Promise.resolve({ status: "cancelled", text: "Nothing was approved.", project: null }),
+      connect: async (path) => {
+        const client = await connectService(path);
+        const request: ServiceClient["request"] = (op, args, version) => {
+          if (op === "tools.draft_call" || op === "queue.decide") asked.push([op, args]);
+          return client.request(op, args, version);
+        };
+        return new Proxy(client, { get: (held, name) => {
+          const value: unknown = name === "request" ? request : Reflect.get(held, name, held);
+          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(held) : value;
+        } });
+      },
+    });
+    const draft = (always: boolean): [string, unknown] => ["tools.draft_call", { session: "s1", ...(always ? { always } : {}) }];
+    const no: [string, unknown] = ["queue.decide", { session: "s1", decision: "decline" }];
+    expect(asked).toEqual([draft(true), draft(false), no, draft(true), no]);
+    expect(screen).toContain("You decided: no, go on without it");
+    expect(screen).toContain("/approve [always]");
+  });
 });

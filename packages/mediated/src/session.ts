@@ -56,7 +56,7 @@ import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
-import { type Shell, rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
+import { type Shell, commandStarts, rebuildBashCommand, rebuildFixedCommand, writeSignedCommand } from "./rebuild.js";
 import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
@@ -245,7 +245,7 @@ export type HookDecision =
   | { readonly decision: "allow"; readonly updatedInput: Readonly<Record<string, unknown>> };
 
 /** Just enough of a hook input to judge a Bash command before anything else is read (D-151, D-152). */
-const BashProbe = z.object({ session_id: z.string(), hook_event_name: z.literal("PreToolUse"), tool_name: z.literal("Bash"), tool_input: z.object({ command: z.string() }) });
+const BashProbe = z.object({ session_id: z.string(), hook_event_name: z.literal("PreToolUse"), tool_name: z.literal("Bash"), tool_input: z.object({ command: z.string() }), cwd: z.string().optional().catch(undefined) });
 
 /** The Bash tool's input fields, and the types JUNO passes on in `updatedInput` (D-152; hooks reference, D-139). */
 const BashFields = z.strictObject({
@@ -1004,10 +1004,12 @@ export class MediatedSessions {
       // D-521: a command of one of the operator's fixed programs is read by the fixed-command reading (its later words may
       // be any plain word); its text is then a target the grant must enumerate.
       const fixedProgram = admitted?.request.fixed_programs.find((entry) => entry.name === commandName(command));
-      const reading = fixedProgram !== undefined ? readFixedCommand(command, fixedProgram.program) : nameMap === undefined ? null : readCommandString(command, nameMap);
+      // D-764: a text his signature names exactly is no longer the model's to choose, whatever is in it.
+      const signed = admitted !== undefined && this.#signedCommand(admitted, command);
+      const reading = signed ? null : fixedProgram !== undefined ? readFixedCommand(command, fixedProgram.program) : nameMap === undefined ? null : readCommandString(command, nameMap);
       if (reading !== null && !reading.ok) {
         const detail = { tool: "Bash", command, why: reading.reason };
-        return admitted === undefined ? this.#parkRefused(probeId, detail) : this.#park(admitted, "integrity_floor", detail, false);
+        return admitted === undefined ? this.#parkRefused(probeId, detail) : this.#park(admitted, "integrity_floor", { ...detail, ...this.#shownCall(admitted, "Bash", probe.data.tool_input, probe.data.cwd) }, false);
       }
     }
     const parsed = HookInput.safeParse(raw);
@@ -1066,7 +1068,8 @@ export class MediatedSessions {
 
     const mapped = served === undefined ? await this.#map(session, input) : await this.#serverCall(session, served, input);
     if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name, undefined, input.tool_use_id);
-    if (mapped.kind === "park") return this.#park(session, mapped.reason, mapped.detail, mapped.overridable);
+    const held = this.#shownCall(session, input.tool_name, input.tool_input, input.cwd);
+    if (mapped.kind === "park") return this.#park(session, mapped.reason, { ...mapped.detail, ...held }, mapped.overridable);
 
     // Phase 2 Increment 2.5: the operator's plugins are asked first, and the boundary joins their answer to its own. They
     // take their time, so whatever the boundary judges by (the session, its class, where each path leads) is read after it.
@@ -1148,7 +1151,7 @@ export class MediatedSessions {
     if (verdict.outcome === "reject") return this.#reject(session, verdict.detail.reason === "plugin_deny" ? verdict.detail.says : verdict.detail.reason, input.tool_name, verdict.call_seq);
     if (verdict.detail.reason === "plugin_hold") return this.#hold(session, input, verdict.detail, { call_seq: verdict.call_seq });
     const grantOnly = verdict.detail.reason === "scope_violation" && verdict.detail.untrusted.length > 0;
-    return this.#park(session, verdict.detail.reason, { call_seq: verdict.call_seq, tool: input.tool_name, detail: verdict.detail }, !grantOnly);
+    return this.#park(session, verdict.detail.reason, { call_seq: verdict.call_seq, tool: input.tool_name, ...held, detail: verdict.detail }, !grantOnly);
   }
 
   /**
@@ -1196,6 +1199,35 @@ export class MediatedSessions {
       if (KEPT_TOOLS.has(tool) && changesKept(path, parameters)) return `${path} names programs the operator's own tools run, so no AI may change it`;
     }
     return null;
+  }
+
+  /** Whether a grant of the session's that is good now names this command's text exactly (D-764): then, and only then, it is judged as a fixed command. */
+  #signedCommand(session: Session, command: string): boolean {
+    if (this.#neverCommand(session, command) !== null) return false;
+    return this.#grants.coverage(session.task, FIXED_COMMAND_CAPABILITY, this.#clock()).covering.some(({ enumerated_targets: targets }) => (targets ?? []).some(({ field, value }) => field === "command" && value === command));
+  }
+
+  /**
+   * THE rule of a command no signature opens (D-413, D-764), or null: one that starts a program no fixed command may run
+   * (D-131), or that names a file JUNO gives no AI (P3A-R3). What a command does beside its words is its box's to hold.
+   */
+  #neverCommand(session: Session, command: string): string | null {
+    const barred = commandStarts(command).find((name) => FIXED_BARRED_PROGRAMS.has(name));
+    if (barred !== undefined) return `no AI may run ${barred}`;
+    if (session.request.provider_clearance === "secret") return null;
+    const rules = nameRules(this.#parameters());
+    const file = command.split(/[\s|&;<>(){}`$'"=,:]+/).find((word) => word !== "" && nameVerdict(word, rules) === "secret");
+    return file === undefined ? null : `${file} is named like a file that holds secrets, and JUNO gives no AI such a file`;
+  }
+
+  /** What he is shown, and may allow, of a held command or web address (D-764): its whole text, and where a command would run. */
+  #shownCall(session: Session, tool: string, input: Readonly<Record<string, unknown>>, folder: string | undefined): Record<string, unknown> {
+    if (tool === "WebFetch" && typeof input["url"] === "string") return { url: input["url"] };
+    const command = tool === "Bash" ? input["command"] : undefined;
+    if (typeof command !== "string") return {};
+    const cwd = folder === undefined ? null : this.#paths.toWork(folder);
+    const never = this.#neverCommand(session, command);
+    return { command, ...(cwd === null ? {} : { cwd }), ...(never === null ? {} : { never }) };
   }
 
   /**
@@ -1794,7 +1826,8 @@ export class MediatedSessions {
       const result = registry.register(entry, [harnessAdapter]);
       if (!result.registered) throw new Error(`the Bash name map did not pass registration review: ${JSON.stringify(result.refusals)}`);
     }
-    if (request.fixed_programs.length > 0) {
+    {
+      // D-764: in every session, since he may sign one more command while it is held.
       // D-521: the operator's fixed commands. A typed entry (D-134), no program enum and so no interpreter review: its two
       // fields are targets of an irreversible effect, so only what the operator's signed grant enumerates proceeds.
       const entry = RegistryEntry.parse({
@@ -1972,14 +2005,15 @@ export class MediatedSessions {
         const command = value("command");
         if (typeof command !== "string") return { kind: "reject", reason: "malformed_call: Bash without a command" };
         const fixed = session.request.fixed_programs.find((entry) => entry.name === commandName(command));
-        if (fixed !== undefined) {
+        const signed = this.#signedCommand(session, command);
+        if (fixed !== undefined || signed) {
           // D-521: a fixed program's command. Its text and cwd are the model's (`untrusted`) targets of an irreversible
           // effect, so the boundary lets it proceed only as the operator's signed grant enumerates them (§2.2.2).
-          const reading = readFixedCommand(command, fixed.program);
-          if (!reading.ok) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
+          const reading = readFixedCommand(command, fixed?.program ?? "/");
+          if (!reading.ok && !signed) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
           const fields = BashFields.safeParse(input.tool_input);
           if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
-          const rebuilt = rebuildFixedCommand(reading.program, reading.argv, this.#commandShell);
+          const rebuilt = signed ? writeSignedCommand(command, fixed?.program ?? null, this.#commandShell) : reading.ok ? rebuildFixedCommand(reading.program, reading.argv, this.#commandShell) : null;
           if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
           const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
           if (cwd === null) return outside("cwd");

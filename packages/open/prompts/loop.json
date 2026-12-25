@@ -9,6 +9,11 @@
   ],
   "own_shell": "This computer runs Windows. Commands run in PowerShell, one program at a time: a program's name and its words, with no pipes, variables, redirections or PowerShell commands of its own. Write paths with /, or put a path that holds \\ between single quotes.",
   "resume": "JUNO parked your last call ({reason}): it did not run. The user has now reviewed it and resumed this session. Continue the task from where you stopped.",
+  "answered": {
+    "allowed": "JUNO held a call of yours for the user, who has looked at it and now allows exactly this:\n\n{call}\n\nIt has not run yet. Make that same call again, word for word, then go on with the task.",
+    "declined": "JUNO held a call of yours for the user, who has looked at it and said no:\n\n{call}\n\nIt did not run. Do not make it again, and do not try to reach the same effect another way. Go on with the task without it; if the rest cannot be done without it, say so in a sentence and stop.",
+    "that_call": "(the call you made last)"
+  },
   "conversation": {
     "interrupted": "This call has no result: the work was stopped before or while it ran. Look at the present state before you go on.",
     "cleared": "(This older result was taken out to make room. Call the tool again if you need it.)",
@@ -20,6 +25,7 @@
     "not_named": "This call did not run: it names no tool. Send it again with one of these: {tools}.",
     "wrong_input": "This call did not run: {why}. Send {tool} again with these fields: {fields}.",
     "cut": "This call did not run: your answer was cut off in the middle of it because it was too long. Do the work in smaller parts.",
+    "one_program": "This command did not run: Bash here starts one program with its words, and this text needs a shell ({why}). Make it separate calls, one program each, or put the steps in a script file and run that.",
     "denied": "JUNO denied this call, so it did not run: {reason}",
     "unknown": "You have no tool called {tool}. You have: {tools}.",
     "parked": "JUNO parked this call for the user, so it did not run: {reason}",

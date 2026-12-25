@@ -38,22 +38,37 @@ export function heldCard(state: State, project: Project, detail: Detail, stop: (
       among?.done();
     }
   };
-  const signed = (level: string) => (): Promise<ShownDraft> => link.ask<ShownDraft>("grants.draft", { project: project.id, trust: level });
+  // A renewal names no level, so what he always allows here stays (D-764).
+  const signed = (level: string | null) => (): Promise<ShownDraft> => link.ask<ShownDraft>("grants.draft", { project: project.id, ...(level === null ? {} : { trust: level }) });
+  /** The call is not done, the model is told so, and the work goes on. */
+  const decline = async (): Promise<void> => {
+    busy(true);
+    try {
+      await link.ask("queue.decide", { session: detail.id, decision: "decline" });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      fill(said, problem(words, error));
+    } finally {
+      busy(false);
+      among?.done();
+    }
+  };
 
   const value = fix?.value ?? null;
   const what = fix === null ? words.say("held.unknown") : fix.what === "ability" ? words.say(words.has(`ability.${value ?? ""}`) ? `ability.${value ?? ""}` : "ability.other", { ability: fix.shown ?? value ?? "" }) : words.say(`held.${fix.what}`);
-  const remedy = fix === null ? "held.way.none" : `held.way.${fix.way}`;
+  const remedy = fix === null ? "held.way.unknown" : fix.way === "none" && fix.what === "ability" ? "held.way.unknown" : fix.way === "approve_call" && fix.always ? "held.way.exactly" : `held.way.${fix.way}`;
   const level = fix?.level ?? null;
-  const act: Child =
-    fix === null
-      ? null
-      : (fix.way === "trust" || fix.way === "renew") && level !== null
-        ? button("main", words.say(fix.way === "trust" ? "held.allow" : "held.renew"), () => void allow(signed(level)))
-        : fix.way === "approve_call"
-          ? button("main", words.say("held.allow_once"), () => void allow(() => link.ask<ShownDraft>("tools.draft_call", { session: detail.id })))
-          : fix.way === "new_session"
-            ? button("main", words.say("library"), () => state.openLibrary(), { icon: "library" })
-            : null;
+  const exactly = (always: boolean) => (): Promise<ShownDraft> => link.ask<ShownDraft>("tools.draft_call", { session: detail.id, ...(always ? { always } : {}) });
+  // The first of them is the main one.
+  const ways: [string, () => void, icon?: "library"][] = [];
+  if (fix !== null) {
+    if (fix.way === "trust" && level !== null) ways.push(["held.allow", () => void allow(signed(level))]);
+    if (fix.way === "renew") ways.push(["held.renew", () => void allow(signed(null))]);
+    if (fix.once) ways.push(["held.allow_once", () => void allow(exactly(false))]);
+    if (fix.always) ways.push(["held.allow_always", () => void allow(exactly(true))]);
+    if (fix.way === "new_session") ways.push(["library", () => state.openLibrary(), "library"]);
+  }
+  if (detail.offer?.decisions.includes("decline") === true) ways.push(["held.decline", () => void decline()]);
   fill(
     card,
     among?.header ?? h("header", {}, icon("hand"), h("h2", {}, words.say("held"))),
@@ -61,7 +76,7 @@ export function heldCard(state: State, project: Project, detail: Detail, stop: (
     value !== null && fix?.what !== "ability" && fix?.what !== "tools" && h("pre", { dir: "ltr", tabindex: 0 }, h("code", {}, fix?.shown ?? value)),
     h("p", { class: "soft" }, words.say(remedy, { project: project.name, level: level === null ? "" : words.has(`trust.${level}`) ? words.text(`trust.${level}`) : level })),
     said,
-    h("div", { class: "actions" }, act, button(act === null ? "main" : "plain", words.say("held.stop"), stop)),
+    h("div", { class: "actions" }, ...ways.map(([name, act, sign], at) => button(at === 0 ? "main" : "plain", words.say(name), act, sign === undefined ? undefined : { icon: sign })), button(ways.length === 0 ? "main" : "plain", words.say("held.stop"), stop)),
   );
   return card;
 }

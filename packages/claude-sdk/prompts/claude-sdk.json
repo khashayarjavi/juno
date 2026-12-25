@@ -6,5 +6,8 @@
   "secret_search_clear": "These in it hold none, and each can be searched: {names}.",
   "secret_search_more": "These in it hold none, and each can be searched, and there are more: {names}.",
   "secret_search_none": "Search a file or a folder in it that holds none.",
-  "resume": "JUNO parked your last call ({reason}): it did not run. The operator has now reviewed it and resumed this session. Continue the task from where you stopped."
+  "resume": "JUNO parked your last call ({reason}): it did not run. The operator has now reviewed it and resumed this session. Continue the task from where you stopped.",
+  "resume_allowed": "JUNO held a call of yours for the user, who has looked at it and now allows exactly this:\n\n{call}\n\nIt has not run yet. Make that same call again, word for word, then go on with the task.",
+  "resume_declined": "JUNO held a call of yours for the user, who has looked at it and said no:\n\n{call}\n\nIt did not run. Do not make it again, and do not try to reach the same effect another way. Go on with the task without it; if the rest cannot be done without it, say so in a sentence and stop.",
+  "that_call": "(the call you made last)"
 }
