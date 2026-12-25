@@ -621,7 +621,7 @@ describe("Increment 2.1: the sources (item 2)", () => {
     const stop = new AbortController();
     // A million empty lines. Were they read in one go, the answer would be judged before the stop is heard.
     const lines: GitCall = () => {
-      setTimeout(() => setImmediate(() => stop.abort()), 0);
+      setImmediate(() => stop.abort());
       return Promise.resolve(new Response("0004".repeat(1_000_000)));
     };
     await expect(fetchPackage(ADDRESS, LIMITS, lines, stop.signal)).rejects.toThrow(/JUNO stopped while it was fetching it/);
