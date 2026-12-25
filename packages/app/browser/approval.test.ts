@@ -97,7 +97,9 @@ describe("the approval's window (R4; D-1018)", () => {
       for (const [index, op] of ["grants.sign", "app.approve", "app.sign"].entries()) juno.send(JSON.stringify({ bridge: 1, id: 9000 + index, op, args: { draft: id, signature: "x", approved: true } }));
     }, draft?.draft ?? "");
     expect(await app.page.evaluate(() => [window.opener, window.parent === window, window.length])).toEqual([null, true, 0]);
-    await above.getByRole("button", { name: "Don't approve" }).click();
+    await above.getByRole("button", { name: "Don't approve" }).click().catch((error: unknown) => {
+      if (!above.isClosed()) throw error;
+    });
     await app.page.getByText("Nothing was added, because it was not approved.").waitFor();
     expect([signs, await projects()]).toEqual([0, []]);
   });

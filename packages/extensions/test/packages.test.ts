@@ -617,14 +617,21 @@ describe("Increment 2.1: the sources (item 2)", () => {
 
   // proves the review's findings of 3A.10 (D-759): a server's few bytes that unpack to millions of lines hold nobody up, one
   // folder's list is bounded as many are, and the time to read the files has an end too
-  it("lets others work, and stops, whatever a server sends", async () => {
+  // Were they read in one go, the answer would be judged before the stop is heard.
+  it.each([
+    ["a million empty lines", "0004".repeat(1_000_000)],
+    ["a hundred long lines of spaces", `fff0${" ".repeat(0xfff0 - 4)}`.repeat(100)],
+  ])("lets others work, and stops, when a server sends %s", async (_what, answer) => {
     const stop = new AbortController();
-    // A million empty lines. Were they read in one go, the answer would be judged before the stop is heard.
     const lines: GitCall = () => {
       setImmediate(() => stop.abort());
-      return Promise.resolve(new Response("0004".repeat(1_000_000)));
+      return Promise.resolve(new Response(answer));
     };
     await expect(fetchPackage(ADDRESS, LIMITS, lines, stop.signal)).rejects.toThrow(/JUNO stopped while it was fetching it/);
+  });
+  it("refuses folders in folders as it lists them, before their paths can fill the memory", async () => {
+    await commit([{ path: `${"d/".repeat(64)}x`, content: "x" }]);
+    await expect(fetchPackage(ADDRESS, LIMITS, git, new AbortController().signal)).rejects.toThrow(/more than 64 folders deep/);
   });
   it("counts the files of one folder as it reads them", async () => {
     await commit(Array.from({ length: 1_200 }, (_, index) => ({ path: `one/${String(index)}.txt`, content: "x" })));

@@ -3,7 +3,7 @@ import { URL } from "node:url";
 import { type GitObject, GitPack, STEPS, breathe } from "./git-pack.js";
 import type { PackageLimits } from "./parameters.js";
 import { PackageRefusal } from "./refusal.js";
-import type { PackageTree, TreeEntry } from "./tree.js";
+import { type PackageTree, type TreeEntry, pathRefusal } from "./tree.js";
 
 /**
  * A package from an https git address, pinned to one commit (plan item 2). JUNO asks the server itself, in git's own
@@ -65,12 +65,17 @@ const line = (text: string): string => `${(Buffer.byteLength(text) + 5).toString
 
 /** Gives `take` each line of an answer in its own bytes, null where a part of it ends. None is kept: a small answer may unpack to millions of lines. */
 async function eachLine(answer: Buffer, signal: AbortSignal, take: (line: Buffer | null) => void): Promise<void> {
-  for (let at = 0, steps = 1; at < answer.length; steps += 1) {
-    if (steps % STEPS === 0) await breathe(signal);
+  // Reading a line's words costs by its length, so both are counted: how many lines, and how many bytes in them.
+  for (let at = 0, steps = 0; at < answer.length; ) {
+    if (steps >= STEPS) {
+      steps = 0;
+      await breathe(signal);
+    }
     const size = /^[0-9a-f]{4}$/.test(answer.toString("latin1", at, at + 4)) ? Number.parseInt(answer.toString("latin1", at, at + 4), 16) : -1;
     if (size < 0 || size === 3 || at + size > answer.length) throw new PackageRefusal("the server did not answer as a git server does");
     take(size < 4 ? null : answer.subarray(at + 4, at + size));
     at += Math.max(4, size);
+    steps += Math.max(1, size);
   }
 }
 const words = (each: Buffer): string => each.toString("utf8").replace(/\n$/, "");
@@ -174,9 +179,6 @@ const objectsIn = (limits: PackageLimits): number => limits.sourceFiles * 2 + 1;
 
 type Listed = TreeEntry & { readonly oid: string };
 
-/** The longest name a file system of any computer keeps, in bytes. */
-const LONGEST_NAME = 255;
-
 /** Every file of a commit, folder by folder. */
 async function filesOf(pack: GitPack, commit: string, limits: PackageLimits, signal: AbortSignal): Promise<Listed[]> {
   const of = async (oid: string, kind: GitObject["kind"]): Promise<Buffer> => {
@@ -200,7 +202,7 @@ async function filesOf(pack: GitPack, commit: string, limits: PackageLimits, sig
       more();
       const [space, end] = [tree.indexOf(0x20, at), tree.indexOf(0, at)];
       if (space === -1 || end < space || end + length >= tree.length + 1) throw new PackageRefusal("JUNO could not read the project's list of files as git wrote it");
-      if (space - at > 6 || end - space - 1 > LONGEST_NAME) throw new PackageRefusal("it holds a file whose name no computer keeps");
+      if (space - at > 6) throw new PackageRefusal("JUNO could not read the project's list of files as git wrote it");
       // Some old programs wrote a folder's number with a zero before it.
       const mode = tree.toString("latin1", at, space).replace(/^0+/, "");
       const name = tree.toString("utf8", space + 1, end);
@@ -208,6 +210,9 @@ async function filesOf(pack: GitPack, commit: string, limits: PackageLimits, sig
       if (name === "" || name.includes("/")) throw new PackageRefusal("it holds a file whose name git does not allow");
       const [path, oid] = [`${folder.path}${name}`, tree.toString("hex", end + 1, end + 1 + length)];
       at = end + 1 + length;
+      // Judged as it is listed: folders in folders by the thousand would make paths of millions of letters each.
+      const refusal = pathRefusal(path);
+      if (refusal !== null) throw new PackageRefusal(refusal);
       if (mode === "40000") folders.push({ oid, path: `${path}/` });
       // Another project inside this one is named only, never fetched.
       else if (mode === "160000") files.push({ path, kind: "other", executable: false, size: 0, oid });
