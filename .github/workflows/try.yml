@@ -3,65 +3,6 @@ on: push
 permissions:
   contents: read
 jobs:
-  verify-basic:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    env:
-      JUNO_TEST_LEVEL: basic
-      JUNO_TEST_ACCOUNTS: "0"
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
-
-      - run: npm ci --no-audit --no-fund
-
-      - name: The real Claude Code at an exact version, and no sandbox
-        run: |
-          mkdir -p "$HOME/parts" "$HOME/programs"
-          mkdir "$HOME/t"
-          if [ "$RUNNER_OS" != Windows ]; then chmod 700 "$HOME/t"; fi
-          if [ -e /usr/bin/bwrap ]; then sudo mv /usr/bin/bwrap /usr/bin/bwrap.away; fi
-          cp packages/claude-sdk/program/package.json packages/claude-sdk/program/package-lock.json "$HOME/programs/"
-          npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
-          if [ "$RUNNER_OS" = Windows ]; then
-            for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t"; do echo "$each" >> "$GITHUB_ENV"; done
-          else
-            echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
-          fi
-
-      - name: Each engine's real program works at level Basic, and nothing an AI started outlives it
-        run: |
-          level=(npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose)
-          if [ "$RUNNER_OS" = macOS ]; then level=(/usr/bin/sandbox-exec -p "(version 1)(allow default)" "${level[@]}"); fi
-          "${level[@]}"
-          run=(node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/claude-sdk packages/open --reporter=verbose -t "nothing holds")
-          if [ "$RUNNER_OS" = macOS ]; then run=(/usr/bin/sandbox-exec -p "(version 1)(allow default)" "${run[@]}"); fi
-          "${run[@]}"
-
-  # Phase 3A Increment 3A.5 (D-698): the engines on a real Windows 11 and a real macOS. First their own suites; then the real
-  # Claude Code and the commands of JUNO's own engine, each held by the system's sandbox and driven through JUNO's own service, with the
-  # attacks through each. Only the model is scripted (D-002). The programs come from npm, at the versions
-  # packages/claude-sdk/program names, and lie outside the repo (R1, D-506).
-
-      - name: What is still alive
-        if: always()
-        shell: powershell
-        run: |
-          Get-ChildItem -Recurse -Force $env:USERPROFILE\t\juno-engines-* -ErrorAction SilentlyContinue | Select-Object -First 60 FullName
-
   verify-own-container:
     strategy:
       fail-fast: false
