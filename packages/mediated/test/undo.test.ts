@@ -284,11 +284,12 @@ describe("Increment 1.7: undo (D-547)", () => {
     layer = await openLayer();
     let before: () => void = () => undefined;
     let answers = false;
-    sessions = open(async (request) => {
+    const launcher = async (request: Parameters<SealedLauncher>[0]): ReturnType<SealedLauncher> => {
       if (request.op === "put") before();
       const answer = await unsealedLauncher(request);
       return request.op === "put" && !answers ? { exitCode: null, stdout: "", stderr: "the program was lost" } : answer;
-    });
+    };
+    sessions = open(Object.assign(launcher, unsealedLauncher.refusals === undefined ? {} : { refusals: unsealedLauncher.refusals }));
     await sessions.confirmReversible();
     // What he writes in the moment between JUNO's keeping and the change: the undo leaves it, and says so.
     before = () => writeFileSync(join(project, "notes.txt"), "mine, later\n");
