@@ -3,6 +3,9 @@
 // of machine at once: nothing of theirs is run here. Everything that is fetched is checked against a sum in the
 // repository. No shell: programs are started by their argument lists.
 //
+// The app's window is compiled on each system (Phase 3B Increment 3B.6; DECISIONS.md D-1021): what lies in
+// build/windows/<target>/ goes along. A download without one opens JUNO in a terminal, and that is said here.
+//
 //   node tools/pack.mjs <where JUNO is published> <version: the commit> [<target> ...]
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -44,12 +47,27 @@ async function node({ node: name, sha256 }, into, scratch) {
   if (!zip) for (const each of ["npm", "npx"]) symlinkSync(`node_modules/npm/bin/${each}-cli.js`, join(into, each));
 }
 
+/** The program of the app's window where setup looks for it (`PlatformSetup.window`), with JUNO's mark. */
+function windowPlaced([os], target, app) {
+  const [compiled, own, to] = [join("build", "windows", target), join("packages", "app", "shell", "icon"), join(app, "dist", "app", "window")];
+  const name = os === "win32" ? "juno-window.exe" : "juno-window";
+  if (!existsSync(join(compiled, name))) return process.stdout.write(`${target}: no window was compiled for it, so this download opens JUNO in a terminal\n`);
+  const contents = join(to, "JUNO.app", "Contents");
+  const files = os === "darwin" ? [[own, "Info.plist", contents], [own, "juno.icns", join(contents, "Resources")]] : os === "linux" ? [[own, "juno.png", to]] : [];
+  for (const [where, file, into] of [...files, [compiled, name, os === "darwin" ? join(contents, "MacOS") : to]]) {
+    mkdirSync(into, { recursive: true });
+    cpSync(join(where, file), join(into, file));
+    chmodSync(join(into, file), file === name ? 0o755 : 0o644);
+  }
+}
+
 async function pack(target) {
   const wanted = plan.targets[target];
   const [scratch, root] = [join(OUT, "scratch", target), join(OUT, "scratch", target, "juno")];
   const app = join(root, "app");
   mkdirSync(app, { recursive: true });
   cpSync("dist", join(app, "dist"), { recursive: true });
+  windowPlaced(wanted.npm, target, app);
   await installed(".", wanted.npm, app);
   writeFileSync(join(app, "release.json"), `${JSON.stringify({ version, from })}\n`);
   mkdirSync(join(app, "docs"));

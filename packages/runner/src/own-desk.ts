@@ -1,9 +1,9 @@
 import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, resolve, sep } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { runMachineProgram } from "../../mediated/src/index.js";
 import { displayLine, platform, temporaryFolder } from "../../platform/src/index.js";
-import { type ApprovalMethod, type DraftAnswer, type ServiceClient, approvalWords, connectService } from "../../service/src/index.js";
+import { type ApprovalMethod, type DraftAnswer, type ServiceClient, approvalWords, connectService, freeProjectName, projectNameOf } from "../../service/src/index.js";
 import { runExtensionsCommand } from "./extensions.js";
 import { signKept } from "./kept-key.js";
 import { INSTALL_LAYOUT } from "./layout.js";
@@ -52,12 +52,6 @@ class Ends extends Error {
   constructor(readonly status: "cancelled" | "problem", text: string) {
     super(text);
   }
-}
-
-/** THE name of a project from its folder's name: lower-case letters, digits and -, starting with a letter (D-413). */
-export function projectNameOf(folder: string): string {
-  const name = basename(folder.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-  return /^[a-z]/.test(name) ? name : `p-${name || "project"}`.slice(0, 60);
 }
 
 /** THE reading of a path a person typed, pasted or dragged into the window: quoted, escaped, or from his home folder. */
@@ -128,9 +122,7 @@ async function add(request: DeskRequest, client: ServiceClient, io: DeskIo, talk
   const levels = await call<readonly Level[]>(client, "grants.levels");
   const level = levels.find(({ name }) => name === request["level"]) ?? (await levelOf(talk, levels, folder));
   if (level === undefined) throw new Ends("cancelled", "You chose no trust level, so nothing was added.");
-  const wanted = request["name"] ?? projectNameOf(folder);
-  let name = wanted;
-  for (let next = 2; projects.some(({ id }) => id === name); next += 1) name = `${wanted}-${String(next)}`;
+  const name = freeProjectName(request["name"] ?? projectNameOf(folder), projects.map(({ id }) => id));
   await approve(client, io, talk, await call<DraftAnswer>(client, "grants.draft", { name, path: folder, trust: level.name }));
   return done(`Project ${name} is in JUNO, at trust level "${level.name}".`, name);
 }
@@ -145,10 +137,15 @@ async function levelOf(talk: Talk, levels: readonly Level[], folder: string): Pr
   return levels[await numbered(talk, levels.length)];
 }
 
+/** THE method he approves a draft with (D-413): thrown, in words he can act on, when this JUNO holds no key of his. */
+export function methodOf({ approval }: Pick<DraftAnswer, "approval">): ApprovalMethod {
+  if (approval === null || approval === "other") throw new Ends("problem", "This JUNO holds no key you can approve with. Run JUNO Setup again; it makes one.");
+  return approval;
+}
+
 /** Shows a draft in the service's words, and has the person sign it or leave it. */
 async function approve(client: ServiceClient, io: DeskIo, talk: Talk, draft: DraftAnswer): Promise<void> {
-  const method = draft.approval;
-  if (method === null || method === "other") throw new Ends("problem", "This JUNO holds no key you can approve with. Run JUNO Setup again; it makes one.");
+  const method = methodOf(draft);
   talk.say("What you approve:");
   for (const line of draft.says) talk.say(`  ${displayLine(line)}`);
   talk.say(`Type yes to approve it with ${approvalWords(method)}, or press Enter to leave it.`);

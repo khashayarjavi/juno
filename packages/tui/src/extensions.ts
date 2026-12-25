@@ -145,8 +145,13 @@ function showAsks(at: At, view: PackageView, all = false): void {
   for (const ask of asks) say("text", "ext_asks", { ask });
   if (!all && asks.length < view.asks_grouped.length) say("text", "ext_asks_left", { count: view.asks_grouped.length - asks.length });
   if (view.asks.length > 0) say("dim", "ext_asks_only");
-  for (const words of view.holds) say("dim", "ext_holds", { words });
+  showHolds(at, view);
   if (view.not_yet !== null) say("park", "ext_not_yet", { why: view.not_yet });
+}
+
+/** What holds the programs of a version here, or that nothing does (P3A-R5; B-1030: of one that waits, too). */
+function showHolds(at: At, of: Pick<PackageView, "holds"> | null): void {
+  for (const words of of?.holds ?? []) saying(at)("dim", "ext_holds", { words });
 }
 
 function showChanges(at: At, changes: PackageChanges): void {
@@ -201,6 +206,7 @@ async function settle(at: At, result: Exclude<InstallResult, { readonly outcome:
   const waits = changes?.asks_more.length === 0 ? "ext_waiting_changed" : "ext_waiting";
   say(outcome === "waiting" ? "park" : "allow", outcome === "installed" ? "ext_installed" : outcome === "waiting" ? waits : "ext_upgraded", facts);
   if (changes !== null) showChanges(at, changes);
+  showHolds(at, view.waiting);
   if (outcome === "waiting") return void (await choose(at, view, decideWaiting(view)));
   showParts(at, view);
   showAsks(at, view);
@@ -319,6 +325,7 @@ async function one(at: At, view: PackageView): Promise<void> {
   if (view.order !== null) say("dim", "ext_order", view.order);
   sayTrouble(at.painter, at.write, view);
   if (view.waiting !== null) showChanges(at, view.waiting.changes);
+  showHolds(at, view.waiting);
   const servers: Choice[] = [];
   for (const part of view.parts) if (part.kind === "mcp-server" && (await isToolServer(at, part.name))) servers.push({ word: "ext_do_tools_of", values: { part: shown(part) }, op: "tools.look", args: { package: part.name }, done: "ext_do_tools" });
   await choose(at, view, [

@@ -8,7 +8,7 @@ import { packageSources } from "../../../test/support/shared-sources.js";
  * itself. Shown holding on the tree, and failing on planted sources that break it.
  */
 
-const DECIDERS = ["sessionView", "continuation", "holdsRun", "parkOffer", "projectsOf", "sessionsOf", "projectAt"] as const;
+const DECIDERS = ["sessionView", "continuation", "wants", "holdsRun", "parkOffer", "projectsOf", "sessionsOf", "projectAt"] as const;
 const HOME = "packages/service/src/records.ts";
 /** Increment 1.5 (D-534): what a note shows, and a proposed change's diff, are decided once, in view.ts. */
 const VIEW_DECIDERS = ["entryView", "toolDiff", "screenLines"] as const;

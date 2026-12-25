@@ -1,7 +1,7 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ProgramResult } from "../../mediated/src/index.js";
-import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, folderRemoved, freeRoom, roomRefusal, sealedFolderRemoved, platform } from "../../platform/src/index.js";
+import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, folderRemoved, freeRoom, roomRefusal, sealedFolderRemoved, platform, type OpensIn } from "../../platform/src/index.js";
 import { withApprovalKey } from "./approval-key.js";
 import type { Talk } from "./own-desk.js";
 import { makeOwnFolders } from "./own-service.js";
@@ -125,7 +125,7 @@ async function settled(io: SetupIo): Promise<number> {
     }
     held = await io.confinement(join(io.from, "app", "parts"));
   }
-  await placed(io, claude);
+  const opens = await placed(io, claude);
   talk.say(held.level === "strong" ? `\nYour AIs are held at level Strong: ${held.how}.` : `\nJUNO is installed, but starts no AI on this computer: nothing here holds an AI's program (level Basic${held.why === null ? "" : `: ${held.why}`}).`);
   if (claudeIn(claudeFolder(at)) !== null && held.level === "strong" && !(await io.signedIn())) {
     talk.say("\nNow sign in to Claude, in Claude Code's own words. JUNO passes them on, and reads and keeps none of it.");
@@ -134,7 +134,7 @@ async function settled(io: SetupIo): Promise<number> {
   // An earlier JUNO's keys bring AIs with them, and its own end is tried there.
   if (io.move !== null && held.level === "strong") await io.move();
   else if (held.level === "strong") await tried(io);
-  talk.say(`\nJUNO is set up. From now on, ${setup.opens}. In JUNO, /add brings a project in and /keys adds an AI's key.`);
+  talk.say(`\nJUNO is set up. From now on, ${setup.opens[opens]}.${opens === "terminal" ? " In JUNO, /add brings a project in and /keys adds an AI's key." : ""}`);
   return 0;
 }
 
@@ -147,8 +147,8 @@ async function answered(talk: Talk, words: readonly string[]): Promise<string | 
   }
 }
 
-/** Puts the programs in place, writes what is missing and starts JUNO; `claude`: whether he wants it, null for an update. */
-async function placed(io: SetupIo, claude: boolean | null): Promise<void> {
+/** Puts the programs in place, writes what is missing and starts JUNO; `claude`: whether he wants it, null for an update. Answers how JUNO opens from now on. */
+async function placed(io: SetupIo, claude: boolean | null): Promise<OpensIn> {
   const { places: at, talk } = io;
   const root = base(at);
   mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -173,8 +173,12 @@ async function placed(io: SetupIo, claude: boolean | null): Promise<void> {
   makeOwnFolders(at);
   if (claude !== false) await fetchClaude(io, claude === true);
   await settingsWritten(io);
-  for (const file of io.setup.files(at)) written(file);
-  const menu = io.setup.menu(at);
+  const opens = await opensIn(io);
+  const files = io.setup.files(at, opens);
+  for (const file of files) written(file);
+  // What opened JUNO another way goes, so that it stands among his programs once.
+  for (const path of io.setup.outside(at)) if (!files.some((file) => file.path.startsWith(path))) rmSync(path, { recursive: true, force: true });
+  const menu = io.setup.menu(at, opens);
   if (menu !== null) {
     const [program = "", ...argv] = menu.add;
     if ((await io.run(program, argv)).code !== 0) for (const file of menu.instead) written(file);
@@ -189,6 +193,13 @@ async function placed(io: SetupIo, claude: boolean | null): Promise<void> {
   }
   // Windows keeps a program's file while another JUNO window still runs from it. Then the next update, or the uninstall, takes it.
   for (const part of swapped) await folderRemoved(join(root, `${part}.previous`));
+  return opens;
+}
+
+/** THE answer to how JUNO opens here (D-1021): in its window where the JUNO in place has one and this system can show it. */
+async function opensIn({ places: at, setup, run }: SetupIo): Promise<OpensIn> {
+  const window = setup.window(at.code);
+  return existsSync(window) && (await run(window, ["--check"])).code === 0 ? "window" : "terminal";
 }
 
 /** The part of JUNO at `next` takes its place, and the one before it stands beside it until the new one has started. */
@@ -306,12 +317,17 @@ async function approvalKeyMade(io: SetupIo): Promise<void> {
   if (next !== there) writeFileSync(at.operatorKey, next, { mode: 0o600 });
 }
 
-function written({ path, text, mode }: SetupFile): void {
-  if (existsSync(path) && readFileSync(path, "utf8") === text) return;
+function written(file: SetupFile): void {
+  const { path, mode } = file;
+  if ("text" in file && existsSync(path) && readFileSync(path, "utf8") === file.text) return;
   mkdirSync(dirname(path), { recursive: true });
   // Put in the old one's place, never written into it: a shell may be reading it.
   const coming = join(dirname(path), `.${basename(path)}.coming`);
-  writeFileSync(coming, text, { mode });
+  if ("text" in file) writeFileSync(coming, file.text, { mode });
+  else {
+    copyFileSync(file.from, coming);
+    chmodSync(coming, mode);
+  }
   platform().files.replace(coming, path);
 }
 
@@ -354,12 +370,12 @@ export async function runUninstall(args: readonly string[], io: SetupIo): Promis
     talk.say("JUNO's service is still stopping, so nothing was changed. Try again in a minute.");
     return 1;
   }
-  const menu = setup.menu(at);
+  const menu = setup.menu(at, "terminal");
   const programs = [...(menu === null ? [] : [menu.remove]), ...(answer === "all" ? [setup.approver(at)?.forget ?? []] : [])].filter((argv) => argv.length > 0);
   for (const [program = "", ...argv] of programs) await io.run(program, argv);
   // What runs this, and the command that called it, go last.
   const last = new Set([dirname(at.node), dirname(at.command)].map((path) => basename(path)));
-  for (const { path } of [...setup.files(at), ...(menu?.instead ?? [])]) if (!path.startsWith(root)) rmSync(path, { force: true });
+  for (const path of [...setup.outside(at), ...(menu?.instead ?? []).map((file) => file.path)]) rmSync(path, { recursive: true, force: true });
   const kept = answer === "all" ? new Set<string>() : new Set([at.state, at.etc, at.extensions].map((path) => basename(path)));
   // A folder of projects that holds something is the person's, whatever was answered.
   if (existsSync(at.workspace) && readdirSync(at.workspace).length > 0) kept.add(basename(at.workspace));

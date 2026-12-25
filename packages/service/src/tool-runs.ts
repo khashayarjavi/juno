@@ -3,7 +3,7 @@ import type { GrantStore } from "../../enforcement/src/index.js";
 import { instant } from "../../contracts/src/index.js";
 import type { ExtensionControl } from "./extensions.js";
 import type { ProjectView } from "./records.js";
-import { type ApprovedTool, DOOR_TOOL_PREFIX, type LoadedServer, type ServerTool, type ToolAnswer, type ToolConnection, isApproved } from "./tools.js";
+import { type ApprovedTool, DOOR_TOOL_PREFIX, type LoadedServer, type ServerTool, type ToolAnswer, type ToolConnection, isApproved, takenTools } from "./tools.js";
 
 /** The tools' own way into an engine run: what its MCP client is started with, and its end. */
 export type OpenDoor = { readonly command: string; readonly args: readonly string[]; /** The same way in without a program (3A.5): for an engine held in a box. */ readonly connect?: () => Duplex; readonly close: () => void };
@@ -118,7 +118,7 @@ export class ToolRuns {
     if (loaded === undefined) return no(`${server} is not on in this project any more`);
     const connection = this.#connection(opened, loaded);
     try {
-      const { tools } = await connection.tools();
+      const { tools } = takenTools(await connection.tools());
       const now = tools.find(({ name }) => name === tool.name);
       if (now === undefined) return no(`${server} has no tool ${tool.name} any more`);
       if (!isApproved(loaded, tool, now)) return no(`the tool ${tool.name} of ${server} changed since the operator turned it on, so it is off until he looks at it again (/extensions in the JUNO app)`);

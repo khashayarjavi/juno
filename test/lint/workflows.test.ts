@@ -78,6 +78,12 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
     expect(text).not.toMatch(/pull_request\.body|continue-on-error|if:\s*false/);
   });
 
+  // proves D-747 step 2: no job stands aside; what a job leaves out on a draft is in its matrix (D-726), but for the proof
+  it("lets no job stand aside", () => {
+    const text = readFileSync(join(DIR, "verify.yml"), "utf8");
+    expect([...text.matchAll(/^ {4}if: (.*)$/gm)].map(([, condition]) => condition)).toEqual([]);
+  });
+
   // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the jobs the merge gate reads still run their
   // full commands, on pull requests into main and phase-3a (D-671), and on both; verify-slow (D-465 item 4, D-466) runs them on half a CPU and
   // checks at the end that the limit held; verify-removal (R1, D-509) runs the core with each optional engine removed
@@ -110,6 +116,11 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // Increment 1.5 (D-535): the core builds and passes its tests with the terminal app removed (architecture §5.3).
       ["verify-removal", "run: bash scripts/check-removal.sh tui\n"],
       ["verify-removal", "run: bash scripts/check-removal.sh extensions\n"],
+      ["verify-removal", "run: bash scripts/check-removal.sh app\n"],
+      // D-1008: the desktop app's screens in a real browser, on each system.
+      ["verify-app", "os: [ubuntu-latest, windows-latest, macos-15]\n"],
+      ["verify-app", "run: npx vitest run packages/app --reporter=verbose\n"],
+      ["verify-app", "run: npx vitest run --config packages/app/browser/vitest.config.ts --reporter=verbose\n"],
       // D-581: the Windows scripts on a real Windows, under Windows PowerShell 5.1 (powershell.exe, never pwsh).
       ["verify-windows", "runs-on: windows-latest\n"],
       ["verify-windows", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\runner\\test\\windows-native\\run.ps1\n"],
@@ -127,10 +138,14 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // D-682, D-686: the core's suites on a real Windows 11 and a real macOS.
       ["verify-native", "        include: ${{ fromJSON(format('[{0}{1}]', '{\"os\":\"windows-11-arm\",\"part\":\"1/5\"},{\"os\":\"windows-11-arm\",\"part\":\"2/5\"},{\"os\":\"windows-11-arm\",\"part\":\"3/5\"},{\"os\":\"windows-11-arm\",\"part\":\"4/5\"},{\"os\":\"windows-11-arm\",\"part\":\"5/5\"}', !github.event.pull_request.draft && ',{\"os\":\"macos-latest\",\"part\":\"1/1\"}' || '')) }}\n"],
       // D-726: a draft runs no macOS and no proof job; every job runs once the pull request is ready, on the head that is merged.
+      ["verify-app", "        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{\"os\":\"macos-15\"}]' || '[]') }}\n"],
       ["verify-confinement", "        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{\"os\":\"macos-latest\"}]' || '[]') }}\n"],
       ["verify-native", 'run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose\n'],
       // D-735: the downloads as they would be published, and a person's use of them on machines made clean.
       ["pack", 'run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"\n'],
+      // D-1021: with the window of the app for each of them.
+      ["window-linux", "        run: cargo build --release --locked && ./target/release/juno-window --check\n"],
+      ["pack", "    needs: [verify-app, window-linux]\n"],
       ["verify-clean-machine", "    needs: pack\n"],
       ["verify-clean-machine", "os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]\n"],
       ["verify-clean-machine", 'run: bash scripts/clean-machine/run.sh "$PWD/juno-download"\n'],

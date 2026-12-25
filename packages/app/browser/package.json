@@ -1,0 +1,9 @@
+{
+  "name": "juno-app-browser",
+  "private": true,
+  "type": "module",
+  "description": "What the tests of JUNO's app need to drive a browser, at an exact version. Never part of JUNO.",
+  "devDependencies": {
+    "playwright-core": "1.63.0"
+  }
+}

@@ -217,34 +217,60 @@ export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLev
 }
 
 /**
- * THE remedy of a park (D-413; plan item 4; D-522): in plain words, exactly which trust level or which allowlist entry
- * would allow the parked call, with the command that sets it; null when the park is not for a missing permission.
- * Levels are tried in the order the files list them, so the first that allows it is named.
+ * What a park needs, as facts a surface can act on (D-1003): `what` stopped the call, with the exact `value`;
+ * `way`: what the operator can do about it, and the trust `level` it takes. `list`: he has to add it to a level first.
+ * `value` is the model's own text, as it is: a surface shows it as text, never as anything else.
  */
-export function parkRemedy(view: SessionView, project: ProjectView, levels: readonly TrustLevel[]): string | null {
+export type ParkFix = {
+  readonly what: "outside" | "call" | "command" | "address" | "folder" | "tools" | "ability";
+  readonly value: string | null;
+  /** Its words for the kind of screen that was asked for (D-1013). */
+  readonly shown?: string;
+  readonly way: "renew" | "trust" | "list" | "approve_call" | "new_session" | "none";
+  readonly level: string | null;
+};
+
+/** THE fix of a park (D-413; Increment 1.3 item 4, D-522), or null when it names nothing JUNO knows how to allow. */
+export function parkFix(view: SessionView, project: ProjectView, levels: readonly TrustLevel[]): ParkFix | null {
   const park = view.park;
   if (park === null) return null;
-  const at = (level: TrustLevel): string =>
-    level.name === project.trust ? `It is allowed at this project's own level, "${level.name}", so its grant needs renewing: ${grantCommand(`renew ${project.id}`)}` : `Trust level "${level.name}" allows it: ${grantCommand(`trust ${project.id} ${level.name}`)}`;
-  if (view.reason === "scope_violation") return `It reaches outside the project's folder (${project.path}); no trust level allows that.`;
-  const target = park.target;
-  if (target !== null && target.field === "input") return "That tool's call cannot be undone, so each one waits for you. In the JUNO app, type /approve to look at this call and approve it once.";
-  if (target !== null && target.field === "command") {
-    const level = levels.find((candidate) => candidate.commands.includes(target.value));
-    if (level !== undefined) return `The command \`${target.value}\` is on the allowlist of trust level "${level.name}". ${at(level)}`;
-    return `No trust level lists the command \`${target.value}\`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
-  }
-  if (target !== null && target.field === "url") {
-    const level = levels.find((candidate) => candidate.web.includes(target.value));
-    if (level !== undefined) return `The address ${target.value} is listed by trust level "${level.name}". ${at(level)}`;
-    return `No trust level lists the address ${target.value}. To allow it, add it exactly to the "web" list of a level in your trust-levels file, then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
-  }
-  if (target !== null && target.field === "cwd") return `Allowed commands run only in the project's folder itself (${project.path}).`;
+  const { target } = park;
+  const at = (what: ParkFix["what"], value: string, level: TrustLevel | undefined, without: ParkFix["way"]): ParkFix => ({ what, value, way: level === undefined ? without : level.name === project.trust ? "renew" : "trust", level: level?.name ?? null });
+  if (view.reason === "scope_violation") return { what: "outside", value: target?.value ?? null, way: "none", level: null };
+  if (target?.field === "input") return { what: "call", value: target.value, way: "approve_call", level: null };
+  if (target?.field === "command") return at("command", target.value, levels.find((level) => level.commands.includes(target.value)), "list");
+  if (target?.field === "url") return at("address", target.value, levels.find((level) => level.web.includes(target.value)), "list");
+  if (target?.field === "cwd") return { what: "folder", value: target.value, way: "none", level: null };
   const capability = park.tool;
   if (capability === null || !capability.includes(".")) return null;
-  if (capability.startsWith("mcp.")) return "Your approval of that server's tools ended, or you changed it. Look at it in the JUNO app with /extensions, then start a new session.";
-  const level = levels.find((candidate) => candidate.capabilities.includes(capability));
-  return level === undefined ? `No trust level allows ${capability}.` : `${capability} is allowed from trust level "${level.name}". ${at(level)}`;
+  if (capability.startsWith("mcp.")) return { what: "tools", value: capability, way: "new_session", level: null };
+  return at("ability", capability, levels.find((level) => level.capabilities.includes(capability)), "none");
+}
+
+/** THE remedy of a park in the terminal app's words, from THE fix: how the operator allows its call, or null. */
+export function parkRemedy(view: SessionView, project: ProjectView, levels: readonly TrustLevel[]): string | null {
+  const fix = parkFix(view, project, levels);
+  if (fix === null) return null;
+  const { value, level } = fix;
+  const at = fix.way === "renew" ? `It is allowed at this project's own level, "${level ?? ""}", so its grant needs renewing: ${grantCommand(`renew ${project.id}`)}` : `Trust level "${level ?? ""}" allows it: ${grantCommand(`trust ${project.id} ${level ?? ""}`)}`;
+  switch (fix.what) {
+    case "outside":
+      return `It reaches outside the project's folder (${project.path}); no trust level allows that.`;
+    case "call":
+      return "That tool's call cannot be undone, so each one waits for you. In the JUNO app, type /approve to look at this call and approve it once.";
+    case "command":
+      if (level !== null) return `The command \`${value ?? ""}\` is on the allowlist of trust level "${level}". ${at}`;
+      return `No trust level lists the command \`${value ?? ""}\`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
+    case "address":
+      if (level !== null) return `The address ${value ?? ""} is listed by trust level "${level}". ${at}`;
+      return `No trust level lists the address ${value ?? ""}. To allow it, add it exactly to the "web" list of a level in your trust-levels file, then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
+    case "folder":
+      return `Allowed commands run only in the project's folder itself (${project.path}).`;
+    case "tools":
+      return "Your approval of that server's tools ended, or you changed it. Look at it in the JUNO app with /extensions, then start a new session.";
+    case "ability":
+      return level === null ? `No trust level allows ${value ?? ""}.` : `${value ?? ""} is allowed from trust level "${level}". ${at}`;
+  }
 }
 
 /**

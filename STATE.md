@@ -15,6 +15,30 @@
 
 **Parameters added:** `service.room.warn_mb`, `service.room.stop_mb`.
 
+## Phase 3B, the desktop app (D-1000 to D-1021; plan: `docs/plans/phase-3b-desktop-app.md`)
+
+**NOT PROVEN:** the operator has not used the app; his week with it (3B.7) is the exit gate. No real model has answered in it. His key's own prompt opened from the app is proven in parts only. Words come a message at a time (B-1003). The service's own sentences are English under a Farsi one (B-1002), and no Farsi reader has judged the words. A Linux without WebKitGTK 4.1 opens JUNO in the terminal (B-1037). While an update is put in place nothing is on the screen (B-1037).
+
+**Done:** the app on Windows, macOS and Linux: one click opens it; projects, conversations side by side, changes with undo, approvals in a window of their own, models and keys, the library, the control room, the first start; English and Farsi, light and dark. Setup brings it. JUNO's own Persian font comes with it (D-756). Accepted by the director (D-747).
+
+| PR | Merge commit | Pinned head | CI on the head | CI on phase-3b | Verdict |
+|---|---|---|---|---|---|
+| 150 (3B.0) | `d8ba76b` | `6733f22` | green, 8 jobs | run 51516904496 | MERGE, round 1 |
+| 151 (Service API 1.16) | `a589ef4` | `99d2f39` | green, 8 jobs | run 51516927183 | MERGE, round 1 |
+| 152 (3B.1) | `aa22b22` | `30b6ea6` | green (run 51494171746) | run 51520040201, green | MERGE, round 1 |
+| 153 (Service API 1.17) | `106553a` | `e873a21` | green (run 51520112376) | run 51529108134, green | MERGE, round 2 |
+| 154 (3B.2) | `56f8ad9` | `68b96cc` | green, 8 jobs | run 51526550785, green | MERGE, round 1 |
+| 155 (3B.3) | `b831a14` | `de8dc9b` | green (run 51521617100) | run 51565086756, green but for macOS, which no machine took | MERGE, round 1 |
+| 156 (3B.4) | `4ccff94` | `54a0ebd` | green (run 51525000249, its macOS app job on one re-run) | run 51567232999: the Windows app job failed on a race in a test, mended in 157; no machine took macOS | MERGE, round 2 |
+| 157 (Service API 1.18) | `4e34532` | `4f4ec0a` | green (run 51565152501, its macOS app job on one re-run) | run 51578118038, green but for macOS, which no machine took | MERGE |
+| 161 (3B.5) | `7db6e2a` | `3133525` | green (run 51568580748, its macOS app job after several re-runs: one failed on a race in a test, mended in 164; the others found no machine) | run 51631641839, green but for macOS, which no machine took | MERGE, round 4 |
+| 163 (phase-3a taken in) | `aae249e` | `c4abdb7` | green (run 51589531739) | run 51631741738: the Linux app job failed on a race in a test, mended in 164; no machine took macOS | MERGE, round 3 |
+| 164 (3B.6, the window) | `b8332e0` | `e1a9f7f` | green (run 51607416937, its macOS app job on a re-run) | run 51631776179, green | MERGE, round 3 |
+| 165 (3B.6, last mends) | `82ef0a6` | `cda7c93` | green (run 51632870355, its macOS app job on a re-run) | run 51644233384, green but for macOS, which no machine took | MERGE, round 2 |
+| 167 (phase-3a taken in: 3A.7, 3A.8) | `c571344` | `38bcdeb` | green (run 51656193479) | run 51662399105, green | MERGE, round 1 |
+| 168 (3B.6, approval, `juno app`, first start) | `1ae3ebe` | `b92c17f` | green (run 51664130154, its macOS app job on a re-run) | run 51675150150: the Linux app job failed on a race in a new test, mended in 169; no machine took macOS | MERGE, round 2 |
+| 169 (3B.6, the app in the setup) | `67aacb1` | `aca64ca` | green (run 51676276805) | run 51682481177, green on its second attempt | MERGE, round 3 |
+
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
 **NOT PROVEN:** Windows 11 on x64; OpenCode inside the sandbox on Windows; JUNO's own kernel judging there (a stand-in rule answered). The whole list, and every attack with its result on each system, is in `docs/evidence/phase-3a-0-runs-anywhere.md`.

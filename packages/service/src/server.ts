@@ -15,6 +15,7 @@ import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameter
 import { PACKAGE_HASH } from "./records.js";
 import type { EngineTasks } from "./tasks.js";
 import { TOOL_CLASSES, type ToolClass } from "./tools.js";
+import { SCREENS, type Screen } from "./view.js";
 
 /**
  * The Service API, version 1 (layer L0; spec/architecture.md §3; Phase 1 Increment 1.2 item 1; D-514, D-515).
@@ -90,10 +91,28 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.18 (Phase 3A Increment 3A.7), additive: `service.stop` asks the service to stop as it does at a signal, where
  * no service manager of the system's does (D-731). It answers with the number of its process, which ends after.
  *
+ * Version 1.19 (Phase 3B, for the desktop app), additive: `sessions.watch` and `sessions.history` take the `screen` their
+ * views are for (`page` keeps what Farsi needs; without it they are a terminal's, as before); `sessions.list` and
+ * `sessions.show` give a session's `title` and what it `used`; `sessions.show` says what would allow a parked call as
+ * facts (`fix`), beside the remedy's words.
+ *
+ * Version 1.20 (Phase 3B, for the desktop app), additive: `models.list` says which parameter picks the model behind an
+ * engine's one name (`picks`); `sessions.create` and `sessions.switch` take `values` of the session's own layer, so a
+ * session starts on that pick, and a switch to another pick goes on in a new session; a session that continues another
+ * has its title.
+ *
+ * Version 1.21 (Phase 3B, for the desktop app), additive: `sessions.list` and `sessions.show` say what a session `wants` of
+ * him, whether it is `at_work`, and on what (`doing`); a decision and a result name the tool as the model `called` it;
+ * `sessions.changes` and `sessions.undo` answer with a mark of what they showed (`seen`), which an undo may name, and is
+ * then refused when it is another by then; `projects.list`, `projects.show`, `projects.find`, `sessions.changes`,
+ * `sessions.undo` and `sessions.show` take `screen` as `sessions.history` does: each path then has its words for that
+ * screen beside it (`shown`). A tool whose name no request can carry is refused. A package's waiting
+ * version says what would hold its own programs (`holds`).
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.18.0";
+export const SERVICE_API_VERSION = "1.21.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -101,7 +120,11 @@ export const API_PRINCIPAL = "operator";
 const CHALLENGE_PREFIX = ".juno-api-challenge-";
 
 const Id = z.string().min(1).max(64);
+const SCREEN_NAMES = Object.keys(SCREENS) as [Screen, ...Screen[]];
+const OnScreen = z.enum(SCREEN_NAMES).optional();
 const Text = z.string().min(1).max(256);
+/** Values of a session's own layer, by parameter; each is judged as `parameters.set` judges one. */
+const Values = z.record(Text, z.unknown());
 
 /**
  * THE operations of Service API 1 (D-514): each with the arguments it takes. One table, read by the server's dispatch
@@ -109,30 +132,30 @@ const Text = z.string().min(1).max(256);
  */
 const OPERATIONS = {
   "projects.add": z.strictObject({ name: Text, path: z.string().min(1).max(4096) }),
-  "projects.list": z.strictObject({}),
-  "projects.show": z.strictObject({ project: Id }),
+  "projects.list": z.strictObject({ screen: OnScreen }),
+  "projects.show": z.strictObject({ project: Id, screen: OnScreen }),
   "projects.closed": z.strictObject({ project: Id }),
   "projects.serve": z.strictObject({ project: Id, script: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:._-]*$/, "the name of a script").max(128).optional() }),
   "projects.served": z.strictObject({ project: Id }),
   "projects.unserve": z.strictObject({ project: Id }),
-  "projects.find": z.strictObject({ path: z.string().min(1).max(4096) }),
+  "projects.find": z.strictObject({ path: z.string().min(1).max(4096), screen: OnScreen }),
   "profiles.list": z.strictObject({ project: Id.optional() }),
   "grants.levels": z.strictObject({}),
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(GRANT_SIGNATURE_MAX) }),
-  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional() }),
+  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional(), values: Values.optional() }),
   "sessions.next": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional() }),
-  "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text }),
+  "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text, values: Values.optional() }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
-  "sessions.show": z.strictObject({ session: Id }),
+  "sessions.show": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id })]),
-  "sessions.watch": z.strictObject({ session: Id }),
+  "sessions.watch": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
-  "sessions.changes": z.strictObject({ session: Id }),
-  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional() }),
-  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
+  "sessions.changes": z.strictObject({ session: Id, screen: OnScreen }),
+  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional(), seen: Id.optional(), screen: OnScreen }),
+  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), screen: OnScreen }),
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
   "providers.list": z.strictObject({ project: Id.optional() }),
@@ -374,19 +397,22 @@ export class ServiceApiServer {
     /** The project a request names (one the service has), or null for every project. */
     const project = (): string | null => (args["project"] === undefined ? null : manager.project(text("project")).id);
     const grants = (): string[] => (args["grants"] as string[] | undefined) ?? [];
+    const values = () => (args["values"] === undefined ? {} : { values: args["values"] as Record<string, unknown> });
     const start = () => ({
       ...(args["engine"] === undefined ? {} : { engine: text("engine") }),
       ...(args["model"] === undefined ? {} : { model: text("model") }),
       ...(args["profile"] === undefined ? {} : { profile: text("profile") }),
       ...(args["agent"] === undefined ? {} : { agent: text("agent") }),
     });
+    const screen = args["screen"] as Screen | undefined;
+    const shown = (path: string): { readonly shown?: string } => (screen === undefined ? {} : { shown: SCREENS[screen].one(path) });
     switch (op) {
       case "projects.add":
         return manager.addProject(text("name"), text("path"));
       case "projects.list":
-        return manager.projects().map((project) => ({ ...project, grant_status: this.#status(project.id) }));
+        return manager.projects().map((project) => ({ ...project, ...shown(project.path), grant_status: this.#status(project.id) }));
       case "projects.show":
-        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")), protection: manager.protectionOf(text("project")) };
+        return { project: { ...manager.project(text("project")), ...shown(manager.project(text("project")).path) }, effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")), protection: manager.protectionOf(text("project")) };
       case "projects.closed":
         return { files: await manager.closedFiles(text("project")) };
       case "projects.serve": {
@@ -402,7 +428,7 @@ export class ServiceApiServer {
       }
       case "projects.find": {
         const project = manager.projectFor(text("path"));
-        return { project: project === null ? null : { ...project, grant_status: this.#status(project.id) } };
+        return { project: project === null ? null : { ...project, ...shown(project.path), grant_status: this.#status(project.id) } };
       }
       case "profiles.list":
         return manager.profiles(args["project"] === undefined ? undefined : text("project"));
@@ -422,21 +448,22 @@ export class ServiceApiServer {
           project: text("project"),
           ...start(),
           ...(args["attended"] === undefined ? {} : { attended: args["attended"] as boolean }),
+          ...values(),
         });
       case "sessions.next":
         return manager.next({ project: text("project"), ...start() });
       case "sessions.switch":
-        return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }) });
+        return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }), ...values() });
       case "sessions.list":
-        return manager.sessions(args["project"] === undefined ? undefined : text("project"));
+        return manager.listed(args["project"] === undefined ? undefined : text("project"));
       case "sessions.show":
-        return manager.detail(text("session"));
+        return manager.detail(text("session"), screen);
       case "sessions.send":
         return manager.send(text("session"), text("text"), args["skill"] === undefined ? null : text("skill"));
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
         const session = text("session");
-        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry])[0] ?? null })));
+        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry], screen)[0] ?? null })));
         return { watch };
       }
       case "sessions.unwatch": {
@@ -451,14 +478,14 @@ export class ServiceApiServer {
       case "sessions.resume":
         return manager.resume(text("session"), grants());
       case "sessions.changes":
-        return { changes: manager.changes(text("session")) };
+        return manager.shownChanges(text("session"), screen);
       case "sessions.undo":
-        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }), ...(args["anyway"] === true ? { anyway: true } : {}) }, API_PRINCIPAL);
+        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }), ...(args["anyway"] === true ? { anyway: true } : {}), ...(args["seen"] === undefined ? {} : { seen: text("seen") }) }, API_PRINCIPAL, screen);
       case "sessions.history": {
         const page = this.#options.parameters().read(SERVICE_HISTORY_PAGE);
         const limit = Math.min((args["limit"] as number | undefined) ?? page, page);
         const entries = manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit);
-        const views = manager.views(text("session"), entries);
+        const views = manager.views(text("session"), entries, screen);
         return { entries: entries.map((entry, index) => ({ ...entry, view: views[index] ?? null })), limit };
       }
       case "service.stop": {
@@ -549,6 +576,8 @@ export type ServiceClient = {
   readonly request: (op: string, args?: Record<string, unknown>, v?: number) => Promise<Record<string, unknown>>;
   /** Called with every streamed entry, and its view (version 1.1). */
   readonly onStream: (listener: (stream: string, entry: unknown, view: unknown) => void) => void;
+  /** Called once when the connection ends, whoever ended it (D-1003). */
+  readonly onClose: (listener: () => void) => void;
   readonly close: () => void;
 };
 
@@ -564,6 +593,8 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
     let next = 0;
     const waiting = new Map<string, (answer: Record<string, unknown>) => void>();
     const listeners: ((stream: string, entry: unknown, view: unknown) => void)[] = [];
+    const ends: (() => void)[] = [];
+    let ended = false;
     socket.on("error", (error) => {
       if (!opened) reject(error);
     });
@@ -571,6 +602,8 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
       if (!opened) reject(new Error("the service closed the connection"));
       for (const waiter of waiting.values()) waiter({ ok: false, error: { code: "closed", message: "the service closed the connection" } });
       waiting.clear();
+      ended = true;
+      for (const end of ends.splice(0)) end();
     });
     socket.on("data", (chunk: Buffer) => {
       buffered += chunk.toString("utf8");
@@ -609,12 +642,20 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
             api: message["api"] as ServiceClient["api"],
             request: (op, args = {}, v = MAJOR) =>
               new Promise((answer) => {
+                if (ended) {
+                  answer({ ok: false, error: { code: "closed", message: "the service closed the connection" } });
+                  return;
+                }
                 next += 1;
                 const id = `r${String(next)}`;
                 waiting.set(id, answer);
                 socket.write(`${JSON.stringify({ v, id, op, args })}\n`);
               }),
             onStream: (listener) => listeners.push(listener),
+            onClose: (listener) => {
+              if (ended) listener();
+              else ends.push(listener);
+            },
             close: () => socket.end(),
           });
           continue;

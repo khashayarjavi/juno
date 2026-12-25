@@ -128,4 +128,14 @@ describe("Increment 2.4 items 3 and 4: an approval is for that server's tools as
     expect(() => sign(asked)).toThrow("not on in app as it was when you were asked");
     expect(await look()).toEqual(["read changed"]);
   });
+
+  // proves D-1013: a tool he could not turn off, for a request drops its name, is never approved unseen
+  it("takes no tool a request cannot name", async () => {
+    listed = [READ, { ...READ, name: "__proto__", proposed: "final" }];
+    const shown = await manager.lookAtTools("app", "notes");
+    expect(shown.listed.map(({ name }) => name)).toEqual(["read"]);
+    expect(shown.refused).toEqual([{ name: "__proto__", reason: expect.stringContaining("does not take") }]);
+    const { signing_bytes } = await draft();
+    expect(Buffer.from(signing_bytes, "base64").toString("utf8").match(/"mcp\.notes\.[^"]*/g)).toHaveLength(1);
+  });
 });
