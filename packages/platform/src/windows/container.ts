@@ -25,6 +25,17 @@ const run = promisify(execFile);
 /** Where JUNO's own program is in the folder of the parts JUNO brings. */
 export const containerProgram = (parts: string): string => win32.join(parts, "juno-box.exe");
 
+/** Whether Windows runs `program` at all: Smart App Control may refuse one it does not know. Without words juno-box does nothing, and says how it is used. */
+export async function runs(program: string): Promise<boolean> {
+  try {
+    await run(program, [], { ...maker(), windowsHide: true });
+    return true;
+  } catch (error: unknown) {
+    // A program that ran and failed says its own number; one that did not run, the system's word.
+    return typeof (error as { readonly code?: unknown }).code === "number";
+  }
+}
+
 /** libuv's own flag: no other program may open the file while it is held. Windows alone has it. */
 const ALONE = 0x10000000;
 const SIGN = "alive";
@@ -149,9 +160,9 @@ function watching(paths: readonly string[]): BoxKeeper {
   };
 }
 
-/** Level Basic on Windows: the job alone, which ends everything a program started with it; where even JUNO's own program may not run, Windows' own command ends what it still can. */
-export function windowsUnheld(program: string): Boxer {
-  if (existsSync(program)) {
+/** Level Basic on Windows: the job alone, which ends everything a program started with it; without `program`, where Windows runs none of JUNO's own, Windows' own command ends what it still can. */
+export function windowsUnheld(program: string | null): Boxer {
+  if (program !== null) {
     return {
       how: UNHELD,
       endsWhole: true,

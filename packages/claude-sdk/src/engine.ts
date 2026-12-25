@@ -186,7 +186,9 @@ export const claudeFolders = (home: string): readonly [string, string] => [join(
 
 /**
  * What Claude Code is told in a box, beside what it is told everywhere: its folders, where its sign-in is, JUNO's address as its web proxy, no
- * updates of itself and nothing sent that its work does not need. Where the system's shell is PowerShell, that tool is on.
+ * updates of itself and nothing sent that its work does not need. Where the system's shell is PowerShell, that tool is on, and none is started before
+ * it is needed: Claude Code leaves such a one behind when it ends. It hands a command over as it is: its own way
+ * around that begins with a command of PowerShell's that JUNO's container does not let it find (D-760).
  */
 export function claudeInBox(home: string, signIn: string): Readonly<Record<string, string>> {
   const [settings, temporary] = claudeFolders(home);
@@ -194,7 +196,7 @@ export function claudeInBox(home: string, signIn: string): Readonly<Record<strin
     ...{ CLAUDE_CONFIG_DIR: settings, CLAUDE_SECURESTORAGE_CONFIG_DIR: signIn, CLAUDE_CODE_TMPDIR: temporary },
     ...{ [DOOR_VARIABLE]: "JUNO_ADDRESS", HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "localhost,127.0.0.1,::1" },
     ...{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" },
-    ...(platform().programs.commandShell === null ? {} : { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1" }),
+    ...(platform().programs.commandShell === null ? {} : { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1", CLAUDE_CODE_DISABLE_SHELL_HEAD_START: "1", CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER: "1" }),
   };
 }
 

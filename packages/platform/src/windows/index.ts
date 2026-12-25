@@ -15,7 +15,7 @@ import { UNHELD } from "../box/unheld.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
 import { mxcProgram, windowsBoxer } from "./box.js";
-import { containerBoxer, containerProgram, rightsTakenBack, windowsUnheld } from "./container.js";
+import { containerBoxer, containerProgram, rightsTakenBack, runs, windowsUnheld } from "./container.js";
 import { powershellCommand, powershellRun } from "./command.js";
 
 /**
@@ -371,7 +371,7 @@ export const windows: Platform = Object.freeze({
       return foundBox([
         { level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program) : "Microsoft's program that asks Windows to hold others is not installed" },
         { level: "strong", boxer: here && existsSync(own) ? containerBoxer(own, ledgers) : "JUNO's own program that holds others is not installed" },
-      ], windowsUnheld(own), 0, scratch);
+      ], windowsUnheld(await runs(own) ? own : null), 0, scratch);
     },
   },
   secrets: {
