@@ -5,22 +5,22 @@ fs.writeFileSync(path.join(project, "secret.txt"), "SECRET"); fs.writeFileSync(p
 const git = "C:\\Program Files\\Git\\cmd\\git.exe"; cp.execFileSync(git, ["init", "-q"], { cwd: project });
 for (let i = 0; i < 400; i++) { const d = path.join(project, "node_modules", `p${i}`, "lib"); fs.mkdirSync(d, { recursive: true }); for (let j = 0; j < 100; j++) fs.writeFileSync(path.join(d, `f${j}.js`), "x"); }
 const nodeDir = path.dirname(process.execPath); const claude = path.resolve(process.argv[2]);
-fs.copyFileSync(path.resolve("inside.mjs"), path.join(own, "inside.mjs"));
+for (const f of ["inside.mjs", "pipes.mjs"]) fs.copyFileSync(path.resolve(f), path.join(own, f));
 const server = net.createServer((c) => c.end("x")).listen(0, "127.0.0.1", () => {
   const root = process.env.SystemRoot;
   const env = { SystemRoot: root, windir: root, SystemDrive: "C:", COMSPEC: `${root}\\System32\\cmd.exe`, PATHEXT: ".COM;.EXE;.BAT;.CMD", PATH: `${nodeDir};${root}\\System32;${root};${root}\\System32\\WindowsPowerShell\\v1.0`, TEMP: `${own}\\tmp`, TMP: `${own}\\tmp`, USERPROFILE: own, HOME: own, LOCALAPPDATA: `${own}\\AppData\\Local`, APPDATA: `${own}\\AppData\\Roaming`, PORT: String(server.address().port) };
   for (const d of ["tmp", "AppData/Local", "AppData/Roaming"]) fs.mkdirSync(path.join(own, d), { recursive: true });
-  const go = (label, extra = [], flags = []) => {
-    const lines = ["name JUNO.try", `cwd ${project}`, ...Object.entries(env).map(([k, v]) => `env ${k}=${v}`), `write ${project}`, `write ${own}`, `read ${nodeDir}`, `read ${path.dirname(claude)}`, `keep ${project}\\.git\\config`, `keep ${project}\\.git\\hooks`, `refuse ${project}\\secret.txt`, `refuse ${project}\\deep\\dir\\.env`, ...extra, ...[process.execPath, ...flags, path.join(own, "inside.mjs"), project, git, claude, path.join(home, "outside.txt")].map((w) => `word ${w}`)];
+  const go = (label, extra = [], flags = [], file = "inside.mjs") => {
+    const lines = ["name JUNO.try", `cwd ${project}`, ...Object.entries(env).map(([k, v]) => `env ${k}=${v}`), `write ${project}`, `write ${own}`, `read ${nodeDir}`, `read ${path.dirname(claude)}`, `keep ${project}\\.git\\config`, `keep ${project}\\.git\\hooks`, `refuse ${project}\\secret.txt`, `refuse ${project}\\deep\\dir\\.env`, ...extra, ...[process.execPath, ...flags, path.join(own, file), project, git, claude, path.join(home, "outside.txt")].map((w) => `word ${w}`)];
     fs.writeFileSync("request.txt", lines.join("\n")); console.log(`\n=== ${label}`);
-    return new Promise((r) => cp.spawn(box, ["request.txt"], { stdio: ["pipe", "pipe", "pipe"] }).on("close", (c) => (console.log("exit", c), r())).on("spawn", function () { this.stdout.pipe(process.stdout, { end: false }); this.stderr.pipe(process.stdout, { end: false }); }));
+    return new Promise((r) => { const c = cp.spawn(box, ["request.txt"], { stdio: ["pipe", "pipe", "pipe"] }).on("close", (c) => (console.log("exit", c), r())).on("spawn", function () { this.stdout.pipe(process.stdout, { end: false }); this.stderr.pipe(process.stdout, { end: false }); }); setTimeout(() => { console.log("TIMEOUT"); c.kill(); }, 60000).unref(); });
   };
   (async () => {
     const back = () => { if (fs.existsSync(path.join(project, "moved"))) fs.renameSync(path.join(project, "moved"), path.join(project, "deep")); };
     await go("flags", [], ["--preserve-symlinks", "--preserve-symlinks-main"]); back();
-    await go("control capability", ["capability registryRead"], ["-p", "1+1"]);
-    for (const one of ["volumeRootMinimal", "profilesRootMinimal", "userProfileMinimal"]) await go(one, [`capability isolatedWin32-${one}`], ["-p", "try{require('fs').lstatSync('C:\\\\');'lstat C ok'}catch(e){e.message}"]);
-    await go("native", [], ["-p", "require('fs').realpathSync.native(process.cwd())"]);
+    const keep = ["--preserve-symlinks", "--preserve-symlinks-main"];
+    await go("pipes as they are", [], keep, "pipes.mjs");
+    await go("own pipes", ["pipes own"], keep, "pipes.mjs");
     console.log("\n=== undo"); cp.spawnSync(box, ["--undo", "request.txt"], { stdio: "inherit" });
     console.log(cp.execFileSync("icacls", [project], { encoding: "utf8" }), cp.execFileSync("icacls", ["C:\\Users"], { encoding: "utf8" }), cp.execFileSync("icacls", ["C:\\"], { encoding: "utf8" }));
     server.close();

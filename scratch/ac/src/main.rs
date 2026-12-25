@@ -59,6 +59,36 @@ mod imp {
         said
     }
 
+    #[repr(C)]
+    struct Words { length: u16, room: u16, at: *const u16 }
+    #[repr(C)]
+    struct Object { length: u32, root: HANDLE, name: *const Words, attributes: u32, security: *const c_void, quality: *const c_void }
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtCreateDirectoryObject(made: *mut HANDLE, access: u32, object: *const Object) -> i32;
+        fn NtCreateSymbolicLinkObject(made: *mut HANDLE, access: u32, object: *const Object, to: *const Words) -> i32;
+        fn NtSetInformationProcess(process: HANDLE, class: i32, value: *const c_void, length: u32) -> i32;
+    }
+
+    /// `\\\\.\\pipe\\` of `process` leads to the pipes a container may make: its own.
+    unsafe fn own_pipes(process: HANDLE) {
+        unsafe {
+            let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(wide("D:(A;;GA;;;OW)(A;;GRGX;;;WD)(A;;GRGX;;;AC)").as_ptr(), 1, &mut sd, null_mut());
+            let mut folder: HANDLE = null_mut();
+            let object = Object { length: size_of::<Object>() as u32, root: null_mut(), name: null(), attributes: 0, security: sd, quality: null() };
+            let a = NtCreateDirectoryObject(&mut folder, 0xF000F, &object);
+            let (name, to) = (wide("pipe"), wide("\\Device\\NamedPipe\\LOCAL"));
+            let words = |text: &Vec<u16>| Words { length: (text.len() as u16 - 1) * 2, room: text.len() as u16 * 2, at: text.as_ptr() };
+            let (name_words, to_words) = (words(&name), words(&to));
+            let mut link: HANDLE = null_mut();
+            let object = Object { length: size_of::<Object>() as u32, root: folder, name: &name_words, attributes: 0x40, security: sd, quality: null() };
+            let b = NtCreateSymbolicLinkObject(&mut link, 0xF0001, &object, &to_words);
+            let c = NtSetInformationProcess(process, 23, &folder as *const _ as _, size_of::<HANDLE>() as u32);
+            eprintln!("juno-box: own pipes {a:#x} {b:#x} {c:#x}");
+        }
+    }
+
     fn quoted(word: &str) -> String {
         if !word.is_empty() && !word.contains([' ', '\t', '"']) {
             return word.into();
@@ -174,9 +204,11 @@ mod imp {
             block.push(0);
             let cwd = wide(&one("cwd"));
             let mut process: PROCESS_INFORMATION = std::mem::zeroed();
-            if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 1, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, block.as_ptr() as _, cwd.as_ptr(), &start.StartupInfo, &mut process) == 0 {
+            if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 1, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, block.as_ptr() as _, cwd.as_ptr(), &start.StartupInfo, &mut process) == 0 {
                 fail("the program did not start", GetLastError());
             }
+            if !all("pipes").is_empty() { own_pipes(process.hProcess); }
+            ResumeThread(process.hThread);
             WaitForSingleObject(process.hProcess, INFINITE);
             let mut code = 0u32;
             GetExitCodeProcess(process.hProcess, &mut code);
