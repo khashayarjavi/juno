@@ -5,7 +5,7 @@ import { defineParameter } from "../../config/src/index.js";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import type { PlatformPlaces, PlatformSetup } from "../../platform/src/index.js";
 import { claudeNamed, fetchClaude } from "./own-claude.js";
-import { type Net, type Patience, alone, download, fetchText, forgetOthers } from "./own-download.js";
+import { type Net, type Patience, ToldToEnd, alone, download, fetchText, fetchingEnded, forgetOthers } from "./own-download.js";
 import { remember, remembered } from "./own-memory.js";
 import { base } from "./own-setup.js";
 import { freeRoom, platform, roomRefusal } from "../../platform/src/index.js";
@@ -77,7 +77,7 @@ export function updateDue(at: PlatformPlaces, hours: number, now: number): boole
 }
 
 /** Looks for a newer JUNO and fetches it. `asked`: the person asked, so one that did not start before is tried again. */
-export async function fetchUpdate(io: UpdateIo, asked: boolean, say: (line: string) => void = () => undefined): Promise<"none" | "ready"> {
+export async function fetchUpdate(io: UpdateIo, asked: boolean, told: AbortSignal, say: (line: string) => void = () => undefined): Promise<"none" | "ready"> {
   const { places: at, setup } = io;
   const here = releaseOf(at.code);
   if (here === null) throw new Error("this JUNO was built by hand and not installed by JUNO Setup, so it does not know where newer ones are");
@@ -85,44 +85,42 @@ export async function fetchUpdate(io: UpdateIo, asked: boolean, say: (line: stri
   if (existsSync(join(next, "ready"))) return "ready";
   remember(at, { checked: new Date(io.now()).toISOString() });
   const [net, patience] = [await io.net(), await io.patience()];
-  const published = Published.parse(JSON.parse(await fetchText(`${here.from}/juno.json`, { net, patience, say })));
+  const published = Published.parse(JSON.parse(await fetchText(`${here.from}/juno.json`, { net, patience, say, told })));
   if (published.version === here.version || (!asked && published.version === remembered(at).tried)) return "none";
   const target = published.targets[setup.target];
   if (target === undefined) throw new Error(`the newest JUNO has no download for this kind of computer (${setup.target})`);
   const refused = roomRefusal([{ path: next, bytes: target.room ?? 0 }], io.room ?? freeRoom);
   if (refused !== null) throw new Error(`${refused}. Nothing was changed`);
   const fetching = `${next}.fetching`;
-  const came = await alone(fetching, async (alive) => {
-    forgetOthers(fetching, [target.file]);
-    const archive = join(fetching, target.file);
-    await download({ what: "The newer JUNO", url: `${here.from}/${target.file}`, to: archive, sum: { algorithm: "sha256", base64: Buffer.from(target.sha256, "hex").toString("base64") } }, { net, patience, say, alive });
-    const coming = `${next}.coming`;
-    try {
-      rmSync(coming, { recursive: true, force: true });
-      mkdirSync(coming, { mode: 0o700 });
-      const [program = "", ...argv] = setup.unpack(archive, coming);
-      const ran = await io.run(program, argv);
-      // What is right and yet cannot be taken apart is no use another time.
-      if (ran.code !== 0) rmSync(fetching, { recursive: true, force: true });
-      if (ran.code !== 0) throw new Error(`the download could not be taken apart: ${ran.stderr.trim()}`);
-      writeFileSync(join(coming, "ready"), "");
-      rmSync(next, { recursive: true, force: true });
-      platform().files.replace(coming, next);
-    } finally {
-      rmSync(coming, { recursive: true, force: true });
-    }
-    return true;
-  });
-  if (came === null) throw new Error("another JUNO is fetching the newer one now");
+  mkdirSync(fetching, { recursive: true, mode: 0o700 });
+  forgetOthers(fetching, [target.file]);
+  const archive = join(fetching, target.file);
+  await download({ what: "The newer JUNO", url: `${here.from}/${target.file}`, to: archive, sum: { algorithm: "sha256", base64: Buffer.from(target.sha256, "hex").toString("base64") } }, { net, patience, say, told });
+  const coming = `${next}.coming`;
+  try {
+    rmSync(coming, { recursive: true, force: true });
+    mkdirSync(coming, { mode: 0o700 });
+    const [program = "", ...argv] = setup.unpack(archive, coming);
+    const ran = await io.run(program, argv);
+    // What is right and yet cannot be taken apart is no use another time.
+    if (ran.code !== 0) rmSync(fetching, { recursive: true, force: true });
+    if (ran.code !== 0) throw new Error(`the download could not be taken apart: ${ran.stderr.trim()}`);
+    told.throwIfAborted();
+    writeFileSync(join(coming, "ready"), "");
+    rmSync(next, { recursive: true, force: true });
+    platform().files.replace(coming, next);
+  } finally {
+    rmSync(coming, { recursive: true, force: true });
+  }
   rmSync(fetching, { recursive: true, force: true });
   return "ready";
 }
 
 /** Claude's programs for the JUNO that comes next, or for this one where they did not come at once: "none", when nothing is to come. */
-export async function fetchClaudeToo(io: UpdateIo, say: (line: string) => void): Promise<string | null | "none"> {
+export async function fetchClaudeToo(io: UpdateIo, told: AbortSignal, say: (line: string) => void): Promise<string | null | "none"> {
   const next = join(base(io.places), "next", "app");
   const named = claudeNamed(io.places, existsSync(join(dirname(next), "ready")) ? next : io.places.code);
-  return named === null ? "none" : fetchClaude({ ...io, say }, named);
+  return named === null ? "none" : fetchClaude({ ...io, say }, named, told);
 }
 
 /** `juno update`: `--fetch` and `--claude` (Claude's programs alone) are JUNO's own, in the background, and say nothing to anybody. */
@@ -132,23 +130,40 @@ export async function runUpdate(args: readonly string[], io: UpdateIo, say: (tex
     say("usage: juno update");
     return 2;
   }
+  const juno = base(io.places);
+  // What JUNO fetches by itself makes way for him: it ends, and this goes on from what it had.
+  if (only === undefined && !(await fetchingEnded(juno))) {
+    say("juno update: JUNO is still putting away what it fetched by itself. Try again in a minute.");
+    return 1;
+  }
   let code = 0;
   const tried = async (work: () => Promise<string | null>): Promise<void> => {
     try {
       const said = await work();
       if (said !== null) say(said);
     } catch (error: unknown) {
+      if (error instanceof ToldToEnd) throw error;
       say(`juno update: ${error instanceof Error ? error.message : String(error)}`);
       code = 1;
     }
   };
-  if (only !== "--claude") await tried(async () => ((await fetchUpdate(io, only === undefined, say)) === "none" ? "This is the newest JUNO." : "A newer JUNO is fetched. Close JUNO and open it again: it puts the newer one in place first."));
-  // They come whether or not there is a newer JUNO, or an answer about one.
-  await tried(async () => {
-    const claude = await fetchClaudeToo(io, say);
-    if (claude === "none") return null;
-    if (claude !== null) throw new Error(claude);
-    return "Claude's programs are here. JUNO puts them in place when you open it.";
-  });
-  return code;
+  try {
+    const came = await alone(juno, async (told) => {
+      if (only !== "--claude") await tried(async () => ((await fetchUpdate(io, only === undefined, told, say)) === "none" ? "This is the newest JUNO." : "A newer JUNO is fetched. Close JUNO and open it again: it puts the newer one in place first."));
+      // They come whether or not there is a newer JUNO, or an answer about one.
+      await tried(async () => {
+        const claude = await fetchClaudeToo(io, told, say);
+        if (claude === "none") return null;
+        if (claude !== null) throw new Error(claude);
+        return "Claude's programs are here. JUNO puts them in place when you open it.";
+      });
+      return code;
+    });
+    if (came === null) say("juno update: another JUNO is fetching now");
+    return came ?? 1;
+  } catch (error: unknown) {
+    if (!(error instanceof ToldToEnd)) throw error;
+    say(`juno update: ${error.message}`);
+    return 1;
+  }
 }

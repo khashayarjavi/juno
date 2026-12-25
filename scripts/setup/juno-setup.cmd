@@ -50,9 +50,9 @@ echo Fetching JUNO, about @SIZE@ MB...
 set "FAILED=0"
 set "PAUSE_S=2"
 set "SPOILED="
-:again
 call :size
-set "BEFORE=%HAS%"
+set "MOST=%HAS%"
+:again
 rem It goes on from what has come. A connection that brings nothing for @STALL@ s is dead. What came is judged by its sum
 rem alone, so a company's or a country's wall before the lists of withdrawn certificates does not stop it.
 set "ANSWER=000"
@@ -63,7 +63,7 @@ del /q "%FETCHING%\answer"
 call :right && goto here
 call :size
 if "%ENDED%"=="0" goto spoiled
-if "%ENDED%"=="33" goto spoiled
+if "%ENDED%"=="33" goto anew
 if "%ANSWER%"=="416" goto spoiled
 if "%ANSWER%"=="408" goto broke
 if "%ANSWER%"=="429" goto broke
@@ -73,11 +73,15 @@ goto broke
 del /q "%PART%" 2>nul
 if defined SPOILED goto different
 set "SPOILED=yes"
+rem The way there knows no going on from the middle (33): it begins anew.
+:anew
+del /q "%PART%" 2>nul
 set "HAS=0"
 :broke
 set /a FAILED+=1
-if %HAS% GTR %BEFORE% set "FAILED=1"
-if %HAS% GTR %BEFORE% set "PAUSE_S=2"
+if %HAS% GTR %MOST% set "FAILED=1"
+if %HAS% GTR %MOST% set "PAUSE_S=2"
+if %HAS% GTR %MOST% set "MOST=%HAS%"
 set /a MB=HAS/1000000
 if %FAILED% GEQ @TRIES@ goto unfetched
 echo The connection broke with %MB% MB of @SIZE@ MB here. JUNO Setup goes on from there in %PAUSE_S% s.

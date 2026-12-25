@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -85,9 +85,9 @@ export const DOWNLOAD_PARAMETERS = Object.freeze([DOWNLOAD_STALL_SECONDS, DOWNLO
 export type NetAnswer = { readonly status: number; readonly from: number; readonly total: number | null; readonly body: Readable };
 /** The network, as a download uses it. */
 export type Net = {
-  /** Asks for `url` from byte `from` on. */
-  open(url: string, from: number): Promise<NetAnswer>;
-  pause(milliseconds: number): Promise<void>;
+  /** Asks for `url` from byte `from` on. `told` ends the asking. */
+  open(url: string, from: number, told?: AbortSignal): Promise<NetAnswer>;
+  pause(milliseconds: number, told?: AbortSignal): Promise<void>;
 };
 export type Patience = { readonly stallMs: number; readonly longestPauseMs: number; readonly tries: number };
 /** What waits for a download: the person, for JUNO itself or, with JUNO set up, for Claude's programs; or nobody. */
@@ -97,6 +97,13 @@ export const patienceOf = (parameters: EffectiveParameters, waiting: Waiting): P
 /** It did not come now; what has come is kept. */
 export class NotFetched extends Error {
   override readonly name = "NotFetched";
+}
+
+/** This program was told to end: what has come is kept, and another part of JUNO goes on. */
+export class ToldToEnd extends NotFetched {
+  constructor() {
+    super("another part of JUNO goes on with it");
+  }
 }
 
 export type Wanted = {
@@ -148,7 +155,7 @@ async function written(body: Readable, path: string, on: boolean): Promise<void>
 }
 
 /** Fetches `wanted`, going on from what an earlier try left beside it. Nothing is asked of the network for what is there. */
-export async function download(wanted: Wanted, { net, say, patience, alive }: { readonly net: Net; readonly say: (line: string) => void; readonly patience: Patience; readonly alive?: () => void }): Promise<void> {
+export async function download(wanted: Wanted, { net, say, patience, told }: { readonly net: Net; readonly say: (line: string) => void; readonly patience: Patience; readonly told?: AbortSignal }): Promise<void> {
   const { what, url, to, sum } = wanted;
   if (existsSync(to)) return;
   const part = `${to}.part`;
@@ -157,10 +164,11 @@ export async function download(wanted: Wanted, { net, say, patience, alive }: { 
   let last = Date.now();
   const far = (): string => (total === null ? roomText(size()) : `${roomText(size())} of ${roomText(total)}`);
   for (;;) {
+    told?.throwIfAborted();
     const before = size();
     let why: string;
     try {
-      const answer = await net.open(url, before);
+      const answer = await net.open(url, before, told);
       if (answer.status === 416 || (answer.status >= 200 && answer.status < 300)) {
         if (answer.status !== 416) {
           total = answer.total;
@@ -168,16 +176,18 @@ export async function download(wanted: Wanted, { net, say, patience, alive }: { 
           const timer = setTimeout(() => answer.body.destroy(stalled), patience.stallMs);
           answer.body.on("data", () => {
             timer.refresh();
-            alive?.();
             if (Date.now() - last < SAYS_EVERY_MS) return;
             last = Date.now();
             say(`  ${what}: ${far()}`);
           });
+          const end = (): void => void answer.body.destroy(new ToldToEnd());
+          told?.addEventListener("abort", end, { once: true });
           try {
             // One that does not go on from where it was asked to begins anew.
             await written(answer.body, part, answer.from === before && before > 0);
           } finally {
             clearTimeout(timer);
+            told?.removeEventListener("abort", end);
           }
           if (total !== null && size() < total) throw new Error("the connection ended early");
         } else answer.body.destroy();
@@ -201,8 +211,7 @@ export async function download(wanted: Wanted, { net, say, patience, alive }: { 
     if (failed >= patience.tries) throw new NotFetched(`${what}: ${why}. ${roomText(size())} has come and is kept`);
     const pause = Math.min(FIRST_PAUSE_MS * 2 ** (failed - 1), patience.longestPauseMs);
     say(`  ${what}: the connection broke at ${far()} (${why}). JUNO goes on from there in ${String(Math.ceil(pause / 1_000))} s.`);
-    alive?.();
-    await net.pause(pause);
+    await net.pause(pause, told);
   }
 }
 
@@ -212,36 +221,74 @@ export function forgetOthers(folder: string, wanted: readonly string[]): void {
   for (const name of readdirSync(folder)) if (!wanted.some((each) => name === each || name === `${each}.part`)) rmSync(join(folder, name), { recursive: true, force: true });
 }
 
-/** How long a holder may go without a sign of life: longer than any stall and pause of a download. */
-const SILENT_MS = 15 * 60_000;
+/** The one that fetches writes its number here, for as long as it is at work. */
+const lockOf = (juno: string): string => join(juno, "fetching.lock");
+/** How often it shows that it lives, and looks whether it is told to end; and how long without a sign means that it is gone. */
+const BEAT_MS = 1_000;
+const SILENT_MS = 60_000;
+/** How often JUNO looks whether the one it told to end has ended: a minute in all, longer than taking an archive apart takes. */
+const LOOKS = 60;
 
-/** Runs `work` as the only one that fetches into `folder`; null, and nothing is done, while another program of JUNO's does. */
-export async function alone<T>(folder: string, work: (alive: () => void) => Promise<T>): Promise<T | null> {
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const lock = `${folder}.lock`;
-  const take = (): boolean => {
+/** Who fetches for the JUNO in `juno` now; null: nobody. */
+function holder(juno: string): number | null {
+  try {
+    const [there, pid] = [statSync(lockOf(juno)), Number(readFileSync(lockOf(juno), "utf8"))];
+    return Date.now() - there.mtimeMs < SILENT_MS && Number.isSafeInteger(pid) && pid > 0 && platform().processes.isRunning(pid) !== false ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runs `work` as the only one that fetches for the JUNO in the folder `juno`; null, and nothing is done, while another
+ * program of JUNO's does. `told` ends the work when another part of JUNO needs it to (`fetchingEnded`).
+ */
+export async function alone<T>(juno: string, work: (told: AbortSignal) => Promise<T>): Promise<T | null> {
+  mkdirSync(dirname(lockOf(juno)), { recursive: true, mode: 0o700 });
+  const mine = (): boolean => {
     try {
-      writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
-      return true;
+      return readFileSync(lockOf(juno), "utf8") === String(process.pid);
     } catch (error: unknown) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      return false;
+      // A scanner may hold it for a moment; only one that is gone is a word to end.
+      return (error as NodeJS.ErrnoException).code !== "ENOENT";
     }
   };
-  if (!take()) {
-    const there = statSync(lock, { throwIfNoEntry: false });
-    if (there !== undefined && Date.now() - there.mtimeMs < SILENT_MS) return null;
-    rmSync(lock, { force: true });
-    if (!take()) return null;
-  }
+  if (holder(juno) !== null) return null;
+  rmSync(lockOf(juno), { force: true });
   try {
-    return await work(() => {
-      const now = new Date();
-      utimesSync(lock, now, now);
-    });
-  } finally {
-    rmSync(lock, { force: true });
+    writeFileSync(lockOf(juno), String(process.pid), { flag: "wx", mode: 0o600 });
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return null;
   }
+  const end = new AbortController();
+  const beat = setInterval(() => {
+    if (!mine()) end.abort(new ToldToEnd());
+    else
+      try {
+        utimesSync(lockOf(juno), new Date(), new Date());
+      } catch {
+        // The next beat shows it.
+      }
+  }, BEAT_MS);
+  try {
+    return await work(end.signal);
+  } finally {
+    clearInterval(beat);
+    if (mine()) rmSync(lockOf(juno), { force: true });
+  }
+}
+
+/** Has the program that fetches for the JUNO in `juno` end, and waits for it; whether none does any more. What has come stays. */
+export async function fetchingEnded(juno: string): Promise<boolean> {
+  const pid = holder(juno);
+  rmSync(lockOf(juno), { force: true });
+  if (pid === null || pid === process.pid) return true;
+  for (let looks = 0; looks < LOOKS; looks += 1) {
+    if (platform().processes.isRunning(pid) === false) return true;
+    await sleep(BEAT_MS);
+  }
+  return false;
 }
 
 type Run = (program: string, argv: readonly string[]) => Promise<ProgramResult>;
@@ -264,35 +311,54 @@ export function systemNet(proxy: Readonly<Record<string, string>> | null, opened
   const options = { keepAlive: true, ...(proxy === null ? {} : { proxyEnv: { ...proxy } }) };
   // A company's proxy may sign with its own authority, which the system knows.
   const agents = { "http:": new http.Agent(options), "https:": new https.Agent({ ...options, ca: [...getCACertificates("default"), ...getCACertificates("system")] }) };
-  const ask = (url: URL, from: number, hops: number): Promise<NetAnswer> =>
+  const ask = (url: URL, from: number, hops: number, told?: AbortSignal): Promise<NetAnswer> =>
     new Promise((resolve, reject) => {
       const secure = url.protocol === "https:";
+      const ended = (): void => {
+        clearTimeout(timer);
+        told?.removeEventListener("abort", stop);
+      };
       const request = (secure ? https : http).get(url, { agent: secure ? agents["https:"] : agents["http:"], headers: { "user-agent": "juno", ...(from > 0 ? { range: `bytes=${String(from)}-` } : {}) }, ...(lookup === undefined ? {} : { lookup }) }, (answer) => {
         const { statusCode: status = 0, headers } = answer;
-        request.setTimeout(0);
+        ended();
         if (status >= 300 && status < 400 && headers.location !== undefined) {
           answer.resume();
           const next = new URL(headers.location, url);
           if (hops >= REDIRECTS || (secure && next.protocol !== "https:")) reject(new Error(`${url.host} led nowhere JUNO goes`));
-          else ask(next, from, hops + 1).then(resolve, reject);
+          else ask(next, from, hops + 1, told).then(resolve, reject);
           return;
         }
         const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(headers["content-range"] ?? "");
         const length = headers["content-length"];
         resolve({ status, from: status === 206 && range !== null ? Number(range[1]) : 0, total: range !== null ? Number(range[2]) : length === undefined ? null : Number(length), body: answer });
       });
-      request.setTimeout(opened, () => request.destroy(new Error(`${url.host} did not answer for ${String(opened / 1_000)} s`)));
-      request.on("error", reject);
+      // The whole way to an answer has one end: a proxy that takes the connection and says nothing is as dead as a server.
+      const give = (why: Error): void => {
+        ended();
+        request.destroy(why);
+        reject(why);
+      };
+      const stop = (): void => give(new ToldToEnd());
+      const timer = setTimeout(() => give(new Error(`${url.host} did not answer for ${String(opened / 1_000)} s`)), opened);
+      told?.addEventListener("abort", stop, { once: true });
+      request.on("error", (error) => {
+        ended();
+        reject(error);
+      });
     });
-  return { open: (url, from) => ask(new URL(url), from, 0), pause: (milliseconds) => sleep(milliseconds) };
+  return {
+    open: (url, from, told) => ask(new URL(url), from, 0, told),
+    pause: (milliseconds, told) => sleep(milliseconds, undefined, told === undefined ? {} : { signal: told }).catch(() => told?.throwIfAborted()),
+  };
 }
 
 /** A small text by `url`, asked for as patiently as a file. */
-export async function fetchText(url: string, { net, patience, say }: { readonly net: Net; readonly patience: Patience; readonly say: (line: string) => void }): Promise<string> {
+export async function fetchText(url: string, { net, patience, say, told }: { readonly net: Net; readonly patience: Patience; readonly say: (line: string) => void; readonly told?: AbortSignal }): Promise<string> {
   for (let failed = 1; ; failed += 1) {
+    told?.throwIfAborted();
     let why: string;
     try {
-      const { status, body } = await net.open(url, 0);
+      const { status, body } = await net.open(url, 0, told);
       const timer = setTimeout(() => body.destroy(new Error("nothing came")), patience.stallMs);
       try {
         const chunks: Buffer[] = [];
@@ -310,6 +376,6 @@ export async function fetchText(url: string, { net, patience, say }: { readonly 
     if (failed >= patience.tries) throw new NotFetched(why);
     const pause = Math.min(FIRST_PAUSE_MS * 2 ** (failed - 1), patience.longestPauseMs);
     say(`  ${why}. JUNO tries again in ${String(Math.ceil(pause / 1_000))} s.`);
-    await net.pause(pause);
+    await net.pause(pause, told);
   }
 }

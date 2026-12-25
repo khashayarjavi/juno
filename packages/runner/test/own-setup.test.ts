@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import { runMachineProgram } from "../../mediated/src/index.js";
 import type { FoundConfinement, PlatformPlaces, PlatformSetup } from "../../platform/src/index.js";
@@ -71,6 +71,8 @@ const net = (more: Readonly<Record<string, Buffer | string>> = {}): Net => ({
   },
   pause: () => Promise.resolve(),
 });
+/** Nobody tells it to end. */
+const NEVER = new AbortController().signal;
 const patience: Patience = { stallMs: 5_000, longestPauseMs: 1, tries: 2 };
 
 function io(lines: readonly string[], overrides: Partial<SetupIo> = {}): SetupIo {
@@ -171,6 +173,20 @@ describe("D-733: JUNO Setup for one person", () => {
     expect(JSON.parse(readFileSync(at.engines, "utf8").replace(/^\/\/.*$/m, ""))).toMatchObject({ engines: { "claude-sdk": {} } });
     expect([claudeNamed(at, at.code), claudeReady(at)]).toEqual([null, false]);
     expect(readdirSync(base(at)).filter((name) => name.startsWith("claude-code"))).toEqual(["claude-code"]);
+  });
+
+  // proves D-755: his later no holds. What JUNO had fetched for his earlier yes goes, and nobody asks him to sign in
+  it("puts nothing of Claude's in place once he says no", async () => {
+    offline = true;
+    expect(await runSetup([], io(["yes"])), words()).toBe(0);
+    offline = false;
+    const later = { places: at, setup: system(), run: runMachineProgram, now: () => 0, patience: () => Promise.resolve(patience), net: () => Promise.resolve(net()) };
+    expect(await runUpdate(["--claude"], later, (line) => void said.push(line)), words()).toBe(0);
+    expect(claudeReady(at)).toBe(true);
+    expect(await runSetup([], io(["no"], { signedIn: () => Promise.resolve(false) })), words()).toBe(0);
+    expect(readdirSync(base(at)).filter((name) => name.startsWith("claude-code"))).toEqual([]);
+    expect(readFileSync(at.engines, "utf8")).not.toContain("claude-sdk");
+    expect(claudeNamed(at, at.code)).toBeNull();
   });
 
   // proves D-755: from the real list, each kind of machine gets its one Claude Code and never the Agent SDK's second one
@@ -311,7 +327,29 @@ describe("D-734: a newer JUNO", () => {
     expect(await runSetup(["--update"], io([], { from: next() }))).toBe(1);
     expect(words()).toMatch(/did not start: it fell over\nThe JUNO you had is back, and runs/);
     expect([readFileSync(join(base(at), JUNO), "utf8"), starts]).toEqual([OLD, 2]);
-    expect(await fetchUpdate(updating({ version: NEW }), false)).toBe("none");
+    expect(await fetchUpdate(updating({ version: NEW }), false, NEVER)).toBe("none");
+  });
+
+  // proves D-755: one whose files another program still holds stays as it was, and is fetched and tried again by itself
+  it("that cannot take its place now is not given up", async () => {
+    await installed();
+    brought(next(), NEW);
+    const { files } = platform();
+    const replace = files.replace.bind(files);
+    // What Windows says of a folder that a program runs from.
+    const held = vi.spyOn(files, "replace").mockImplementation((from, to) => {
+      if (from === join(base(at), "node")) throw new Error("EPERM");
+      replace(from, to);
+    });
+    try {
+      expect(await runSetup(["--update"], io([], { from: next() }))).toBe(1);
+    } finally {
+      held.mockRestore();
+    }
+    expect(words()).toMatch(/could not replace its own files \(EPERM\)[\s\S]*The JUNO you had is as it was/);
+    expect(readFileSync(join(base(at), JUNO), "utf8")).toBe(OLD);
+    rmSync(next(), { recursive: true });
+    expect(await fetchUpdate(updating({ archive: await archive() }), false, NEVER)).toBe("ready");
   });
 
   /** Where JUNO is published, with `archive` as its download. */
@@ -331,22 +369,22 @@ describe("D-734: a newer JUNO", () => {
     await installed();
     const whole = await archive();
     expect(updateDue(at, 24, Date.parse("2026-12-24T12:00:00Z"))).toBe(true);
-    await expect(fetchUpdate(updating({ archive: whole, sha256: "0".repeat(64) }), true)).rejects.toThrow(/is not what JUNO's list names, twice/);
-    await expect(fetchUpdate(updating({ archive: whole.subarray(0, 100) }), true)).rejects.toThrow(/could not be taken apart/);
-    await expect(fetchUpdate(updating({ archive: whole, file: "../../elsewhere" }), true)).rejects.toThrow();
+    await expect(fetchUpdate(updating({ archive: whole, sha256: "0".repeat(64) }), true, NEVER)).rejects.toThrow(/is not what JUNO's list names, twice/);
+    await expect(fetchUpdate(updating({ archive: whole.subarray(0, 100) }), true, NEVER)).rejects.toThrow(/could not be taken apart/);
+    await expect(fetchUpdate(updating({ archive: whole, file: "../../elsewhere" }), true, NEVER)).rejects.toThrow();
     expect(readdirSync(base(at)).filter((name) => name.startsWith("next"))).toEqual([]);
-    expect(await fetchUpdate(updating({ version: OLD }), true)).toBe("none");
-    expect(await fetchUpdate(updating({ archive: whole }), false)).toBe("ready");
+    expect(await fetchUpdate(updating({ version: OLD }), true, NEVER)).toBe("none");
+    expect(await fetchUpdate(updating({ archive: whole }), false, NEVER)).toBe("ready");
     expect(readFileSync(join(next(), JUNO), "utf8")).toBe(NEW);
     expect(readdirSync(base(at)).filter((name) => name.startsWith("next"))).toEqual(["next"]);
     // D-750: one there is no room for is not fetched.
     rmSync(next(), { recursive: true });
     const full = { ...updating({ archive: whole, room: 700e6 }), room: () => 50e6 };
-    await expect(fetchUpdate(full, true)).rejects.toThrow(/700 MB must be free on the drive that holds .*, and 50 MB is\. Nothing was changed/);
-    expect(await fetchUpdate({ ...full, room: () => 700e6 }, false)).toBe("ready");
+    await expect(fetchUpdate(full, true, NEVER)).rejects.toThrow(/700 MB must be free on the drive that holds .*, and 50 MB is\. Nothing was changed/);
+    expect(await fetchUpdate({ ...full, room: () => 700e6 }, false, NEVER)).toBe("ready");
     // What is ready waits: nothing more is fetched, or looked for.
     expect(updateDue(at, 24, Date.parse("2027-12-24T12:00:00Z"))).toBe(false);
-    expect(await fetchUpdate({ ...updating({}), net: () => Promise.reject(new Error("asked")) }, true)).toBe("ready");
+    expect(await fetchUpdate({ ...updating({}), net: () => Promise.reject(new Error("asked")) }, true, NEVER)).toBe("ready");
   });
 
   // proves update.check_hours, and that a JUNO built by hand never updates itself

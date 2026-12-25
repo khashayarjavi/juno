@@ -5,7 +5,8 @@ import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type Se
 import { withApprovalKey } from "./approval-key.js";
 import type { Talk } from "./own-desk.js";
 import { makeOwnFolders } from "./own-service.js";
-import { CLAUDE_BYTES, type ClaudeIo, claudeFolder, claudeIn, claudeNamed, fetchClaude, placeClaude } from "./own-claude.js";
+import { CLAUDE_BYTES, type ClaudeIo, claudeFolder, claudeIn, claudeNamed, fetchClaude, forgetClaude, placeClaude } from "./own-claude.js";
+import { ToldToEnd, alone, fetchingEnded } from "./own-download.js";
 import { remember } from "./own-memory.js";
 import { rememberTried } from "./own-update.js";
 
@@ -91,10 +92,8 @@ async function updated(io: SetupIo): Promise<number> {
   }
   roomChecked(io, false);
   io.talk.say("Putting the newer JUNO in place...");
-  // Whatever comes of it, this download is not tried again.
-  rememberTried(io.places, join(io.from, "app"));
   rmSync(join(io.from, "ready"), { force: true });
-  await placed(io);
+  await placed(io, true);
   return 0;
 }
 
@@ -126,7 +125,7 @@ async function settled(io: SetupIo): Promise<number> {
     }
     held = await io.confinement(join(io.from, "app", "parts"));
   }
-  const opens = await placed(io);
+  const opens = await placed(io, claude);
   remember(at, { claude });
   await claudeBrought(io);
   talk.say(held.level === "strong" ? `\nYour AIs are held at level Strong: ${held.how}.` : `\nJUNO is installed, but starts no AI on this computer: nothing here holds an AI's program (level Basic${held.why === null ? "" : `: ${held.why}`}).`);
@@ -153,12 +152,14 @@ async function answered(talk: Talk, words: readonly string[]): Promise<string | 
   }
 }
 
-/** Puts the programs in place, writes what is missing and starts JUNO. Answers how JUNO opens from now on. */
-async function placed(io: SetupIo): Promise<OpensIn> {
+/** Puts the programs in place, writes what is missing and starts JUNO. `claude`: false when he said no to Claude. Answers how JUNO opens from now on. */
+async function placed(io: SetupIo, claude: boolean): Promise<OpensIn> {
   const { places: at, talk } = io;
   const root = base(at);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   if (!(await io.stop())) throw new SetupStopped("JUNO's service is still stopping, so nothing was changed. Open JUNO Setup again in a minute.");
+  // What JUNO fetches by itself runs from the very files that are replaced now, which Windows does not let go of.
+  if (!(await fetchingEnded(root))) throw new SetupStopped("JUNO is still putting away what it fetched by itself, so nothing was changed. Open JUNO again in a minute.");
   const swapped: string[] = [];
   const back = (): void => {
     for (const part of swapped.reverse()) {
@@ -175,10 +176,13 @@ async function placed(io: SetupIo): Promise<OpensIn> {
       await started(io);
       throw new SetupStopped(`JUNO could not replace its own files (${error instanceof Error ? error.message : String(error)}). Close every other JUNO window and open JUNO Setup again. The JUNO you had is as it was.`);
     }
+    // Whether it starts or not, JUNO does not fetch this one by itself again. One that never came to its place is fetched again.
+    rememberTried(at, at.code);
   }
   makeOwnFolders(at);
   // Claude's programs that came meanwhile, for this JUNO.
-  placeClaude(at);
+  if (claude) placeClaude(at);
+  else forgetClaude(at);
   await settingsWritten(io);
   const opens = await opensIn(io);
   const files = io.setup.files(at, opens);
@@ -240,7 +244,11 @@ async function claudeBrought(io: SetupIo): Promise<boolean> {
   const named = claudeNamed(at, at.code);
   if (named === null) return claudeIn(claudeFolder(at)) !== null;
   talk.say("\nFetching Claude's programs from Anthropic, about 100 MB. JUNO is set up already and does not need them for its other AIs.");
-  const why = await fetchClaude({ ...io, say: (line) => talk.say(line) }, named);
+  const came = await alone(base(at), async (told) => ({ why: await fetchClaude({ ...io, say: (line) => talk.say(line) }, named, told) })).catch((error: unknown) => {
+    if (error instanceof ToldToEnd) return { why: error.message };
+    throw error;
+  });
+  const why = came === null ? "Another JUNO is fetching them now" : came.why;
   if (why !== null) {
     talk.say(`${why}.\nJUNO works without Claude's programs, and goes on fetching them by itself while it is open. It says when they are there.`);
     return claudeIn(claudeFolder(at)) !== null;
@@ -357,6 +365,10 @@ export async function runUninstall(args: readonly string[], io: SetupIo): Promis
   }
   if (!(await io.stop())) {
     talk.say("JUNO's service is still stopping, so nothing was changed. Try again in a minute.");
+    return 1;
+  }
+  if (!(await fetchingEnded(root))) {
+    talk.say("JUNO is still putting away what it fetched by itself. Try again in a minute.");
     return 1;
   }
   const menu = setup.menu(at, "terminal");

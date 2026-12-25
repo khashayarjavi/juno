@@ -6,7 +6,7 @@ import { heldClaudeSignedIn, heldIo, runClaudeLoginCli } from "./claude-login.js
 import { ownCode } from "./own-code.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { systemUpIo } from "./optional-commands.js";
-import { lookForUpdate } from "./own-commands.js";
+import { broughtByItself } from "./own-commands.js";
 import { type DeskIo, methodOf, systemDeskIo } from "./own-desk.js";
 import { type UpIo, runUp } from "./up.js";
 
@@ -72,7 +72,7 @@ export async function runDesktopApp(args: readonly string[]): Promise<number> {
     return 2;
   }
   const desk = systemDeskIo();
-  const code = await app.runDesktop(args, { connect: serviceOnce(systemUpIo(), () => connectService(INSTALL_LAYOUT.apiSocket), lookForUpdate), approver: appApprover(desk), take: desk.take, claude, program: platform().setup.window(ownCode()), folder: dirname(INSTALL_LAYOUT.terminalSettings), err });
+  const code = await app.runDesktop(args, { connect: serviceOnce(systemUpIo(), () => connectService(INSTALL_LAYOUT.apiSocket), () => broughtByItself(false)), approver: appApprover(desk), take: desk.take, claude, program: platform().setup.window(ownCode()), folder: dirname(INSTALL_LAYOUT.terminalSettings), err });
   // The window is gone and so is JUNO's app, whatever still runs of a sign-in he left.
   process.exit(code);
 }
