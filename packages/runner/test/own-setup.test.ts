@@ -3,13 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Readable } from "node:stream";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import { runMachineProgram } from "../../mediated/src/index.js";
 import type { FoundConfinement, PlatformPlaces, PlatformSetup } from "../../platform/src/index.js";
 import { placesUnder, platform } from "../../platform/src/index.js";
 import { keptKeyLine } from "../src/kept-key.js";
-import { type SetupIo, base, claudeFolder, runSetup, runUninstall } from "../src/own-setup.js";
+import { claudeFolder, claudeNamed, claudeReady } from "../src/own-claude.js";
+import type { Net, Patience } from "../src/own-download.js";
+import { type SetupIo, base, claudePlaced, runSetup, runUninstall } from "../src/own-setup.js";
 import { type UpdateIo, fetchUpdate, runUpdate, updateDue } from "../src/own-update.js";
 
 // Phase 3A Increment 3A.7 (D-733, D-734): JUNO Setup, its update and its uninstall for one person, on a folder of its own
@@ -30,10 +33,10 @@ const BASIC: FoundConfinement = { level: "basic", how: "nothing", why: "no sandb
 const JUNO = join("app", "dist", "runner", "src", "juno.js");
 
 const system = (overrides: Partial<PlatformSetup> = {}): PlatformSetup => ({
-  target: "test-x64", refusal: () => null, before: ["What the sandbox tells its maker."], administrator: () => null,
+  target: "test-x64", npm: platform().setup.npm, refusal: () => null, before: ["What the sandbox tells its maker."], administrator: () => null,
   files: (places) => [{ path: places.command, text: "the juno command\n", mode: 0o755 }, { path: join(dir, "menu", "juno"), text: "opens JUNO\n", mode: 0o755 }],
   window: (code) => join(code, "dist", "app", "window", "juno-window"), outside: () => [join(dir, "menu", "juno")],
-  menu: () => null, approver: () => null, earlier: () => null, unpack: platform().setup.unpack, opens: { window: "open its window", terminal: "open it" }, ...overrides,
+  menu: () => null, approver: () => null, earlier: () => null, unpack: platform().setup.unpack, proxy: platform().setup.proxy, opens: { window: "open its window", terminal: "open it" }, ...overrides,
 });
 
 /** A JUNO as the download brings it, in `folder`. */
@@ -42,28 +45,45 @@ function brought(folder: string, version: string): string {
   writeFileSync(join(folder, "node", basename(at.node)), "node");
   writeFileSync(join(folder, JUNO), version);
   writeFileSync(join(folder, "app", "release.json"), JSON.stringify({ version, from: FROM }));
-  for (const file of ["package.json", "package-lock.json"]) writeFileSync(join(folder, "app", "dist", "claude-sdk", "program", file), `{"from":"${version}"}`);
+  for (const file of ["package.json", "package-lock.json"]) writeFileSync(join(folder, "app", "dist", "claude-sdk", "program", file), listed(version));
   return folder;
 }
 
-/** npm, as far as setup sees it: Claude's programs lie where `--prefix` says. */
-const npm = (argv: readonly string[]): Partial<ProgramResult> => {
-  const vendor = join(argv[argv.indexOf("--prefix") + 1] ?? "", "node_modules", "@anthropic-ai");
-  for (const [folder, file] of [["claude-agent-sdk", "sdk.mjs"], ["claude-agent-sdk-test-x64", "claude"], ["claude-code-test-x64", "claude"]] as const) {
-    mkdirSync(join(vendor, folder), { recursive: true });
-    writeFileSync(join(vendor, folder, file), "Anthropic's");
-  }
-  return {};
-};
+/** Anthropic's packages as the registry gives them, by their address; made once, by the system's own `tar`. */
+const packed = new Map<string, Buffer>();
+const PACKAGES: readonly (readonly [name: string, file: string, own: boolean, inside?: string])[] = [["claude-agent-sdk", "sdk.mjs", true], ["claude-agent-sdk-here", "claude", true], ["claude-code-here", "claude", true], ["claude-code-elsewhere", "claude", false], ["claude-code-here-musl", "claude", true]];
+const address = (name: string): string => `https://registry.example/${name}.tgz`;
+/** The list JUNO brings of them, for the JUNO `version`. */
+function listed(version: string): string {
+  const packages = Object.fromEntries(PACKAGES.map(([name, , own]) => [`node_modules/@anthropic-ai/${name}`, { resolved: address(name), integrity: `sha512-${createHash("sha512").update(packed.get(address(name)) ?? "").digest("base64")}`, ...(name === "claude-agent-sdk" ? {} : { os: [own ? process.platform : "another"], cpu: [process.arch] }) }]));
+  return JSON.stringify({ version, packages: { "": {}, ...packages } });
+}
+let reached: string[];
+let offline: boolean;
+/** The network: what is packed, and `more` addresses. */
+const net = (more: Readonly<Record<string, Buffer | string>> = {}): Net => ({
+  open: (url, from) => {
+    reached.push(url);
+    const found = more[url] ?? packed.get(url);
+    if (offline) return Promise.reject(new Error("no network"));
+    return Promise.resolve({ status: found === undefined ? 404 : 200, from, total: null, body: Readable.from([Buffer.from(found ?? "").subarray(from)]) });
+  },
+  pause: () => Promise.resolve(),
+});
+/** Nobody tells it to end. */
+const NEVER = new AbortController().signal;
+const patience: Patience = { stallMs: 5_000, longestPauseMs: 1, tries: 2 };
 
 function io(lines: readonly string[], overrides: Partial<SetupIo> = {}): SetupIo {
   const left = [...lines];
   return {
     places: at, setup: system(), from: join(dir, "download"),
     talk: { say: (line) => void said.push(line), answer: () => Promise.resolve(left.shift() ?? null) },
+    net: () => Promise.resolve(net()), patience: () => Promise.resolve(patience),
     run: (program, argv) => {
       ran.push([program, ...argv]);
-      const found = argv.includes("--prefix") ? npm(argv) : (Object.entries(answers).find(([word]) => [program, ...argv].includes(word))?.[1]() ?? {});
+      if (argv.includes("--strip-components=1")) return runMachineProgram(program, argv);
+      const found = (Object.entries(answers).find(([word]) => [program, ...argv].includes(word))?.[1]() ?? {});
       return Promise.resolve({ code: 0, stdout: argv.includes("--tasks") ? "[]" : "", stderr: "", ...found } as ProgramResult);
     },
     confinement: () => Promise.resolve(STRONG), stop: () => Promise.resolve(true), busy: () => Promise.resolve(false), approvalSetting: () => Promise.resolve("auto"),
@@ -74,7 +94,19 @@ function io(lines: readonly string[], overrides: Partial<SetupIo> = {}): SetupIo
 const words = (): string => said.join("\n");
 const started = (): number => ran.filter((argv) => argv.includes("up")).length;
 
+beforeAll(async () => {
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-packages-")));
+  const [tar = ""] = platform().setup.unpack("", "");
+  for (const [name, file] of PACKAGES) {
+    mkdirSync(join(folder, name, "package"), { recursive: true });
+    writeFileSync(join(folder, name, "package", file), "Anthropic's");
+    expect((await runMachineProgram(tar, ["-czf", join(folder, `${name}.tgz`), "-C", join(folder, name), "package"])).code).toBe(0);
+    packed.set(address(name), readFileSync(join(folder, `${name}.tgz`)));
+  }
+  rmSync(folder, { recursive: true });
+});
 beforeEach(() => {
+  [reached, offline] = [[], false];
   dir = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-setup-")));
   at = placesUnder(join(dir, "juno"), "person", join, basename(platform().places.node));
   [said, ran, answers] = [[], [], {}];
@@ -89,11 +121,12 @@ describe("D-733: JUNO Setup for one person", () => {
     expect(await runSetup([], io(["yes"])), words()).toBe(0);
     expect(words()).toMatch(/What the sandbox tells its maker[\s\S]*Type yes for JUNO with Claude/);
     expect(readFileSync(join(base(at), JUNO), "utf8")).toBe(OLD);
-    expect(readdirSync(join(claudeFolder(at), "node_modules", "@anthropic-ai")).sort()).toEqual(["claude-agent-sdk", "claude-code-test-x64"]);
+    expect(readdirSync(join(claudeFolder(at), "node_modules", "@anthropic-ai")).sort()).toEqual(["claude-agent-sdk", "claude-code-here"]);
     const engines = JSON.parse(readFileSync(at.engines, "utf8").replace(/^\/\/.*$/m, "")) as { engines: Record<string, unknown> };
     expect(engines.engines).toMatchObject({ open: { providers: at.providers }, "claude-sdk": { home: at.agentHome } });
     expect(readFileSync(at.operatorKey, "utf8")).toBe(`${keptKeyLine(at)}\n`);
-    expect(started()).toBe(1);
+    // Once without them, so that JUNO is there whatever the network does, and once with them.
+    expect(started()).toBe(2);
     expect(readdirSync(dir).sort()).toEqual(["download", "juno", "menu"]);
   });
 
@@ -121,10 +154,44 @@ describe("D-733: JUNO Setup for one person", () => {
     expect(readdirSync(join(dir, "menu"))).toEqual([]);
   });
 
+  // proves D-755: Claude's programs are a part of their own. Without a network JUNO is installed and starts, says so, and
+  // fetches them later by itself, going on from what came; opened again, they are put in place
+  it("is whole without Claude's programs, and goes on fetching them later", async () => {
+    const lost = { ...net(), open: (url: string, from: number) => (url === address("claude-code-here") ? Promise.reject(new Error("no network")) : net().open(url, from)) };
+    expect(await runSetup([], io(["yes"], { net: () => Promise.resolve(lost), signIn: () => Promise.reject(new Error("asked to sign in")) })), words()).toBe(0);
+    expect(words()).toMatch(/JUNO works without Claude's programs, and goes on fetching them by itself[\s\S]*JUNO is set up\./);
+    expect([started(), existsSync(claudeFolder(at))]).toEqual([1, false]);
+    expect(claudeNamed(at, at.code)).not.toBeNull();
+    [reached, said] = [[], []];
+    const later = { places: at, setup: system(), run: runMachineProgram, now: () => 0, patience: () => Promise.resolve(patience), net: () => Promise.resolve(net()) };
+    expect(await runUpdate(["--claude"], later, (line) => void said.push(line)), words()).toBe(0);
+    // The one that had come is not fetched again.
+    expect(reached).toEqual([address("claude-code-here")]);
+    expect(claudeReady(at)).toBe(true);
+    expect(await claudePlaced(io([])), words()).toBe(true);
+    expect(JSON.parse(readFileSync(at.engines, "utf8").replace(/^\/\/.*$/m, ""))).toMatchObject({ engines: { "claude-sdk": {} } });
+    expect([claudeNamed(at, at.code), claudeReady(at)]).toEqual([null, false]);
+    expect(readdirSync(base(at)).filter((name) => name.startsWith("claude-code"))).toEqual(["claude-code"]);
+  });
+
+  // proves D-755: his later no holds. What JUNO had fetched for his earlier yes goes, and nobody asks him to sign in
+  it("puts nothing of Claude's in place once he says no", async () => {
+    offline = true;
+    expect(await runSetup([], io(["yes"])), words()).toBe(0);
+    offline = false;
+    const later = { places: at, setup: system(), run: runMachineProgram, now: () => 0, patience: () => Promise.resolve(patience), net: () => Promise.resolve(net()) };
+    expect(await runUpdate(["--claude"], later, (line) => void said.push(line)), words()).toBe(0);
+    expect(claudeReady(at)).toBe(true);
+    expect(await runSetup([], io(["no"], { signedIn: () => Promise.resolve(false) })), words()).toBe(0);
+    expect(readdirSync(base(at)).filter((name) => name.startsWith("claude-code"))).toEqual([]);
+    expect(readFileSync(at.engines, "utf8")).not.toContain("claude-sdk");
+    expect(claudeNamed(at, at.code)).toBeNull();
+  });
+
   it("fetches nothing of Anthropic's after a no, and says so to nobody else", async () => {
     expect(await runSetup([], io(["no"])), words()).toBe(0);
     expect(existsSync(claudeFolder(at))).toBe(false);
-    expect(ran.some((argv) => argv.includes("ci"))).toBe(false);
+    expect(reached).toEqual([]);
   });
 
   // proves P3A-R1: nothing is changed without his yes, and where JUNO does not run
@@ -143,7 +210,7 @@ describe("D-733: JUNO Setup for one person", () => {
     const room = (): number => 50e6;
     const setup = system({ administrator: () => ({ says: "It installs the sandbox.", steps: [["sudo", "one"]] }) });
     expect(await runSetup([], io(["yes"], { room, setup, confinement: () => Promise.resolve(BASIC) }))).toBe(1);
-    expect(words()).toContain(`There is not enough free space: 901 MB must be free on the drive that holds ${base(at)}, and 50 MB is. Nothing was changed. Make room there`);
+    expect(words()).toContain(`There is not enough free space: 501 MB must be free on the drive that holds ${base(at)}, and 50 MB is. Nothing was changed. Make room there`);
     expect([ran, existsSync(base(at))]).toEqual([[], false]);
     expect(await runSetup([], io(["no"], { room })), words()).toBe(0);
     // An update too: the JUNO that is there goes on.
@@ -230,6 +297,8 @@ describe("D-734: a newer JUNO", () => {
     mkdirSync(join(base(at), "opencode"));
     expect(await runSetup(["--update"], io([], { from: next(), busy: () => Promise.resolve(true) }))).toBe(1);
     expect(readFileSync(join(base(at), JUNO), "utf8")).toBe(OLD);
+    // What the newer JUNO names of Claude's comes beside it, as itself does.
+    expect(await runUpdate(["--claude"], { places: at, setup: system(), run: runMachineProgram, now: () => 0, patience: () => Promise.resolve(patience), net: () => Promise.resolve(net()) }, (line) => void said.push(line)), words()).toBe(0);
     expect(await runSetup(["--update"], io([], { from: next() })), words()).toBe(0);
     expect(readFileSync(join(base(at), JUNO), "utf8")).toBe(NEW);
     // D-758: what an earlier JUNO brought and this one does not is gone.
@@ -247,13 +316,35 @@ describe("D-734: a newer JUNO", () => {
     expect(await runSetup(["--update"], io([], { from: next() }))).toBe(1);
     expect(words()).toMatch(/did not start: it fell over\nThe JUNO you had is back, and runs/);
     expect([readFileSync(join(base(at), JUNO), "utf8"), starts]).toEqual([OLD, 2]);
-    expect(await fetchUpdate(updating({ version: NEW }), false)).toBe("none");
+    expect(await fetchUpdate(updating({ version: NEW }), false, NEVER)).toBe("none");
+  });
+
+  // proves D-755: one whose files another program still holds stays as it was, and is fetched and tried again by itself
+  it("that cannot take its place now is not given up", async () => {
+    await installed();
+    brought(next(), NEW);
+    const { files } = platform();
+    const replace = files.replace.bind(files);
+    // What Windows says of a folder that a program runs from.
+    const held = vi.spyOn(files, "replace").mockImplementation((from, to) => {
+      if (from === join(base(at), "node")) throw new Error("EPERM");
+      replace(from, to);
+    });
+    try {
+      expect(await runSetup(["--update"], io([], { from: next() }))).toBe(1);
+    } finally {
+      held.mockRestore();
+    }
+    expect(words()).toMatch(/could not replace its own files \(EPERM\)[\s\S]*The JUNO you had is as it was/);
+    expect(readFileSync(join(base(at), JUNO), "utf8")).toBe(OLD);
+    rmSync(next(), { recursive: true });
+    expect(await fetchUpdate(updating({ archive: await archive() }), false, NEVER)).toBe("ready");
   });
 
   /** Where JUNO is published, with `archive` as its download. */
   const updating = ({ version = NEW, archive = Buffer.from("x"), sha256 = createHash("sha256").update(archive).digest("hex"), file = "juno-test.tar.gz", room }: { version?: string; room?: number; archive?: Buffer; sha256?: string; file?: string }): UpdateIo => ({
-    places: at, setup: system(), run: runMachineProgram, now: () => Date.parse("2026-12-24T12:00:00Z"), pid: process.pid,
-    get: (url) => Promise.resolve(url === `${FROM}/juno.json` ? Response.json({ version, targets: { "test-x64": { file, sha256, room } } }) : url === `${FROM}/${file}` ? new Response(new Uint8Array(archive)) : new Response(null, { status: 404 })),
+    places: at, setup: system(), run: runMachineProgram, now: () => Date.parse("2026-12-24T12:00:00Z"), patience: () => Promise.resolve(patience),
+    net: () => Promise.resolve(net({ [`${FROM}/juno.json`]: JSON.stringify({ version, targets: { "test-x64": { file, sha256, room } } }), [`${FROM}/${file}`]: archive })),
   });
   const archive = async (): Promise<Buffer> => {
     const folder = brought(join(dir, "newer"), NEW);
@@ -267,22 +358,22 @@ describe("D-734: a newer JUNO", () => {
     await installed();
     const whole = await archive();
     expect(updateDue(at, 24, Date.parse("2026-12-24T12:00:00Z"))).toBe(true);
-    await expect(fetchUpdate(updating({ archive: whole, sha256: "0".repeat(64) }), true)).rejects.toThrow(/is not what its list names/);
-    await expect(fetchUpdate(updating({ archive: whole.subarray(0, 100) }), true)).rejects.toThrow(/could not be taken apart/);
-    await expect(fetchUpdate(updating({ archive: whole, file: "../../elsewhere" }), true)).rejects.toThrow();
+    await expect(fetchUpdate(updating({ archive: whole, sha256: "0".repeat(64) }), true, NEVER)).rejects.toThrow(/is not what JUNO's list names, twice/);
+    await expect(fetchUpdate(updating({ archive: whole.subarray(0, 100) }), true, NEVER)).rejects.toThrow(/could not be taken apart/);
+    await expect(fetchUpdate(updating({ archive: whole, file: "../../elsewhere" }), true, NEVER)).rejects.toThrow();
     expect(readdirSync(base(at)).filter((name) => name.startsWith("next"))).toEqual([]);
-    expect(await fetchUpdate(updating({ version: OLD }), true)).toBe("none");
-    expect(await fetchUpdate(updating({ archive: whole }), false)).toBe("ready");
+    expect(await fetchUpdate(updating({ version: OLD }), true, NEVER)).toBe("none");
+    expect(await fetchUpdate(updating({ archive: whole }), false, NEVER)).toBe("ready");
     expect(readFileSync(join(next(), JUNO), "utf8")).toBe(NEW);
     expect(readdirSync(base(at)).filter((name) => name.startsWith("next"))).toEqual(["next"]);
     // D-750: one there is no room for is not fetched.
     rmSync(next(), { recursive: true });
     const full = { ...updating({ archive: whole, room: 700e6 }), room: () => 50e6 };
-    await expect(fetchUpdate(full, true)).rejects.toThrow(/700 MB must be free on the drive that holds .*, and 50 MB is\. Nothing was changed/);
-    expect(await fetchUpdate({ ...full, room: () => 700e6 }, false)).toBe("ready");
+    await expect(fetchUpdate(full, true, NEVER)).rejects.toThrow(/700 MB must be free on the drive that holds .*, and 50 MB is\. Nothing was changed/);
+    expect(await fetchUpdate({ ...full, room: () => 700e6 }, false, NEVER)).toBe("ready");
     // What is ready waits: nothing more is fetched, or looked for.
     expect(updateDue(at, 24, Date.parse("2027-12-24T12:00:00Z"))).toBe(false);
-    expect(await fetchUpdate({ ...updating({}), get: () => Promise.reject(new Error("asked")) }, true)).toBe("ready");
+    expect(await fetchUpdate({ ...updating({}), net: () => Promise.reject(new Error("asked")) }, true, NEVER)).toBe("ready");
   });
 
   // proves update.check_hours, and that a JUNO built by hand never updates itself

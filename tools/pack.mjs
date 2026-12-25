@@ -14,6 +14,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { URL } from "node:url";
 import { promisify } from "node:util";
+import { own, setupScript, wholeSh } from "./setup-script.mjs";
 
 const run = promisify(execFile);
 const OUT = join("build", "pack");
@@ -98,10 +99,18 @@ const targets = Object.fromEntries(await Promise.all((asked.length === 0 ? Objec
 writeFileSync(join(OUT, "juno.json"), `${JSON.stringify({ version, targets }, null, 2)}\n`);
 const size = Math.max(...Object.values(targets).map(({ file }) => Math.ceil(statSync(join(OUT, file)).size / 1e7) * 10));
 const room = Math.ceil(Math.max(...Object.values(targets).map((target) => target.room)) / 1e7) * 10;
-for (const name of ["juno-setup.cmd", "juno-setup.sh"]) {
-  const text = readFileSync(join("scripts", "setup", name), "utf8")
-    .replace(/@(FROM|SIZE|ROOM|FILE-([a-z0-9-]+)|SUM-([a-z0-9-]+))@/g, (_all, what, file, sha) => (what === "FROM" ? from : what === "SIZE" ? String(size) : what === "ROOM" ? String(room) : file !== undefined ? (targets[file]?.file ?? "none") : (targets[sha]?.sha256 ?? "none")));
-  // A command file with Unix's line ends is not read right.
-  writeFileSync(join(OUT, name), name.endsWith(".cmd") ? text.replace(/\r?\n/g, "\r\n") : text, { mode: 0o755 });
+const taken = own(await import("../dist/runner/src/own-download.js"), await import("../dist/platform/src/index.js"));
+const values = { from, size, room, taken };
+for (const name of ["juno-setup.cmd", "juno-setup.sh"]) writeFileSync(join(OUT, name), setupScript(name, { ...values, targets }), { mode: 0o755 });
+// The whole JUNO in one file for each kind of machine, fetched by a browser and set up without a network (D-755).
+for (const [target, each] of Object.entries(targets)) {
+  const [archive, only] = [join(OUT, each.file), { ...values, targets: { [target]: each } }];
+  if (target.startsWith("windows")) {
+    const folder = join(OUT, "scratch", target);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "juno-setup.cmd"), setupScript("juno-setup.cmd", only));
+    cpSync(archive, join(folder, each.file));
+    await run("zip", ["-q", "-0", "-j", join(OUT, `juno-whole-${target}.zip`), join(folder, "juno-setup.cmd"), join(folder, each.file)], whole);
+  } else writeFileSync(join(OUT, `juno-whole-${target}.sh`), wholeSh(only, archive), { mode: 0o755 });
 }
 rmSync(join(OUT, "scratch"), { recursive: true, force: true });

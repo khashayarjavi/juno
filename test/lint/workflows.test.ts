@@ -131,6 +131,8 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-confinement", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n"],
       ["verify-confinement", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/platform --reporter=verbose\n"],
       ["verify-confinement", "run: |\n          sudo bash scripts/native/linux-sandbox.sh\n          echo \"JUNO_TEST_ACCOUNTS=0\" >> \"$GITHUB_ENV\"\n"],
+      // D-755: Setup's own scripts and downloads on a bad network, on each system.
+      ["verify-confinement", "run: npx vitest run packages/runner/test/own-download.test.ts packages/runner/test/setup-script.test.ts packages/runner/test/own-setup.test.ts --reporter=verbose\n"],
       // D-698: the engines' suites there, and the real Claude Code and the commands of JUNO's own engine held by the system's own sandbox.
       ["verify-engines-native", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n        engine: [claude-sdk, open]\n"],
       ["verify-engines-native", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose\n"],

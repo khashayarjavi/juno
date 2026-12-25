@@ -44,6 +44,7 @@ const COMMAND = lines(
 
 export const windowsSetup: PlatformSetup = {
   target: `windows-${process.arch}`,
+  npm: ["win32", process.arch],
   refusal: () => (Number(release().split(".")[2]) >= OLDEST ? null : "JUNO needs Windows 11, or Windows 10 of version 1809 or later"),
   before: [
     // https://github.com/microsoft/mxc/blob/main/docs/telemetry.md, read 2026-12-24; the director's ruling (D-725 item 2).
@@ -69,6 +70,11 @@ export const windowsSetup: PlatformSetup = {
     forget: script(at, "juno-own-approve.ps1", "forget"),
   }),
   unpack: (archive, folder) => [win32.join(system, "tar.exe"), "-xzf", archive, "-C", folder],
+  // Windows itself answers, automatic settings and a company's script among them.
+  proxy: (url) => ({
+    argv: [powershell, "-NoProfile", "-NonInteractive", "-Command", "& { param($to) $by = [Net.WebRequest]::GetSystemWebProxy().GetProxy([uri]$to); if ($by -and $by.AbsoluteUri -ne ([uri]$to).AbsoluteUri) { $by.AbsoluteUri } }", url],
+    read: (stdout) => (/^https?:\/\/\S+$/.exec(stdout.trim())?.[0] ?? null),
+  }),
   earlier: (at) => {
     // Its own files on Windows tell of it: a wsl.exe with nothing behind it would offer to install one, and wait for a key.
     const own = win32.dirname(at.code);

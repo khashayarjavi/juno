@@ -142,7 +142,7 @@
       "used_for": "fetching and unpacking JUNO, checking its sum, reading one setting",
       "without_it": "JUNO Setup says what failed, and changes nothing",
       "replace": "none",
-      "found_as": ["curl.exe", "tar.exe", "certutil.exe", "findstr.exe", "reg.exe", "cmd.exe", "more.com", "tasklist", "del"]
+      "found_as": ["curl.exe", "tar.exe", "certutil.exe", "findstr.exe", "ping.exe", "reg.exe", "cmd.exe", "more.com", "tasklist", "del"]
     },
     {
       "name": "WSL",
@@ -164,7 +164,7 @@
       "used_for": "JUNO Setup (sh, curl or wget, tar, a sum), stopping and starting programs, and the commands the guide shows",
       "without_it": "JUNO Setup says what is missing, and changes nothing",
       "replace": "own calls in JUNO",
-      "found_as": ["/usr/bin/tar", "/bin/tar", "/usr/bin/ls", "/usr/bin/rm", "/usr/bin/cat", "/bin/cat", "/usr/bin/sha256sum", "/usr/bin/env", "/usr/bin/setsid", "/usr/bin/mkfifo", "pgrep", "rm", "/usr/sbin/ioreg", "/usr/sbin/sysctl", "/usr/bin", "/usr/bin:/bin"]
+      "found_as": ["/usr/bin/tar", "/bin/tar", "/usr/bin/ls", "/usr/bin/rm", "/usr/bin/cat", "/bin/cat", "/usr/bin/sha256sum", "/usr/bin/env", "/usr/bin/setsid", "/usr/bin/mkfifo", "pgrep", "rm", "/usr/sbin/ioreg", "/usr/sbin/scutil", "/usr/bin/gsettings", "/usr/sbin/sysctl", "/usr/bin", "/usr/bin:/bin"]
     },
     {
       "name": "git",

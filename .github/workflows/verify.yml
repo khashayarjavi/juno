@@ -538,6 +538,10 @@ jobs:
           JUNO_TEST_LEVEL: strong
         run: npx vitest run packages/platform --reporter=verbose
 
+      # D-755: a network that is slow, drops, stalls, is not found for a while or stands behind a proxy. Measured on Linux: 30 s.
+      - name: JUNO Setup itself, and its downloads, on a bad network
+        run: npx vitest run packages/runner/test/own-download.test.ts packages/runner/test/setup-script.test.ts packages/runner/test/own-setup.test.ts --reporter=verbose
+
   # Phase 3A Increment 3A.5 (D-698): the engines on a real Windows 11 and a real macOS. First their own suites; then the real
   # Claude Code and the commands of JUNO's own engine, each held by the system's sandbox and driven through JUNO's own service, with the
   # attacks through each. Only the model is scripted (D-002). The programs come from npm, at the versions

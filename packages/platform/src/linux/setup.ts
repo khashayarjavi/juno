@@ -21,6 +21,7 @@ const INSTALLERS: readonly { readonly program: string; readonly steps: readonly 
 const ASKS_FOR_PROFILE = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 const PROFILE = "/etc/apparmor.d/juno-bwrap";
 const SUDO = "/usr/bin/sudo";
+const DESKTOP_SETTINGS = "/usr/bin/gsettings";
 
 const asksForProfile = (): boolean => {
   try {
@@ -37,6 +38,7 @@ const menuFile = (): string => join(process.env["XDG_DATA_HOME"] ?? join(homedir
 
 export const linuxSetup: PlatformSetup = {
   target: targetOf("linux"),
+  npm: ["linux", process.arch],
   // Node.js itself asks for the C library of 2018 (2.28), and the kernel of that year.
   refusal: () => {
     const [major = 0, minor = 0] = release().split(".").map(Number);
@@ -66,6 +68,15 @@ export const linuxSetup: PlatformSetup = {
   outside: () => [commandFile(), menuFile()],
   menu: () => null,
   approver: () => null,
+  // The desktop's own setting, where there is one (GNOME and those built on it). Elsewhere the environment says it.
+  proxy: () => ({
+    argv: [DESKTOP_SETTINGS, "list-recursively", "org.gnome.system.proxy"],
+    read: (stdout) => {
+      const said = (schema: string, key: string): string => new RegExp(`^org\\.gnome\\.system\\.proxy${schema} ${key} '?([^'\\s]*)'?$`, "m").exec(stdout)?.[1] ?? "";
+      const [host, port] = [said("\\.https", "host"), said("\\.https", "port")];
+      return /^org\.gnome\.system\.proxy mode 'manual'$/m.test(stdout) && host !== "" && port !== "0" ? `http://${host}:${port}` : null;
+    },
+  }),
   earlier: () => null,
   unpack,
   opens: { window: "open JUNO from your programs", terminal: "open JUNO from your programs, or type `juno` in a terminal" },
