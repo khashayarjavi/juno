@@ -20,7 +20,7 @@ it("tries", async () => {
     if (mode === "own") console.log(execFileSync("icacls", [homedir(), "/grant", "*S-1-15-2-1:(RA,X,S)"], { encoding: "utf8" }));
     const base = realpathSync.native(mkdtempSync(join(homedir(), "try-")));
     const [shop, home] = [join(base, "shop"), join(base, "home")];
-    mkdirSync(shop); mkdirSync(home); writeFileSync(join(shop, ".env"), "SECRET");
+    mkdirSync(shop); mkdirSync(home); writeFileSync(join(shop, ".env"), "SECRET"); writeFileSync(join(shop, "dp0.txt"), "HELLO");
     const git = "C:\\Program Files\\Git\\cmd\\git.exe";
     execFileSync(git, ["init", "-q"], { cwd: shop });
     execFileSync(git, ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "x", "--allow-empty"], { cwd: shop });

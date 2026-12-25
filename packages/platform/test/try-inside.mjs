@@ -1,26 +1,17 @@
 import cp from "node:child_process"; import path from "node:path"; import fs from "node:fs"; import { promisify } from "node:util";
-const run = promisify(cp.execFile); const [,, git] = process.argv; const node = process.execPath;
-async function t(name, work) { const at = Date.now(); try { console.log(`OK   ${name}: ${String(await work()).trim().replace(/\r?\n\s*\r?\n/g, "\n").slice(0, 1500)} (${Date.now() - at} ms)`); } catch (e) { console.log(`FAIL ${name}: ${e.code ?? ""} ${String((e.stdout ?? "") + (e.stderr || e.message)).trim().replace(/\r?\n\s*\r?\n/g, "\n").slice(0, 1500)} (${Date.now() - at} ms)`); } }
-const ps = (words, env = {}) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-Command", words], { env: { ...process.env, ...env }, timeout: 60000 }).then((r) => r.stdout + r.stderr);
-const sys = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules";
-const say = (words) => `try { ${words} } catch { $e = $_.Exception; while ($e) { [Console]::WriteLine($e.GetType().FullName + ': ' + $e.Message); [Console]::WriteLine($e.StackTrace); $e = $e.InnerException } }`;
-await t("env", () => ps("[Console]::WriteLine($env:PSModulePath)"));
-for (const at of [sys, "C:\\Program Files\\WindowsPowerShell", "C:\\Program Files\\WindowsPowerShell\\Modules", "C:\\Program Files"]) await t(`list ${at}`, () => fs.readdirSync(at).length);
-await t("full path", () => ps(say(`& '${node}' -p 40+2`)));
-await t("providers", () => ps("foreach ($p in $ExecutionContext.SessionState.Provider.GetAll()) { [Console]::WriteLine($p.Name + ' | ' + $p.PSSnapIn + ' | ' + $p.ModuleName + ' | ' + $p.Drives.Count) }"));
-await t("path set inside, gci", () => ps(`$env:PSModulePath='${sys}'; ` + say("[Console]::WriteLine((Get-ChildItem).Count)")));
-await t("path set inside, full path", () => ps(`$env:PSModulePath='${sys}'; ` + say(`& '${node}' -p 40+2`)));
-await t("import by path", () => ps(`$env:PSModulePath='${sys}'; ` + say(`Import-Module '${sys}\\Microsoft.PowerShell.Management\\Microsoft.PowerShell.Management.psd1'; [Console]::WriteLine((Get-ChildItem).Count)`)));
-await t("import by name", () => ps(`$env:PSModulePath='${sys}'; ` + say(`Import-Module Microsoft.PowerShell.Management; [Console]::WriteLine((Get-ChildItem).Count)`)));
-await t("no autoload, full path", () => ps(`$PSModuleAutoLoadingPreference='None'; ` + say(`& '${node}' -p 40+2`)));
-await t("assembly import", () => ps(say(`Import-Module -Assembly ([Reflection.Assembly]::Load('Microsoft.PowerShell.Commands.Management, Version=3.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')); [Console]::WriteLine((Get-ChildItem).Count)`)));
-await t("by name node", () => ps(say("node -p 40+2")));
-await t("by name node.exe", () => ps(say("& 'node.exe' -p 40+2")));
-await t("by name npm", () => ps(say("& 'npm.cmd' --version")));
-await t("start of dotnet", () => ps(say(`$i = New-Object Diagnostics.ProcessStartInfo '${node}', '-p 42'; $i.UseShellExecute = $false; $p=[Diagnostics.Process]::Start($i); $p.WaitForExit(); [Console]::WriteLine($p.ExitCode)`)));
-await t("cd then", () => ps(say(`$ExecutionContext.SessionState.Path.SetLocation('${process.cwd()}'); & '${node}' -p 40+2`)));
-await t("language", () => ps("[Console]::WriteLine($ExecutionContext.SessionState.LanguageMode)"));
-fs.writeFileSync("a.ps1", `& '${node}' -p 40+2`);
-await t("file", () => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "a.ps1"]).then((r) => r.stdout + r.stderr));
-await t("pwsh", () => run("C:\\Program Files\\PowerShell\\7\\pwsh.exe", ["-NoProfile", "-NonInteractive", "-Command", `& '${node}' -p 40+2; (Get-ChildItem).Count`]).then((r) => r.stdout + r.stderr));
-for (const env of [{}, { GIT_DIR: ".git" }, { GIT_DIR: ".git", GIT_WORK_TREE: "." }]) await t(`git ${JSON.stringify(env)}`, () => run(git, ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "--allow-empty", "-qm", "x"], { env: { ...process.env, ...env } }).then((r) => r.stdout + r.stderr));
+const run = promisify(cp.execFile); const node = process.execPath; const npm = path.join(path.dirname(node), "npm.cmd");
+async function t(name, work) { const at = Date.now(); try { console.log(`OK   ${name}: ${String(await work()).trim().replace(/\r?\n\s*\r?\n/g, "\n").slice(0, 900)} (${Date.now() - at} ms)`); } catch (e) { console.log(`FAIL ${name}: ${e.code ?? ""} ${String((e.stdout ?? "") + (e.stderr || e.message)).trim().replace(/\r?\n\s*\r?\n/g, "\n").slice(0, 900)} (${Date.now() - at} ms)`); } }
+const pre = "$s = $ExecutionContext.SessionState; [void]$s.Drive.New([Management.Automation.PSDriveInfo]::new('juno', $s.Provider.GetOne('FileSystem'), [IO.Directory]::GetCurrentDirectory(), '', $null), 'global'); [void]$s.Path.SetLocation('juno:\\'); ";
+fs.mkdirSync("sub", { recursive: true });
+for (const shell of ["powershell.exe", "C:\\Program Files\\PowerShell\\7\\pwsh.exe"]) {
+  const ps = (words) => run(shell, ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-Command", words], { timeout: 60000 }).then((r) => r.stdout + r.stderr);
+  console.log("---- " + shell);
+  await t("where", () => ps("[Console]::WriteLine($PWD.Path + ' | ' + $PWD.ProviderPath + ' | ' + [IO.Directory]::GetCurrentDirectory())"));
+  await t("plain cwd", () => ps(`& '${node}' -p 'process.cwd()'`));
+  await t("pre where", () => ps(pre + "[Console]::WriteLine($PWD.Path + ' | ' + $PWD.ProviderPath + ' | ' + [IO.Directory]::GetCurrentDirectory())"));
+  await t("pre node", () => ps(pre + `& '${node}' -p 'process.cwd()'`));
+  await t("pre npm", () => ps(pre + `& '${npm}' --version`));
+  await t("pre gci", () => ps(pre + "$env:PSModulePath='C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules'; (Get-ChildItem).Count; Get-Content dp0.txt"));
+  await t("pre abs", () => ps(pre + `$env:PSModulePath='C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules'; Get-Content '${path.join(process.cwd(), "dp0.txt")}'; Get-Content -LiteralPath '${path.join(process.cwd(), "dp0.txt")}'; 'x' | Out-File '${path.join(process.cwd(), "o.txt")}'; Set-Location '${path.join(process.cwd(), "sub")}'; $PWD.ProviderPath`));
+  await t("autoload", () => ps(pre + "(Get-ChildItem).Count"));
+}
