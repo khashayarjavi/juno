@@ -6,6 +6,7 @@ import { DOCTOR_PARAMETERS } from "./doctor.js";
 import { engineHosting } from "./engines.js";
 import { extensionsHosting } from "./extensions.js";
 import { INSTALL_LAYOUT } from "./layout.js";
+import { DOWNLOAD_PARAMETERS } from "./own-download.js";
 import { UPDATE_PARAMETERS } from "./own-update.js";
 
 export class SettingsRefused extends Error {
@@ -18,7 +19,7 @@ export class SettingsRefused extends Error {
  * beside it take them from here, so none of them refuses a setting that another reads.
  */
 export function settableParameters(hosted: { readonly engines: readonly Parameter[]; readonly extensions: readonly Parameter[] }): readonly Parameter[] {
-  return [...hosted.engines, ...hosted.extensions, ...DOCTOR_PARAMETERS, ...UPDATE_PARAMETERS];
+  return [...hosted.engines, ...hosted.extensions, ...DOCTOR_PARAMETERS, ...UPDATE_PARAMETERS, ...DOWNLOAD_PARAMETERS];
 }
 
 /**

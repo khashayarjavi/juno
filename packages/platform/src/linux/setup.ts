@@ -21,6 +21,7 @@ const INSTALLERS: readonly { readonly program: string; readonly steps: readonly 
 const ASKS_FOR_PROFILE = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 const PROFILE = "/etc/apparmor.d/juno-bwrap";
 const SUDO = "/usr/bin/sudo";
+const DESKTOP_SETTINGS = "/usr/bin/gsettings";
 
 const asksForProfile = (): boolean => {
   try {
@@ -66,6 +67,15 @@ export const linuxSetup: PlatformSetup = {
   outside: () => [commandFile(), menuFile()],
   menu: () => null,
   approver: () => null,
+  // The desktop's own setting, where there is one (GNOME and those built on it). Elsewhere the environment says it.
+  proxy: () => ({
+    argv: [DESKTOP_SETTINGS, "list-recursively", "org.gnome.system.proxy"],
+    read: (stdout) => {
+      const said = (schema: string, key: string): string => new RegExp(`^org\\.gnome\\.system\\.proxy${schema} ${key} '?([^'\\s]*)'?$`, "m").exec(stdout)?.[1] ?? "";
+      const [host, port] = [said("\\.https", "host"), said("\\.https", "port")];
+      return said("", "mode") === "manual" && host !== "" && port !== "0" ? `http://${host}:${port}` : null;
+    },
+  }),
   earlier: () => null,
   unpack,
   opens: { window: "open JUNO from your programs", terminal: "open JUNO from your programs, or type `juno` in a terminal" },

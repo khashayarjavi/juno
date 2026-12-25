@@ -44,6 +44,14 @@ export const macosSetup: PlatformSetup = {
   outside: () => [...copies(), applications("JUNO.command")],
   menu: () => null,
   approver: () => null,
+  proxy: () => ({
+    argv: ["/usr/sbin/scutil", "--proxy"],
+    read: (stdout) => {
+      const said = new Map([...stdout.matchAll(/^\s*(\w+) : (\S+)\s*$/gm)].map(([, name = "", value = ""]) => [name, value]));
+      const host = said.get("HTTPSProxy");
+      return said.get("HTTPSEnable") === "1" && host !== undefined ? `http://${host}:${said.get("HTTPSPort") ?? "443"}` : null;
+    },
+  }),
   earlier: () => null,
   unpack,
   opens: { window: "open JUNO from the Applications folder in your home folder (Finder: Go, Home, Applications), or with Spotlight", terminal: "open JUNO from the Applications folder in your home folder (Finder: Go, Home, Applications)" },
