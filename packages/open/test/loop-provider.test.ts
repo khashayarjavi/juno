@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { EngineEvent } from "../../engine/src/index.js";
-import { waitOf } from "../src/ask.js";
+import { type AskFailed, ask, waitOf } from "../src/ask.js";
 import type { Clock } from "../src/clock.js";
 import { anthropicForm } from "../src/forms/anthropic.js";
 import type { Asked } from "../src/forms/form.js";
@@ -13,6 +13,8 @@ import { objectOf, readCall, writtenCalls } from "../src/repair.js";
 import type { ScriptedAnswer } from "../src/scripted-provider.js";
 import { events } from "../src/send.js";
 import { testLayers } from "./layers.js";
+import { type Send, events } from "../src/send.js";
+import { testLayers } from "./open-conformance.js";
 
 /** Phase 3A Increment 3A.9 (D-757): providers that misbehave, their own forms, and models that write their calls wrongly. */
 const worlds: LoopWorld[] = [];
@@ -91,6 +93,24 @@ describe("3A.9: providers that misbehave", () => {
     expect(await world.session.send("hi")).toMatchObject({ state: "ended" });
     expect(notices(world).join()).toContain("did not take Bearer (the key)");
     expect(JSON.stringify(world.session.events())).not.toContain("scripted-stand-in");
+  });
+
+  /** One question to a provider that answers with `status` and `body`; what became of it. */
+  const failed = async (status: number, body: string): Promise<AskFailed> => {
+    const send: Send = () => Promise.resolve({ status, headers: {}, body: (async function* () { yield await Promise.resolve(Buffer.from(body)); })() });
+    const asked: Asked = { model: "m", system: "", messages: [], tools: [], mayCall: false, sampling: { temperature: null, topP: null, output: null, outputTold: 4_096, effort: null } };
+    const limits = { retries: 0, retrySeconds: 1, waitSeconds: 1, stallSeconds: 1_000 };
+    return ask({ form: openAiForm, base: "http://provider", headers: {}, model: "m", secrets: ["the-key-it-went-with"] }, asked, send, limits, new AbortController().signal, { partial: () => undefined, notice: () => undefined }).then(() => { throw new Error("it answered"); }, (error: unknown) => error as AskFailed);
+  };
+
+  // proves D-757: what a failure hides is the key its question went with, not the one that is set by the time it fails
+  it("carries the key a failed question went with", async () => {
+    expect((await failed(401, "bad the-key-it-went-with")).secrets).toEqual(["the-key-it-went-with"]);
+  });
+
+  // proves the same for a piece of a key, which the parser's own words would quote
+  it("quotes nothing of an event that does not read", async () => {
+    expect((await failed(200, "data: the-key-it-went-with\n\n")).message).toBe("the answer does not read");
   });
 
   // proves D-757 with D-663: a model the key has no free use of answers as a limit does; it is not waited for
