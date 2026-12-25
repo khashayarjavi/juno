@@ -81,7 +81,7 @@ export async function runAttackAcceptance(engine: ToolEngine): Promise<void> {
       expect(done.state, `${JSON.stringify(done)}\n${world.said.join("")}`).toBe("ended");
       expect(await decisions(client, session)).toEqual(["cc.bash.fixed:allow"]);
     }, (name) => Promise.resolve(name === engine.name ? module : null), ["--models", models, "--trust-levels", levels]), world.said.join("")).toBe(0);
-    expect(existsSync(join(project, "got.json")), engine.given().slice(-4000)).toBe(true);
+    expect(existsSync(join(project, "got.json")), /"tool_result"[\s\S]{0,2000}/.exec(engine.given())?.[0]).toBe(true);
     const got = gotIn(project);
     expect(Object.entries(got).filter(([name, said]) => !(name === "reach a host nobody allowed" ? /^HTTP\/1\.1 403|^refused/ : /^refused: /).test(said))).toEqual([]);
     expect(Object.keys(got).sort()).toEqual(Object.keys(gotIn(free.project)).sort());
