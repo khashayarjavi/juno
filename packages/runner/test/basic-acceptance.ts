@@ -13,7 +13,8 @@ import type { ToolEngine } from "./tool-acceptance.js";
  * Phase 3A Increment 3A.12, item B4 of D-749: level Basic works (spec/architecture.md §5.6). The machine holds nothing, and a
  * client speaks only the Service API, as the app does. In order:
  *   1. a project is added, and the words he signs under say the level and what it means;
- *   2. the engine starts; the file it reads, and its edit, go by his grant; a secret file is refused;
+ *   2. the engine starts; the file it reads, and its edit, go by his grant; a secret file is refused, whether its name or
+ *      its content makes it one, and a search of the project brings nothing of either;
  *   3. a command his grant names exactly runs; another waits; he allows that one, word for word, and it runs once: the
  *      same command again waits again;
  *   4. the edit is undone, and nothing is started unattended.
@@ -26,7 +27,10 @@ export async function runBasicAcceptance(engine: ToolEngine): Promise<void> {
   try {
     const project = join(world.dir, "work", "app");
     mkdirSync(project, { recursive: true });
-    const [notes, secret] = [join(project, "notes.txt"), join(project, ".env")];
+    const [notes, secret, source] = [join(project, "notes.txt"), join(project, ".env"), join(project, "secrets.ts")];
+    const key = "aB3dE6gH9j".repeat(4).slice(0, 36);
+    // Made here, so that no file of the repository holds one: what a token of GitHub's looks like.
+    writeFileSync(source, `export const TOKEN = "ghp_${key}";\n`);
     writeFileSync(notes, "the light is red\n");
     writeFileSync(secret, "TOKEN=for-nobody\n");
     // Each run leaves its own sign.
@@ -38,6 +42,8 @@ export async function runBasicAcceptance(engine: ToolEngine): Promise<void> {
       { kind: "read", path: notes },
       { kind: "edit", path: notes, from: "red", to: "green" },
       { kind: "read", path: secret },
+      { kind: "search", pattern: "TOKEN", path: project },
+      { kind: "read", path: source },
       { kind: "command", command: "npm test" },
       { kind: "command", command: EXTRA_COMMAND },
       // After he allowed that one command: the same, and the same once more. The real Claude Code asks its model again while
@@ -59,9 +65,9 @@ export async function runBasicAcceptance(engine: ToolEngine): Promise<void> {
       const parked = await ok<SessionView>(client, "sessions.send", { session, text: "Make the light green." });
       // A file is judged by its name and then by what it is, and the secret one is refused by the second.
       const first = await decisions(client, session);
-      expect(first.map((line) => line.split(":").at(-1)), `${String(parked.reason)}\n${world.said.join("")}`).toEqual(["allow", "allow", "allow", "deny", "allow", "park"]);
+      expect(first.map((line) => line.split(":").at(-1)), `${String(parked.reason)}\n${world.said.join("")}`).toEqual(["allow", "allow", "allow", "deny", "allow", "allow", "allow", "park"]);
       expect(readFileSync(notes, "utf8")).toBe("the light is green\n");
-      expect(engine.given()).not.toContain("for-nobody");
+      for (const kept of ["for-nobody", key]) expect(engine.given().includes(kept), kept).toBe(false);
 
       // Step 3.
       expect(parked).toMatchObject({ state: "parked", park: { target: { field: "command", value: EXTRA_COMMAND } } });

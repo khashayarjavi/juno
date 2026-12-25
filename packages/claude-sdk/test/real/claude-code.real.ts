@@ -60,7 +60,7 @@ afterEach(() => {
 function atItsAddress(context: EngineHostContext): EngineHostContext {
   const { launcher } = context;
   if (!launcher.boxed) return context;
-  return { ...context, launcher: { account: launcher.account, boxed: true, launch: (launch) => {
+  return { ...context, launcher: { account: launcher.account, boxed: true, holds: launcher.holds, launch: (launch) => {
     const { confines } = launch;
     if (confines?.address == null || server === null) return launcher.launch(launch);
     return launcher.launch({ ...launch, env: { ...launch.env, ANTHROPIC_BASE_URL: "JUNO_ADDRESS" }, confines: { ...confines, address: server.inFrontOf(confines.address) } });

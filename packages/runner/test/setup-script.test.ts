@@ -119,6 +119,16 @@ describe("D-755: JUNO Setup on a bad network", { timeout: 120_000 }, () => {
     expect([again.code, ranges], again.said).toEqual([0, ["bytes=100000-"]]);
   });
 
+  it("begins anew where the way there knows no going on, however often it breaks", async () => {
+    // Such a proxy or server sends the whole again, whatever it is asked for.
+    const anew = (response: ServerResponse): ServerResponse => response.writeHead(200, { "content-length": body.length });
+    const breaks = (bytes: number) => (_request: IncomingMessage, response: ServerResponse): void => void anew(response).write(body.subarray(0, bytes), () => response.destroy());
+    const all = (_request: IncomingMessage, response: ServerResponse): void => void anew(response).end(body);
+    answers = [breaks(100_000), all, breaks(150_000), all, all];
+    const { code, said } = await setup(published());
+    expect([code, said.includes("is not the JUNO this Setup was made for")], said).toEqual([0, false]);
+  });
+
   it("begins anew once when what came is spoiled, uses nothing that is not JUNO, and stops where there is nothing", async () => {
     const right = body;
     body = Buffer.concat([randomBytes(1_000), right.subarray(1_000)]);

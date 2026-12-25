@@ -32,9 +32,8 @@ get() {
 # Brings $1 to $2 over a bad network: what has come stays, and a try that brings nothing makes the next pause longer.
 fetch() {
   command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || stop "JUNO Setup needs curl or wget to fetch JUNO, and this computer has neither. The whole JUNO in one file needs neither (https://github.com/khashayarjavi/juno). Nothing was changed."
-  part="$2.part" failed=0 pause=2 spoiled=
+  part="$2.part" failed=0 pause=2 spoiled= most=$(size "$2.part")
   while :; do
-    before=$(size "$part")
     ended=0
     answer=$(get "$1" "$part") || ended=$?
     has=$(size "$part")
@@ -43,14 +42,16 @@ fetch() {
       return 0
     fi
     case "$ended-$answer" in
-      0-* | 33-* | *-416)
+      # The way there knows no going on from the middle: it begins anew.
+      33-*) rm -f "$part"; has=0 ;;
+      0-* | *-416)
         rm -f "$part"
         [ -z "$spoiled" ] || stop "What was fetched is not the JUNO this Setup was made for. Fetch JUNO Setup again. Nothing was changed."
         spoiled=yes has=0 ;;
       *-408 | *-429) ;;
       *-4??) stop "JUNO could not be fetched: the server answered $answer. Fetch JUNO Setup again. Nothing was changed." ;;
     esac
-    if [ "$has" -gt "$before" ]; then failed=1 pause=2; else failed=$((failed + 1)); fi
+    if [ "$has" -gt "$most" ]; then failed=1 pause=2 most=$has; else failed=$((failed + 1)); fi
     [ "$failed" -lt @TRIES@ ] || stop "JUNO could not be fetched now. $((has / 1000000)) MB of @SIZE@ MB has come and is kept: check the internet connection and open JUNO Setup again, and it goes on from there. Nothing else was changed."
     echo "The connection broke with $((has / 1000000)) MB of @SIZE@ MB here. JUNO Setup goes on from there in $pause s." >&2
     sleep "$pause"

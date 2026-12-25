@@ -1,10 +1,11 @@
-import { resolve } from "node:path";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { RecordingLauncher, type StandInProcess } from "../../engine/test/index.js";
 import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
-import { CLAUDE_CODE_TOOLS, MediatedSessions, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { CLAUDE_CODE_TOOLS, type EngineBoxes, MediatedSessions, SUPPORTED_TOOLS, standInBoxes } from "../../mediated/src/index.js";
 import { type FakeCall, FakeClaudeSdk } from "../src/scripted-sdk.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
 
@@ -172,6 +173,37 @@ describe("R2 (Phase 1 Increment 1.1; D-511): Claude Code runs as the agent accou
       expect(events.filter((event) => event.type === "tool_decision")).toEqual([expect.objectContaining({ tool: "Nope", decision: "deny" })]);
     } finally {
       world.close();
+    }
+  });
+
+  // proves D-760: where nothing holds Claude Code, a file no AI may have is neither read nor searched, whether the call
+  // names it, a link to it or a folder above it; a search is told where it can look; and where a sandbox holds, it decides
+  it("keeps Claude Code's own tools from the secret files where nothing else does", async () => {
+    const turn = (...calls: FakeCall[]) => ({ calls, usage: { input_tokens: 1, output_tokens: 1 } });
+    for (const holds of [false, true]) {
+      const ran: unknown[] = [];
+      const sdk = new FakeClaudeSdk([turn({ id: "s1", name: "Grep", input: { pattern: "KEY" } }, { id: "s2", name: "Read", input: { file_path: "src/secrets.ts" } }, { id: "s3", name: "Grep", input: { pattern: "KEY", path: "docs" } }, { id: "s4", name: "Read", input: { file_path: "linked/secrets.ts" } }), turn()], (_call, input) => void ran.push(input));
+      const boxes: EngineBoxes = async (cwd, home) => {
+        for (const folder of ["src", "docs"]) mkdirSync(join(cwd, folder), { recursive: true });
+        for (const file of ["src/secrets.ts", "docs/a.md", "b.md"]) writeFileSync(join(cwd, file), "KEY");
+        symlinkSync(join(cwd, "src"), join(cwd, "linked"), "junction");
+        const box = await standInBoxes(cwd, home);
+        return { ...box, confines: (own) => ({ ...box.confines(own), refuse: [join(cwd, "src", "secrets.ts")] }) };
+      };
+      const world = await ClaudeSdkWorld.open({ granted: true, turns: [] }, { sdk: () => sdk, boxes, capabilities: ["cc.read", "cc.grep"], launcher: new RecordingLauncher({ boxed: true, holds }) });
+      try {
+        await world.session.send("hello");
+        const blocked = world.session.events().filter((event) => event.type === "tool_blocked").map(({ call, reason }) => [call, reason]);
+        if (holds) expect(blocked).toEqual([]);
+        else {
+          expect(blocked.map(([call]) => call)).toEqual(["s1", "s2", "s4"]);
+          expect(blocked[0]?.[1]).toMatch(/nothing keeps a search out of them\. These in it hold none.*: .*b\.md, docs/);
+          expect(blocked[0]?.[1]).not.toMatch(/linked|src/);
+          expect(ran).toHaveLength(1);
+        }
+      } finally {
+        world.close();
+      }
     }
   });
 

@@ -179,6 +179,7 @@ export function boxLauncher(found: FoundConfinement, account: number): AgentLaun
   return {
     account,
     boxed: true,
+    holds: found.level !== "basic",
     launch: (launch) => {
       if (launch.confines === undefined) throw new IsolationError("a program is started in a box only when what it may use is said");
       return start(launch, launch.confines);

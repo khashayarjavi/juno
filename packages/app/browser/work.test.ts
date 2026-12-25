@@ -132,6 +132,27 @@ describe("a conversation", () => {
     expect(app.driver.errors).toEqual([]);
   });
 
+  // proves D-757 with 3B.2: he sees the answer that is being written when he comes to it in the middle, though the model writes nothing since
+  it("shows him the answer that is being written when he comes back to it", async () => {
+    stage.engine.parts.set("Plan it", async (say, next) => {
+      stage.engine.writes("I am look");
+      await next();
+      stage.engine.writes("");
+      say({ type: "text", text: "I am looking at it." });
+      return "ended" as const;
+    });
+    await stage.project("shop");
+    await open();
+    await write("Plan it");
+    await spoken("I am look");
+    await app.window.close();
+    await open();
+    await page.locator("nav").getByText("Plan it").first().click();
+    await spoken("I am look");
+    stage.engine.go();
+    await spoken("I am looking at it.");
+  });
+
   // proves D-757: an answer is seen as it is written, once; what JUNO's engine tells him and the model's steps are shown
   it("shows an answer as it is written, what the engine tells him, and the model's steps", async () => {
     stage.engine.parts.set("Plan it", async (say, next) => {
