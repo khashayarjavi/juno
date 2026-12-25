@@ -718,6 +718,9 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-712 | 2026-12-25 | 3A.9 (D-757) | L3 | Gemini's and Anthropic's own forms are not proven against the real servers: no paid key is used in tests. |
 | B-713 | 2026-12-25 | 3A.9 (D-758) | L2, L4 | Engine `open` has no web search. A provider's own search tool, or a search service the operator chooses, would give it one. |
 | B-714 | 2026-12-25 | 3A.9 (D-758) | L2 | Closed with OpenCode's removal, for they were about its program or JUNO's adapter for it: B-55, B-56, B-58 to B-63, B-65 to B-67, B-70, B-71, B-73, B-74, B-87, B-96, B-133 to B-135, B-138, B-139, B-163, B-195, B-201, B-202, B-328, B-417, B-522, B-524, B-560, B-635, B-636, B-639, B-642 (its second half), B-643, B-644, B-646, B-647. |
+| B-720 | 2026-12-25 | 3A.9's review | L3 | JUNO's own engine: `Grep` runs its pattern in JUNO's own thread, so a slow one can hold the service for `engine.open.search_seconds`; a file that a running command and an edit both change is journalled as the edit's alone; his words sent in the moment a turn settles wait for the next one. |
+| B-721 | 2026-12-25 | 3A.9's review | L3 | Repairs: two names of one field, or two JSON objects in one call, resolve to one of them without a word to the model (the kernel judges the one that is used); a call quoted inside prose counts as a call. |
+| B-722 | 2026-12-25 | 3A.9's review | L3 | Some small numbers of the loop (three shortenings, shares of 0.8 and 0.9) and many sentences a model is told stand in code; they belong in the registry and in `words`. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 
