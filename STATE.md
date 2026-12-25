@@ -7,13 +7,13 @@
 **Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; half built on the branch `claude/setup-bad-network-179816247324950`, no pull request); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
-## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; in work)
+## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal follows)
 
 **NOT PROVEN:** a real provider on the internet: none is asked in the tests. Gemini's and Anthropic's own forms, for paid keys, are tested on scripted answers only.
 
 **Done:** every model but Claude on the operator's plan runs on JUNO's own loop, inside JUNO's own process; only commands run in the box. All tools pass the one kernel door. The whole acceptance of engine `open` passes on it in Linux' real sandbox: skills, agents, tool servers, plugins, systems, undo, a restart, a stop, and the attacks from a command. The app shows an answer as it is written and the model's steps, and takes his words while the model works.
 
-**Against OpenCode, on the same 24 tasks with a real small model:** JUNO's own engine did 24, OpenCode 22, in less than half the time and tokens (`docs/evidence/phase-3a-9-engine.md`). **Left:** OpenCode's removal, in the next pull request.
+**OpenCode is removed** (D-758), and nothing of JUNO needs it. On the same 24 tasks with a real small model JUNO's own engine had done 24, OpenCode 22, in less than half the time and tokens (`docs/evidence/phase-3a-9-engine.md`).
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
 
@@ -429,11 +429,16 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - DPBDS never enters this repository, and its files are not asked for (P2-R6, D-605).
 - The merge gate reads nine verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal, verify-windows, verify-windows-app, verify-real-programs) and the `north-star` job.
 - Engine `claude-sdk` loads the SDK from the operator's path (R1: never a dependency); its proof runs only on his machine (`packages/claude-sdk/test/proof/`, docs/evidence/phase-0-claude-sdk.md).
-- Engine `open` starts the operator's `opencode` program (2.5.1, pinned; never a dependency); `packages/open/test/proof/open.proof.ts` proves it against the real program with no key (re-run on any OpenCode upgrade).
 - Engines run as the agent account through its launcher (D-511): the real-program proofs need the launcher's variables (docs/evidence/phase-1-isolation.md).
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, 3A.9: JUNO's own engine, PR #173
+
+- **PR:** [khashayarjavi/juno#173](https://github.com/khashayarjavi/juno/pull/173), merged into `phase-3a` 2026-12-25 as `7622e7c33b0414e2bfd23713d23d8fa1f95c83a8`, pinned to head `fc8f3dcea0f54d285e32c60792be6f9b270013ad`, branch `claude/engine-juno-17981643285664`.
+- **CI on the head:** `verify` 51746252579 and `proof` 51746252570, every job green (macOS jobs GitHub had not started were run again, and one test over the runner's 5 s once: its guard is sized since). On `phase-3a`: `verify` 51760232094. For `5a373f13` (#172): 51739472068, green.
+- **Review:** five rounds; the fifth said MERGE on `fc8f3dce`. Its closest call, an answer with a sign that is never closed, which could hold the service, is mended in the next pull request (D-757 item 14); the rest is B-737.
 
 ### Phase 3A, step 2: `phase-3b` into `phase-3a`, PR #172
 - **PR:** [khashayarjavi/juno#172](https://github.com/khashayarjavi/juno/pull/172), merged into `phase-3a` 2026-12-25 as `5a373f13655013d09f0c95a1a6d428b4890e73f1`, pinned to head `be75b962066234c9f508a13e77cce5376f0c9bb3`, branch `claude/phase-3b-into-3a-1798162568320`.

@@ -3,7 +3,7 @@ import { turnFailure } from "../src/index.js";
 
 /** Phase 2 Increment 2.9 item 5 (D-663): a failed turn says why, in plain words, with the provider's reason and what to do. */
 describe("Increment 2.9 item 5: a failed turn in plain words (D-663)", () => {
-  // The bodies as the real OpenCode 2.5.1 and Claude Code 2.1.356 pass them on (observed 2026-12-23).
+  // The bodies as real providers and Claude Code 2.1.356 gave them (observed 2026-12-23).
   const GOOGLE = (limit: number): string => `Provider request failed with HTTP 429: [{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.\\n* Quota exceeded for metric: generate_content_free_tier_requests, limit: ${String(limit)}, model: gemini-4-carbon","status":"RESOURCE_EXHAUSTED"}}]`;
 
   // proves item 5: a model with no free tier is said to need payment, and one whose free quota is used up is not

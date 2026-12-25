@@ -12,7 +12,7 @@ import { OPEN_CONTEXT_TOKENS, OPEN_KEEP_PERCENT, OPEN_WAIT_SECONDS } from "../sr
 import { objectOf, readCall, writtenCalls } from "../src/repair.js";
 import type { ScriptedAnswer } from "../src/scripted-provider.js";
 import { type Send, events } from "../src/send.js";
-import { testLayers } from "./open-conformance.js";
+import { testLayers } from "./layers.js";
 
 /** Phase 3A Increment 3A.9 (D-757): providers that misbehave, their own forms, and models that write their calls wrongly. */
 const worlds: LoopWorld[] = [];
@@ -175,6 +175,23 @@ describe("3A.9: models that write their calls wrongly", () => {
     expect(told(world)).toEqual(["1\tnotes"]);
     expect(world.session.events().filter(({ type }) => type === "tool_decision")).toHaveLength(1);
     expect(world.session.events().find((event) => event.type === "text")).toEqual({ type: "text", text: "I look." });
+  });
+  it.each([
+    ["Hermes' form", '<tool_call> {"name":"Read","arguments":{}} </tool_call>b<tool_call>no call</tool_call>', "b<tool_call>no call</tool_call>"],
+    ["Hermes' other form", '<|tool_call|>{"name":"Read","arguments":{}}<|/tool_call|> b', "b"],
+    ["Mistral's form", '[TOOL_CALLS] [{"name":"Read","arguments":{"file_path":"a[1]"}}] b', "b"],
+  ])("takes %s out of the answer, and nothing else", (_what, answer, text) => {
+    expect(writtenCalls(answer, tools)).toEqual({ text, calls: [expect.objectContaining({ name: "Read" })] });
+  });
+  // proves the last review's finding (#173, D-757): no answer holds JUNO's one thread. By the patterns that stood here
+  // before, 4,000 blanks after an open sign took 16 s, and time grew with their cube: these would take days.
+  it("reads through a sign that is never closed once", () => {
+    const blanks = "\n".repeat(200_000);
+    for (const sign of ["<tool_call>", "<|tool_call|>", "[TOOL_CALLS]", "```json"]) {
+      expect(writtenCalls(`${sign}${blanks}x`, tools)).toBeNull();
+      expect(writtenCalls(sign.repeat(20_000), tools)).toBeNull();
+      expect(objectOf(`${sign}${blanks}x`)).toHaveProperty("why");
+    }
   });
   it("takes no example of a call for a call", () => {
     expect(writtenCalls('You could write {"name":"Read"} for that.', tools)).toBeNull();

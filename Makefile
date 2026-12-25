@@ -68,13 +68,13 @@ build:
 	cp -R packages/service/trust dist/service/trust
 	cp -R packages/router/models dist/router/models
 	for prompts in packages/*/prompts; do cp -R "$$prompts" "dist/$${prompts#packages/}"; done
-	if [ -d packages/open ]; then cp -R packages/open/plugin dist/open/plugin; cp -R packages/open/providers dist/open/providers; fi
+	if [ -d packages/open ]; then cp -R packages/open/providers dist/open/providers; fi
 	if [ -d packages/app ]; then npx tsc -p packages/app/tsconfig.json; cp packages/app/screens/*.html packages/app/screens/*.css dist/app/screens/; cp -R packages/app/design dist/app/design; cp -R packages/app/fonts dist/app/fonts; cp -R packages/app/words dist/app/words; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	cp packages/platform/src/linux/agent-launcher.mjs dist/platform/src/linux/agent-launcher.mjs
 	cp packages/platform/src/box/bridge.mjs packages/platform/src/box/relay.mjs dist/platform/src/box/
 	cp packages/platform/src/linux/bwrap.apparmor dist/platform/src/linux/bwrap.apparmor
-	for program in packages/*/program; do cp -R "$$program" "dist/$${program#packages/}"; done
+	for program in packages/*/program; do if [ -d "$$program" ]; then cp -R "$$program" "dist/$${program#packages/}"; fi; done
 	cp packages/platform/src/macos/warden.pl dist/platform/src/macos/warden.pl
 	cp packages/platform/src/linux/agent-launcher.mjs dist/engine/src/agent-launcher.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js

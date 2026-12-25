@@ -8885,6 +8885,16 @@ Written on the branch `claude/setup-bad-network-179816247324950` with its code; 
 11. **The real small model** in the tests is Qwen3.5-4B (Apache-2.0), run by llama.cpp's server (MIT); both are named with their sums in `scripts/native/small-model.json`. Nothing of them goes into JUNO.
 12. **The architecture's words** follow the director's order in D-754 ("Bring architecture §4.2 … into line"): its list of L2 names `native`, and its row of `open` says JUNO's own loop. Nothing else in `spec/` was touched.
 13. **The time limits of the tests that start the service with this engine** are sized as D-471 says, and had not been: they were a round 60 s. The slowest machine JUNO has tests on is Windows 11 ARM64 on GitHub, where a start with the conformance suite takes 34.7 to 37.0 s beside the engine's other files (4 s on Linux). That time is the system's own: starting programs and flushing nine journals to the disk, the kernel's promise (profiled on Linux). One test starts the service twice and was cut at 60 s in two runs (51743005715, 51744105945). Each limit is now about 3 times its measured work, with the numbers beside it. No assertion changed.
+14. **A model's answer is read through once** (#173's last review). The patterns that found a call written into an answer took time with the cube of the blanks after a sign that is never closed: 4,000 took 16 s, and JUNO's service has one thread, so every session would have waited. The signs are found one after the other now; 200,000 blanks take no time that is seen.
+
+## D-758 — OpenCode is removed (NS-10, D-754; autopilot rulings)
+
+1. **All of it:** the adapter, its plugin, gateway and scripted stand-ins, the program and its pin, the parts of the download and of Setup, the doctor's check of it (the doctor now asks seven things), its tests and proofs. The comparison ran first; its numbers are in `docs/evidence/phase-3a-9-engine.md`.
+2. **What an earlier JUNO left:** an update takes the old `opencode` folder away once the newer JUNO has started. A settings file that still sets `engine.open.start_deadline` is read and that line passed over; an engines file and a provider that name OpenCode's program or package are read too (D-757 item 1).
+3. **A conversation begun under OpenCode** stays readable and can be gone on with; the model itself starts afresh there, since OpenCode kept what it knew in a form of its own.
+4. **Web search** is Claude's alone: OpenCode asked a service of a third party. The words of the trust levels say so.
+5. **The proof programs of 3A.0** go too, with their workflow `proof.yml`: they ran OpenCode, guarded nothing in the product, and their attacks are permanent in `verify-confinement` and `verify-engines-native`. The file made for the operator's PC goes with them, since no proof is ever asked of him (D-749). The build of an ordinary Next.js project in the box, which only they tried, stands as a result in `docs/evidence/phase-3a-0-runs-anywhere.md`.
+6. **What still names OpenCode** is history: decisions, evidence, closed plans, and the scripts that take away or test the removal of the earlier JUNO inside WSL.
 
 # Phase 3B, the desktop app (carried from its own file; numbers from D-1000)
 

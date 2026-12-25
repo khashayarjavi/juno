@@ -2,7 +2,7 @@
 // with no import but Node's own, so the same text runs from a root-owned copy as the agent account (`juno-agent`), with
 // no build and nothing of the service's code or state in reach.
 //
-// It is the only way the service starts an engine's agent process (Claude Code under the SDK, `opencode serve`): the
+// It is the only way the service starts an engine's agent process (Claude Code under the SDK, a command of engine open): the
 // service (`juno-runner`) connects to the launcher's Unix socket and asks for one program; the launcher, running as the
 // agent account, starts it as itself with execFile (no shell, CLAUDE.md rule 8). So the engine, and every command it
 // runs, has the agent account's authority and none of the service's: no read of the journal, its key, the grants, the

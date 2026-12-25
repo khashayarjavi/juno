@@ -12,13 +12,11 @@ import { operatorSettings } from "../src/settings.js";
 // problem and the one command that fixes it. Each piece is shown on a stand-in machine: all in place, then each broken.
 
 const L = INSTALL_LAYOUT;
-const OPENCODE = "/opt/opencode/bin/opencode";
 const CLAUDE = "/usr/local/lib/claude/cli.js";
 const SDK = "/usr/local/lib/claude/sdk.mjs";
 const NAMES = [
   "What holds your AIs",
   "JUNO's service",
-  "OpenCode",
   "The program that keeps and undoes your files",
   "Claude",
   "Your provider keys",
@@ -30,11 +28,10 @@ type Machine = { -readonly [K in keyof DoctorIo]: DoctorIo[K] };
 
 /** Everything in place, as `juno setup` and `juno claude-login` leave it. */
 function machine(): Machine {
-  const engines: EnginesFile = { schema: 1, exchange: L.exchange, engines: { open: { program: OPENCODE, providers: L.providers }, "claude-sdk": { sdk: SDK, program: CLAUDE } } };
+  const engines: EnginesFile = { schema: 1, exchange: L.exchange, engines: { open: { providers: L.providers }, "claude-sdk": { sdk: SDK, program: CLAUDE } } };
   return {
-    exists: (path) => [OPENCODE, SDK, CLAUDE].includes(path),
+    exists: (path) => [SDK, CLAUDE].includes(path),
     enginesFile: () => engines,
-    openCodePin: () => "2.5.1",
     service: () => Promise.resolve(["open", "claude-sdk"]),
     confinement: () => Promise.resolve({ level: "strong", how: "a box of the system's own", why: null, start: null }),
     signedIn: () => Promise.resolve(true),
@@ -85,7 +82,6 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
       ["nothing holds the AIs", (io) => (io.confinement = () => Promise.resolve({ level: "basic", how: "JUNO alone", why: "the sandbox did not start", start: null })), /JUNO starts none \(level Basic: the sandbox did not start\)/, /juno setup/],
       ["the engines file", (io) => (io.enginesFile = () => { throw new Error("engines.jsonc: no such file"); }), /no such file/, /juno setup/],
       ["the service", (io) => (io.service = () => Promise.reject(new Error("connect ENOENT"))), /does not answer/, /restart/],
-      ["OpenCode gone", (io) => (io.exists = (path) => path !== OPENCODE), /OpenCode is not where/, /juno setup/],
       ["the program that keeps files", (io) => (io.sealed = () => Promise.resolve("permission denied")), /did not run: permission denied/, /juno setup/],
       ["Claude's programs gone", (io) => (io.exists = (path) => path !== CLAUDE), /Claude's programs are not where/, /juno setup/],
       ["Claude Code signed out", (io) => (io.signedIn = () => Promise.resolve(false)), /not signed in/, /juno claude-login/],
@@ -117,13 +113,13 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     const { code, text } = await report(io);
     expect(code).toBe(1);
     expect(asked).toEqual([["claude-sdk", 300], ["open", 300]]);
-    expect(text).toMatch(/5\. Claude: PROBLEM\. Claude Code is signed in, but claude could not do a real task: JUNO denied its call of Read\./);
-    expect(text).toMatch(/6\. Your provider keys: OK\. groq: its address answered your key; m did a real task\./);
+    expect(text).toMatch(/4\. Claude: PROBLEM\. Claude Code is signed in, but claude could not do a real task: JUNO denied its call of Read\./);
+    expect(text).toMatch(/5\. Your provider keys: OK\. groq: its address answered your key; m did a real task\./);
     // No model yet: nothing to try, and it says so. No service: no task, and no OK.
     io.task = () => Promise.resolve({ set_up: false });
     expect((await report(io)).text).toMatch(/Your provider keys: OK\. .*no model is set up yet/);
     io.service = () => Promise.reject(new Error("connect ENOENT"));
-    expect((await report(io)).text).toMatch(/5\. .*PROBLEM\. .*nothing real was tried[\s\S]*fix check 2 first/);
+    expect((await report(io)).text).toMatch(/4\. .*PROBLEM\. .*nothing real was tried[\s\S]*fix check 2 first/);
   });
 
   // proves item 3 (D-667): the JUNO shortcut's check at each start asks no model anything; Setup's asks only the tasks,
@@ -142,8 +138,8 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     expect(await runDoctor(["--tasks"], { ...io, out: (text) => (said += text) })).toBe(0);
     expect(tasks).toBe(1);
     expect(JSON.parse(said)).toEqual([
-      { check: NAMES[4], passed: true, says: expect.stringContaining("m did a real task"), fix: null },
-      { check: NAMES[5], passed: null, says: expect.stringContaining("no provider keys"), fix: null },
+      { check: NAMES[3], passed: true, says: expect.stringContaining("m did a real task"), fix: null },
+      { check: NAMES[4], passed: null, says: expect.stringContaining("no provider keys"), fix: null },
     ]);
     said = "";
     io.task = () => Promise.reject(new Error("engine claude-sdk is not running in JUNO's service"));
@@ -151,14 +147,12 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     expect(said).toContain("is not running in JUNO's service");
   });
 
-  // proves R1: with engine open removed, OpenCode and the provider keys are not part of this copy, and say so as OK
-  it("passes OpenCode and the providers when engine open is not part of this copy", async () => {
+  // proves R1: with engine open removed, the provider keys are not part of this copy, and say so as OK
+  it("passes the providers when engine open is not part of this copy", async () => {
     const io = machine();
-    io.openCodePin = () => null;
     io.providers = () => Promise.resolve(null);
     const results = await doctorChecks(io);
-    expect(results[2]?.verdict).toMatchObject({ ok: true, says: expect.stringContaining("not part of this copy") });
-    expect(results[5]?.verdict).toMatchObject({ ok: true, says: expect.stringContaining("not part of this copy") });
+    expect(results[4]?.verdict).toMatchObject({ ok: true, says: expect.stringContaining("not part of this copy") });
   });
 });
 
@@ -169,7 +163,7 @@ describe("Increment 1.11 item 3: the doctor's journal check, with entries waitin
     io.journal = () => Promise.resolve({ kind: "verified" as const, waiting: 3 });
     const { code, text } = await report(io);
     expect(code).toBe(0);
-    expect(text).toContain("7. The journal and its anchors: OK. every record verifies and agrees with its anchors; 3 entries waiting for their anchor; normal.");
+    expect(text).toContain("6. The journal and its anchors: OK. every record verifies and agrees with its anchors; 3 entries waiting for their anchor; normal.");
   });
 
   // proves P3A-R7 (D-699): anchors the public repository lacks are said, with since when, and are no problem
@@ -178,7 +172,7 @@ describe("Increment 1.11 item 3: the doctor's journal check, with entries waitin
     offline.journal = () => Promise.resolve({ kind: "verified" as const, waiting: 0, copies: { uncopied: 5, since: "2026-12-23T08:00:00.000Z" } });
     const said = await report(offline);
     expect(said.code).toBe(0);
-    expect(said.text).toContain("7. The journal and its anchors: OK. every record verifies, and agrees with its anchors; 5 anchor(s) not yet copied to your public repository, the oldest from 2026-12-23T08:00:00.000Z");
+    expect(said.text).toContain("6. The journal and its anchors: OK. every record verifies, and agrees with its anchors; 5 anchor(s) not yet copied to your public repository, the oldest from 2026-12-23T08:00:00.000Z");
   });
 
   // proves kernel spec 0.7.1 (section 3.4.1): the doctor says whether the anchors are kept only here, or also off this computer

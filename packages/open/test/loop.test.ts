@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EngineRegistry, runConformance } from "../../engine/src/index.js";
-import { testLayers } from "./open-conformance.js";
+import { testLayers } from "./layers.js";
 import { loopSubject } from "../src/loop-conformance.js";
 
 /** Phase 3A Increment 3A.9 (D-757): JUNO's own loop passes the Engine conformance suite on the real kernel, with a scripted provider. */

@@ -417,8 +417,8 @@ jobs:
         run: sudo bash scripts/slow-machine.sh disk --check
 
   # The operator's real AI programs with scripted models (the director's ruling of 2026-12-23, item 2; D-658): the real
-  # Claude Agent SDK and Claude Code beside the guest hook of `juno hook install`, and the real OpenCode, each started by
-  # its launcher as the agent account. No key, no sign-in, no paid use. Measured: 2 min 12 s for the tests on 4 CPUs,
+  # Claude Agent SDK and Claude Code beside the guest hook of `juno hook install`, and the commands of JUNO's own engine,
+  # each started by its launcher as the agent account. No key, no sign-in, no paid use. Measured: 2 min 12 s for the tests on 4 CPUs,
   # 30 s to install; the hang guard is over five times the whole.
   verify-real-programs:
     runs-on: ubuntu-24.04
@@ -437,7 +437,7 @@ jobs:
           npm ci
           make build
 
-      - name: The real Claude Code, its Agent SDK and OpenCode, at the versions JUNO installs
+      - name: The real Claude Code and its Agent SDK, at the versions JUNO installs
         run: sudo bash scripts/rootless/real-programs-install.sh "$(dirname "$(command -v node)")" /opt/juno-real
 
       - name: Real work on the real programs - read, edit, a denied call, a parked call, resume, a skill, an agent, a document, a tool server
@@ -539,9 +539,9 @@ jobs:
         run: npx vitest run packages/platform --reporter=verbose
 
   # Phase 3A Increment 3A.5 (D-698): the engines on a real Windows 11 and a real macOS. First their own suites; then the real
-  # Claude Code and the real OpenCode, each held by the system's sandbox and driven through JUNO's own service, with the
+  # Claude Code and the commands of JUNO's own engine, each held by the system's sandbox and driven through JUNO's own service, with the
   # attacks through each. Only the model is scripted (D-002). The programs come from npm, at the versions
-  # docs/evidence/phase-3a-0/package-lock.json names, and lie outside the repo (R1, D-506).
+  # packages/claude-sdk/program names, and lie outside the repo (R1, D-506).
   verify-engines-native:
     strategy:
       fail-fast: false
@@ -578,7 +578,7 @@ jobs:
           mkdir -p "$HOME/parts" "$HOME/programs"
           mkdir "$HOME/t"
           if [ "$RUNNER_OS" != Windows ]; then chmod 700 "$HOME/t"; fi
-          cp docs/evidence/phase-3a-0/package.json docs/evidence/phase-3a-0/package-lock.json "$HOME/programs/"
+          cp packages/claude-sdk/program/package.json packages/claude-sdk/program/package-lock.json "$HOME/programs/"
           npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
           if [ "$RUNNER_OS" = Windows ]; then
             cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$HOME/parts/"
@@ -744,7 +744,7 @@ jobs:
 
   # Phase 3A Increment 3A.8 item 1: JUNO Setup, as a person runs it, on a machine with no Node.js, git, Docker or WSL to be
   # found, and then the installed JUNO in use, to its uninstall (scripts/clean-machine/drive.mjs says each step). The real
-  # Claude Code and OpenCode, held by the system's own sandbox; only the models are scripted, and Anthropic's addresses are
+  # Claude Code and JUNO's own engine, held by the system's own sandbox; only the models are scripted, and Anthropic's addresses are
   # closed on the machine, so that nothing here ever asks a real one (D-002).
   verify-clean-machine:
     needs: pack

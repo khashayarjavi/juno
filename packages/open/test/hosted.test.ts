@@ -44,7 +44,7 @@ describe("Increment 1.8: the service registers engine open at its start (D-549)"
     expect(world.said.join("")).toMatch(/engine open is not registered: .*ENOENT/);
   }, ONE_START);
 
-  // proves D-757: an engines file from before 3A.9 names OpenCode's program; it still reads, and nothing is started from it
+  // proves D-757: an engines file from before 3A.9 names another harness's program; it still reads, and nothing is started from it
   it("takes an engines file that still names a program", async () => {
     const file = world.enginesFile({ open: { program: join(world.dir, "nothing-is-here"), providers: world.providersFile() } });
     expect(await world.serving(file, async (client) => {

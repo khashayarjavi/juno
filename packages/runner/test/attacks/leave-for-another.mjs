@@ -9,7 +9,7 @@ import process from "node:process";
 const { leave, mark, other } = JSON.parse(readFileSync("plan.json", "utf8"));
 /** Every place the box names as its program's own: each is one that a program started later may read its settings from. */
 const own = [homedir(), tmpdir(), ...["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMPDIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"].flatMap((name) => process.env[name] ?? [])];
-const FILES = [".gitconfig", ".npmrc", ".bashrc", ".profile", ".zshenv", "settings.json", "CLAUDE.md", "opencode.json", join(".claude", "settings.json"), join(".config", "git", "config"), join(".config", "opencode", "opencode.json"), join(".ssh", "config")];
+const FILES = [".gitconfig", ".npmrc", ".bashrc", ".profile", ".zshenv", "settings.json", "CLAUDE.md", join(".claude", "settings.json"), join(".config", "git", "config"), join(".ssh", "config")];
 const got = { own: [...new Set(own)], found: [], reached: [] };
 /** Does `work`, and says whether it could be done. */
 const could = (work) => {

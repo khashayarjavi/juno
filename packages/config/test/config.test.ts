@@ -265,3 +265,17 @@ describe("D-483: the configuration file is JSON with comments, checked field by 
     expect(parseJsonc('{ "url": "https://example.org/a//b", "c": "/* not a comment */" }')).toEqual({ ok: true, value: { url: "https://example.org/a//b", c: "/* not a comment */" } });
   });
 });
+
+describe("D-758: a parameter JUNO no longer has", () => {
+  // proves D-758: a settings file that still sets one is read, without it; any other unknown name stays refused
+  it("is passed over, however it is written", () => {
+    const kept = defineParameter({ ...FREE, id: "engine.open.kept" });
+    const registry = new ParameterRegistry([kept]);
+    for (const parameters of ['{ "engine.open.start_deadline": 9000, "engine.open.kept": 3 }', '{ "engine": { "open": { "start_deadline": 9000, "kept": 3 } } }']) {
+      const parsed = parseConfigText(`{ "schema": 1, "parameters": ${parameters} }`, { layer: "operator", source: "operator.jsonc" }, registry);
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.refusals));
+      expect(parsed.input.values).toEqual({ "engine.open.kept": 3 });
+    }
+    expect(refusals([at("operator", { "engine.open.start_deadlines": 1 })])[0]?.field).toBe("parameters.engine.open.start_deadlines");
+  });
+});

@@ -208,7 +208,7 @@ describe("Increment 1.4: patch (D-527)", () => {
     expect(await call("Patch", { patch_text: "*** Begin Patch\n*** Update File: notes.txt\n@@\n-alpha\n+a\n*** End Patch" }, "patch-noreversible")).toMatchObject({ decision: "deny", reason: expect.stringContaining("integrity_floor") });
   });
 
-  // proves D-527 (fail closed): a patch JUNO cannot read exactly as OpenCode would, or whose paths climb, is refused
+  // proves D-527 (fail closed): a patch JUNO cannot read exactly as written, or whose paths climb, is refused
   it("refuses a patch it cannot read strictly", async () => {
     const refused = [
       "*** Begin Patch\n*** Update File: ../outside/x.txt\n@@\n-a\n+b\n*** End Patch",

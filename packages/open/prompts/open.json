@@ -1,4 +1,0 @@
-{
-  "own_shell": "Commands run in PowerShell on Windows, one program at a time: a program's name and its words, with no pipes, variables, redirections or PowerShell commands of its own. Read, list and search files with your file tools, not with commands. Write paths with /, or put a path that holds \\ between single quotes.",
-  "resume": "JUNO parked your last call ({reason}): it did not run. The operator has now reviewed it and resumed this session. Continue the task from where you stopped."
-}

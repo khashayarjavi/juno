@@ -368,7 +368,7 @@ export class ServiceApiServer {
   /** One request to the operator's providers; what they refuse is a refusal in their own words. */
   async #withProviders<T>(ask: (providers: ProviderControl) => T | Promise<T>): Promise<T> {
     const providers = this.#options.providers;
-    if (providers === undefined) throw new ServiceError("refused", "JUNO cannot keep API keys now: engine open (OpenCode), which uses them, is not part of this service. Run JUNO Setup again.");
+    if (providers === undefined) throw new ServiceError("refused", "JUNO cannot keep API keys now: engine open, which uses them, is not part of this service. Run JUNO Setup again.");
     try {
       return await ask(providers);
     } catch (error: unknown) {

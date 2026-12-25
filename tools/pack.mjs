@@ -79,13 +79,6 @@ async function pack(target) {
     const bins = join(await installed(join("packages", "platform", "parts"), wanted.npm, join(app, "parts")), "@microsoft", "mxc-sdk", "bin");
     for (const each of readdirSync(bins)) if (each !== wanted.npm[1]) rmSync(join(bins, each), { recursive: true });
   }
-  if (existsSync(join("packages", "open", "program"))) {
-    const folder = join(await installed(join("packages", "open", "program"), wanted.npm, join(scratch, "opencode")), "@opencode", wanted.opencode);
-    mkdirSync(join(root, "opencode"));
-    for (const each of readdirSync(join(folder, "bin"))) cpSync(join(folder, "bin", each), join(root, "opencode", each));
-    for (const each of readdirSync(folder)) if (/^licen[cs]e/i.test(each)) cpSync(join(folder, each), join(root, "opencode", each));
-    for (const each of readdirSync(join(root, "opencode"))) if (/^opencode/.test(each)) chmodSync(join(root, "opencode", each), 0o755);
-  }
   await run("chmod", ["-R", "go-w", root]);
   const unpacked = readdirSync(root, { recursive: true, withFileTypes: true }).reduce((all, each) => all + (each.isFile() ? statSync(join(each.parentPath, each.name)).size : 0), 0);
   const archive = join(OUT, `${target}.tar.gz`);

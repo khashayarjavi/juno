@@ -716,6 +716,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-710 | 2026-12-25 | 3A.9 (D-757) | L8 | A local server (Ollama, llama.cpp, LM Studio) is reached through the providers file only: a preset and a screen are wanted. |
 | B-711 | 2026-12-25 | 3A.9 (D-757) | L3 | On the installation with accounts, a command that timed out and left a program alive keeps its turn waiting until that program ends or he stops it. |
 | B-712 | 2026-12-25 | 3A.9 (D-757) | L3 | Gemini's and Anthropic's own forms are not proven against the real servers: no paid key is used in tests. |
+| B-713 | 2026-12-25 | 3A.9 (D-758) | L2, L4 | Engine `open` has no web search. A provider's own search tool, or a search service the operator chooses, would give it one. |
+| B-714 | 2026-12-25 | 3A.9 (D-758) | L2 | Closed with OpenCode's removal, for they were about its program or JUNO's adapter for it: B-55, B-56, B-58 to B-63, B-65 to B-67, B-70, B-71, B-73, B-74, B-87, B-96, B-133 to B-135, B-138, B-139, B-163, B-195, B-201, B-202, B-328, B-417, B-522, B-524, B-560, B-635, B-636, B-639, B-642 (its second half), B-643, B-644, B-646, B-647. |
 | B-720 | 2026-12-25 | 3A.9's review | L3 | JUNO's own engine: `Grep` runs its pattern in JUNO's own thread, so a slow one can hold the service for `engine.open.search_seconds`; a file that a running command and an edit both change is journalled as the edit's alone; his words sent in the moment a turn settles wait for the next one. |
 | B-721 | 2026-12-25 | 3A.9's review | L3 | Repairs: two names of one field, or two JSON objects in one call, resolve to one of them without a word to the model (the kernel judges the one that is used); a call quoted inside prose counts as a call. |
 | B-722 | 2026-12-25 | 3A.9's review | L3 | Some small numbers of the loop (three shortenings, shares of 0.8 and 0.9) and many sentences a model is told stand in code; they belong in the registry and in `words`. |
@@ -724,6 +726,10 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-725 | 2026-12-25 | #172's review | L0 | `own-setup.ts` asks the window's program whether it opens (`--check`) with no limit of time: a program that hangs would hold the setup. |
 | B-726 | 2026-12-25 | #172's review | L8 | The 60 s guard of `packages/app/browser/vitest.config.ts` stands without its arithmetic (D-471). |
 | B-727 | 2026-12-25 | #172's review | L0 | `scripts/check-removal.sh` fails in a git worktree. |
+| B-728 | 2026-12-25 | 3A.9's third review | L3 | `loop.ts` `#judged`: for a tool name nobody knows, a park is let go of whatever its reason: clear only the park for the unknown tool. Nothing is allowed by it. A test that changes a key in the middle of a turn and reads the reason the turn ends with is wanted too. |
+| B-729 | 2026-12-25 | 3A.9's fourth review | L3 | `packages/open/test/web.test.ts`: a lookup a test can give, to try a name with both a public and an own address, and that the name is looked up once. |
+| B-730 | 2026-12-25 | 3A.9's fourth review | L3 | `OWN_NETWORKS` (`packages/open/src/door.ts`) leaves out the rare IPv4-translated range `::ffff:0:0:0/96`, which matters only on a network that routes it. |
+| B-737 | 2026-12-25 | #173's fifth review | L3, L4 | JUNO's own engine: a provider's good answer has no limit of size (`send.ts` `events`, `ask.ts` `once`), nor has a line of a tool server that never ends; a key typed straight into `settings` or a header of the providers file is used, but not hidden if the provider quotes it; `door.ts` does not know a device at home with a public IPv6 address, `::ffff:0:a.b.c.d` or Teredo; `web.ts:61` gives the wrong reason for a page cut off halfway; `SAID_BYTES`, `MOST_WAYS` and `LETTERS_A_TOKEN` are small numbers in code (adds to B-722); `forms/form.ts` names a file that is now `ask.ts`. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 

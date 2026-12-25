@@ -483,14 +483,14 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 1000000,
-                  "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                  "description": "The most tokens one answer of the model may have in the open engine; 0 leaves the provider's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
                   "default": 0
                 },
                 "max_turns": {
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 1000,
-                  "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+                  "description": "The most model turns the open engine takes for one input before the model must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                   "default": 50
                 },
                 "output_told_tokens": {
@@ -612,13 +612,6 @@
                   "maximum": 86400,
                   "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
                   "default": 600
-                },
-                "start_deadline": {
-                  "type": "integer",
-                  "minimum": 1000,
-                  "maximum": 600000,
-                  "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
-                  "default": 60000
                 },
                 "temperature": {
                   "type": "number",
@@ -765,14 +758,14 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1000000,
-          "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+          "description": "The most tokens one answer of the model may have in the open engine; 0 leaves the provider's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
           "default": 0
         },
         "engine.open.max_turns": {
           "type": "integer",
           "minimum": 1,
           "maximum": 1000,
-          "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+          "description": "The most model turns the open engine takes for one input before the model must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
           "default": 50
         },
         "engine.open.output_told_tokens": {
@@ -894,13 +887,6 @@
           "maximum": 86400,
           "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
           "default": 600
-        },
-        "engine.open.start_deadline": {
-          "type": "integer",
-          "minimum": 1000,
-          "maximum": 600000,
-          "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
-          "default": 60000
         },
         "engine.open.temperature": {
           "type": "number",
@@ -3160,14 +3146,14 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 1000000,
-                    "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                    "description": "The most tokens one answer of the model may have in the open engine; 0 leaves the provider's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
                     "default": 0
                   },
                   "max_turns": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 1000,
-                    "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+                    "description": "The most model turns the open engine takes for one input before the model must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                     "default": 50
                   },
                   "output_told_tokens": {
@@ -3289,13 +3275,6 @@
                     "maximum": 86400,
                     "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
                     "default": 600
-                  },
-                  "start_deadline": {
-                    "type": "integer",
-                    "minimum": 1000,
-                    "maximum": 600000,
-                    "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
-                    "default": 60000
                   },
                   "temperature": {
                     "type": "number",
@@ -3442,14 +3421,14 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 1000000,
-            "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+            "description": "The most tokens one answer of the model may have in the open engine; 0 leaves the provider's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
             "default": 0
           },
           "engine.open.max_turns": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1000,
-            "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+            "description": "The most model turns the open engine takes for one input before the model must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
             "default": 50
           },
           "engine.open.output_told_tokens": {
@@ -3571,13 +3550,6 @@
             "maximum": 86400,
             "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
             "default": 600
-          },
-          "engine.open.start_deadline": {
-            "type": "integer",
-            "minimum": 1000,
-            "maximum": 600000,
-            "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
-            "default": 60000
           },
           "engine.open.temperature": {
             "type": "number",

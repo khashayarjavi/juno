@@ -50,7 +50,9 @@ describe("Phase 2 Increment 2.9 item 3: the real task of an engine (D-667)", () 
   it("passes when the model read the file, edited it, and JUNO undid the edit", async () => {
     const { report } = await task([turn(READ), turn(EDIT), turn()]);
     expect(report).toEqual({ ok: true, model: "claude", steps: { read: true, edit: true, undo: true }, says: "claude did a real task: it read a file, edited it and undid the edit" });
-  });
+    // Hang guard (D-471): the first test of the file, so it pays for the kernel's first start: 0.6 s alone; beside the
+    // engine's six other files on GitHub's Linux 2.6 s, and once over 5.0 s (runs 51744105945, 51746252579); 3 times that is 15 s.
+  }, 15_000);
 
   // proves item 9 (an answer in words does not count) and item 3 (it says in plain words what failed)
   it("fails, with what is missing, when the model only answered", async () => {

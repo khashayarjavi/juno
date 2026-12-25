@@ -1,6 +1,6 @@
-// The tests on the real Claude Code and the real OpenCode, held by the system's own sandbox (Phase 3A Increment 3A.5):
+// The tests on the real Claude Code and on the commands of JUNO's own engine, held by the system's own sandbox (Phase 3A Increment 3A.5):
 // Windows and macOS, by an ordinary user. Only the model is scripted (D-002). From the repo's root, once
-// docs/evidence/phase-3a-0/package.json is installed in <programs> and, on Windows, packages/platform/parts in <parts>:
+// packages/claude-sdk/program/package.json is installed in <programs> and, on Windows, packages/platform/parts in <parts>:
 //
 //   node scripts/native/real-programs.mjs <programs> <parts> [vitest's words...]
 import { execFile } from "node:child_process";
@@ -31,7 +31,6 @@ const env = {
   JUNO_REAL_CLAUDE_HOME: home,
   JUNO_REAL_CLAUDE_SDK: native("@anthropic-ai/claude-agent-sdk/sdk.mjs"),
   JUNO_REAL_CLAUDE: native(...system.map((name) => `@anthropic-ai/claude-code-${name}-${process.arch}/claude${ending}`)),
-  JUNO_REAL_OPENCODE: native(...system.map((name) => `@opencode/cli-${name}-${process.arch}/bin/opencode${ending}`)),
 };
 const running = execFile(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "-c", "vitest.real.config.ts", ...words], { env, maxBuffer: Infinity }, (error) => (process.exitCode = error === null ? 0 : 1));
 running.stdout.pipe(process.stdout);

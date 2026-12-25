@@ -46,7 +46,7 @@ export const OWN_SERVICE_PARAMETERS = Object.freeze([SERVICE_STOP_SECONDS, SERVI
 
 /** THE arguments JUNO's service is started with where it is installed for one person: `juno hook serve`'s, from the system's own places. */
 export function ownServiceArguments(at: PlatformPlaces): readonly string[] {
-  const kept = [at.etc, at.code, dirname(at.node), at.openCodePrefix, dirname(at.exchange), dirname(at.terminalSettings)];
+  const kept = [at.etc, at.code, dirname(at.node), dirname(at.exchange), dirname(at.terminalSettings)];
   return [
     "--socket", at.hookSocket, "--control", at.admitSocket, "--api", at.apiSocket,
     "--journal", at.journal, "--journal-key", at.journalKey, "--anchors", at.anchors, "--anchor", at.operatorKey, "--anchor-pin", at.anchorPin,
