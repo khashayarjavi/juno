@@ -42,6 +42,9 @@ export type CopySystem = {
   readonly make: (folder: number, name: string, mode?: number) => number;
   readonly close: (fd: number) => void;
   readonly holdBy: (folder: number, name: string) => void;
+  readonly patiently: <T>(step: () => T) => T;
+  readonly rename: (from: string | Buffer, to: string | Buffer) => void;
+  readonly unlink: (path: string | Buffer) => void;
   readonly fixed: boolean;
 };
 export function useSystem(own: CopySystem): void;

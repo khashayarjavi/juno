@@ -78,6 +78,10 @@ export interface PlatformFiles {
   withNames(text: string): string;
   /** Gives what lies at `from` the name `to`, in place of a file there, in one step. Where another program can stand in the way for a moment (a virus scanner on Windows), it is tried again for a short time. */
   replace(from: string, to: string): void;
+  /** Runs `step`, and again for a short time while the system says that another program stands in the way, as `replace` does; its last error then. */
+  patiently<T>(step: () => T): T;
+  /** The programs that have the file at `path` open, by the names their makers gave them, where the system tells (D-767); empty when it names none. */
+  whoHolds(path: string): Promise<readonly string[]>;
   /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
   syncFolder(path: string): void;
   /**

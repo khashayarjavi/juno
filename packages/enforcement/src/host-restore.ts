@@ -305,18 +305,19 @@ const SealedEntrySchema = z.discriminatedUnion("type", [
 // Never more than the entries the run listed, which its bounds limit (D-559).
 const Bits = z.array(z.string()).optional();
 const SealedAnswer = z.union([
-  z.strictObject({ error: z.string(), bits: Bits }),
+  // `held`: the file another program has open, or the user may not change (D-767).
+  z.strictObject({ error: z.string(), held: z.array(z.string()).optional(), bits: Bits }),
   z.strictObject({ manifest: z.array(SealedEntrySchema), contents: z.record(z.string(), z.string()), bits: Bits }),
   z.strictObject({ refusals: z.array(z.string()), bits: Bits }),
   // `touched`: the files somebody changed since JUNO did (D-685).
-  z.strictObject({ refused: z.array(z.string()), touched: z.array(z.string()).optional(), bits: Bits }),
+  z.strictObject({ refused: z.array(z.string()), touched: z.array(z.string()).optional(), held: z.array(z.string()).optional(), bits: Bits }),
   z.strictObject({ failed: z.string(), kept: z.string().nullable(), bits: Bits }),
   z.strictObject({ restored: z.array(SealedEntrySchema), kept: z.string().nullable(), bits: Bits }),
   // D-546: one change's files (a null hash: the file did not exist), and an undo's files put back with what each replaced.
   z.strictObject({ files: z.array(z.strictObject({ path: z.string(), sha256: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
   z.strictObject({ put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
   // An undo that stopped part way: the files put back so far, and the bytes of every file it moved out of the way (D-547).
-  z.strictObject({ stopped: z.string(), put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
+  z.strictObject({ stopped: z.string(), put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), held: z.array(z.string()).optional(), bits: Bits }),
   // D-558: what a project holds outside its ignored paths, with the bytes asked for, and what JUNO could not keep.
   z.strictObject({ scanned: z.strictObject({ rules: z.array(z.string()), files: z.array(z.strictObject({ path: z.string(), fp: z.string(), sha256: Hash.optional() })), uncaptured: z.array(z.strictObject({ path: z.string(), why: z.string() })) }), contents: z.record(z.string(), z.string()), bits: Bits }),
 ]);
@@ -516,10 +517,10 @@ export class SealedChanges {
   }
 
   /** The files `paths` (relative to `root`) as they are now, with their bytes; on a read-only mount. */
-  async files(root: string, paths: readonly string[]): Promise<{ readonly ok: true; readonly files: readonly KeptFile[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly reason: string }> {
+  async files(root: string, paths: readonly string[]): Promise<{ readonly ok: true; readonly files: readonly KeptFile[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly reason: string; readonly held?: readonly string[] | undefined }> {
     const answer = await this.#sealed.run("files", root, { paths });
     if ("notLaunched" in answer) return { ok: false, reason: answer.notLaunched };
-    if ("error" in answer) return { ok: false, reason: answer.error };
+    if ("error" in answer) return { ok: false, reason: answer.error, held: answer.held };
     if (!("files" in answer)) return { ok: false, reason: "the sealed copy context kept no file" };
     const contents = decoded(answer.contents);
     if (contents === null) return { ok: false, reason: "a file's content does not match its hash" };
@@ -544,12 +545,18 @@ export class SealedChanges {
     return { ok: true, rules: answer.scanned.rules, files: answer.scanned.files, uncaptured: answer.scanned.uncaptured, contents };
   }
 
+  /** The programs that have one of `held` (relative to `root`) open, where the system names them (D-767). */
+  async whoHolds(root: string, held: readonly string[]): Promise<readonly string[]> {
+    const paths = held.flatMap((path) => this.#sealed.folders.toHost(`${root}/${path}`) ?? []);
+    return [...new Set((await Promise.all(paths.map((path) => platform().files.whoHolds(path)))).flat())];
+  }
+
   /**
    * Puts `files` back under `root`, each file's bytes from `content` (a null hash removes the file), and answers what each
    * replaced, with its bytes. A file given with `now` must still hold exactly that (D-685): otherwise nothing is changed,
-   * and `touched` names it. Its bytes are not answered: who names them holds them already (B-594). `changed` on a failure: whether the folder may differ from before (D-230's reading).
+   * and `touched` names it. `held`: the file another program has open, or the user may not change (D-767). Its bytes are not answered: who names them holds them already (B-594). `changed` on a failure: whether the folder may differ from before (D-230's reading).
    */
-  async put(root: string, files: readonly (KeptFile & { readonly now?: string | null })[], content: (hash: string) => Buffer): Promise<{ readonly ok: true; readonly put: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly changed: boolean; readonly reason: string; readonly touched?: readonly string[]; readonly put?: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents?: ReadonlyMap<string, Buffer> }> {
+  async put(root: string, files: readonly (KeptFile & { readonly now?: string | null })[], content: (hash: string) => Buffer): Promise<{ readonly ok: true; readonly put: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly changed: boolean; readonly reason: string; readonly touched?: readonly string[]; readonly held?: readonly string[] | undefined; readonly put?: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents?: ReadonlyMap<string, Buffer> }> {
     const contents: Record<string, string> = {};
     try {
       for (const file of files) if (file.sha256 !== null) contents[file.sha256] = content(file.sha256).toString("base64");
@@ -559,12 +566,12 @@ export class SealedChanges {
     const answer = await this.#sealed.run("put", root, { files, contents });
     const held = (entry: { readonly path: string; readonly replaced: string | null }, answered: ReadonlyMap<string, Buffer>): boolean => entry.replaced === null || answered.has(entry.replaced) || files.some((file) => file.path === entry.path && file.now === entry.replaced);
     if ("notLaunched" in answer) return { ok: false, changed: false, reason: answer.notLaunched };
-    if ("refused" in answer) return { ok: false, changed: false, reason: answer.refused.join("; "), touched: answer.touched ?? [] };
+    if ("refused" in answer) return { ok: false, changed: false, reason: answer.refused.join("; "), touched: answer.touched ?? [], held: answer.held };
     if ("error" in answer) return { ok: false, changed: true, reason: `${answer.error} (the files may be part put back)` };
     if ("stopped" in answer) {
       const moved = decoded(answer.contents);
       if (moved === null) return { ok: false, changed: true, reason: `${answer.stopped}; the content it answered does not match its hash` };
-      return { ok: false, changed: true, reason: answer.stopped, put: answer.put.filter((entry) => held(entry, moved)), contents: moved };
+      return { ok: false, changed: true, reason: answer.stopped, held: answer.held, put: answer.put.filter((entry) => held(entry, moved)), contents: moved };
     }
     if ("failed" in answer) return { ok: false, changed: true, reason: answer.failed };
     if (!("put" in answer)) return { ok: false, changed: true, reason: "the sealed copy context gave no answer" };

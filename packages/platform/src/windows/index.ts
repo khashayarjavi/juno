@@ -1,4 +1,5 @@
 import { APPROVAL_WAYS } from "../approval-ways.js";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { type Server, Socket, connect } from "node:net";
@@ -181,16 +182,17 @@ export const files: PlatformFiles = {
   },
   held: (folder, name) => (name === undefined ? heldPath(folder) : win32.join(heldPath(folder), name)),
   withNames: (text) => text,
-  replace: (from, to) => {
+  replace: (from, to) => files.patiently(() => renameSync(from, to)),
+  patiently: (step) => {
     for (const until = Date.now() + HELD_MS; ; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)) {
       try {
-        renameSync(from, to);
-        return;
+        return step();
       } catch (error: unknown) {
         if (!isCode(error, "EPERM", "EACCES", "EBUSY") || Date.now() >= until) throw error;
       }
     }
   },
+  whoHolds: (path) => whoHolds(path),
   // Windows writes a folder's own entries down with the file's, and lets nobody flush a folder.
   syncFolder: () => undefined,
   letterCaseRefusals: (paths) => Promise.resolve(spellingRefusals(paths)),
@@ -199,6 +201,16 @@ export const files: PlatformFiles = {
 };
 /** How long a virus scanner or an indexer may keep a new file from its place: a fifth of the 25 s the hook waits for JUNO's answer. */
 const HELD_MS = 5_000;
+/** How long Windows may take to name who holds a file: it compiles the question first; then nobody is named. */
+const NAMING_MS = 20_000;
+const powershell = (): string => win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe");
+const ownScript = (name: string): readonly string[] => ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL(`../../../../scripts/windows/${name}`, import.meta.url))];
+const whoHolds = (path: string): Promise<readonly string[]> =>
+  new Promise((resolve) => {
+    execFile(powershell(), [...ownScript("juno-holders.ps1"), path], { windowsHide: true, timeout: NAMING_MS }, (error, stdout) => {
+      resolve(error === null ? stdout.split(/\r?\n/).map((name) => name.trim()).filter((name) => name !== "") : []);
+    });
+  });
 /** JUNO's own numbers for who a file belongs to, since Windows has none. */
 const ADMINISTRATORS = 0, PERSON = 1, OTHERS = 2;
 
@@ -349,7 +361,7 @@ export const windows: Platform = Object.freeze({
     searchPath: `${system()};${root}`,
     find: (name: string, written: string) => (win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
     npm: () => npmProgram([".cmd"], env("PATH") ?? env("Path"), ";"),
-    commandShell: { name: "PowerShell", program: win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), write: powershellCommand, asWritten: powershellAsWritten, run: powershellRun },
+    commandShell: { name: "PowerShell", program: powershell(), write: powershellCommand, asWritten: powershellAsWritten, run: powershellRun },
   }),
   service: {
     unit: "juno",
@@ -358,7 +370,7 @@ export const windows: Platform = Object.freeze({
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: () => ["tasklist", "/fi", "imagename eq node.exe"],
     // Node.js ends what it started when it ends itself: juno-background.ps1 stands between.
-    background: (argv: readonly string[]) => ({ argv: [win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("../../../../scripts/windows/juno-background.ps1", import.meta.url)), ...argv], through: "starter" as const }),
+    background: (argv: readonly string[]) => ({ argv: [powershell(), ...ownScript("juno-background.ps1"), ...argv], through: "starter" as const }),
     removeFiles: (paths: readonly string[]) => ["del", ...paths],
   },
   confinement: {

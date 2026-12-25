@@ -7,6 +7,7 @@ import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWork
 import type { SealedLauncher, SessionLayer } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, openTestLayer, signed, unsealedLauncher } from "../../enforcement/test/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 import { undoPlan } from "../src/changes.js";
 import { type HookDecision, MediatedSessions, PathMap, type SessionRequest } from "../src/session.js";
@@ -299,9 +300,32 @@ describe("Increment 1.7: undo (D-547)", () => {
     // The program changes the file, and its answer is lost.
     before = () => undefined;
     answers = false;
-    expect(await sessions.undo([RUN], { count: 1, file: null, anyway: true }, "operator")).toMatchObject({ outcome: "failed", reason: expect.stringContaining(sha("mine, later\n")) });
+    expect(await sessions.undo([RUN], { count: 1, file: null, anyway: true }, "operator")).toMatchObject({ outcome: "failed", reason: expect.stringContaining("JUNO keeps what /work/project/notes.txt held before") });
+    // Its name in the store is the journal's, never his to read (D-767).
+    const [last] = ofType("change_undo").slice(-1);
+    expect(last).toMatchObject({ kept: [{ path: "/work/project/notes.txt", held: sha("mine, later\n") }] });
+    expect(last?.["reason"]).not.toMatch(/[0-9a-f]{64}/);
     expect(file("notes.txt")).toBe("one\nbeta\n");
     expect(store.get(sha("mine, later\n")).toString()).toBe("mine, later\n");
+  });
+
+  // proves D-767: a file another program has open is named with that program, nothing is changed, and he can ask again
+  it("says which program holds a file, and puts it back once he closed it", async () => {
+    await threeChanges();
+    sessions.close();
+    expect(await layer.close()).toEqual([]);
+    layer = await openLayer();
+    let held = true;
+    const launcher = async (request: Parameters<SealedLauncher>[0]): ReturnType<SealedLauncher> => (request.op === "put" && held ? { exitCode: 0, stdout: JSON.stringify({ refused: ['"notes.txt" could not be put back (EPERM); nothing was changed'], held: ["notes.txt"] }), stderr: "" } : unsealedLauncher(request));
+    sessions = open(Object.assign(launcher, unsealedLauncher.refusals === undefined ? {} : { refusals: unsealedLauncher.refusals }));
+    await sessions.confirmReversible();
+    const names = vi.spyOn(platform().files, "whoHolds").mockResolvedValueOnce(["Notepad"]).mockResolvedValueOnce([]);
+    const ask = { count: 1, file: null } as const;
+    expect(await sessions.undo([RUN], ask, "operator")).toMatchObject({ outcome: "refused", restored: [], reason: "notes.txt is open in Notepad. JUNO changed no file. Close it there, then undo again" });
+    expect(names).toHaveBeenCalledWith(join(project, "notes.txt"));
+    expect(await sessions.undo([RUN], ask, "operator")).toMatchObject({ outcome: "refused", reason: expect.stringContaining("notes.txt is open in another program, or you may not change it. JUNO changed no file") });
+    held = false;
+    expect(await sessions.undo([RUN], ask, "operator")).toMatchObject({ outcome: "undone" });
   });
 
   // proves D-685: what he changed between two of JUNO's changes is not taken away either when both are undone at once
