@@ -1,0 +1,6 @@
+; A Mac that holds nothing, for the tests of level Basic (D-760): macOS makes no sandbox inside another, and this one allows
+; everything. macOS starts a program with an administrator's rights in no sandbox, so the list of programs, which has them,
+; is let out of it, as a Mac without a sandbox would run it.
+(version 1)
+(allow default)
+(allow process-exec (literal "/bin/ps") (with no-sandbox))

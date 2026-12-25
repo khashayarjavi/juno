@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { InstallResult, NoteEntry, ServiceJournal } from "../../service/src/index.js";
-import { type FixtureFile, noPlugins, noServers } from "../src/conformance.js";
-import { Extensions, SYSTEM_GIT, packZip } from "../src/index.js";
+import { type FixtureFile, noGit, noPlugins, noServers } from "../src/conformance.js";
+import { Extensions, packZip } from "../src/index.js";
 import { inRange } from "../src/range.js";
 import { receiveUpload } from "../src/upload.js";
 import { LIMITS, secret } from "./support.js";
@@ -19,7 +19,7 @@ let extensions: Extensions;
 let refusedValues: string[];
 
 const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
-const open = (): Extensions => new Extensions({ root, journal, limits: () => LIMITS, values: () => refusedValues, secret, git: SYSTEM_GIT, servers: noServers(root), plugins: noPlugins() });
+const open = (): Extensions => new Extensions({ root, journal, limits: () => LIMITS, values: () => refusedValues, secret, git: noGit, servers: noServers(root), plugins: noPlugins() });
 
 type Kept = Exclude<InstallResult, { outcome: "choose" }>;
 async function install(files: readonly FixtureFile[]): Promise<Kept> {
@@ -125,6 +125,17 @@ describe("Increment 2.6 item 1: a system is one package", () => {
     expect(extensions.plugins("app")).toMatchObject([{ name: "guard" }]);
     await extensions.decide("studio", next.package.waiting?.hash ?? "", true);
     expect(extensions.plugins("app")).toEqual([]);
+  });
+
+  // proves D-718 for a version that waits: before he accepts it he reads what holds the program it adds, though the version in use has none
+  it("says what would hold a program that a waiting version adds", async () => {
+    const { package: view } = await install(system());
+    await extensions.enable("studio", view.hash, "app");
+    const { package: now } = await install(system({ parts: [{ folder: "writer" }, { folder: "draft" }, { folder: "guard" }] }, plugin("guard"), { version: "1.0.1" }));
+    expect(now.holds).toEqual([]);
+    const next = now.waiting?.holds ?? [];
+    expect(next.length).toBeGreaterThan(0);
+    expect((await extensions.decide("studio", now.waiting?.hash ?? "", true)).holds).toEqual(next);
   });
 
   // proves D-637 for a system: what JUNO turned off failed in one version; the next one, and the one he goes back to, run whole

@@ -123,41 +123,86 @@ describe("the one host (D-072, D-073)", () => {
       const unixSocketOnly = UNIX_SOCKET_FILES.has(name) && !/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/.test(source);
       // Slice 2 Increment 5 (plan §2, D-286): the guard gains exactly one more network file, the Telegram relay's.
       // Phase 0 Increment 0.5 (D-503): engine open's two files, held to the loopback and to a Unix socket below.
-      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name)) offenders.push(name);
+      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name) && name !== TRIAL_FILE && name !== DOOR_FILE && name !== SERVERS_FILE && name !== DOWNLOAD_FILE) offenders.push(name);
     }
     expect(offenders).toEqual([]);
+  });
+
+  // proves D-734 and D-755: JUNO's own update asks only the address its release names, Claude's programs come from the addresses of the
+  // release's list, nothing else fetches for JUNO, and what fetches names no address itself
+  it("has the update reach only the address the release names", () => {
+    const users = packageSources().filter(([path, source]) => path.startsWith("packages/runner/") && /[^.\w](?:download|fetchText|systemNet)\(/.test(source)).map(([path]) => path.slice("packages/".length).replace("/src/", "/"));
+    expect(users.sort()).toEqual(["runner/own-claude.ts", "runner/own-commands.ts", DOWNLOAD_FILE, "runner/own-update.ts"]);
+    const [update = "", claude = "", fetches = ""] = ["runner/own-update.ts", "runner/own-claude.ts", DOWNLOAD_FILE].map((name) => sharedSources().get(`packages/${name.replace("/", "/src/")}`));
+    expect(update).not.toMatch(/https?:\/\//);
+    expect(update.match(/[^.\w](?:download|fetchText)\((?:`[^`]*`|\{[^\n]*?url: `[^`]*`)/g)?.map((call) => /`([^`]*)`/.exec(call)?.[1])).toEqual(["${here.from}/juno.json", "${here.from}/${target.file}"]);
+    expect(claude.match(/[^.\w](?:download|fetchText)\([^\n]*?url: ([\w.]+)/g)?.length).toBe(1);
+    expect(claude).toMatch(/ download\(\{[^\n]*?url: each\.url,[^\n]*?sum: \{ algorithm: "sha512", base64: each\.sha512 \}/);
+    expect(fetches).not.toMatch(/https?:\/\/|node:net\b|node:dgram\b|\bundici\b|WebSocket|\bfetch\(/);
+  });
+
+  // proves D-073 with D-709: a project's own web server is listened for on this machine's loopback alone, and reached only inside its box
+  it("lets a project's web server be reached on the loopback only", () => {
+    const source = sharedSources().get(`packages/${SERVERS_FILE.replace("/", "/src/")}`) ?? "";
+    expect(source).not.toMatch(/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket|createConnection|\bconnect\(/);
+    expect(source.match(/\.listen\([^)]*/g)).toEqual(['.listen(0, "127.0.0.1", (']);
+  });
+
+  // proves D-073 with D-688: the trial of a sandbox speaks to this machine alone: a decoy that listens on the loopback, and a program that tries to reach it
+  it("lets the sandbox's trial use the loopback only", () => {
+    const source = sharedSources().get(`packages/${TRIAL_FILE.replace("/", "/src/")}`) ?? "";
+    expect(source).not.toMatch(/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket|createConnection|https?:\/\//);
+    expect(source.match(/\.(?:connect|listen)\([^)]*/g)).toEqual(['.connect({ host: "127.0.0.1", port: Number(port', '.listen(0, "127.0.0.1", resolve']);
+  });
+
+  // proves D-073 for a box's one address: it listens nowhere, and has one place that connects, after the one judgement of the host
+  it("lets the address of a box listen nowhere and connect in one place only", () => {
+    const source = sharedSources().get(`packages/${DOOR_FILE.replace("/", "/src/")}`) ?? "";
+    expect(source).not.toMatch(/\bfetch\(|node:https\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket|createConnection|https?:\/\/|\.listen\(|\brequest\(/);
+    expect(source.match(/\bconnect\([^)]*/g)).toEqual(["connect({ host, port: Number(port"]);
+    expect(source.indexOf("!this.#reaches(host)")).toBeLessThan(source.indexOf("connect({ host"));
   });
 
   // proves D-073 with D-144: the hook's socket files open no network connection: no host, port or URL, and they connect
   // and listen only on a socket path
   it("lets the hook's files use node:net for a Unix-domain socket only", () => {
     for (const name of UNIX_SOCKET_FILES) {
-      const source = sharedSources().get(`packages/${name.replace("/", "/src/")}`);
+      const written = sharedSources().get(`packages/${name.replace("/", "/src/")}`);
+      // 3A.5: the launcher's one other connection is to a port of this machine, where the process it started listens (`reach`).
+      const source = name === "platform/linux/agent-account.ts" ? written?.replace('connect({ host: "127.0.0.1", port })', "").replaceAll("reach(port: number)", "") : written;
       if (source === undefined) throw new Error(`${name} is not among the run's sources`);
       expect(source, name).not.toMatch(/\b(port|host|hostname)\s*:|https?:\/\/|createConnection|\.listen\(\s*\d|connect\(\s*[\d{]/);
-      for (const call of source.match(/\b(connect|listen)\([^)]*\)/g) ?? []) expect(call, name).toMatch(/^(connect\(socketPath\)|listen\(path, |listen\(path: string\))/);
+      for (const call of source.match(/\b(connect|listen)\([^)]*\)/g) ?? []) expect(call, name).toMatch(/^(connect\((?:socketPath|path|path: string|pipeAt\(path)\)|listen\((?:this\.#)?server, path, |listen\((?:path|pipe), |listen\(path: string\)|listen\(server: Server, path: string, )/);
     }
   });
 });
 
 /**
- * D-503: engine open talks to the OpenCode server it started, on the loopback address only (`opencode.ts`), and serves
- * its governor plugin on a Unix socket only (`governor.ts`). Neither reaches another host. Phase 1 Increment 1.1 (D-511):
- * its provider gateway (`gateway.ts`) listens on the loopback address only and reaches only the addresses the operator
- * configured for his providers, the calls OpenCode itself made before the keys were kept from it.
+ * Engine open's files that send a request: to a provider (`send.ts`) and for a web page (`web.ts`; D-757); and Phase 1
+ * Increment 1.10 (D-564): `juno doctor`'s provider check (`reach.ts`), which asks only the https addresses the operator
+ * configured for his providers, follows no redirect, and is held to that by packages/open/test/reach.test.ts.
  */
-// Phase 1 Increment 1.8 (D-549): the scripted model, which the install's smoke check runs, held to the loopback there too.
-// Phase 1 Increment 1.10 (D-564): `juno doctor`'s provider check (`reach.ts`), which asks only the https addresses the
-// operator configured for his providers, follows no redirect, and is held to that by packages/open/test/reach.test.ts.
-const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts", "open/gateway.ts", "open/scripted-model.ts", "open/reach.ts"]);
+const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/reach.ts", "open/send.ts", "open/web.ts"]);
 // Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
 // with the package (D-509).
 
-/** Phase 2 Increment 2.4: the remote tool servers' client, which reaches only the https address its package names, on the request function its host gives it; held to that by packages/extensions/test/mcp-http.test.ts. */
-const TOOL_SERVER_FILES: ReadonlySet<string> = new Set(["extensions/mcp/http.ts", "extensions/host.ts"]);
+/** Phase 2 Increment 2.4: the remote tool servers' client, which reaches only the https address its package names, on the request function its host gives it; held to that by packages/extensions/test/mcp-http.test.ts. So is the git address of a package (D-759), by packages/extensions/test/packages.test.ts. */
+const TOOL_SERVER_FILES: ReadonlySet<string> = new Set(["extensions/mcp/http.ts", "extensions/host.ts", "extensions/git.ts"]);
 
-/** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
-const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/tool-door.ts", "mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts", "engine/agent-account.ts", "service/server.ts", "service/challenge.ts"]);
+/** Phase 3A Increment 3A.4 (D-688): JUNO tries a sandbox at every start, on decoys of its own on the loopback. */
+const TRIAL_FILE = "platform/box/boxed.ts";
+
+/** Phase 3A Increment 3A.5: JUNO's one address of a box, which listens nowhere and connects only to a host the engine opened; held to that below and by packages/engine/test/door.test.ts. */
+const DOOR_FILE = "engine/door.ts";
+
+/** Phase 3A Increment 3A.11 (D-755): the one file that fetches for JUNO itself; who uses it, and for which address, is held above. */
+const DOWNLOAD_FILE = "runner/own-download.ts";
+
+/** Phase 3A Increment 3A.5 (D-709): a project's own web server, carried from its box to this machine's loopback; held to that above. */
+const SERVERS_FILE = "runner/project-servers.ts";
+
+/** The files that reach another of JUNO's programs on the same machine, and nothing else. The platform's channels (D-682): a Unix socket, or on Windows a named pipe whose random name a file holds. Then their users: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
+const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["platform/contract.ts", "platform/posix.ts", "platform/windows/index.ts", "mediated/tool-door.ts", "mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts", "platform/linux/agent-account.ts", "service/server.ts", "service/challenge.ts"]);
 
 describe("the profile (§13.1, D-073)", () => {
   // proves §13.1 / D-072: the Groq profile is a valid Provider Capability Profile for openai/gpt-oss-120b, with its settings captured

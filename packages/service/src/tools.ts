@@ -47,13 +47,18 @@ const ServerKey = z.strictObject({
   header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/).optional(),
   prefix: z.string().max(32).regex(/^[\x20-\x7e]*$/).optional(),
 });
+/**
+ * A host a package's program may reach (P3A-R5): a whole name of the internet, or `*.` and one for all below it. Never an
+ * address, a name of this machine or its network, or a whole top-level domain.
+ */
+export const DeclaredHost = z.string().max(253).regex(/^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/, "it is no name of a host, such as api.example.com or *.example.com");
 export const ServerDefinition = z.union([
-  z.strictObject({ run: z.strictObject({ program: z.enum(["node", "python3"]), file: z.string().min(1).max(500), args: z.array(z.string().max(1_000)).max(50) }), keys: z.array(ServerKey).max(20) }),
+  z.strictObject({ network: z.array(DeclaredHost).max(20).optional(), run: z.strictObject({ program: z.enum(["node", "python3"]), file: z.string().min(1).max(500), args: z.array(z.string().max(1_000)).max(50) }), keys: z.array(ServerKey).max(20) }),
   z.strictObject({ url: z.url().startsWith("https://").max(2_000), keys: z.array(ServerKey).max(20) }),
 ]);
 export type ServerDefinition = z.infer<typeof ServerDefinition>;
 /** A server that is on, with where its package came from. */
-export type LoadedServer = LoadedPackage & { readonly server: ServerDefinition; readonly source: { readonly kind: string; readonly place: string } };
+export type LoadedServer = LoadedPackage & { readonly server: ServerDefinition; /** What holds its program here, in plain words; none for one at an address. */ readonly holds: readonly string[]; readonly source: { readonly kind: string; readonly place: string } };
 /** What tells one server from another. */
 export type ServerOrigin = Pick<LoadedServer, "name" | "server" | "source">;
 
@@ -69,9 +74,21 @@ export function serverIdentity({ name, server, source }: ServerOrigin): string {
 export type ServerTool = { readonly name: string; readonly description: string; readonly input_schema: Readonly<Record<string, unknown>>; readonly proposed: ToolClass };
 export type ToolAnswer = { readonly content: readonly unknown[]; readonly isError: boolean };
 
+/** What a server lists: the tools, and the ones JUNO does not take, each with why. */
+export type ListedTools = { readonly tools: readonly ServerTool[]; readonly refused: readonly { readonly name: string; readonly reason: string }[] };
+
+/**
+ * THE tools JUNO takes of a server's list, to show, to approve and to run. One named `__proto__` could be given no class: an
+ * object's key of that name is its prototype, and a request leaves it out, so he could never turn it off.
+ */
+export function takenTools({ tools, refused }: ListedTools): ListedTools {
+  const unsaid = ({ name }: ServerTool): boolean => name === "__proto__";
+  return { tools: tools.filter((tool) => !unsaid(tool)), refused: [...refused, ...tools.filter(unsaid).map(({ name }) => ({ name, reason: "JUNO does not take a tool of this name" }))] };
+}
+
 /** One connection to a tool server, started on its first use. Every failure is thrown, its message in plain words. */
 export interface ToolConnection {
-  tools(): Promise<{ readonly tools: readonly ServerTool[]; readonly refused: readonly { readonly name: string; readonly reason: string }[] }>;
+  tools(): Promise<ListedTools>;
   call(tool: ServerTool, input: Readonly<Record<string, unknown>>): Promise<ToolAnswer>;
   close(): void;
 }
@@ -116,9 +133,9 @@ export function approvedTools(server: ServerOrigin, tools: readonly ServerTool[]
   });
 }
 
-/** What a list of tools was when he was shown it. */
-export function seenHash(tools: readonly ServerTool[]): string {
-  return short(canonicalJson(tools), 32);
+/** THE mark of what he was shown (a server's tools; a session's changes): his answer names it, and is refused when it is another by then. */
+export function seenHash(shown: unknown): string {
+  return short(canonicalJson(shown), 32);
 }
 
 /** A call's input as he reads it: every character that does not show is written out. */
@@ -170,13 +187,31 @@ export function draftToolsGrant(made: Made & { readonly approval: ToolsApproval;
   return unsigned(made, `${made.project}.tools.${approval.package}.${stamp(made.now)}.${approvalHash(approval)}`, { capability_selector: { capabilities: approval.tools.map(({ capability }) => capability) }, enumerated_targets: null, max_invocations: null }, made.days * 86_400_000);
 }
 
-/** THE draft of a grant for one call of a tool that cannot be undone, with exactly the input he was shown. */
-export function draftCallGrant(made: Made & { readonly capability: string; readonly input: string; readonly minutes: number }): Omit<Grant, "signature"> {
-  return unsigned(made, `${made.project}.call.${stamp(made.now)}`, { capability_selector: { capabilities: [made.capability] }, enumerated_targets: [{ field: "input", value: made.input }], max_invocations: 1 }, made.minutes * 60_000);
+/** THE draft of a grant for one call that cannot be undone, with exactly what he was shown: a tool's input, or a command and the folder it runs in. */
+export function draftCallGrant(made: Made & { readonly capability: string; readonly exactly: Grant["enumerated_targets"]; readonly minutes: number }): Omit<Grant, "signature"> {
+  return unsigned(made, `${made.project}.call.${stamp(made.now)}`, { capability_selector: { capabilities: [made.capability] }, enumerated_targets: made.exactly, max_invocations: 1 }, made.minutes * 60_000);
+}
+
+/** What holds a package's program on this machine now: a box of its own, the one account they all share, or nothing, so none starts. */
+export type ProgramHold = "own" | "shared" | { readonly refused: string };
+
+/** THE words what holds a tool server's or a plugin's program (D-413; P3A-R5), at the level in force. */
+export function holdWords(hold: ProgramHold, network: readonly string[]): string[] {
+  if (typeof hold === "object") return [`It does not run here: ${hold.refused}.`];
+  if (hold === "own") {
+    return [
+      "JUNO runs it in a box of its own: it reads its own files, writes only in a folder that goes when it ends, and reaches none of your projects, your files, another package or JUNO's keys.",
+      network.length === 0 ? "It reaches nothing of the internet." : `Of the internet it reaches ${network.join(", ")} and nothing else; what it is given, it can send there.`,
+    ];
+  }
+  return [
+    "JUNO does NOT control what the program itself does: it can use the network, and read and write whatever its own account (juno-extension) may.",
+    "That account cannot read JUNO's keys, Claude Code's sign-in, or your projects. All your local tool servers and plugins share it, so one could read another's key.",
+  ];
 }
 
 /** THE words what a server is and what JUNO does not confine of it, shown before anything of it runs (plan item 7). */
-export function serverWords(server: ServerDefinition): string[] {
+export function serverWords({ server, holds }: Pick<LoadedServer, "server" | "holds">): string[] {
   if ("url" in server) {
     return [
       `It is a server at ${server.url}. JUNO connects to it as itself; what you or the model sends it leaves this PC.`,
@@ -185,13 +220,13 @@ export function serverWords(server: ServerDefinition): string[] {
   }
   return [
     `It is a program that runs on this PC: ${server.run.program} ${[server.run.file, ...server.run.args].join(" ")}.`,
-    "JUNO decides which of its tools are called. JUNO does NOT control what the program itself does: it can use the network, and read and write whatever its own account (juno-extension) may.",
-    "That account cannot read JUNO's keys, Claude Code's sign-in, or your projects. All your local tool servers share it, so one could read another's key.",
+    "JUNO decides which of its tools are called.",
+    ...holds,
   ];
 }
 
 /** THE plain words of an approval, shown before he signs it. */
-export function toolsWords(grant: Omit<Grant, "signature">, title: string, folder: string, approval: ToolsApproval, server: ServerDefinition): string[] {
+export function toolsWords(grant: Omit<Grant, "signature">, title: string, folder: string, approval: ToolsApproval, server: Pick<LoadedServer, "server" | "holds">): string[] {
   const by = (as: ToolClass): string[] => {
     const named = approval.tools.filter((tool) => tool.class === as).map(({ name }) => name);
     return named.length === 0 ? [] : [`${named.join(", ")}: ${CLASS_WORDS[as]}.`];

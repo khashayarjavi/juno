@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Sensitivity } from "../../contracts/src/index.js";
 import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../engine/src/index.js";
 import { type InstallResult, type NoteEntry, PLUGIN_POINTS, PluginRuns, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
-import { noServers } from "../src/conformance.js";
-import { Extensions, type PluginBounds, SYSTEM_GIT, packZip } from "../src/index.js";
+import { noGit, noServers } from "../src/conformance.js";
+import { Extensions, type PluginBounds, packZip } from "../src/index.js";
 import { receiveUpload } from "../src/upload.js";
 import { LIMITS, secret, values } from "./support.js";
 
@@ -26,12 +26,17 @@ type Point = keyof typeof HOOKS;
 
 class PlainLauncher implements AgentLauncher {
   readonly account = process.getuid?.() ?? 0;
+  readonly boxed = false;
+  readonly holds = true;
   readonly launches: AgentLaunch[] = [];
   readonly processes: AgentProcess[] = [];
+  /** Each program's end: Windows deletes no folder a program still works in. */
+  readonly ends: Promise<void>[] = [];
 
   launch(spec: AgentLaunch): AgentProcess {
     this.launches.push(spec);
     const child = execFile(spec.program, [...spec.args], { cwd: spec.cwd, env: { ...spec.env }, encoding: "buffer" }, () => undefined);
+    this.ends.push(new Promise((resolve) => child.once("close", () => resolve())));
     const started = Object.assign(child, { started: Promise.resolve({ pid: child.pid ?? 0, uid: this.account }) }) as unknown as AgentProcess;
     this.processes.push(started);
     return started;
@@ -61,7 +66,7 @@ beforeEach(() => {
   order = [];
   most = "internal";
   const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
-  extensions = new Extensions({ root: join(dir, "store"), journal, limits: () => LIMITS, values, secret, git: SYSTEM_GIT, servers: noServers(join(dir, "store")), plugins: { local: { launcher, programs: { node: process.execPath } }, limits: () => bounds, order: () => order } });
+  extensions = new Extensions({ root: join(dir, "store"), journal, limits: () => LIMITS, values, secret, git: noGit, servers: noServers(join(dir, "store")), plugins: { local: { hold: "shared", programs: { node: process.execPath }, start: (_own, launch) => launcher.launch(launch) }, limits: () => bounds, order: () => order } });
   runs = new PluginRuns({ extensions, limits: () => ({ sensitivity: most, maxFailures: 3 }) });
   open("r1");
 });
@@ -69,6 +74,7 @@ afterEach(async () => {
   runs.closeAll();
   for (const { name } of extensions.list()) await extensions.remove(name);
   await extensions.close();
+  await Promise.all(launcher.ends);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -158,7 +164,7 @@ describe("Increment 2.5 item 1: a plugin runs as juno-extension, over the contra
     await expect(put(points, { program: "bash", file: "main.mjs" })).rejects.toThrow(/plugin\.jsonc is not one JUNO can read/);
     await expect(put({ extension_points: [{ point: "tool.call.before", hook: "transform" }] }, main)).rejects.toThrow(/only lets a package restrict/);
     await expect(put({ ...points, needs: { plugin: "1.1" } }, main)).rejects.toThrow(/needs plugin 1\.1/);
-    expect(await put(points, main)).toMatchObject({ outcome: "installed", package: { not_yet: null, asks: ["look at a tool call before it runs, and stop it or hold it for you", "run a program on this PC: node main.mjs (JUNO does not control what the program itself does there)"] } });
+    expect(await put(points, main)).toMatchObject({ outcome: "installed", package: { not_yet: null, asks: ["look at a tool call before it runs, and stop it or hold it for you", "run a program on this PC: node main.mjs"] } });
     expect(PLUGIN_POINTS).toHaveLength(4);
   });
 });

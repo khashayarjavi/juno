@@ -1,12 +1,15 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { connect, createServer } from "node:net";
+import { HAS_GROUPS } from "../../../test/support/programs.js";
+import { createServer } from "node:net";
+import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Presentation, type SessionLayer, type SessionLimits, planOfRecord, shownStatus } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/index.js";
+import { accountInGroup } from "../../platform/src/index.js";
 import { ConsoleService } from "../src/console-service.js";
-import { PHONE_CHALLENGE_PREFIX, PhoneService, agentInGroup } from "../src/phone-service.js";
+import { PHONE_CHALLENGE_PREFIX, PhoneService } from "../src/phone-service.js";
 import { type TokenFileIo, challengeSecret, linkRelay, relayMessageOf, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
@@ -61,7 +64,7 @@ function parkedPresentation(id: string): Presentation {
   return { kind: "digest", slot: "reserved", at: now, items: [{ id: `${id}#${String(seq)}`, reason: "scope_violation", informational: true, status: shownStatus(planOfRecord(layer, id, now), true) }], waiting: 0 };
 }
 
-describe("D-435, D-436: the service decides, the relay carries, over the phone link", () => {
+describe.runIf(HAS_GROUPS)("D-435, D-436: the service decides, the relay carries, over the phone link", () => {
   // proves D-435, D-436, D-306: a relay that proves itself is linked; a digest the queue presents reaches Telegram through
   // it with its buttons; a press of "decline" comes back through the relay to the service's desk, which ends that one
   // session's admission, and the relay answers the press with the desk's words
@@ -95,7 +98,7 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
   it("links only a peer that answers the challenge, and only one at a time", async () => {
     const lines = await new Promise<string[]>((resolve) => {
       const seen: string[] = [];
-      const peer = connect(socket);
+      const peer = platform().channels.connect(socket);
       peer.setEncoding("utf8");
       peer.on("data", (chunk: string) => {
         seen.push(...chunk.split("\n").filter((line) => line !== ""));
@@ -141,7 +144,9 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
 });
 
 describe("D-286: the relay reads its token only from a file root owns and only its own user can read", () => {
-  const ROOT_PASSWD = "root:x:0:0::/root:/bin/sh\njuno-runner:x:1001:1001::/home/juno-runner:/bin/sh\njuno-agent:x:1002:1002::/home/juno-agent:/bin/sh\njuno-relay:x:1003:1003::/nonexistent:/usr/sbin/nologin\n";
+  // The accounts JUNO and its AIs run as on this system: one of their own each, or the person's.
+  const { runner, agent } = platform().places;
+  const ROOT_PASSWD = `root:x:0:0::/root:/bin/sh\n${runner}:x:1001:1001::/home/juno-runner:/bin/sh\n${agent}:x:1002:1002::/home/juno-agent:/bin/sh\njuno-relay:x:1003:1003::/nonexistent:/usr/sbin/nologin\n`;
   const ROOT_GROUP = "root:x:0:\njuno-runner:x:1001:\njuno-agent:x:1002:\njuno-relay:x:1003:\n";
   const io = (facts: Partial<{ uid: number; gid: number; mode: number; file: boolean; link: boolean }>, self: Partial<TokenFileIo> = {}): TokenFileIo => ({
     stat: () => ({ uid: 0, gid: 1003, mode: 0o640, file: true, link: false, ...facts }),
@@ -160,7 +165,7 @@ describe("D-286: the relay reads its token only from a file root owns and only i
 
   // proves D-286: every other file is refused before the token is read: not root's, a link, readable by others, writable
   // by the group, in a group shared with anyone else, or read by the relay running as juno-runner or juno-agent
-  it("refuses every other file, and a relay running as juno-runner or juno-agent", () => {
+  it.runIf(HAS_GROUPS)("refuses every other file, and a relay running as juno-runner or juno-agent", () => {
     const cases: [string, TokenFileIo][] = [
       ["not root's", io({ uid: 1003 })],
       ["a link", io({ link: true, file: false })],
@@ -186,7 +191,7 @@ describe("D-286: the relay reads its token only from a file root owns and only i
   });
 });
 
-describe("D-286, D-437: the relay hands no file but a challenge to the service", () => {
+describe.runIf(HAS_GROUPS)("D-286, D-437: the relay hands no file but a challenge to the service", () => {
   // proves D-286, D-437 (review round 1 of PR #81, F1): whoever is at the phone socket's end (juno-runner) cannot make the
   // relay, which can read the bot token, read a file of its choosing and send it back. A challenge naming the token file,
   // a file elsewhere, a link to it carrying the challenge's name, a path that climbs out, or a file of another size or
@@ -215,7 +220,7 @@ describe("D-286, D-437: the relay hands no file but a challenge to the service",
       peer.on("close", () => peerClosed.mark());
       peer.write(`${JSON.stringify({ challenge: tokenFile })}\n`);
     });
-    await new Promise<void>((resolve) => standin.listen(fakeSocket, resolve));
+    await platform().channels.listen(standin, fakeSocket, 0o600);
     try {
       await expect(linkRelay(fakeSocket, () => undefined)).rejects.toThrow(/answered nothing/);
       // D-465: the stand-in sees the relay's end of the connection close: everything the relay wrote came before it.
@@ -232,9 +237,9 @@ describe("D-436, D-437: juno-agent is never in the link's group", () => {
   // proves D-437: the phone service refuses a link group holding juno-agent, as a member or as its primary group
   it("finds juno-agent in a group as a member or by its primary group", () => {
     const passwd = "juno-agent:x:1002:1002::/home/juno-agent:/bin/sh\njuno-relay:x:1003:1003::/:/usr/sbin/nologin\n";
-    expect(agentInGroup(1500, "juno-phone:x:1500:juno-relay,juno-runner\n", passwd)).toBe(false);
-    expect(agentInGroup(1500, "juno-phone:x:1500:juno-relay,juno-agent\n", passwd)).toBe(true);
-    expect(agentInGroup(1002, "juno-agent:x:1002:\n", passwd)).toBe(true);
+    expect(accountInGroup("juno-agent", 1500, "juno-phone:x:1500:juno-relay,juno-runner\n", passwd)).toBe(false);
+    expect(accountInGroup("juno-agent", 1500, "juno-phone:x:1500:juno-relay,juno-agent\n", passwd)).toBe(true);
+    expect(accountInGroup("juno-agent", 1002, "juno-agent:x:1002:\n", passwd)).toBe(true);
   });
 });
 

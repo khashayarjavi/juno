@@ -1,5 +1,6 @@
+import { platform } from "../../platform/src/index.js";
 import { createHash } from "node:crypto";
-import { closeSync, constants, fsyncSync, ftruncateSync, openSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, fsyncSync, ftruncateSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { TrajectoryEntry } from "../../contracts/src/index.js";
@@ -105,7 +106,7 @@ export function tornTail(root: unknown, digest: string): TornTail | null {
 export function dropTornTail(root: unknown, torn: TornTail): void {
   const dir = join(tasksDir(journalRoot(root)), torn.digest);
   const path = join(dir, "entries.jsonl");
-  const fd = openSync(path, constants.O_RDWR | constants.O_NOFOLLOW);
+  const fd = platform().files.open(path, "change");
   try {
     const again = tornTail(root, torn.digest);
     if (again === null || again.keptBytes !== torn.keptBytes || again.droppedSha256 !== torn.droppedSha256) throw new Error("the record changed since it was read; nothing was dropped");
@@ -115,12 +116,7 @@ export function dropTornTail(root: unknown, torn: TornTail): void {
     closeSync(fd);
   }
   for (const name of readdirSync(dir)) if (/^head\.json\.[0-9]+\.tmp$/.test(name)) rmSync(join(dir, name));
-  const dirFd = openSync(dir, "r");
-  try {
-    fsyncSync(dirFd);
-  } finally {
-    closeSync(dirFd);
-  }
+  platform().files.syncFolder(dir);
 }
 
 /**

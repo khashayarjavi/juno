@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { KEEPS_MODES } from "../../../test/support/programs.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -108,7 +109,7 @@ beforeEach(async () => {
   sessions = new MediatedSessions({
     layer,
     grants,
-    paths: new PathMap([work]),
+    paths: new PathMap(work),
     resolver: new HostPathResolver(work),
     view: new HostReadView(work),
     filesystem: systemFilesystemIo(),
@@ -147,7 +148,7 @@ describe("Increment 1.4: search file contents (Grep, D-526)", () => {
   // proves D-526 (fail closed): a field the table does not know, a filter that climbs out, a wrong type, or -C beside
   // context is refused, so what runs is always the input judged
   it("refuses unknown fields, climbing filters, wrong types and -C beside context", async () => {
-    for (const input of [{ pattern: "x", "-P": true }, { pattern: "x", glob: "../*.ts" }, { pattern: "x", glob: "/etc/*" }, { pattern: "x", head_limit: "10" }, { pattern: "x", "-C": 1, context: 2 }, { pattern: "" }, { pattern: "x", type: "ts --pre=sh" }]) {
+    for (const input of [{ pattern: "x", "-P": true }, { pattern: "x", glob: "../*.ts" }, ...(KEEPS_MODES ? [{ pattern: "x", glob: "/etc/*" }] : []), { pattern: "x", head_limit: "10" }, { pattern: "x", "-C": 1, context: 2 }, { pattern: "" }, { pattern: "x", type: "ts --pre=sh" }]) {
       expect(await call("Grep", input), JSON.stringify(input)).toMatchObject({ decision: "deny", reason: expect.stringContaining("malformed_call") });
       // A rejection is counted: a proceeding call clears the count, so the limit never hides the next case.
       expect(await call("Read", { file_path: join(project, "notes.txt") })).toEqual({ decision: "none" });
@@ -207,7 +208,7 @@ describe("Increment 1.4: patch (D-527)", () => {
     expect(await call("Patch", { patch_text: "*** Begin Patch\n*** Update File: notes.txt\n@@\n-alpha\n+a\n*** End Patch" }, "patch-noreversible")).toMatchObject({ decision: "deny", reason: expect.stringContaining("integrity_floor") });
   });
 
-  // proves D-527 (fail closed): a patch JUNO cannot read exactly as OpenCode would, or whose paths climb, is refused
+  // proves D-527 (fail closed): a patch JUNO cannot read exactly as written, or whose paths climb, is refused
   it("refuses a patch it cannot read strictly", async () => {
     const refused = [
       "*** Begin Patch\n*** Update File: ../outside/x.txt\n@@\n-a\n+b\n*** End Patch",

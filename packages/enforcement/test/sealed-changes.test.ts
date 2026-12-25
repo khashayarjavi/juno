@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CheckpointStore, DIR_MODE, FILE_MODE, SealedChanges, SealedWorkspace } from "../src/index.js";
 import { TEST_LIMITS, testLimits, unsealedLauncher } from "./sealed.js";
-// @ts-expect-error the sealed program is plain JavaScript, with no declarations
 import { putFiles, setLimits } from "../src/workspace-copy.mjs";
 
 // Phase 1 Increment 1.7 (D-546, D-547): the sealed program's two change operations, `files` (a change's files kept as

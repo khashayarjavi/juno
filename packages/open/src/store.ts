@@ -1,11 +1,13 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
 import type { Sensitivity } from "../../contracts/src/index.js";
 import { MODELS_SCHEMA_VERSION, choiceOf, keyOf, readModelCatalogue } from "../../router/src/index.js";
+import { formNamed } from "./forms/forms.js";
 import { type OpenProvidersFile, readOpenProviders } from "./providers-file.js";
+import { platform } from "../../platform/src/index.js";
 
 /**
  * THE keeping of the operator's providers and their keys (D-413; D-551, D-594), used by `/keys` in JUNO (`live.ts`,
@@ -20,7 +22,10 @@ export const SHIPPED_PRESETS = fileURLToPath(new URL("../providers/presets.jsonc
 const Https = z.url().startsWith("https://");
 const Preset = z.strictObject({
   name: z.string().min(1),
-  package: z.string().min(1),
+  /** How it is asked: one of `FORM_NAMES`. */
+  form: z.string().refine((name) => formNamed(name) !== null, "no such form"),
+  /** The form its key is checked and its models are listed in, where that is another. */
+  listed_as: z.string().refine((name) => formNamed(name) !== null, "no such form").optional(),
   baseURL: Https,
   keys: z.url(),
   models: z.url(),
@@ -61,7 +66,7 @@ function writeWhole(path: string, text: string, mode: number): void {
   rmSync(next, { force: true });
   writeFileSync(next, text, { mode, flag: "wx" });
   chmodSync(next, mode);
-  renameSync(next, path);
+  platform().files.replace(next, path);
 }
 
 const CatalogueFile = z.object({ schema: z.literal(MODELS_SCHEMA_VERSION), models: z.record(z.string(), z.unknown()) }).loose();
@@ -129,6 +134,12 @@ export class ProviderStore {
     );
   }
 
+  /** How many tokens a kept model takes, where that is known. */
+  context(name: string, model: string): number | null {
+    const tokens = (readCatalogueFile(this.#paths.models).models[keyOf({ engine: "open", model: `${name}/${model}` })] as { context?: unknown } | undefined)?.context;
+    return typeof tokens === "number" && tokens > 0 ? tokens : null;
+  }
+
   /** THE judgement of what may be kept for a provider: its ceiling (D-551) and its models' names; null when it may. */
   refusal(name: string, models: readonly string[], ceiling: string): string | null {
     if (!(FREE_CEILINGS as readonly string[]).includes(ceiling)) return "the ceiling is public or internal: a free provider may keep what it is sent, so JUNO does not let it see confidential or secret data (spec §10.3)";
@@ -152,7 +163,7 @@ export class ProviderStore {
     mkdirSync(this.#paths.keys, { recursive: true, mode: 0o700 });
     chmodSync(this.#paths.keys, 0o700);
     writeWhole(keyFile, `${key}\n`, 0o600);
-    const entry = { name: preset.name, package: preset.package, settings: { baseURL: preset.baseURL, apiKey: `{env:${keyName}}` }, models: Object.fromEntries(models.map((model) => [model, { name: model }])) };
+    const entry = { name: preset.name, form: preset.form, settings: { baseURL: preset.baseURL, apiKey: `{env:${keyName}}` }, models: Object.fromEntries(models.map((model) => [model, { name: model }])) };
     writeProviders(this.#paths.providers, { ...providers, providers: { ...providers.providers, [name]: entry }, keys: { ...providers.keys, [keyName]: keyFile } });
     const kept = Object.fromEntries(Object.entries(catalogue.models).filter(([existing]) => !existing.startsWith(`open/${name}/`)));
     for (const model of models) {

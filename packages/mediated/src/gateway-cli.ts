@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HostAddress } from "../../contracts/src/index.js";
 import { commandText, junoCommand } from "../../journal/src/index.js";
 import { GatewaySessionRequest } from "./gateway.js";
 
@@ -16,7 +17,7 @@ export const GatewaySessionFile = z.strictObject({
   session: GatewaySessionRequest,
   upstream: z.strictObject({
     /** An absolute program path, started with no shell (CLAUDE.md rule 8). */
-    program: z.string().regex(/^\//),
+    program: HostAddress,
     argv: z.array(z.string()).max(64).default([]),
     /** The upstream's environment, which may hold its credentials; never shown to the client (§3.2). Empty by default. */
     env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}),

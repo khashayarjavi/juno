@@ -101,9 +101,10 @@ beforeAll(async () => {
   grants = new GrantStore(TEST_ANCHOR);
   grants.add(grant("grant-all", ALL_CC));
   sessions = new MediatedSessions({
+    commandShell: null,
     layer,
     grants,
-    paths: new PathMap([work]),
+    paths: new PathMap(work),
     resolver: new HostPathResolver(work),
     view: new HostReadView(work),
     filesystem: systemFilesystemIo(),
@@ -321,9 +322,10 @@ describe("D-162 positive controls: a read a declared source matches keeps its cl
     const ids = await pair(() => ({ reversible_workspaces: [] }));
     const id = `rw-${String(runs)}`;
     const checkpointed = new MediatedSessions({
+      commandShell: null,
       layer,
       grants,
-      paths: new PathMap([work]),
+      paths: new PathMap(work),
       resolver: new HostPathResolver(work),
       view: new HostReadView(work),
       filesystem: systemFilesystemIo(),

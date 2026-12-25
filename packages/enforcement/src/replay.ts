@@ -50,8 +50,9 @@ export function journalledCall(entry: TrajectoryEntry, payload: unknown): CallJu
   if (entry.kind !== "note") return null;
   const type = field(payload, "type");
   if (type === "gateway_call") return { kind: "gateway_call" };
-  // Phase 2 Increment 2.2: a skill's file, which the hook service judged and allowed itself.
-  if (type === "skill_read") return { kind: "skill_read" };
+  // Phase 2 Increment 2.2, and D-757: a skill's file, or a look at the session's own running command, which the hook
+  // service judged and allowed itself.
+  if (type === "skill_read" || type === "command_look") return { kind: "skill_read" };
   if (type === "rejection" && !judged) return { kind: "rejection" };
   if (type === "result_missing") return { kind: "result_missing" };
   // D-445: the outcome of a judged call: allowed, then denied at once for a lock another task holds (not a call of its own).
@@ -144,6 +145,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:gateway_call": { counted: "a call passed to JUNO's gateway, which judges it in its own journal" },
   "note:gateway_error": { counted: "a message JUNO's gateway could not complete, answered with an error (fail-closed)" },
   "note:skill_read": { counted: "a skill's file JUNO judged and allowed to be read, with the skill's content hash (Phase 2 Increment 2.2)" },
+  "note:command_look": { counted: "a look at a command of the session's own that runs on, or its end asked for, which JUNO allowed (D-757)" },
   "note:authorized": { counted: "a call JUNO allowed now waits for its result (matched to the result when it arrives)" },
   "note:updated_input": { counted: "a shell call JUNO allowed, with the command it rebuilt, now waits for its result (matched to the result when it arrives)" },
   // Not counted: no tool call, result, admission or end.
@@ -185,8 +187,9 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:lock_denied": { counted: "a call JUNO judged allowed, then denied at once because another task holds a lock on what it would change (D-289, D-445): counted as denied, not allowed" },
   // Phase 1 Increment 1.7 (D-546, D-547): a change's files kept before it ran, and the operator's undos.
   "note:change": { not_counted: "the files a write or an edit may change, kept as they were before it was handed out (D-546)" },
-  "note:asker_gone": { counted: "a call whose asker (Claude Code, OpenCode) had stopped waiting for JUNO's answer, so it never ran (D-700): counted as denied, not allowed" },
+  "note:asker_gone": { counted: "a call whose asker (Claude Code) had stopped waiting for JUNO's answer, so it never ran (D-700): counted as denied, not allowed" },
   "note:change_refused": { counted: "a write or an edit JUNO judged allowed, then denied because the files it would change could not be kept (D-546): counted as denied, not allowed" },
+  "note:change_after": { not_counted: "what a change left in its files, so an undo can tell a later change by somebody else (D-685)" },
   "note:change_undo": { not_counted: "an undo the operator asked for, with its outcome and every file it put back (D-547)" },
   // Phase 1 Increment 1.10 (D-558): a files-mode workspace's listing at admission, and what a shell command's capture could not keep.
   "note:files_checkpoint": { not_counted: "a reversible workspace listed outside its ignored paths at admission, keeping no byte: each file is kept before it is first changed (D-558)" },
@@ -483,12 +486,12 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
       state = typeof to === "string" ? to : null;
     }
     // The calls waiting for their result, exactly as the hook service holds them (plan item 8, D-201).
-    if (entry.kind === "note" && (type === "authorized" || type === "updated_input" || type === "gateway_call" || type === "skill_read")) {
+    if (entry.kind === "note" && (type === "authorized" || type === "updated_input" || type === "gateway_call" || type === "skill_read" || type === "command_look")) {
       const callSeq = seqOrNull(field(payload, "call_seq"));
       const toolUseId = idOrNull(field(payload, "tool_use_id"));
       const reads = Sensitivity.safeParse(field(payload, "reads"));
       if (callSeq === undefined || toolUseId === undefined || !reads.success) malformed.push(`entry ${String(entry.seq)} records a call waiting for its result that cannot be read`);
-      else pending.set(toolUseId ?? (type === "gateway_call" ? `gateway-${String(entry.seq)}` : type === "skill_read" ? `skill-${String(entry.seq)}` : `call-${String(callSeq)}`), type === "gateway_call" ? { call_seq: null, reads: reads.data, gateway: true, tool_use_id: toolUseId } : { call_seq: callSeq, reads: reads.data, gateway: false, tool_use_id: toolUseId });
+      else pending.set(toolUseId ?? (type === "gateway_call" ? `gateway-${String(entry.seq)}` : type === "skill_read" ? `skill-${String(entry.seq)}` : type === "command_look" ? `command-${String(entry.seq)}` : `call-${String(callSeq)}`), type === "gateway_call" ? { call_seq: null, reads: reads.data, gateway: true, tool_use_id: toolUseId } : { call_seq: callSeq, reads: reads.data, gateway: false, tool_use_id: toolUseId });
     } else if (entry.kind === "note" && type === "result_missing") {
       const listed = field(payload, "calls");
       for (const listedCall of Array.isArray(listed) ? listed : []) {

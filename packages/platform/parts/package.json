@@ -1,0 +1,8 @@
+{
+  "name": "juno-platform-parts",
+  "private": true,
+  "description": "What JUNO's Windows sandbox needs beside JUNO, at an exact version (D-688).",
+  "dependencies": {
+    "@microsoft/mxc-sdk": "1.3.0"
+  }
+}

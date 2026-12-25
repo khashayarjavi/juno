@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
 import type { FixtureFile } from "../src/conformance.js";
@@ -18,7 +18,7 @@ export function fixture(kind: string, version: "v1" | "v2"): FixtureFile[] {
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
     .sort()
-    .map((path) => ({ path: path.slice(folder.length + 1), content: readFileSync(path) }));
+    .map((path) => ({ path: relative(folder, path).split(sep).join("/"), content: readFileSync(path) }));
 }
 
 export function writeFiles(folder: string, files: readonly FixtureFile[]): void {

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { patchPaths, readPatch, writePatch } from "../src/patch.js";
 
-// D-527: THE reading of a patch is strict, so OpenCode can never find a file operation JUNO did not see, and the patch
+// D-527: THE reading of a patch is strict, so no reader can find a file operation JUNO did not see, and the patch
 // written again reads back to the same operations on the renamed paths.
 
 const FULL = ["*** Begin Patch", "*** Add File: hello.txt", "+Hello world", "*** Update File: src/app.py", "*** Move to: src/main.py", "@@ def greet():", '-print("Hi")', '+print("Hello, world!")', "*** End of File", "*** Delete File: obsolete.txt", "*** End Patch"].join("\n");
 
 describe("D-527: reading a patch", () => {
-  // proves D-527: OpenCode's own example reads as its three operations, and every path it names is listed, moves included
-  it("reads OpenCode's example, every path in order", () => {
+  // proves D-527: an example of the format reads as its three operations, and every path it names is listed, moves included
+  it("reads the example, every path in order", () => {
     const reading = readPatch(FULL);
     expect(reading.ok).toBe(true);
     if (!reading.ok) return;
@@ -17,7 +17,7 @@ describe("D-527: reading a patch", () => {
     expect(readPatch(`${FULL}\n`).ok).toBe(true);
   });
 
-  // proves D-527 (fail closed): every form OpenCode might read differently from JUNO is refused
+  // proves D-527 (fail closed): every form another reader might read differently from JUNO is refused
   it("refuses what it cannot read exactly as written", () => {
     const refused = [
       FULL.replace("*** Add File: hello.txt", "  *** Add File: hello.txt"),

@@ -10,7 +10,7 @@
 //                               POSTs `{}` to <path> on the HTTP server at Unix socket <socket> (with the bearer token
 //                               when given), prints one JSON line with the answer's status, and exits;
 //   stand-in.mjs (anything else) prints one JSON line (its uid and home), echoes its standard input, and exits 0 when
-//                               the input ends (as an idle Claude Code or OpenCode would).
+//                               the input ends (as an idle Claude Code would).
 import { execFile } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { request } from "node:http";

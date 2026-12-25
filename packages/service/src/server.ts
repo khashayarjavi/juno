@@ -1,19 +1,21 @@
-import { chmodSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
-import { type Server, type Socket, connect, createServer } from "node:net";
+import { type Server, type Socket, createServer } from "node:net";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { GRANT_SIGNATURE_MAX } from "../../contracts/src/index.js";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
+import type { ProjectServers } from "./project-servers.js";
 import type { ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
 import { PACKAGE_HASH } from "./records.js";
 import type { EngineTasks } from "./tasks.js";
 import { TOOL_CLASSES, type ToolClass } from "./tools.js";
+import { SCREENS, type Screen } from "./view.js";
 
 /**
  * The Service API, version 1 (layer L0; spec/architecture.md §3; Phase 1 Increment 1.2 item 1; D-514, D-515).
@@ -74,10 +76,48 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * shows as a denied `decision`; a package's view has `asks_grouped`; `engines.check` has an engine do one real task
  * (read a file, edit it, undo it) in a scratch folder, and says what happened (`set_up` false: it has no model yet).
  *
+ * Version 1.14 (Phase 3A Increment 3A.3), additive: `sessions.undo` answers what somebody else changed since (`since`)
+ * instead of taking it away, and goes on when asked with `anyway`.
+ *
+ * Version 1.15 (Phase 3A Increment 3A.4), additive: `projects.show` says how strongly this machine holds an AI's program
+ * (`protection`), and a draft's words say it before he signs.
+ *
+ * Version 1.16 (Phase 3A Increment 3A.5), additive: `projects.closed` names a project's files no AI may open (P3A-R3),
+ * and `projects.serve`, `projects.served` and `projects.unserve` run its own web server in the sandbox for his browser.
+ *
+ * Version 1.17 (Phase 3A Increment 3A.6), additive: a package's view says what holds its programs here (`holds`), and
+ * whether going back leaves it on anywhere (`before_stays`): a version turned on in one project is on in no other.
+ *
+ * Version 1.18 (Phase 3A Increment 3A.7), additive: `service.stop` asks the service to stop as it does at a signal, where
+ * no service manager of the system's does (D-731). It answers with the number of its process, which ends after.
+ *
+ * Version 1.19 (Phase 3B, for the desktop app), additive: `sessions.watch` and `sessions.history` take the `screen` their
+ * views are for (`page` keeps what Farsi needs; without it they are a terminal's, as before); `sessions.list` and
+ * `sessions.show` give a session's `title` and what it `used`; `sessions.show` says what would allow a parked call as
+ * facts (`fix`), beside the remedy's words.
+ *
+ * Version 1.20 (Phase 3B, for the desktop app), additive: `models.list` says which parameter picks the model behind an
+ * engine's one name (`picks`); `sessions.create` and `sessions.switch` take `values` of the session's own layer, so a
+ * session starts on that pick, and a switch to another pick goes on in a new session; a session that continues another
+ * has its title.
+ *
+ * Version 1.21 (Phase 3B, for the desktop app), additive: `sessions.list` and `sessions.show` say what a session `wants` of
+ * him, whether it is `at_work`, and on what (`doing`); a decision and a result name the tool as the model `called` it;
+ * `sessions.changes` and `sessions.undo` answer with a mark of what they showed (`seen`), which an undo may name, and is
+ * then refused when it is another by then; `projects.list`, `projects.show`, `projects.find`, `sessions.changes`,
+ * `sessions.undo` and `sessions.show` take `screen` as `sessions.history` does: each path then has its words for that
+ * screen beside it (`shown`). A tool whose name no request can carry is refused. A package's waiting
+ * version says what would hold its own programs (`holds`).
+ *
+ * Version 1.22 (Phase 3A Increment 3A.9; D-757), additive: a watched session also says `{ "stream", "partial": [lines] }`, the
+ * words so far of an answer that is still being written, empty once they stand in the conversation; `sessions.show`'s `next`
+ * says whether he may write while the model works (`steer`), which `sessions.send` then takes; a session's history has the
+ * views `notice` (what the engine tells him while it works) and `todos` (the model's list of steps).
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.13.0";
+export const SERVICE_API_VERSION = "1.22.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -85,7 +125,11 @@ export const API_PRINCIPAL = "operator";
 const CHALLENGE_PREFIX = ".juno-api-challenge-";
 
 const Id = z.string().min(1).max(64);
+const SCREEN_NAMES = Object.keys(SCREENS) as [Screen, ...Screen[]];
+const OnScreen = z.enum(SCREEN_NAMES).optional();
 const Text = z.string().min(1).max(256);
+/** Values of a session's own layer, by parameter; each is judged as `parameters.set` judges one. */
+const Values = z.record(Text, z.unknown());
 
 /**
  * THE operations of Service API 1 (D-514): each with the arguments it takes. One table, read by the server's dispatch
@@ -93,26 +137,30 @@ const Text = z.string().min(1).max(256);
  */
 const OPERATIONS = {
   "projects.add": z.strictObject({ name: Text, path: z.string().min(1).max(4096) }),
-  "projects.list": z.strictObject({}),
-  "projects.show": z.strictObject({ project: Id }),
-  "projects.find": z.strictObject({ path: z.string().min(1).max(4096) }),
+  "projects.list": z.strictObject({ screen: OnScreen }),
+  "projects.show": z.strictObject({ project: Id, screen: OnScreen }),
+  "projects.closed": z.strictObject({ project: Id }),
+  "projects.serve": z.strictObject({ project: Id, script: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:._-]*$/, "the name of a script").max(128).optional() }),
+  "projects.served": z.strictObject({ project: Id }),
+  "projects.unserve": z.strictObject({ project: Id }),
+  "projects.find": z.strictObject({ path: z.string().min(1).max(4096), screen: OnScreen }),
   "profiles.list": z.strictObject({ project: Id.optional() }),
   "grants.levels": z.strictObject({}),
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(GRANT_SIGNATURE_MAX) }),
-  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional() }),
+  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional(), values: Values.optional() }),
   "sessions.next": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional() }),
-  "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text }),
+  "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text, values: Values.optional() }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
-  "sessions.show": z.strictObject({ session: Id }),
+  "sessions.show": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id })]),
-  "sessions.watch": z.strictObject({ session: Id }),
+  "sessions.watch": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
-  "sessions.changes": z.strictObject({ session: Id }),
-  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional() }),
-  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
+  "sessions.changes": z.strictObject({ session: Id, screen: OnScreen }),
+  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional(), seen: Id.optional(), screen: OnScreen }),
+  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), screen: OnScreen }),
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
   "providers.list": z.strictObject({ project: Id.optional() }),
@@ -120,6 +168,7 @@ const OPERATIONS = {
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
   "providers.test": z.strictObject({ provider: Id }),
   "providers.remove": z.strictObject({ provider: Id }),
+  "service.stop": z.strictObject({}),
   "engines.check": z.strictObject({ engine: Id, model: Text.optional(), seconds: z.int().min(1).max(3600) }),
   "extensions.list": z.strictObject({ project: Id.optional() }),
   "extensions.show": z.strictObject({ package: Id, project: Id.optional() }),
@@ -155,10 +204,14 @@ export type ServiceApiOptions = {
   readonly parameters: () => EffectiveParameters;
   /** The operator's providers and their keys (D-594), when an engine the service hosts has them. */
   readonly providers?: ProviderControl;
+  /** The projects' own web servers (Phase 3A Increment 3A.5), where the system's sandbox holds a program. */
+  readonly servers?: ProjectServers;
   /** The installed packages (Phase 2 Increment 2.1), when the extensions package is part of this service. */
   readonly extensions?: ExtensionControl;
   /** Runs one real task on an engine (Phase 2 Increment 2.9 item 3), when the service hosts engines. */
   readonly tasks?: EngineTasks;
+  /** Stops the service, as a signal does, once this answer is on its way (3A.7). */
+  readonly stop?: () => void;
   readonly uid?: number;
   readonly challengeTimeoutMs?: number;
   readonly challengeTimer?: ChallengeTimer;
@@ -187,23 +240,11 @@ export class ServiceApiServer {
     this.#layer.requireSocket(path, 0o600);
     await this.#layer.clearStaleSocket(path, nothingAnswers);
     this.#path = path;
-    await new Promise<void>((resolve, reject) => {
-      this.#server.once("error", reject);
-      this.#server.listen(path, () => {
-        this.#server.off("error", reject);
-        try {
-          chmodSync(path, 0o600);
-        } catch (error: unknown) {
-          this.#server.close();
-          reject(error instanceof Error ? error : new Error(String(error)));
-          return;
-        }
-        resolve();
-      });
-    });
+    await platform().channels.listen(this.#server, path, 0o600);
   }
 
   close(): Promise<void> {
+    this.#options.servers?.close();
     for (const [socket, connection] of this.#connections) {
       for (const stop of connection.watches.values()) stop();
       socket.destroy();
@@ -225,7 +266,7 @@ export class ServiceApiServer {
     const challengePath = join(dirname(path), `${CHALLENGE_PREFIX}${randomBytes(16).toString("hex")}`);
     let secret: Buffer | null;
     try {
-      secret = writeChallenge(challengePath, this.#options.uid ?? process.getuid?.() ?? -1);
+      secret = writeChallenge(challengePath, this.#options.uid ?? platform().accounts.self.started);
     } catch {
       removeChallenge(challengePath);
       socket.end(`${JSON.stringify({ refused: "JUNO could not write the challenge, so nothing is served (D-300)" })}\n`);
@@ -313,14 +354,34 @@ export class ServiceApiServer {
     }
   }
 
+  /** One request to the projects' own web servers; what they refuse is a refusal in their own words. */
+  async #withServers<T>(ask: (servers: ProjectServers) => Promise<T>): Promise<T> {
+    const { servers } = this.#options;
+    if (servers === undefined) throw new ServiceError("refused", `JUNO runs a project's web server only in this computer's own sandbox, and here it has none (protection level ${this.#options.manager.protection.level}). Start it in your own terminal, as you do without JUNO.`);
+    try {
+      return await ask(servers);
+    } catch (error: unknown) {
+      throw new ServiceError("refused", error instanceof Error ? error.message : String(error));
+    }
+  }
+
   /** One request to the operator's providers; what they refuse is a refusal in their own words. */
   async #withProviders<T>(ask: (providers: ProviderControl) => T | Promise<T>): Promise<T> {
     const providers = this.#options.providers;
-    if (providers === undefined) throw new ServiceError("refused", "JUNO cannot keep API keys now: engine open (OpenCode), which uses them, is not part of this service. Run JUNO Setup again.");
+    if (providers === undefined) throw new ServiceError("refused", "JUNO cannot keep API keys now: engine open, which uses them, is not part of this service. Run JUNO Setup again.");
     try {
       return await ask(providers);
     } catch (error: unknown) {
       throw new ServiceError("refused", error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** A change of the packages, whatever came of it, and the end of what is not on any more (D-696). */
+  async #changePackages<T>(change: (extensions: ExtensionControl) => T | Promise<T>): Promise<T> {
+    try {
+      return await this.#withExtensions(change);
+    } finally {
+      this.#options.manager.stopOff();
     }
   }
 
@@ -341,22 +402,38 @@ export class ServiceApiServer {
     /** The project a request names (one the service has), or null for every project. */
     const project = (): string | null => (args["project"] === undefined ? null : manager.project(text("project")).id);
     const grants = (): string[] => (args["grants"] as string[] | undefined) ?? [];
+    const values = () => (args["values"] === undefined ? {} : { values: args["values"] as Record<string, unknown> });
     const start = () => ({
       ...(args["engine"] === undefined ? {} : { engine: text("engine") }),
       ...(args["model"] === undefined ? {} : { model: text("model") }),
       ...(args["profile"] === undefined ? {} : { profile: text("profile") }),
       ...(args["agent"] === undefined ? {} : { agent: text("agent") }),
     });
+    const screen = args["screen"] as Screen | undefined;
+    const shown = (path: string): { readonly shown?: string } => (screen === undefined ? {} : { shown: SCREENS[screen].one(path) });
     switch (op) {
       case "projects.add":
         return manager.addProject(text("name"), text("path"));
       case "projects.list":
-        return manager.projects().map((project) => ({ ...project, grant_status: this.#status(project.id) }));
+        return manager.projects().map((project) => ({ ...project, ...shown(project.path), grant_status: this.#status(project.id) }));
       case "projects.show":
-        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")) };
+        return { project: { ...manager.project(text("project")), ...shown(manager.project(text("project")).path) }, effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")), protection: manager.protectionOf(text("project")) };
+      case "projects.closed":
+        return { files: await manager.closedFiles(text("project")) };
+      case "projects.serve": {
+        const { id, path } = manager.project(text("project"));
+        return this.#withServers((servers) => servers.start({ id, path }, args["script"] === undefined ? manager.serverScript(id) : text("script")));
+      }
+      case "projects.served":
+        return this.#options.servers?.show(manager.project(text("project")).id) ?? null;
+      case "projects.unserve": {
+        const { id } = manager.project(text("project"));
+        await this.#withServers((servers) => servers.stop(id));
+        return this.#options.servers?.show(id) ?? null;
+      }
       case "projects.find": {
         const project = manager.projectFor(text("path"));
-        return { project: project === null ? null : { ...project, grant_status: this.#status(project.id) } };
+        return { project: project === null ? null : { ...project, ...shown(project.path), grant_status: this.#status(project.id) } };
       }
       case "profiles.list":
         return manager.profiles(args["project"] === undefined ? undefined : text("project"));
@@ -376,21 +453,22 @@ export class ServiceApiServer {
           project: text("project"),
           ...start(),
           ...(args["attended"] === undefined ? {} : { attended: args["attended"] as boolean }),
+          ...values(),
         });
       case "sessions.next":
         return manager.next({ project: text("project"), ...start() });
       case "sessions.switch":
-        return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }) });
+        return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }), ...values() });
       case "sessions.list":
-        return manager.sessions(args["project"] === undefined ? undefined : text("project"));
+        return manager.listed(args["project"] === undefined ? undefined : text("project"));
       case "sessions.show":
-        return manager.detail(text("session"));
+        return manager.detail(text("session"), screen);
       case "sessions.send":
         return manager.send(text("session"), text("text"), args["skill"] === undefined ? null : text("skill"));
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
         const session = text("session");
-        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry])[0] ?? null })));
+        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry], screen)[0] ?? null }), (text) => send({ stream: watch, partial: text === "" ? [] : SCREENS[screen ?? "terminal"].lines(text) })));
         return { watch };
       }
       case "sessions.unwatch": {
@@ -405,15 +483,21 @@ export class ServiceApiServer {
       case "sessions.resume":
         return manager.resume(text("session"), grants());
       case "sessions.changes":
-        return { changes: manager.changes(text("session")) };
+        return manager.shownChanges(text("session"), screen);
       case "sessions.undo":
-        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }) }, API_PRINCIPAL);
+        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }), ...(args["anyway"] === true ? { anyway: true } : {}), ...(args["seen"] === undefined ? {} : { seen: text("seen") }) }, API_PRINCIPAL, screen);
       case "sessions.history": {
         const page = this.#options.parameters().read(SERVICE_HISTORY_PAGE);
         const limit = Math.min((args["limit"] as number | undefined) ?? page, page);
         const entries = manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit);
-        const views = manager.views(text("session"), entries);
+        const views = manager.views(text("session"), entries, screen);
         return { entries: entries.map((entry, index) => ({ ...entry, view: views[index] ?? null })), limit };
+      }
+      case "service.stop": {
+        const { stop } = this.#options;
+        if (stop === undefined) throw new ServiceError("refused", "this service cannot be asked to stop");
+        setImmediate(stop);
+        return { pid: platform().processes.pid };
       }
       case "engines.check": {
         const model = args["model"] === undefined ? manager.taskModel(text("engine")) : text("model");
@@ -440,17 +524,17 @@ export class ServiceApiServer {
       case "extensions.show":
         return this.#withExtensions((extensions) => extensions.show(text("package"), project()));
       case "extensions.install":
-        return this.#withExtensions((extensions) => extensions.install(args["project"] === undefined ? (args as InstallFrom) : { project: manager.projectFolder(text("project")), path: text("path"), hash: text("hash") }));
+        return this.#changePackages((extensions) => extensions.install(args["project"] === undefined ? (args as InstallFrom) : { project: manager.projectFolder(text("project")), path: text("path"), hash: text("hash") }));
       case "extensions.enable":
-        return this.#withExtensions((extensions) => extensions.enable(text("package"), text("hash"), project()));
+        return this.#changePackages((extensions) => extensions.enable(text("package"), text("hash"), project()));
       case "extensions.disable":
-        return this.#withExtensions((extensions) => extensions.disable(text("package"), project()));
+        return this.#changePackages((extensions) => extensions.disable(text("package"), project()));
       case "extensions.decide":
-        return this.#withExtensions((extensions) => extensions.decide(text("package"), text("hash"), args["decision"] === "accept"));
+        return this.#changePackages((extensions) => extensions.decide(text("package"), text("hash"), args["decision"] === "accept"));
       case "extensions.back":
-        return this.#withExtensions((extensions) => extensions.back(text("package")));
+        return this.#changePackages((extensions) => extensions.back(text("package")));
       case "extensions.remove":
-        await this.#withExtensions((extensions) => {
+        await this.#changePackages((extensions) => {
           // First, so a removal cut short leaves the tools off; and again, for one signed while the removal waited its turn.
           const names = extensions.names(text("package"));
           const end = (): void => names.forEach((name) => manager.endTools(name));
@@ -497,6 +581,10 @@ export type ServiceClient = {
   readonly request: (op: string, args?: Record<string, unknown>, v?: number) => Promise<Record<string, unknown>>;
   /** Called with every streamed entry, and its view (version 1.1). */
   readonly onStream: (listener: (stream: string, entry: unknown, view: unknown) => void) => void;
+  /** Called with the lines so far of an answer that is still being written; none once it stands in the conversation (version 1.22). */
+  readonly onPartial: (listener: (stream: string, lines: readonly string[]) => void) => void;
+  /** Called once when the connection ends, whoever ended it (D-1003). */
+  readonly onClose: (listener: () => void) => void;
   readonly close: () => void;
 };
 
@@ -506,12 +594,15 @@ export type ServiceClient = {
  */
 export function connectService(socketPath: string): Promise<ServiceClient> {
   return new Promise((resolve, reject) => {
-    const socket = connect(socketPath);
+    const socket = platform().channels.connect(socketPath);
     let buffered = "";
     let opened = false;
     let next = 0;
     const waiting = new Map<string, (answer: Record<string, unknown>) => void>();
     const listeners: ((stream: string, entry: unknown, view: unknown) => void)[] = [];
+    const partials: ((stream: string, lines: readonly string[]) => void)[] = [];
+    const ends: (() => void)[] = [];
+    let ended = false;
     socket.on("error", (error) => {
       if (!opened) reject(error);
     });
@@ -519,6 +610,8 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
       if (!opened) reject(new Error("the service closed the connection"));
       for (const waiter of waiting.values()) waiter({ ok: false, error: { code: "closed", message: "the service closed the connection" } });
       waiting.clear();
+      ended = true;
+      for (const end of ends.splice(0)) end();
     });
     socket.on("data", (chunk: Buffer) => {
       buffered += chunk.toString("utf8");
@@ -557,14 +650,27 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
             api: message["api"] as ServiceClient["api"],
             request: (op, args = {}, v = MAJOR) =>
               new Promise((answer) => {
+                if (ended) {
+                  answer({ ok: false, error: { code: "closed", message: "the service closed the connection" } });
+                  return;
+                }
                 next += 1;
                 const id = `r${String(next)}`;
                 waiting.set(id, answer);
                 socket.write(`${JSON.stringify({ v, id, op, args })}\n`);
               }),
             onStream: (listener) => listeners.push(listener),
+            onPartial: (listener) => partials.push(listener),
+            onClose: (listener) => {
+              if (ended) listener();
+              else ends.push(listener);
+            },
             close: () => socket.end(),
           });
+          continue;
+        }
+        if (typeof message["stream"] === "string" && Array.isArray(message["partial"])) {
+          for (const listener of partials) listener(message["stream"], message["partial"] as readonly string[]);
           continue;
         }
         if (typeof message["stream"] === "string") {

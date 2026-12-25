@@ -5,7 +5,7 @@
 #
 #   sudo bash scripts/rootless/agent-launcher.sh <node bin folder> [<program> ...]
 #
-# Each extra <program> (an absolute path to a root-owned file, such as a real OpenCode or Claude Code for the proofs of
+# Each extra <program> (an absolute path to a root-owned file, such as a real Claude Code for the proofs of
 # docs/evidence/phase-1-isolation.md) is added to the programs the launcher may start; CI names none.
 #
 #  1. the agent account, juno-agent: password locked, no supplementary group, no login shell;
@@ -67,7 +67,7 @@ AGENT_HOME="$(getent passwd "$AGENT_USER" | cut -d: -f6)"
 
 echo "agent-launcher: 2. code and configuration"
 install -d -o root -g root -m 0755 "$CODE" /etc/juno
-install -o root -g root -m 0644 "$repo/packages/engine/src/agent-launcher.mjs" "$CODE/agent-launcher.mjs"
+install -o root -g root -m 0644 "$repo/packages/platform/src/linux/agent-launcher.mjs" "$CODE/agent-launcher.mjs"
 install -o root -g root -m 0755 "$repo/test/rootless/agent/stand-in.mjs" "$CODE/stand-in.mjs"
 printf '{ "socket": "%s/launcher.sock", "homes": "%s", "programs": [%s] }\n' "$SOCKET_DIR" "$HOMES" "$programs" > "$CONFIG"
 chown root:root "$CONFIG"

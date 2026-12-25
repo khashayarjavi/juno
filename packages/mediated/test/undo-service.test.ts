@@ -136,7 +136,7 @@ beforeEach(async () => {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(dir, "checkpoints"), kind: "dir" }, { what: "the Service API socket", path: socket, kind: "socket" }], clock: () => T0 });
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(signed({ id: "grant-all", principal: "alireza", capability_selector: { capabilities: ["cc.read", "cc.write", "cc.edit"] }, resource_scope: [{ kind: "path", prefix: "/work/app" }], data_class_bounds: { max_sensitivity: "secret", min_integrity: "untrusted" }, issuance: "preissued", issued_by: "alireza", issued_at: new Date(T0.getTime() - 60_000).toISOString(), expires_at: new Date(T0.getTime() + 86_400_000).toISOString(), max_invocations: 100, attenuation_parent: null, revoked_at: null }));
-  kernel = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) } });
+  kernel = new MediatedSessions({ layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) } });
   engine = new KernelEngine();
   const store = new ParameterStore(REGISTRY, []);
   let next = 0;
@@ -182,6 +182,7 @@ describe("Increment 1.7 over the Service API (D-546, D-547)", () => {
         { run: runs[0], call: expect.any(Number), tool: "Write", files: [{ path: "fresh.txt", undone: false }] },
         { run: runs[0], call: expect.any(Number), tool: "Write", files: [{ path: "notes.txt", undone: false }] },
       ],
+      seen: expect.any(String),
     });
     expect(await ok("sessions.undo", { session: id })).toMatchObject({ outcome: "undone", reason: null, files: [{ path: "notes.txt", removed: false }], session: { id, state: "ended" } });
     expect(app("notes.txt")).toBe("one\n");
@@ -212,7 +213,7 @@ describe("Increment 1.7 over the Service API (D-546, D-547)", () => {
     await ok("sessions.send", { session: id, text: "write notes.txt one" });
     const running = ok("sessions.send", { session: id, text: "hold notes.txt two" });
     await engine.holding;
-    expect(await ok("sessions.show", { session: id })).toMatchObject({ state: "running", next: { undo: false } });
+    expect(await ok("sessions.show", { session: id })).toMatchObject({ state: "running", next: { undo: false }, at_work: true, wants: null });
     expect(await refusal("sessions.undo", { session: id })).toMatchObject({ code: "refused", message: expect.stringContaining("running") });
     engine.release();
     await running;
@@ -220,6 +221,41 @@ describe("Increment 1.7 over the Service API (D-546, D-547)", () => {
     expect(await ok("sessions.show", { session: id })).toMatchObject({ next: { undo: true } });
     expect(await ok("sessions.undo", { session: id })).toMatchObject({ outcome: "undone" });
     expect(app("notes.txt")).toBe("one\n");
+  });
+
+  // proves D-1013: an undo that names what he was shown undoes that and nothing else, also "anyway"
+  it("undoes nothing he was not shown", async () => {
+    const { id } = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    await ok("sessions.send", { session: id, text: "write notes.txt one" });
+    const { seen } = await ok<{ seen: string }>("sessions.changes", { session: id });
+    await ok("sessions.send", { session: id, text: "write fresh.txt new" });
+    expect(await refusal("sessions.undo", { session: id, seen })).toMatchObject({ code: "refused", message: expect.stringContaining("look at it again") });
+    expect(app("fresh.txt")).toBe("new\n");
+    const now = await ok<{ seen: string }>("sessions.changes", { session: id });
+    expect(await ok("sessions.undo", { session: id, seen: now.seen })).toMatchObject({ outcome: "undone", files: [{ path: "fresh.txt" }] });
+    // He changed the file himself: he is shown that, changes it again, and "anyway" is not for what he has now.
+    writeFileSync(join(work, "app", "notes.txt"), "mine\n");
+    const asked = await ok<{ seen: string }>("sessions.undo", { session: id, screen: "page" });
+    expect(asked).toMatchObject({ outcome: "refused", since: [{ path: "notes.txt", shown: "notes.txt", lines: { now: ["mine"] } }] });
+    writeFileSync(join(work, "app", "notes.txt"), "mine, later\n");
+    const again = await ok<{ seen: string }>("sessions.undo", { session: id, anyway: true, seen: asked.seen });
+    expect(again).toMatchObject({ outcome: "refused", since: [{ lines: { now: ["mine, later"] } }] });
+    expect(app("notes.txt")).toBe("mine, later\n");
+    expect(await ok("sessions.undo", { session: id, anyway: true, seen: again.seen })).toMatchObject({ outcome: "undone", since: [] });
+    expect(app("notes.txt")).toBe("zero\n");
+  });
+
+  // proves D-1013 (review of #157): "anyway" is for the question he was shown, not for a change made after it, nor a wider one
+  it("undoes nothing made after the question, nor more than it asked", async () => {
+    const { id } = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    await ok("sessions.send", { session: id, text: "write fresh.txt new" });
+    await ok("sessions.send", { session: id, text: "write notes.txt one" });
+    writeFileSync(join(work, "app", "notes.txt"), "mine\n");
+    const { seen } = await ok<{ seen: string }>("sessions.undo", { session: id });
+    expect(await ok("sessions.undo", { session: id, count: 2, anyway: true, seen })).toMatchObject({ outcome: "refused", since: [{ path: "notes.txt" }] });
+    await ok("sessions.send", { session: id, text: "write later.txt new" });
+    expect(await refusal("sessions.undo", { session: id, anyway: true, seen })).toMatchObject({ code: "refused", message: expect.stringContaining("look at it again") });
+    expect([app("fresh.txt"), app("notes.txt"), app("later.txt")]).toEqual(["new\n", "mine\n", "new\n"]);
   });
 
   // proves D-547: a file outside the service's workspace is refused as a bad request, before the kernel is asked

@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -137,8 +138,8 @@ const LAYER_MODULE = "packages/enforcement/src/session-layer.ts";
  * above) judges it on the shared layer. It lives in an optional module the registry must not import (North Star §4 rule
  * 4), so it is listed here, and held below to touching neither the journal nor the kernel.
  */
-// D-511: engine open's provider gateway serves OpenCode as the governor channel does, and is held to the same.
-const ENGINE_CHANNELS: ReadonlySet<string> = new Set(["packages/open/src/governor.ts#GovernorChannel", "packages/open/src/gateway.ts#ProviderGateway", "packages/open/src/scripted-model.ts#ScriptedModel"]);
+// JUNO's one address of a box (3A.5), which listens nowhere.
+const ENGINE_CHANNELS: ReadonlySet<string> = new Set(["packages/engine/src/door.ts#Door", "packages/runner/src/project-servers.ts#BoxedProjectServers"]);
 /** The boundary journals its own decisions; only the layer builds it (checked below). */
 const BOUNDARY_MODULE = "packages/enforcement/src/boundary.ts";
 const operatorWriters = new Set(ENTRY_POINTS.filter((entry) => entry.operatorJournalWrite !== undefined).map((entry) => entry.module));
@@ -241,7 +242,7 @@ type Fixture = {
 function writePin(journals: readonly { readonly path: string; readonly recovery_epoch: string }[], options: { readonly path?: string; readonly url?: string } = {}): void {
   const path = options.path ?? fx.pin;
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o755 });
-  writeFileSync(path, JSON.stringify({ url: options.url ?? fx.remote, branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals }), { mode: 0o644 });
+  writeFileSync(path, JSON.stringify({ url: options.url ?? fx.remote, branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: GIT, journals }), { mode: 0o644 });
   chmodSync(path, 0o644);
 }
 /** Long before any grant these tests sign. */
@@ -495,7 +496,7 @@ type ClassProbe = {
 };
 
 function sessionsOn(layer: unknown, work = fx.work): MediatedSessions {
-  return new MediatedSessions({ layer: layer as SessionLayer, grants: grantsOf(), paths: new PathMap([work]), resolver: new HostPathResolver(work), view: view(work), filesystem: systemFilesystemIo() });
+  return new MediatedSessions({ layer: layer as SessionLayer, grants: grantsOf(), paths: new PathMap(work), resolver: new HostPathResolver(work), view: view(work), filesystem: systemFilesystemIo() });
 }
 function gatewayOn(layer: unknown, work = fx.work): McpGateway {
   return new McpGateway({ layer: layer as SessionLayer, grants: grantsOf(gatewayGrant()), resolver: new HostPathResolver(work), view: view(work), filesystem: systemFilesystemIo(), upstream });
@@ -1232,7 +1233,7 @@ describe("D-201 F: every service verifies its journal and its anchors before it 
 // ------------------------------------------------------------------------------------------------------------------
 
 async function realGit(args: readonly string[]): Promise<void> {
-  const result = await executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "init.defaultBranch=main", ...args] });
+  const result = await executeOutbound({ file: GIT, args: ["-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "init.defaultBranch=main", ...args] });
   if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString("utf8")}`);
 }
 

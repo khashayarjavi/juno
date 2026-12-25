@@ -3,15 +3,16 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type PluginConnection, RESTRICT_POINT, type ToolConnection, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
 import { type Definition, documentText, readDefinition } from "./definition.js";
-import { type GitPrograms, fetchPackage } from "./git.js";
+import { type GitCall, fetchPackage } from "./git.js";
 import { type PluginHost, connectPlugin } from "./plugin.js";
 import { type Manifest, asksOf, groupedAsks, notYet, pluginPoints } from "./manifest.js";
 import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, membersOf, packageFolders, sha256 } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
 import { inProject, projectPlace, readingTree } from "./project.js";
 import { type ServerHost, connectServer } from "./mcp/servers.js";
+import { heldWords } from "./programs.js";
 import { PackageRefusal } from "./refusal.js";
-import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, isPartOn, namedHashes, namesOf, wasOn } from "./replay.js";
+import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, isPartOn, namedHashes, namesOf, placesBack, wasOn } from "./replay.js";
 import { PackageStore } from "./store.js";
 import { type SystemDefinition, laterWords, misfit } from "./system.js";
 import { type PackageTree, judgeEntries, pathRefusal } from "./tree.js";
@@ -42,7 +43,7 @@ export type ExtensionsOptions = {
   /** Why the values a package brings may not be set at that layer, each in plain words; empty when they may. */
   readonly values: (layer: "agent" | "session", source: string, values: Readonly<Record<string, unknown>>) => readonly string[];
   readonly secret: SecretCheck;
-  readonly git: GitPrograms;
+  readonly git: GitCall;
   /** What starts and reaches tool servers, and keeps their keys (Phase 2 Increment 2.4). */
   readonly servers: ServerHost;
   /** What starts plugins, their bounds and their order (Phase 2 Increment 2.5). */
@@ -220,7 +221,7 @@ export class Extensions implements ExtensionControl {
   servers(project: string): readonly LoadedServer[] {
     return this.#inUse(project).flatMap((used) => {
       const definition = this.#defined(used);
-      return definition?.kind === "mcp-server" ? [{ ...this.#asLoaded(used), server: definition.server, source: used.installed.current.source }] : [];
+      return definition?.kind === "mcp-server" ? [{ ...this.#asLoaded(used), server: definition.server, holds: "url" in definition.server ? [] : heldWords(this.#options.servers.local, definition.server.network ?? []), source: used.installed.current.source }] : [];
     });
   }
 
@@ -308,7 +309,7 @@ export class Extensions implements ExtensionControl {
 
   #asLoaded({ installed, name, kind, within, part, manifest }: Used): LoadedPackage {
     const { hash, version } = installed.current;
-    return { name, title: manifest?.title ?? name, description: manifest?.description ?? "", kind, version: manifest?.version ?? version, hash, folder: join(this.#store.files(hash), within).replace(/\/$/, ""), ...(part ? { system: installed.name } : {}) };
+    return { name, title: manifest?.title ?? name, description: manifest?.description ?? "", kind, version: manifest?.version ?? version, hash, folder: join(this.#store.files(hash), within).replace(/[\\/]$/, ""), ...(part ? { system: installed.name } : {}) };
   }
 
   #documents(used: Used): LoadedDocument[] {
@@ -461,7 +462,7 @@ export class Extensions implements ExtensionControl {
   }
 
   async #download(address: string): Promise<Opened> {
-    const { tree, commit, url, folder } = await fetchPackage(address, this.#store.inbox, this.#options.limits(), this.#options.git, this.#stop.signal);
+    const { tree, commit, url, folder } = await fetchPackage(address, this.#options.limits(), this.#options.git, this.#stop.signal);
     return { tree, source: { kind: "git", place: folder === "" ? url : `${url} (${folder})`, commit }, within: folder, fallback: url.split("/").at(-1)?.replace(/\.git$/, "") ?? "", done: () => tree.close() };
   }
 
@@ -596,6 +597,15 @@ export class Extensions implements ExtensionControl {
     return at === -1 ? null : { at: at + 1, of: plugins.length };
   }
 
+  /** What holds the programs a package brings here; the hosts of all of its own together. */
+  #holds(installed: Installed): string[] {
+    const programs = this.#uses(installed).flatMap((used) => {
+      const definition = this.#defined(used);
+      return definition?.kind === "plugin" ? [definition.plugin] : definition?.kind === "mcp-server" && !("url" in definition.server) ? [definition.server] : [];
+    });
+    return programs.length === 0 ? [] : heldWords(this.#options.servers.local, [...new Set(programs.flatMap(({ network = [] }) => network))]);
+  }
+
   /** What a system brings, for a surface; nothing for any other package. */
   #brings(installed: Installed, project: string | null): Pick<PackageView, "parts" | "documents" | "later"> {
     const uses = this.#uses(installed);
@@ -631,9 +641,11 @@ export class Extensions implements ExtensionControl {
       not_yet: notYet(current.kind),
       order: this.#place(name, project),
       ...brings,
-      waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting) },
+      waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting), holds: this.#holds({ ...installed, current: waiting }) },
       before: before?.version ?? null,
       before_was_on: before === null ? null : wasOn(installed, before),
+      before_stays: before !== null && isOnAnywhere(placesBack(installed, before)),
+      holds: this.#holds(installed),
       files: checked.ok ? checked.index.files.map(({ path }) => path) : [],
     };
   }

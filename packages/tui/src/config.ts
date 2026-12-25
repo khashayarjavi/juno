@@ -1,3 +1,5 @@
+import { HostAddress } from "../../contracts/src/index.js";
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
@@ -13,10 +15,9 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
 
 /**
  * The app's actions, each a command may name. `add`, `sendback`, `renew` and `trust` (Increment 1.12 items 3 and 4;
- * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592); so is the
- * picker of `install` (Phase 2 Increment 2.1).
+ * D-576) are the desk's, which asks in this window (D-732); so is where the package of `install` lies.
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve", "server"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -82,6 +83,16 @@ const Words = z.strictObject({
   grant_none: z.string(),
   grant_status: z.string(),
   grant_line: z.string(),
+  protection: z.string(),
+  protection_refused: z.string(),
+  closed_files: z.string(),
+  closed_file: z.string(),
+  server_starting: z.string(),
+  server_running: z.string(),
+  server_silent: z.string(),
+  server_ended: z.string(),
+  server_none: z.string(),
+  server_line: z.string(),
   grant_approved: z.string(),
   approval_now: z.string(),
   help_line: z.string(),
@@ -91,6 +102,15 @@ const Words = z.strictObject({
   undo_removed: z.string(),
   undo_refused: z.string(),
   undo_failed: z.string(),
+  undo_since: z.string(),
+  undo_since_gone: z.string(),
+  undo_since_unknown: z.string(),
+  undo_since_line: z.string(),
+  undo_since_none: z.string(),
+  undo_since_more: z.string(),
+  undo_left: z.string(),
+  undo_now: z.string(),
+  undo_ask: z.string(),
   changes_none: z.string(),
   change_line: z.string(),
   change_file: z.string(),
@@ -105,9 +125,7 @@ const Words = z.strictObject({
   project_pick: z.string(),
   project_unknown: z.string(),
   project_first: z.string(),
-  windows_only: z.string(),
-  waiting_stop: z.string(),
-  waiting_stopped: z.string(),
+  desk_none: z.string(),
   no_model: z.string(),
   keys_heading: z.string(),
   keys_added: z.string(),
@@ -168,6 +186,7 @@ const Words = z.strictObject({
   ext_do_show: z.string(),
   ext_asks_nothing: z.string(),
   ext_asks_only: z.string(),
+  ext_holds: z.string(),
   ext_not_yet: z.string(),
   ext_damaged: z.string(),
   ext_has_waiting: z.string(),
@@ -180,6 +199,7 @@ const Words = z.strictObject({
   ext_do_refuse: z.string(),
   ext_do_back: z.string(),
   ext_do_back_off: z.string(),
+  ext_do_back_some: z.string(),
   ext_do_remove: z.string(),
   ext_done_here: z.string(),
   ext_done_all: z.string(),
@@ -189,6 +209,7 @@ const Words = z.strictObject({
   ext_done_refuse: z.string(),
   ext_done_back: z.string(),
   ext_done_back_off: z.string(),
+  ext_done_back_some: z.string(),
   ext_remove_sure: z.string(),
   ext_kept: z.string(),
   ext_done_remove: z.string(),
@@ -211,6 +232,12 @@ const Words = z.strictObject({
   plugin_skipped: z.string(),
   plugin_off: z.string(),
   plugin_withheld: z.string(),
+  notice: z.string(),
+  step: z.string(),
+  step_pending: z.string(),
+  step_in_progress: z.string(),
+  step_completed: z.string(),
+  step_cancelled: z.string(),
   plugin_adds: z.string(),
   plugin_shows: z.string(),
   ext_order: z.string(),
@@ -279,7 +306,7 @@ const Key = z.string().min(1).max(16).regex(/^[^\s/]+$/, "a key is typed alone: 
 
 export const TuiConfig = z.strictObject({
   schema: z.literal(1),
-  socket: z.string().startsWith("/").nullable(),
+  socket: HostAddress.nullable(),
   engine: z.string().min(1).nullable(),
   model: z.string().min(1).nullable(),
   color: z.enum(["auto", "always", "never"]),
@@ -294,9 +321,9 @@ export const TuiConfig = z.strictObject({
   tool_target: z.int().min(20).max(10_000),
   /** In how many lines a package's asks are shown; the whole list is shown when he asks for it. */
   asks_lines: z.int().min(2).max(100),
+  /** The most lines of each side of a change somebody made after JUNO, before an undo asks (D-685). */
+  since_lines: z.int().min(1).max(500),
   words: Words,
-  /** What the app says while Windows does each action. */
-  waiting: z.record(z.string(), z.string()),
   states: z.record(z.string(), z.string()),
   decisions: z.record(z.string(), z.string()),
 });
@@ -340,9 +367,9 @@ export function readTuiConfig(files: readonly { readonly source: string; readonl
 /** The shipped configuration, and the operator's file when there is one. */
 export function loadTuiConfig(operatorFile: string | null, read: (path: string | URL) => string | null = readIfThere): TuiConfig {
   const shipped = read(SHIPPED_TUI_CONFIG);
-  if (shipped === null) throw new TuiConfigError(`the shipped configuration ${SHIPPED_TUI_CONFIG.pathname} is missing`);
+  if (shipped === null) throw new TuiConfigError(`the shipped configuration ${fileURLToPath(SHIPPED_TUI_CONFIG)} is missing`);
   const operator = operatorFile === null ? null : read(operatorFile);
-  return readTuiConfig([{ source: SHIPPED_TUI_CONFIG.pathname, text: shipped }, ...(operator === null || operatorFile === null ? [] : [{ source: operatorFile, text: operator }])]);
+  return readTuiConfig([{ source: fileURLToPath(SHIPPED_TUI_CONFIG), text: shipped }, ...(operator === null || operatorFile === null ? [] : [{ source: operatorFile, text: operator }])]);
 }
 
 function readIfThere(path: string | URL): string | null {

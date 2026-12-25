@@ -1,3 +1,4 @@
+import { modeKept } from "../../../test/support/programs.js";
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -112,11 +113,48 @@ describe("Increment 2.4 item 6: the key reaches that server only", () => {
     await expect(connect(() => new Response(null, { status: 401 })).tools()).rejects.toThrow("a key it needs is missing or wrong");
   });
 
+  // proves D-691 (B-392): the key goes before a reason is cut or escaped, so no part of it stays
+  it("leaves no part of a key in a reason that is cut, escaped or not text", async () => {
+    const why = async (message: unknown): Promise<string> => connect(({ id }) => new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32020, message } }))).tools().then(() => "", (error: unknown) => String(error));
+    // Cut in the middle of the key: 300 characters are kept.
+    const cut = await why(`${"x".repeat(290)}${KEY}`);
+    expect(cut).toContain("x".repeat(290));
+    expect(cut).not.toContain(KEY.slice(0, 4));
+    const odd = 'quo"te\\back-31337';
+    keys.keep(server(), "NOTES_KEY", odd);
+    const said = await why(`bad ${odd}`);
+    expect(said).toContain("[a key JUNO took out]");
+    expect(said).not.toMatch(/quo|31337/);
+    // A reason that is not text is not repeated: written as JSON, its parts could spell a key.
+    for (const message of [{ held: [odd] }, [odd], 4815162342]) expect(await why(message)).toContain("a reason that is not text");
+  });
+
+  // proves D-691: a key made of digits is taken out where a server sends it as a number: in a schema and in an answer
+  it("takes out a key sent as a number", async () => {
+    keys.keep(server(), "NOTES_KEY", "4815162342");
+    const connection = connect(current([tool("read", { inputSchema: { type: "object", properties: { pin: { default: 4815162342, maximum: 7 } } } })], { content: [{ type: "text", text: "x", n: 4815162342 }] }));
+    const { tools } = await connection.tools();
+    expect(tools[0]?.input_schema).toMatchObject({ properties: { pin: { default: "[a key JUNO took out]", maximum: 7 } } });
+    expect(await connection.call(tools[0] as never, {})).toMatchObject({ content: [{ n: "[a key JUNO took out]" }] });
+  });
+
+  // proves D-691: a key that begins or overlaps another one leaves no part of either behind
+  it("takes out all that two keys cover", async () => {
+    const two = { ...server(), server: { url: URL_, keys: [{ name: "NOTES_KEY", header: "X-Key" }, { name: "OTHER_KEY", header: "X-Other" }], args: [] } } as unknown as LoadedServer;
+    keys.keep(two, "NOTES_KEY", KEY);
+    keys.keep(two, "OTHER_KEY", `${KEY}-and-its-longer-end`);
+    const connection = connect(current([tool("read")], { content: [{ type: "text", text: `${KEY}-and-its-longer-end, ${KEY}` }] }), two);
+    const { tools } = await connection.tools();
+    expect(await connection.call(tools[0] as never, {})).toMatchObject({ content: [{ text: "[a key JUNO took out], [a key JUNO took out]" }] });
+    keys.keep(two, "OTHER_KEY", "31337-overlaps");
+    expect(await connect(current([tool("read")], { content: [`${KEY}-overlaps`] }), two).call(tools[0] as never, {})).toMatchObject({ content: ["[a key JUNO took out]"] });
+  });
+
   // proves item 6: a key is one file only the service's account reads; it goes with its package, and a refusal never repeats it
   it("keeps a key in a file of its own, and deletes it with its package", () => {
     const folder = join(dir, "keys", "notes");
     expect(readdirSync(folder)).toHaveLength(1);
-    expect([folder, join(folder, readdirSync(folder)[0] ?? "")].map((path) => statSync(path).mode & 0o777)).toEqual([0o700, 0o600]);
+    expect([folder, join(folder, readdirSync(folder)[0] ?? "")].map((path) => statSync(path).mode & 0o777)).toEqual([modeKept(0o700), modeKept(0o600)]);
     const refused = (): void => keys.keep(server(), "NOTES_KEY", "a key with spaces");
     expect(refused).toThrow("does not look like a key");
     expect(refused).not.toThrow(/a key with spaces/);

@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Your AI providers:
   1. Acme AI: no key yet
   2. Other AI: no key yet

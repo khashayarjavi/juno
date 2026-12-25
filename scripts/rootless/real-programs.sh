@@ -1,6 +1,6 @@
 #!/bin/bash
 # The operator's PC, as far as his AI programs go, and the tests that run on it (Phase 2 Increment 2.9 item 2; D-658):
-# the real Claude Agent SDK, the real Claude Code and the real OpenCode, each started by the real launcher as the agent
+# the real Claude Agent SDK and the real Claude Code, and the commands of JUNO's own engine, each started by the real launcher as the agent
 # account, with the guest hook in Claude Code's managed settings, put there by `juno hook install` as on his PC. The
 # models are scripted, on the loopback address (D-002): no key, no sign-in and no paid use. Run as root:
 #
@@ -45,7 +45,7 @@ mount --bind /var/tmp/juno-real-etc /etc
 
 echo "real-programs: 1. the launchers"
 JUNO_AGENT_GROUP="$HOOK_GROUP" JUNO_AGENT_ENV="ANTHROPIC_BASE_URL=http://127.0.0.1:$MODEL_PORT CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1" \
-  bash "$repo/scripts/rootless/agent-launcher.sh" "$node_bin" "$CLAUDE" "$programs/opencode/bin/opencode"
+  bash "$repo/scripts/rootless/agent-launcher.sh" "$node_bin" "$CLAUDE" /usr/bin/env
 trap 'pkill -u "$AGENT_USER" -f /opt/juno-agent/agent-launcher.mjs || true; pkill -u juno-extension -f /opt/juno-agent/agent-launcher.mjs || true' EXIT
 
 echo "real-programs: 2. this copy of JUNO, where the agent account can read it"
@@ -57,7 +57,8 @@ chmod -R u+w,go+rX,go-w "$CHECKOUT"
 
 echo "real-programs: 3. the guest hook, as operator-setup.md Part E step 15 installs it"
 install -d -o "$RUNNER_USER" -g "$HOOK_GROUP" -m 2750 "$HOOK_FOLDER"
-"$node_bin/node" "$CHECKOUT/dist/runner/src/juno.js" hook install --socket "$HOOK_FOLDER/hook.sock" --client "$CHECKOUT/dist/mediated/src/juno-hook.js" --node "$node_bin/node" --claude "$CLAUDE" > /tmp/juno-real-hook-install.log
+# The one installation with accounts of its own is this one: the hook lies in the computer's own managed settings (D-729).
+JUNO_TEST_ACCOUNTS=1 "$node_bin/node" "$CHECKOUT/dist/runner/src/juno.js" hook install --socket "$HOOK_FOLDER/hook.sock" --client "$CHECKOUT/dist/mediated/src/juno-hook.js" --node "$node_bin/node" --claude "$CLAUDE" > /tmp/juno-real-hook-install.log
 head -n 1 /tmp/juno-real-hook-install.log
 ls -l /etc/claude-code/managed-settings.json
 
@@ -74,11 +75,10 @@ setfacl -m "u:$RUNNER_USER:rwx" -m "d:u:$RUNNER_USER:rwx" -m "d:u:$AGENT_USER:rw
 echo "real-programs: 5. the tests, as $RUNNER_USER"
 cd "$CHECKOUT"
 status=0
-runuser -u "$RUNNER_USER" -- env -i HOME=/home/juno-runner PATH="$node_bin:/usr/bin:/bin" \
+runuser -u "$RUNNER_USER" -- env -i HOME=/home/juno-runner PATH="$node_bin:/usr/bin:/bin" JUNO_TEST_ACCOUNTS=1 \
   JUNO_AGENT_LAUNCHER_SOCKET=/run/juno-agent-launcher/launcher.sock JUNO_AGENT_UID="$(id -u "$AGENT_USER")" JUNO_ENGINE_EXCHANGE=/var/lib/juno-engines \
   JUNO_REAL_HOOK_SOCKET="$HOOK_FOLDER/hook.sock" JUNO_REAL_SHIM="$CHECKOUT/dist/mediated/src/juno-mcp.js" JUNO_REAL_MODEL_PORT="$MODEL_PORT" \
   JUNO_REAL_CLAUDE_SDK="$programs/claude-agent-sdk/lib/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs" JUNO_REAL_CLAUDE="$CLAUDE" \
-  JUNO_REAL_OPENCODE="$programs/opencode/bin/opencode" \
   "$node_bin/node" node_modules/vitest/vitest.mjs run -c vitest.real.config.ts "$@" || status=$?
 [ "$status" = 0 ] || { echo "real-programs: the launcher's log"; tail -n 60 /tmp/juno-agent-launcher.log; }
 exit "$status"

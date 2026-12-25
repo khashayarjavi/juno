@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { executeOutbound } from "../../registry/src/index.js";
 
@@ -28,7 +29,7 @@ const DockerInfo = z.object({ CgroupDriver: z.string(), CgroupVersion: z.string(
 
 /** Asks the Docker daemon the runner would use (`docker info`, by execFile with an argv array). */
 export async function probeContainerRuntime(): Promise<ContainerRuntime> {
-  const result = await executeOutbound({ file: "docker", args: ["info", "--format", "{{json .}}"] });
+  const result = await executeOutbound({ file: platform().programs.containers, args: ["info", "--format", "{{json .}}"] });
   if (result.exitCode !== 0) throw new Error(`docker info failed: ${result.stderr.toString("utf8").trim()}`);
   const info = DockerInfo.parse(JSON.parse(result.stdout.toString("utf8")));
   return { cgroupDriver: info.CgroupDriver, cgroupVersion: info.CgroupVersion, rootless: (info.SecurityOptions ?? []).includes("name=rootless") };

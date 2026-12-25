@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { GitAnchorSink, LocalAnchorStore, loadOrCreateJournalKey, localAnchorsOf } from "../../journal/src/index.js";
 import { PINNED_SSH, type VerifiedPin } from "./anchor-pin.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
@@ -27,7 +28,7 @@ export type AnchoringConfig = {
 };
 
 /** D-208: the anchor pin's place unless the operator names another; root's folder, beside the trust anchor. */
-export const DEFAULT_ANCHOR_PIN = "/etc/juno/anchors.json";
+export const DEFAULT_ANCHOR_PIN = platform().places.anchorPin;
 
 
 /** D-198 (autopilot ruling): one minute unless the operator names another interval; the tighter bound on rewritable history. */

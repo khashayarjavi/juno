@@ -1,6 +1,7 @@
-import { type Stats, accessSync, constants, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
+import { type Stats, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
-import { WORK_NAMESPACE, pathsOverlap } from "../../contracts/src/index.js";
+import { WORK_NAMESPACE, hostPathsOverlap, inWorkNamespace, isHostPath, hostPathResolved } from "../../contracts/src/index.js";
 import { operatorText } from "../../journal/src/index.js";
 import { PINNED_SSH, type ParsedPin, type VerifiedPin, knownHostsRefusals, parseAnchorPin } from "./anchor-pin.js";
 import { type TrustAnchor, trustAnchorFromPem } from "./signature.js";
@@ -30,6 +31,10 @@ import { type TrustAnchor, trustAnchorFromPem } from "./signature.js";
  *      root and writable by no one else, its known-hosts file likewise and holding exactly the pinned key, the git
  *      program it names (and ssh, for an SSH address) root's own too (D-211, D-213), and the journal this service was
  *      started on must be one it names.
+ *
+ * Where JUNO has no account of its own (`HostIo.own`; D-682, D-731), the anchor, the pin and the known-hosts file are the
+ * person's own: they may be this process's as well as root's, and nobody else's. What keeps an AI's program from them is
+ * the system's sandbox, without which no engine starts there.
  */
 
 /** Which service is starting. A new service adds its name here, and to the entry-point registry (D-194). */
@@ -74,32 +79,66 @@ export type HostIo = {
   readonly readFile: (path: string) => string;
   /** Whether this process could write `path`. */
   readonly writable: (path: string) => boolean;
+  /** Whether JUNO runs as the person it works for, with no account of its own: a file "it cannot change" is then nobody's (D-731). */
+  readonly own?: boolean;
 };
 
 export function systemHostIo(): HostIo {
   return {
-    uid: typeof process.geteuid === "function" ? process.geteuid() : -1,
+    uid: platform().accounts.self.acting,
     lstat: (path) => {
       try {
-        return lstatSync(path);
+        const facts = lstatSync(path);
+        const { uid, mode } = platform().files.holder(path, facts);
+        // Whose it is, as the platform says it; everything else as the system gave it.
+        return Object.assign(facts, { uid, mode: (facts.mode & ~0o777) | (mode & 0o777) });
       } catch {
         return null;
       }
     },
-    realpath: (path) => realpathSync(path),
+    // As it is stored: on a system where two spellings are one name, both sides of an overlap are then told in the same one.
+    realpath: (path) => realpathSync.native(path),
     readFile: (path) => readFileSync(path, "utf8"),
-    writable: (path) => {
-      try {
-        accessSync(path, constants.W_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    writable: (path) => platform().files.writable(path),
+    own: !platform().accounts.separate,
   };
 }
 
 export type StartupResult = { readonly ok: true; readonly anchor: TrustAnchor | null; readonly pin: VerifiedPin | null } | { readonly ok: false; readonly refusals: readonly string[] };
+
+type Owned = { readonly what: string; readonly path: string; readonly kind: StateItem["kind"] | "journal" | "anchor" };
+
+/** Everything of JUNO's own that `spec` names. */
+const ownedOf = (spec: StartupSpec): Owned[] => [
+  { what: "the journal", path: spec.journal, kind: "journal" },
+  ...spec.state,
+  ...(spec.anchor === null ? [] : [{ what: "the trust anchor", path: spec.anchor, kind: "anchor" as const }]),
+];
+
+/** THE rule that JUNO's state and a folder a tool call can reach never overlap (D-148, D-192, D-413): why these do. */
+function overlapRefusals(owned: readonly Owned[], workspaces: readonly string[], host: HostIo): string[] {
+  const refusals: string[] = [];
+  const roots = workspaces.map((path) => ({ path, real: resolved(path, host) }));
+  for (const item of owned) {
+    // A socket's folder is state too: whoever can reach it could replace the socket (D-192).
+    for (const path of item.kind === "socket" ? [item.path, dirname(item.path)] : [item.path]) {
+      const real = resolved(path, host);
+      const named = path === item.path ? `${item.what} ${item.path}` : `the folder ${path} of ${item.what} ${item.path}`;
+      if (item.kind !== "anchor" && [...new Set([path, real])].some((candidate) => inWorkNamespace(candidate))) refusals.push(`${named} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
+      for (const root of roots) {
+        if (hostPathsOverlap(real, root.real) || hostPathsOverlap(path, root.path)) {
+          refusals.push(`${named} is JUNO's own state and overlaps the workspace ${root.path}, so a tool call could reach it; move the workspace or the state (D-148, D-192, D-194)`);
+        }
+      }
+    }
+  }
+  return refusals;
+}
+
+/** Why `path` may not become a workspace of a service that runs on `spec` (P3A-R3: a project in its owner's folder). */
+export function workspaceOverlapRefusals(spec: StartupSpec, path: string, host: HostIo): string[] {
+  return isHostPath(path) ? overlapRefusals(ownedOf(spec), [path], host) : [`the workspace ${path} is not an absolute path`];
+}
 
 /** The shared start-up check: every refusal, or the verified anchor. Opens and changes nothing. */
 export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
@@ -107,30 +146,13 @@ export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
   if (!(SERVICES as readonly string[]).includes(spec.service)) refusals.push(`${String(spec.service)} is not a JUNO service the start-up check knows (D-194)`);
   // 1. Never root.
   if (host.uid === 0) refusals.push(`the ${spec.service} service must not run as root: JUNO's services are the runner's, and the runner is not root (D-130, D-173, D-194)`);
-  const owned: { readonly what: string; readonly path: string; readonly kind: StateItem["kind"] | "journal" | "anchor" }[] = [
-    { what: "the journal", path: spec.journal, kind: "journal" },
-    ...spec.state,
-    ...(spec.anchor === null ? [] : [{ what: "the trust anchor", path: spec.anchor, kind: "anchor" as const }]),
-  ];
+  const owned = ownedOf(spec);
   // 2. Absolute paths only (a bare number given as a socket would be a TCP port: D-144).
-  const relative = [...owned.map((item) => [item.what, item.path] as const), ...spec.workspaces.map((path) => ["the workspace", path] as const)].filter(([, path]) => !path.startsWith("/"));
+  const relative = [...owned.map((item) => [item.what, item.path] as const), ...spec.workspaces.map((path) => ["the workspace", path] as const)].filter(([, path]) => !isHostPath(path));
   for (const [what, path] of relative) refusals.push(`${what} ${path} is not an absolute path`);
   if (relative.length > 0) return { ok: false, refusals };
   // 3. No state inside or overlapping a workspace or source, or inside the capability namespace.
-  const roots = spec.workspaces.map((path) => ({ path, real: resolved(path, host) }));
-  for (const item of owned) {
-    // A socket's folder is state too: whoever can reach it could replace the socket (D-192).
-    for (const path of item.kind === "socket" ? [item.path, dirname(item.path)] : [item.path]) {
-      const real = resolved(path, host);
-      const named = path === item.path ? `${item.what} ${item.path}` : `the folder ${path} of ${item.what} ${item.path}`;
-      if (item.kind !== "anchor" && [...new Set([path, real])].some((candidate) => pathsOverlap(candidate, WORK_NAMESPACE))) refusals.push(`${named} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
-      for (const root of roots) {
-        if (pathsOverlap(real, root.real) || pathsOverlap(path, root.path)) {
-          refusals.push(`${named} is JUNO's own state and overlaps the workspace ${root.path}, so a tool call could reach it; move the workspace or the state (D-148, D-192, D-194)`);
-        }
-      }
-    }
-  }
+  refusals.push(...overlapRefusals(owned, spec.workspaces, host));
   // 4. Nothing someone else could change.
   for (const item of owned) {
     if (item.kind === "path" || item.kind === "anchor" || item.kind === "pin") continue;
@@ -163,8 +185,8 @@ export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
  * pin exists to be outside the runner's reach.
  */
 export function rootOwnedRefusals(what: string, path: string, host: HostIo): string[] {
-  if (!path.startsWith("/")) return [`${what} ${path} is not an absolute path`];
-  if (pathsOverlap(path, WORK_NAMESPACE)) return [`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`];
+  if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
+  if (inWorkNamespace(path)) return [`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`];
   const facts = host.lstat(path);
   if (facts === null) return [`${what} ${path} does not exist`];
   if (facts.isSymbolicLink()) return [`${what} ${path} is a symbolic link; name the file itself (D-208)`];
@@ -181,15 +203,18 @@ export function rootOwnedRefusals(what: string, path: string, host: HostIo): str
   return refusals;
 }
 
+/** Why a file of trust that is no program may not be used: root's own, or, where JUNO has no account of its own, the person's (D-731). */
+const trustedFileRefusals = (what: string, path: string, host: HostIo): string[] => (host.own === true ? laterFileRefusals(what, path, [], host) : rootOwnedRefusals(what, path, host));
+
 /**
  * The anchor pin rule (operator ruling D-206 item 2; D-208), the one implementation the start-up check and
  * `juno hook check` use. The pin file, and the known-hosts file it names, must be root's own
- * (`rootOwnedRefusals`: the file and its folder owned by root, writable by no one else, not a symbolic link). The known-hosts file must hold exactly the pinned host key for the pinned host. The push
+ * (`trustedFileRefusals`: the file and its folder owned by root, writable by no one else, not a symbolic link). The known-hosts file must hold exactly the pinned host key for the pinned host. The push
  * key is the runner's own file and is judged like any of JUNO's state. `journal` must be one of the journal folders
  * the pin names, as the kernel resolves both.
  */
 export function verifyAnchorPin(path: string, journal: string, workspaces: readonly string[], host: HostIo): { readonly ok: true; readonly pin: VerifiedPin } | { readonly ok: false; readonly refusals: readonly string[] } {
-  const refusals = rootOwnedRefusals("the anchor pin", path, host);
+  const refusals = trustedFileRefusals("the anchor pin", path, host);
   if (refusals.length > 0) return { ok: false, refusals };
   let parsed: ParsedPin;
   try {
@@ -218,7 +243,7 @@ function repositoryRefusals(parsed: ParsedPin, workspaces: readonly string[], ho
   if (parsed.url === null) return [];
   const refusals: string[] = [];
   if (parsed.transport === "ssh" && parsed.known_hosts !== null && parsed.push_key !== null && parsed.host_key_fingerprint !== null && parsed.host !== null) {
-    const known = rootOwnedRefusals("the pinned known-hosts file", parsed.known_hosts, host);
+    const known = trustedFileRefusals("the pinned known-hosts file", parsed.known_hosts, host);
     refusals.push(...known);
     if (known.length === 0) {
       try {
@@ -233,7 +258,7 @@ function repositoryRefusals(parsed: ParsedPin, workspaces: readonly string[], ho
   } else if (parsed.transport === "local") {
     // A local repository is JUNO's own test stand-in: it is state, and must not be reachable from a workspace.
     for (const root of workspaces) {
-      if (pathsOverlap(resolved(parsed.url, host), resolved(root, host)) || pathsOverlap(parsed.url, root)) refusals.push(`the pinned anchor repository ${parsed.url} overlaps the workspace ${root} (D-208)`);
+      if (hostPathsOverlap(resolved(parsed.url, host), resolved(root, host)) || hostPathsOverlap(parsed.url, root)) refusals.push(`the pinned anchor repository ${parsed.url} overlaps the workspace ${root} (D-208)`);
     }
   }
   // Operator ruling D-211 item 1 (round 7 finding F1; D-213): the git program is named only here, and must be root's own,
@@ -245,15 +270,15 @@ function repositoryRefusals(parsed: ParsedPin, workspaces: readonly string[], ho
 /**
  * The trust anchor rule (§3.2 C1, D-116, D-194), the one implementation every entry point uses: not in the capability
  * namespace; a file, not a symbolic link, owned by root or this process and writable by no group or other; neither it
- * nor its folder writable by this process (a runner that could replace the anchor could trust a key of its own); and an
+ * nor its folder writable by this process, where JUNO has an account of its own (a runner that could replace the anchor could trust a key of its own; D-731); and an
  * Ed25519 public key, or OpenSSH public key lines (Ed25519, or RSA of at least 2,048 bits; D-573).
  */
 export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: true; readonly anchor: TrustAnchor } | { readonly ok: false; readonly refusals: readonly string[] } {
-  if (!path.startsWith("/")) return { ok: false, refusals: [`the trust anchor ${path} is not an absolute path`] };
-  if (pathsOverlap(path, WORK_NAMESPACE)) return { ok: false, refusals: [`the trust anchor ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`] };
+  if (!isHostPath(path)) return { ok: false, refusals: [`the trust anchor ${path} is not an absolute path`] };
+  if (inWorkNamespace(path)) return { ok: false, refusals: [`the trust anchor ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`] };
   const refusals: string[] = [];
   for (const target of [path, dirname(path)]) {
-    if (host.writable(target)) refusals.push(`the trust anchor ${path} is not protected: this process can write ${target}; it must be read-only to the runner (§3.2, D-116)`);
+    if (host.own !== true && host.writable(target)) refusals.push(`the trust anchor ${path} is not protected: this process can write ${target}; it must be read-only to the runner (§3.2, D-116)`);
   }
   refusals.push(...changeableRefusals("the trust anchor", path, "anchor", host));
   if (refusals.length > 0) return { ok: false, refusals };
@@ -270,12 +295,12 @@ export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: tr
  * capability namespace, and changeable by no one but root and this process. The same code `startupCheck` runs.
  */
 export function laterFileRefusals(what: string, path: string, workspaces: readonly string[], host: HostIo): string[] {
-  if (!path.startsWith("/")) return [`${what} ${path} is not an absolute path`];
+  if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
   const refusals: string[] = [];
   const real = resolved(path, host);
-  if ([path, real].some((candidate) => pathsOverlap(candidate, WORK_NAMESPACE))) refusals.push(`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
+  if ([path, real].some((candidate) => inWorkNamespace(candidate))) refusals.push(`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
   for (const root of workspaces) {
-    if (pathsOverlap(real, resolved(root, host)) || pathsOverlap(path, root)) refusals.push(`${what} ${path} is JUNO's own state and overlaps the workspace ${root}, so a tool call could reach it; move the workspace or the state (D-148, D-194)`);
+    if (hostPathsOverlap(real, resolved(root, host)) || hostPathsOverlap(path, root)) refusals.push(`${what} ${path} is JUNO's own state and overlaps the workspace ${root}, so a tool call could reach it; move the workspace or the state (D-148, D-194)`);
   }
   refusals.push(...changeableRefusals(what, path, "file", host));
   return refusals;
@@ -298,7 +323,7 @@ function changeableRefusals(what: string, path: string, kind: "file" | "dir" | "
   if (kind === "socket") return socketRefusals(what, path, host);
   let folder = dirname(path);
   let holder = host.lstat(folder);
-  while (holder === null && folder !== "/") {
+  while (holder === null && dirname(folder) !== folder) {
     folder = dirname(folder);
     holder = host.lstat(folder);
   }
@@ -314,7 +339,7 @@ function changeableRefusals(what: string, path: string, kind: "file" | "dir" | "
 
 /** Why the socket at `path` could be replaced by someone else: its folder must exist, be root's or this process's, and be writable by no one else (D-173). */
 export function socketRefusals(what: string, path: string, host: HostIo): string[] {
-  if (!path.startsWith("/")) return [`${what} ${path} is not an absolute path`];
+  if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
   const folder = dirname(path);
   const holder = host.lstat(folder);
   if (holder === null || !holder.isDirectory()) return [`the folder ${folder} of ${what} ${path} does not exist`];
@@ -330,21 +355,7 @@ function ownerRefusals(what: string, path: string, facts: Stats, host: HostIo): 
   return [];
 }
 
-/** A path as the kernel resolves it; one that does not exist yet is judged at its nearest existing ancestor. */
-function resolved(path: string, host: HostIo): string {
-  let at = path;
-  const rest: string[] = [];
-  for (;;) {
-    try {
-      const base = host.realpath(at);
-      return rest.length === 0 ? base : `${base === "/" ? "" : base}/${rest.join("/")}`;
-    } catch {
-      if (at === "/") return path;
-      rest.unshift(at.slice(at.lastIndexOf("/") + 1));
-      at = dirname(at);
-    }
-  }
-}
+const resolved = (path: string, host: HostIo): string => hostPathResolved(path, host.realpath);
 
 export class StartupRefused extends Error {
   override readonly name = "StartupRefused";

@@ -1,3 +1,4 @@
+import type { Duplex } from "node:stream";
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 
 /**
@@ -8,7 +9,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.5.0";
+export const ENGINE_CONTRACT_VERSION = "1.6.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -84,11 +85,23 @@ export type EngineSessionSpec = {
    */
   readonly instructions?: () => string;
   /**
+   * Optional (contract 1.6, D-757): the conversation this session goes on with, by the service's id for it: the same in
+   * every run of it, so an engine that keeps conversations itself goes on where the last run ended, also after JUNO was
+   * started again. An engine that keeps none passes over it.
+   */
+  readonly conversation?: string;
+  /**
    * Optional (contract 1.4): the one MCP server the engine starts for the session, over standard input and output. It is
    * JUNO's own: it offers the tools the operator approved, and runs a call only after the kernel allowed that call. The
    * engine calls its tools `mcp__<name>__<tool>` to the kernel, whatever it calls them to its model.
    */
-  readonly tools?: { readonly name: string; readonly command: string; readonly args: readonly string[] };
+  readonly tools?: {
+    readonly name: string;
+    readonly command: string;
+    readonly args: readonly string[];
+    /** The same server without its program, for an engine in a box that reaches JUNO by one address alone (3A.5). */
+    readonly connect?: () => Duplex;
+  };
 };
 
 /**
@@ -129,6 +142,10 @@ export type EngineEvent =
   | { readonly type: "skill"; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string }
   /** An allowed tool call ran. */
   | { readonly type: "tool_result"; readonly tool: string }
+  /** What the engine did on its own that he should know of (contract 1.6): it waits for a provider, it shortened the conversation. In plain words. */
+  | { readonly type: "notice"; readonly text: string }
+  /** The model's own list of steps, whole, as it is now (contract 1.6). */
+  | { readonly type: "todos"; readonly todos: readonly { readonly content: string; readonly status: "pending" | "in_progress" | "completed" | "cancelled" }[] }
   /** One model turn's tokens. */
   | { readonly type: "usage"; readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number }
   /**
@@ -169,6 +186,13 @@ export interface EngineSession {
    * model only by a new session, which the service starts (Phase 1 Increment 1.6 item 2).
    */
   switchModel?(model: string): Promise<void>;
+  /**
+   * Optional (contract 1.6, D-757): what the operator says while the session runs, for the model's next turn. False: the
+   * session is at rest, so his words are to be sent.
+   */
+  steer?(input: string): boolean;
+  /** Optional (contract 1.6): the words of the answer being written now; `observe`'s listener is told as they come. */
+  partial?(): string;
   usage(): EngineUsage;
 }
 

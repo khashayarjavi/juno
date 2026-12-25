@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -120,7 +121,7 @@ describe("D-178: a workspace or source on a case-insensitive or non-native file 
   });
 });
 
-describe("D-178 on this machine's real file system", () => {
+describe.runIf(platform().system === "Linux")("D-178 on this machine's real file system", () => {
   const root = mkdtempSync(join(tmpdir(), "juno-fs-"));
   afterAll(() => {
     rmSync(root, { recursive: true, force: true });

@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 This project's folder holds 2 skill(s) that are not in use as they are now. Type /skill to see them; none is used until you turn it on.
 Skills:
   1. count (count-in-app): Counts words. (in this project's folder, not turned on)

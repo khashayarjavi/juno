@@ -1,11 +1,14 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { SHELL_WORDS, readCommandString } from "../../enforcement/src/index.js";
-import { quoteArgument, readRebuiltCommand, rebuildBashCommand } from "../src/rebuild.js";
+import { quoteArgument, readRebuiltCommand, rebuildBashCommand as rebuild } from "../src/rebuild.js";
 
 // Operator ruling 2 of 2026-11-07 (DECISIONS.md D-152, D-153): what runs is what was judged. The command JUNO hands to
 // Claude Code is rebuilt from the judged program and argv, and JUNO's own strict reader (§2.3.2) must parse it back to
 // exactly that program and argv, for arbitrary arguments: quotes, spaces, newlines, leading dashes and the rest.
+
+/** As it is written where the system's shell is the one the reader's words are named after (the other form: packages/platform/test/windows-command.test.ts). */
+const rebuildBashCommand = (program: string, argv: readonly string[]): string | null => rebuild(program, argv, null);
 
 const PROGRAMS = ["/usr/bin/cat", "/usr/bin/rm", "/bin/ls", "/usr/local/bin/my-tool_2.1"];
 

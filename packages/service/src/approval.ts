@@ -6,6 +6,8 @@
  *   hello    Windows Hello (his PIN, fingerprint or face), D-573;
  *   device   a key Windows keeps for his account, used after JUNO's own approval window and Windows' own confirmation,
  *            D-585;
+ *   kept     a key JUNO keeps in the person's own settings folder, used after his yes in JUNO's own window: macOS, Linux,
+ *            and a Windows that gives neither of the two (D-732);
  *   other    a key set up by hand (docs/operator-setup.md), before JUNO Setup made one.
  *
  * JUNO Setup names each key it makes in the trust anchor's own line (root's file, one OpenSSH public key a line), so the
@@ -13,14 +15,23 @@
  * key JUNO Setup set up last: the current method.
  */
 
-export const APPROVAL_METHODS = ["hello", "device", "other"] as const;
+import { type ApprovalWay, platform } from "../../platform/src/index.js";
+
+export const APPROVAL_METHODS = ["hello", "device", "kept", "other"] as const;
 export type ApprovalMethod = (typeof APPROVAL_METHODS)[number];
 
-/** The name JUNO Setup writes after each key it makes (scripts/windows/juno-lib.ps1 writes the same words). */
-const KEY_NAMES: ReadonlyMap<string, ApprovalMethod> = new Map([
-  ["JUNO Windows Hello", "hello"],
-  ["JUNO device key", "device"],
-]);
+/** THE way a method is (D-413), one for every method on every system. */
+function wayOf(method: ApprovalMethod): ApprovalWay {
+  const way = platform().approval.ways.find(({ id }) => id === method);
+  if (way === undefined) throw new Error(`this system's driver names no way of approving called ${method}`);
+  return way;
+}
+
+/** The name JUNO Setup writes after each key it makes, and the method it means. */
+const KEY_NAMES: ReadonlyMap<string, ApprovalMethod> = new Map(APPROVAL_METHODS.flatMap((method) => {
+  const { key } = wayOf(method);
+  return key === null ? [] : [[key, method] as const];
+}));
 
 type AnchorKey = { readonly blob: string; readonly method: ApprovalMethod };
 
@@ -50,12 +61,5 @@ export function approvedWith(signature: string, anchorText: string): ApprovalMet
 
 /** THE plain words for a method (D-413). */
 export function approvalWords(method: ApprovalMethod): string {
-  switch (method) {
-    case "hello":
-      return "Windows Hello (your PIN, fingerprint or face)";
-    case "device":
-      return "JUNO's approval window and Windows' own confirmation (a key Windows keeps for you)";
-    case "other":
-      return "a signing key set up by hand, not by JUNO Setup";
-  }
+  return wayOf(method).words;
 }

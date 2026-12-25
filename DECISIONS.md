@@ -8254,6 +8254,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 >
 > Start with 3A.0, the proof. Its limit of 3 build days holds. Facts from the director's reading of 2026-12-23; check each at its source before you rely on it:
 > - His PC: Windows 11 26H1, x64, build 28000.2956. MXC's table asks for 28000.2804 for process isolation (he has it) and 28000.3086 for session isolation (he does not).
+>
+> *Corrected 2026-12-24 by his PC itself (D-748): build 28000.2956 answers "PSEC is not enabled". On 26H1 process isolation needs KB5124006 (28000.3086) or later, whatever the table says.*
 > - GitHub's free Windows 11 machine is ARM64 (windows-11-arm, seen at 26200.9974). The free x64 machines are Windows Server. So real Windows 11 on x64 is NOT PROVEN until it runs on his PC.
 > - MXC 1.0's Node library asks for Node 24 or later; JUNO runs on Node 22. Propose the answer and its cost.
 > - An older MXC README said lists of allowed hosts were not enforced on Windows; newer documents describe a proxy enforced by the system. Test it by attack: a confined program reaches only the address JUNO named, and no other by name, by IP address, over IPv6, through DNS, or on loopback or the local network.
@@ -8340,6 +8342,168 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 > WHEN THE OPERATOR WRITES "awake": commit, push, cancel the hourly message, post "Report for the director" and do nothing more until he answers. His test needs what is left of the same plan.
 > The report: NOT PROVEN first; what merged into main, with its commit; what merged into phase-3a; what is open and why; 3A.0's table of attacks; where the proof file is; days used of the time box; your rulings, one line each.
 
+## D-673 — The Strong driver on Windows is MXC's process isolation, "x64 not proven"
+- Date: 2026-12-23
+- Status: autopilot ruling, under D-668 and D-672; the director reviews it before 3A.4 merges
+- On real Windows 11 (25H2, ARM64) the real Claude Code ran inside it and tried 50 attacks, 45 of which succeed outside it (`docs/evidence/phase-3a-0-runs-anywhere.md`). Not proven: x64, which only the operator's PC can show, and OpenCode, which starts there but leaves JUNO's plugin out (D-678).
+- 3A.4 is built on it in a pull request that is not merged.
+
+## D-674 — JUNO stays on Node 22 and starts MXC's own program
+- Date: 2026-12-23
+- Status: autopilot ruling (3A.0)
+- MXC's Node library asks for Node 24. Its programs do not: JUNO starts them with a request file, as the library does. Cost: JUNO writes the request, and pins the program's version. 8 to 13 MB for one system.
+
+## D-675 — The sandbox gets no network; JUNO's one address comes over the program's own input and output
+- Date: 2026-12-23
+- Status: autopilot ruling (3A.0)
+- On Windows, a rule that lets one port of this machine opens them all; on Linux a proxy rule needs more programs. With no network at all, a small bridge inside listens on 127.0.0.1 and hands each connection to JUNO over standard input and output. On macOS, where a confined program may not listen, MXC's rule for one address holds, and was tested the same way.
+
+## D-676 — A refused file is held open on Windows
+- Date: 2026-12-23
+- Status: autopilot ruling (3A.0)
+- The sandbox refuses a file by its path, so renaming a folder above it opens it. Windows renames no folder while a file in it is open: JUNO holds each refused file open for as long as the sandbox lives. macOS has no such rule; there JUNO needs a sandbox profile of its own (3A.4).
+
+## D-677 — MXC's required usage events are the director's to accept
+- Date: 2026-12-23
+- Status: open, for the director
+- Its Windows program sends Microsoft four events it marks as required; only a build from source leaves them out. The proof file says so before it starts. Recommendation: build it from source in 3A.7, on a free machine, and publish its hash.
+
+## D-678 — OpenCode on Windows is parked
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672 item 3)
+- Inside the sandbox OpenCode silently leaves JUNO's plugin out, whatever way it was given (seven tried); outside it loads it. JUNO refuses an engine whose governor is not there, so this fails closed. Next to try in 3A.5: JUNO's plugin built into the one file OpenCode loads first, or a sandbox rule that lets it list the names above its folder.
+
+## D-680 — The platform contract, version 1
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.1; spec/architecture.md §5.6, P9)
+- Everything that differs between operating systems is in one package, `packages/platform`, behind one contract with one driver per system: files (opening without following a link, held folders, letter case), liveness, processes, accounts, programs, the service, confinement, secrets, approval, and the places JUNO keeps things. The Linux driver holds today's code, moved and not rewritten: 3A.1 changes nothing the operator sees.
+- `runPlatformConformance` is the suite every driver must pass; 3A.2 runs it for Windows and macOS.
+- Where a driver cannot tell, it says so, and the caller refuses. A driver never decides what an AI may do.
+- Every driver names every way of approving, with the same words (`APPROVAL_WAYS`): a trust anchor or a journal may come from another computer and must read the same.
+- An older installed unit names the launcher's old path, so the build copies it there too: a step back to an older version still starts it.
+
+## D-681 — The names that are left outside the platform package are listed, and the list only shrinks
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.1)
+- The plan asks for a test that fails on an operating system's name, path or program anywhere else. 24 files still have one. Each is in `test/lint/platform-names.test.ts` with how many, why, and the increment that takes it away; the test fails on one more, and on an entry that is no longer needed.
+- The installer of the Linux installation (`packages/runner/src/install.ts`, 69 names) is not moved: 3A.7 replaces it whole (P3A-R8), and moving it first would be work thrown away. The two lists of program names in the kernel stay for good: they say what a command may not name, on any system.
+
+## D-682 — The Windows and macOS drivers, and one way to write a path of the machine
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2)
+- The kernel, the journal, the settings, the stores, the locks and the Service API are the same code on every system; what differs is asked of `platform()`. A path of the machine is checked by one function (`isHostPath`): `/folder` on Linux and macOS, `C:\folder` on Windows, never a form the system would read as something else. Paths under `/work`, which the AI and the rules see, are the same everywhere.
+- A held folder is named by its descriptor on Linux and by its volume and number on macOS. Windows has neither, so the driver holds the folder and one thing in it open, which stops a rename, and looks again before each use.
+- JUNO's own connections go through one function, `channels`: a socket file on Linux and macOS, a named pipe on Windows.
+- On Windows JUNO reads no access list. The person's own profile counts as private to that person, Windows' own folders and Program Files as the administrator's, and everything else as open to all: the strictest reading.
+- Consequence for 3A.7: where JUNO has no account of its own, a file of trust that "this account cannot change" exists only if an administrator put it there once. It is under "For the director" in STATE.md.
+
+## D-683 — Letter case is judged by the name the system stored
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; D-178 stays for Linux)
+- Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name. A workspace or a project named in another spelling is refused, with the right one in the message; an AI's call is judged, locked and recorded by the stored name, whatever spelling it used. So one file has one name in every rule, lock and record.
+
+## D-684 — Undo without a container
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; P3A-R3)
+- The program that keeps and puts back a project's files is the same one; only who starts it differs. A project whose folder belongs to the account JUNO runs as is handled by JUNO's own process. A project of another account, as in today's installation, stays with the sealed container. The parameter `checkpoint.runs_in` (auto, container, program) decides otherwise. With the program, JUNO's service starts without asking for Docker.
+- What kept the container safe is kept: no link is ever followed, the folder is the very one JUNO holds open, and one process serves one request. In place of the container's walls, Node's permission rules let the process read JUNO's code and that folder only, write that folder only, and start nothing. On macOS and Linux those rules name held folders by the system's own numbers, so there they are weaker than a container; the program's own steps carry the proof: a new file has its mode from the moment it is made, nothing is ever changed through a name another program could have replaced, and a file is only called back when it is the very one JUNO wrote.
+- In the operator's own folder a file keeps its mode, and is written whole beside its place before it takes it, so a stop never leaves half a file.
+- The doctor and `juno smoke` check whichever of the two the installation uses.
+
+## D-685 — An undo never takes away somebody else's change unasked
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; P3A-R4)
+- After each change JUNO journals what it left in every file (`change_after`). An undo compares: a file that holds anything else, or that changed between two of the changes being undone, stops the whole undo. Nothing is changed, and the operator is shown the lines that differ and asked. His yes is the same command ended with `anyway`; what he had is kept in the store first.
+- The program that writes compares once more, in the step that replaces the file. Between that look and the replacement an instant is left that no system closes without locking the operator's own editor out.
+- A change made before this version has no such record. JUNO says so, and asks.
+- What a file holds is read right after the change. An edit saved in that instant, or while a command runs, counts as part of the change; its bytes stay in the store.
+
+## D-686 — Every test runs on Windows and macOS too, but the ones about a means Windows does not have
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; CLAUDE.md §2 rule 6)
+- Eight test files prove one driver's own means (the container, the separate Unix account, a program started by its first line). They are listed in `test/support/unix-only.ts`, each with why, and Windows leaves them out; macOS leaves out the five whose means is Linux's own `/proc`. A lint test holds both numbers. On Linux all of them run, so no test was weakened.
+- A test about a file's mode bits runs where the system keeps them (`KEEPS_MODES`).
+- The macOS machine's temporary folder is a real path: JUNO refuses a symbolic link in a journal's path, and macOS' own `/var` is one. The operator's JUNO is in his Library folder, which is not reached through a link; the scratch journals of JUNO's own checks use the folder's real path (`temporaryFolder`, 3A.3).
+
+## D-687 — The hang guard of a test on Windows is sized from Windows
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
+- Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests of the queue that name one get 46 s, on every system, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. (Those 15.2 s are on the machine's fast disk; CI moves the user's profile there, because its C: flushes a file over ten times slower.) No assertion changed, and no test judges by time.
+- On GitHub's macOS machine a third test of the queue, which named no guard, took 12.7 s in run 51316130306 (it writes and flushes a journal of 3,000 entries). It gets the same 46 s: more than three times 12.7 s.
+- The queue beside the hook service writes 4,000 entries: 21.4 s on that machine (run 51358272668), so its guard is 65 s.
+
+## D-688 — Strong on Windows and macOS is the system's sandbox, and JUNO finds the level by trying it
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.4; built on 3A.0's proof, D-673 to D-676; the director reviews before it merges)
+- At every start JUNO starts a small program of its own in the box and lets it attack JUNO's own decoys: a file outside, a refused file inside, an address nobody named. Only a box that held is called Strong. One that did not start, or let one thing through, gives Basic, with the reason in plain words. Nothing is taken from a version number.
+- Windows: MXC 1.3.0's process isolation, installed beside JUNO in `parts`. macOS: the system's own `sandbox-exec`, with a profile JUNO writes. MXC's own macOS profile let a secret's folder be renamed (3A.0), so JUNO's pins every folder above a refused file.
+- The held program has no network. Its one way out is its own input and output, which JUNO carries to the one address it named (`box/bridge.mjs`).
+- Windows ends everything of a box with it. macOS does not promise that, so the bridge, held in the same sandbox, ends every program of the box until none is left three times running, and says so. Where nobody saw the end, JUNO does not claim it, and the lock stays.
+- **Not finished on macOS** (run 51382953857): that signal also ends the bridge that sends it, so the end is never seen and never claimed. B-567 has the way on.
+- The bridge ends what is left with a signal to "every process", which the sandbox narrows to its own. Without a sandbox it would end every program of the person; it did on GitHub's Mac, in a test whose box holds nothing. So it sends it only where the box is one that needs it, and after seeing that a harmless signal to JUNO itself was refused.
+- The attacks of 3A.0 are permanent tests, each run free first: an attack that fails with nothing holding it proves nothing. CI runs them on Windows 11 ARM64 and macOS and fails below Strong. Measured on Windows 11 ARM64: 152 s for all. The guard of 600 s is about four times that.
+- Linux keeps today's level, Medium: a separate account.
+
+## D-689 — The level is told before anything is approved, and Basic runs only exact commands
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.4; architecture §5.6)
+- The level is shown in the app, in the answer of `projects.show`, and in the words of an approval before it is signed. An approval keeps the level it was given at.
+- If the machine later gives a lower level, sessions in that project are refused, with the reason, until the project is approved again. A higher level needs nothing.
+- At Basic no command is recognised by its program's name: only a command approved word for word runs by itself, and every other one asks. The kernel's judgement is the same at every level.
+
+## D-690 — What Windows does differently with files, and what JUNO does about it
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; architecture §5.6)
+- Windows takes `..` away from a name before it follows a link; Linux and macOS after. The same words would name two files, so on Windows JUNO refuses a path with `..` after a link. Without a link it is judged as before.
+- Windows replaces no file that is held open. JUNO holds a project's folder through a file in it, so an undo that replaces that very file first holds the folder through the new one.
+- Windows and macOS tell no process number that stays unique. There, one JUNO has one random name in the lock table for as long as it lives, and whether a journal is in use is told by its sign of life. A lock without such a sign ends when nobody has its owner's process number; while another program has it, the lock stays.
+
+## D-697 — A walk up a path ends where the system's root is
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; adds to D-686 and D-690)
+- `juno hook check` walked up from a file until it met `/`. On Windows the top is a drive, so it never ended, and its test held a CI machine until the job's own limit. The walk now ends where a folder is its own parent.
+- Five of that file's ten tests describe a whole Unix installation (owners, modes, Unix paths) and run where the system keeps modes, as D-686 has it. The other five run on Windows and fail by never ending without this fix.
+
+## D-692 — A guest's change that Claude Code finds invalid lets its files go at the next question
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 3; B-480; adds to D-445 and D-659)
+- A Claude Code started by hand tells JUNO nothing of an edit it finds invalid, so the edit's lock stayed until the session ended. Seen on the real program: one conversation makes its changes one at a time, and asks about no other call before a change has been reported. So the same agent's next question means that its change is over, and the lock goes, journalled.
+- Only for the guest hook, only for a change of files, and only for the same agent (`agent_id`) of the same running Claude Code. The hook's client says which one ran it (its parent process; seen on the real program: one number for one run, another for a `--resume`). So a second Claude Code going on with the same conversation releases nothing while the first waits for the person's yes. Another agent's question, the same call asked again and a command that may still run release nothing either.
+- An older client names no program: then nothing is released, as before.
+- **What is left:** the lock stays while that agent asks nothing more, and after a restart of the service, which does not know who made the change, until the session ends: as before this ruling.
+
+## D-691 — A tool server's key is taken out before anything reads what the server sent
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 1; B-392; adds to D-631)
+- The keys go out of each answer and each reason where it arrives, before a reason is cut to length or escaped, so no part of one stays. Where two keys overlap, all that either covers goes. A key made of digits is taken out as a number too; a reason that is not text is not repeated.
+- A key shorter than 8 characters is not taken out: it is found in ordinary words, and would garble every answer. A key is kept as it was given; one a server encodes or alters is not recognised, as before.
+
+## D-695 — A provider's key goes only where that provider takes it (B-91)
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672: open safety items in files Phase 3A touches)
+- A program that holds the gateway's token could put it in a header the provider repeats in its answer, such as `Origin`, and read the key there. Now the key replaces the token only in the header or query parameter the provider's settings write it in; for a setting of its own (`apiKey`), in the four headers providers take a key in.
+- A request that carries the token only elsewhere is refused and never leaves. A provider that repeats one of the four back would still show it; none is known. One that takes `apiKey` in another header needs it written under `settings.headers`.
+- A request whose address is none was an error nobody caught, which any program of the agent account could use to stop JUNO's service (review round 1). It is answered 400. An answer of a provider with no real status is refused the same way, and a body keeps its frame, so that none is read as a second request (round 2).
+
+## D-693 — What an allowed program can read of the packages' store (B-426, tried)
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672, extra 4)
+- A program with arguments cannot be pointed at the store: its path, a way up to it and a link to it each park `scope_violation`. A test holds this.
+- A command allowed whole (`npm test`) runs the project's code, which reads what its account can. The store is readable by that account because the engine opens skills there, so its modes cannot close this. It holds no key, and a document in it is one the model may ask for.
+- Closed by confinement: 3A.5 leaves the store out of what a command may read. B-426 stays open until then.
+
+## D-694 — Knowing the asking process from the socket is parked (B-475)
+- Date: 2026-12-23
+- Status: parked, for the director (D-672, extra 2)
+- Node tells no process of the other end of a socket, so JUNO would need a compiled part of its own. And the check would not hold: a command the AI runs is, like the hook, a child of the Claude Code JUNO started (by reasoning, not tried).
+- Recommendation: 3A.5 gives each confined program a connection of its own, which only that program can reach. Then who asks is known by where it asks.
+
+## D-696 — What the operator turns off stops at once (B-391)
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672: open safety items in files Phase 3A touches; adds to D-631)
+- A tool server or a plugin turned off or removed was refused, but its program ran on, a server's with its key, until the session's run ended (a plugin's until JUNO asked it something). Now each change of the packages also stops, in every run, what is not on any more. A call it was answering fails.
+- A server that was only upgraded is stopped at its next use, as before, so a call it is answering ends in peace.
+
 ## D-698 — Phase 2 is closed; the director's answer of 2026-12-23, word for word
 
 Phase 2 closes under D-657. NOT PROVEN on the operator's PC: the farsi-rtl-review skill; it goes into his next try. Main opens for one pull request, the director's Part 1, and is then frozen again (D-671). The time box of Phase 3A is 5 weeks. D-673 to D-697 named below are on `phase-3a`.
@@ -8399,3 +8563,567 @@ At every numbered list, and where a skill is asked what to do, a line that begin
 ## D-703 — gemini-4-argon is marked as needing payment (autopilot ruling)
 
 Google's price page no longer lists it (read 2026-12-23, https://aistudio.google.com/docs/pricing). Its model page says it is deprecated and that, since 2026-12-15, requests go to `gemini-4-carbon`, whose row says "Free Tier: Not available" (https://aistudio.google.com/docs/models/gemini-4-argon). New Google projects cannot call it at all. `gemini-4-hydrogen` and `gemini-helium` are free of charge there.
+
+## D-704 — On macOS the box's own first program ends what is left, and lives to say so (autopilot ruling; replaces that part of D-688, closes B-567)
+
+A signal to "every process" from Node.js ends its sender too on macOS, so nobody could say that none was left. The first program of a box is now `macos/warden.pl`: it starts the bridge, waits for its end, and sends the same signal in the form that leaves out the sender. The answer to the signal says nothing: macOS counts in it every ended program of the account that nobody has taken note of yet. So the warden then asks the system for everything it runs at one moment (`proc_listpids`) and looks at each: when none of them can be signalled from inside, and none went away in between, nothing of the box is left, and it tells JUNO. It is Perl because every macOS has it and Node.js cannot make those two calls. Proven on a real macOS 15 (run 51437171012, job 158944884686), with programs that left their parent and their group. It sends the signal only after seeing, while JUNO lives, that a harmless one to JUNO is refused; else it ends nothing and says nothing. A program of the box that ends or stops the warden gains only this: JUNO never says that the box has ended, and the lock stays.
+
+## D-705 — Our own build of MXC would be blocked where Smart App Control is on (for the director; D-677, D-698)
+
+Tried on GitHub's Windows 11 ARM64 (run 51433090197) under Microsoft's own test rules for Smart App Control, signatures alone, set to log and not to block. `wxc-exec.exe` 1.3.0, signed by Microsoft, ran with no entry. The same program with its signature taken off, which is what our build would be to Windows, was logged as one it would block (event 3076). Microsoft says an unsigned program passes only when its cloud already trusts it, which a new build cannot expect, and that no single program can be let through ([its page](https://support.microsoft.com/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)). SmartScreen was not tried: it asks about files marked as downloaded, which 3A.7's setup must answer for JUNO's own file in any case. NOT PROVEN: whether Smart App Control is on on the operator's PC. The real Claude Code and OpenCode programs are signed and pass.
+
+The choice: **(a)** keep Microsoft's signed program, with its four usage events, said plainly at setup (recommended: it runs everywhere, and costs nothing); **(b)** our own build without them, which a PC with Smart App Control on refuses, so JUNO would be at Basic there; **(c)** our own build, signed with a bought certificate (money, Phase 6); **(d)** both, ours where Smart App Control is off: two programs to keep and to prove. JUNO keeps (a) until the director rules.
+
+## D-710 — On macOS a held program uses only terminals it made, and of installed programs reads only the programs (autopilot ruling)
+
+The review of PR #141 found both open. The profile named every `/dev/ttys…` of the Mac, so a held program could read what the person types in a Terminal window, or type there itself. Now a terminal is open to it only when it was made inside the box (macOS marks those), and `/dev/tty` is closed, so a program that asks for a password there, as ssh does, cannot in the box. The profile also opened `/opt/homebrew` and `/usr/local` whole, where Homebrew keeps databases (`var`) and settings with passwords (`etc`) too. Now only their program parts are open, with OpenSSL's settings and public certificates. A terminal outside is an attack of `verify-confinement`; the paths are held by a structural test.
+
+## D-711 — On macOS a held program cannot read what other programs were started with, nor the person's disk by its other name (autopilot ruling)
+
+The second review of PR #141. macOS tells any program of an account the words and the environment of the account's other programs, JUNO's own among them, and a key can be in either; the profile left that open. Two things close it, and both are needed: the profile refuses the question (`kern.procargs`) and everything else about programs outside (`process-info`), and the box is a session of its own (`warden.pl`), because a program of the same group stays open even so. Macs of different versions may differ, so the trial of a box asks for JUNO's own environment too: where it gets it, the level is Basic, not Strong. `/System` was open whole, and `/System/Volumes/Data` in it is the person's disk; now only the system's parts of it are named. Each is an attack of `verify-confinement`, with two more: Homebrew's data, and a program left behind through macOS's own starter (`launchctl`).
+
+## D-706 — A judged command is written for the shell the AI's program has (autopilot ruling)
+
+On Windows that is PowerShell. The driver writes the judged program and each of its words between single quotes, so PowerShell reads nothing in them; a word it could hand on as other words is never written, and the call is denied. Claude Code gets its own PowerShell tool there, judged as `Bash` is.
+
+## D-707 — In a sandbox OpenCode finds JUNO's plugin as one file it cannot change (autopilot ruling)
+
+Elsewhere JUNO names the plugin's folder and a socket. In a box OpenCode has one address, JUNO's, and the plugin is a file of OpenCode's settings folder that no program of the box may write. JUNO looks at that folder after the start and before each allowed call: anything beside its own file there, and OpenCode is stopped.
+
+## D-708 — A trust level names programs, and JUNO finds them on this machine (autopilot ruling)
+
+A level's `node` or `git` is looked for when the project is trusted. A command whose program is not there is not allowed, and he sees which. So one level works on three systems.
+
+## D-709 — A project's own web server is started by the person, in a box of its own (autopilot ruling; D-698, ruling 8)
+
+`/server` runs the project's script (`dev`, by `project.server.script`) held as an AI's program is: no secret file such as `.env`, no network but `project.server.hosts`. JUNO listens for his browser on 127.0.0.1 alone and carries each connection in. No AI can start, stop or reach it, and no byte of it is journalled. Only at level Strong; elsewhere JUNO says to start it in a terminal.
+A shop that needs its `.env` to run shows its pages without what those keys give. Which files of his a server may read is for him to say, not built yet (B-615).
+
+## D-712 — Claude signs in inside the sandbox it works in (autopilot ruling)
+
+Where JUNO has no account of its own, `juno claude-login` needs no administrator. It runs Claude Code's own sign-in in a box with the same addresses and the same kept folder as its work. The person opens the address it shows and pastes the code. The sign-in lies in that folder, which only a box of Claude Code's is given. JUNO passes both sides on and reads and keeps none of it.
+
+## D-713 — A held program reads only the packages that are on in its project (autopilot ruling; closes B-426)
+
+Of the packages' store a box is given the folders of the skills and systems on in that project, read when its program starts. When one is turned on or off, Claude Code reads the new state at the next input, since each input starts it anew; OpenCode is started anew in the same folder, once nothing of the box before is alive, and goes on with the same conversation.
+
+## D-714 — Who asks about a call is known by the box it comes from (autopilot ruling; closes B-475 where a box holds the engine)
+
+Each box has its own way to JUNO, over its own input and output, and it leads to its own conversation alone. A program of another conversation that has learned a call's id, or even the other's word, is refused. Where JUNO has an account of its own instead (Linux, his WSL installation) B-475 stays open: those programs share one account.
+
+## D-715 — Git's own settings are read in the box and never changed there (closes B-557, answers B-123)
+
+`project.kept_paths` names what the person's own programs run: `.git/config`, `.git/hooks` and what else git reads a program's name from, in every repository of the project. An AI's file tools are refused them by the kernel, and a program in a box by the system, with an attack for each way (append, replace, remove, links, a new hook, `commondir`, letter case, renaming).
+What the kernel allowed until now (B-123): a write to `.git/config` or `.git/hooks` was judged like a write to any file of the project, so at the trust level `edit` or above it was allowed.
+
+## D-716 — A turn's program is never started unheld, at any level (the director, D-698, ruling 4)
+
+At level Basic, with neither a sandbox nor an account of JUNO's own, no engine is registered, and JUNO says why. 3A.7 asks an administrator once there.
+
+## D-717 — Each tool server and each plugin runs in a box of its own (P3A-R5; closes B-375 and B-401 where the system makes a box)
+
+At level Strong its program reads its own package's folder and nothing else of the person's or of JUNO's, writes only in a folder made for it that goes when it ends, and has its own key alone. A package names the hosts it reaches (`network` in `server.jsonc` and `plugin.jsonc`; package contract 1.2.0). Each is among the things he turns the package on with, and a version that names more waits for him. A name that leads to this computer or its own network leads nowhere.
+At Medium (WSL, Linux) all of them share one account as before, and JUNO says so. At Basic none starts, and JUNO says why. A server at an https address runs nowhere on this computer, so it is offered at every level.
+
+## D-718 — What holds a package's program is said from the level in force (autopilot ruling)
+
+One function says it (`holdWords`), from what starts the programs here. The package's page shows it before he turns it on, and so do the words he approves a server's tools with. What a package asks for no longer says it, because that is recorded when it is installed and the level can change.
+
+## D-719 — A version is on only where he turned it on (P3A-R6; closes B-468, narrows D-653)
+
+JUNO keeps, for each version, the places it was on. Going back leaves a package on in the projects where it is on now and that version was too, and off in every other, until he turns it on there. An upgrade he accepts is accepted wherever the package is on, because he is shown it for the whole package.
+
+## D-720 — A box is over once its program has ended, and JUNO's stop ends every box (autopilot ruling)
+
+Found on real Windows (run 51472993886): the sign a held program had open stays shut for up to a tenth of a second after Windows ended the whole box. A lock may be let go of then if nothing of the box ran any more, so the test asks that of a program that writes without end: on macOS it has written nothing since; on Windows at most the one write it had already handed to the system lands after the sign (1 of 50 tries on real Windows), and none after that (B-627). JUNO's stop now ends every box still there and waits for it, so the files it held open and the box's request file are not left behind.
+
+## D-721 — Claude Code's tools are named by a variable, not by an address (autopilot ruling)
+
+The Claude Agent SDK tells Claude Code of its tool servers over its input, where the box's bridge puts no address in; so in every box JUNO's tools were missing, and no call was made. The relay now takes the name of the variable that holds JUNO's address (`JUNO_DOOR`), and Claude Code waits for JUNO's tools before the first question (`alwaysLoad`). In a box, where there is no guest hook, Claude Code asks JUNO about a Read by the path it will open, so white space before an outside path parks instead of being refused; either way it is never read.
+
+## D-722 — OpenCode is made to load settings and plugins once, at its start, and any change after that stops it (autopilot ruling)
+
+The review of 3A.5 showed a hole: an allowed command put a plugin beside JUNO's, OpenCode loaded it at once, the command took it away again, and JUNO's look at the names saw nothing. OpenCode's own watching of files is now off (`OPENCODE_DISABLE_FILEWATCHER`), and JUNO compares each name with the time it last changed, before it judges any call. The attack runs against the real OpenCode; with the watching on, it succeeds.
+
+The second review showed the rest of it: OpenCode puts a folder aside after an hour without work and reads settings and plugins anew when it takes it up again, so a plugin left there by the last call of an input would have been loaded before JUNO looked. OpenCode now never puts one aside (`experimental.location_idle_timeout`), and JUNO looks before it uses a running OpenCode for another input, and again before it hands the input over.
+
+## D-723 — On macOS no folder that holds a refused file is copied whole (autopilot ruling)
+
+macOS's disk copies a whole folder in one step and asks of no file in it, so a held program could read a secret file from the copy. An attack asked for by #141's third review found it on a real Mac, once #141 was merged; no engine runs in that sandbox before 3A.5. The profile now refuses that step (`file-clone`) for every folder above a refused file. Copying file by file still works, without the refused ones.
+
+## D-724 — A folder JUNO may not look into is refused whole, and stops no work (autopilot ruling)
+
+A database's or a container's folder in a project can be closed to the person's own account. JUNO then cannot know which files in it are secret, so no AI's program gets at any of them, and the operator sees the folder among the closed files.
+
+## D-725 — The director, 2026-12-24: more speed, and 3A goes on to its end
+
+The operator asked on 2026-12-24 to "maximize speed right now". The director's message of 01:53 UTC, in its own words:
+
+> 1. THE STOP BEFORE 3A.7 IS LIFTED. Go on through 3A.6, 3A.7 and 3A.8 into phase-3a. The director reviews 3A.5 to 3A.8 while you build; his findings come as fixes. The new STOP is the merge of phase-3a into main: never without his word. Only the Medium driver still waits for his reading before its merge.
+> 2. D-705: keep Microsoft's signed MXC. Smart App Control must not block JUNO. Setup says before it installs what the four events are and that they cannot be switched off. Do not build MXC yourself.
+> 3. The spec lines of §3.4.1: the director sends the patch. It holds up nothing.
+> 4. LESS WAITING. While a PR is a draft, the macOS and proof jobs do not run on each push. Every job runs on the exact head you merge; the merge gate is unchanged. Collect a review's fixes in one push. Only safety, regression and North Star findings block; the rest goes to BACKLOG.
+> 5. WHEN ALL OF 3A WAITS on CI or a review, take these in order: a. Level Medium on Windows (my last message, item 2). [b. moved, see below] c. 3A.8's clean-machine tests, ahead of time.
+> 6. Usage limits: commit and push after each step, and continue from STATE.md when a limit lifts.
+>
+> At the end of 3A.8: "Report for the director", NOT PROVEN first, with the exact steps he takes on his PC and how many actions they are.
+
+At 01:54 UTC: "item 5b (the 3B shell proof) moves to a second thread, which builds Phase 3B on branch phase-3b. Do not do 5b. That thread keeps its own state, decisions and backlog files, and does not touch yours."
+This ends the STOP of D-698, and settles D-677 and D-705. The message that 5a names has not reached this thread; Medium on Windows waits for it.
+
+## D-726 — A draft runs no macOS and no proof job; marking it ready runs every job on its head (autopilot, on D-725 item 4)
+
+So a pull request is marked ready before the merge gate reads its checks, not after. The gate counts the jobs: a head whose macOS and proof jobs did not run is not green.
+
+## D-727 — The kernel's tests judge a command in one shell's words on every system (autopilot ruling)
+
+The kernel can be told which shell a judged command is written for; left out, it is the system's own (D-706), and the service never says another. The tests that read `cat`, `ls` and `rm` say "a POSIX shell", so they prove the same on Windows as elsewhere. What is written for PowerShell has its own tests, and the real Claude Code and OpenCode run it.
+
+## D-728 — On macOS JUNO's second word to a sandbox never ends the one program that ends the rest (autopilot ruling)
+
+The sandbox's first program ends everything in it and says so (D-704). A second signal of JUNO's, which Claude Code's own SDK sends when a stop takes long, ended that program itself: what was left went on, and the project stayed locked until the run's time was over (seen once on GitHub's Mac). The second word now has it end a bridge that does not hear, and go on.
+
+## D-729 — A project is worked on where it lies; JUNO names it by its own id inside (autopilot ruling, P3A-R3)
+
+Where JUNO is installed for one person, a project's folder may lie anywhere. The kernel knows it as `/work/~<id>`, one place a project, so a link from one project into another stays refused. A folder that holds, or lies in, JUNO's own state, its settings or another project is not taken. In an installation with accounts of its own, inside WSL as today, projects stay in the one workspace.
+
+## D-730 — Linux: bubblewrap holds an AI's program at Strong, without an administrator where the system allows it (autopilot ruling)
+
+The person's own files, other programs, their words and the network are not in the box at all; the project and the box's own folder are. A secret file and what the operator's own programs run are laid over by a file of nothing, or read-only. Two costs: a program that replaces such a file ends in an error, and a folder that holds one cannot be renamed. Ubuntu 24.04 and later let bubblewrap work only with an AppArmor profile that an administrator installs once: that is the one question of Basic (D-682).
+
+## D-731 — An installation for one person: its service, and whose files it trusts (autopilot ruling)
+
+There is no service manager: JUNO's window starts the service when none runs, and it goes on when the window closes. Its trust anchor and pin are the person's own files, in a folder and through folders nobody else can change; root's files are asked for only where JUNO has accounts of its own. That is weaker against a program that runs as the person outside JUNO, which could also change JUNO itself. No program of an AI is one: each is held in the sandbox, and at Basic no engine starts. `service.stop` (Service API 1.18.0) ends the service in order.
+
+## D-732 — The person adds and approves in JUNO's own window; the kept approval key (autopilot ruling)
+
+Where JUNO is installed for one person, `/add`, `/trust`, `/renew`, `/approve` and `/install` ask in JUNO's own window; the service writes the words and verifies the signature, as before. Where the system gives no key that only the person's confirmation releases (macOS, Linux, a Windows that runs no scripts), JUNO keeps the key in its settings folder and uses it after a typed yes: `approval.method` "kept". Windows Hello and the device key stay first on Windows. The kept key is as strong as the person's own account: it protects against an AI, not against another program that runs as that person.
+
+## D-733 — Setup and uninstall for one person: one pasted line, one question (autopilot ruling, P3A-R1 to R8)
+
+JUNO lies in one folder of the person's own, with its own Node.js, npm and OpenCode; Claude's two programs are fetched from Anthropic only after his yes. Setup says first what Microsoft's sandbox program tells Microsoft (D-705), and asks an administrator only where Linux needs a profile (D-682). It ends with a real task on each AI that is set up. On macOS the folder is `~/Library/JUNO`: a command an AI runs may start only with a path of plain words, so not with "Application Support". A project's own npm runs where there is one, and JUNO's where there is none. Uninstall asks whether his history and keys stay, and says what it could not remove.
+
+## D-734 — A newer JUNO is fetched beside the one that runs, and put in place when JUNO is opened (autopilot ruling)
+
+`update.automatic` and `update.check_hours` say whether and how often. A download counts only with the sum its list names, over TLS. A running conversation is never cut off. A JUNO that does not start gives its place back to the one before it. The list and the downloads come from one address; they carry no signature of their own yet (B-651).
+
+## D-735 — The downloads: one for each kind of computer, built in CI, published with the merge into main (the operator's choice, 2026-12-24 06:12 UTC)
+
+`tools/pack.mjs` packs six: Windows, macOS and Linux, each on x64 and ARM64. Asked "Publish JUNO's test downloads publicly on its GitHub page now?", the operator chose "Wait until JUNO merges into main". So CI packs and tries them and publishes nothing. Publishing needs one workflow that may write releases, on pushes to main only: an exception to D-260 that the director rules on together with the merge.
+
+## D-736 — `juno move` brings over what a JUNO inside WSL holds (autopilot ruling)
+
+Asked once at the end of setup, where the old Windows app's own files say there is one. His settings, models, keys and packages come by themselves; each project is added where it lies on Windows at the trust level it had, after his yes to its grant, since the old grant names a place inside WSL. JUNO's unsent commits go back first, as a branch; files no commit holds land in a folder beside, overwriting nothing. The journal comes as a closed book: a conversation that names places inside WSL cannot go on. The old JUNO is only read, until everything is over, an AI has done its real task here and he types "remove". WSL, its Ubuntu, Docker's and Node.js's programs stay.
+
+## D-737 — The installation inside WSL is no longer a second product (autopilot ruling, P3A-R8)
+
+Removed: the scripts that installed JUNO into WSL from Windows and everything only they used: JUNO Setup's windows, the JUNO app on Windows' side and its link to the terminal app, `juno install`, `juno app`, `juno up --logon`, bringing projects in from Windows and signing for them there, the doctor's checks of accounts and launchers, and the guide to all of it. No program of JUNO hands its terminal to another any more, so the exception of D-563 (`process.execve`) is unused, and its test allows it nowhere. What reads an old JUNO and takes it away stays (`juno move`, D-736); CI installs the JUNO of the operator's PC, 87be211, from its own commit and moves it. The kernel's proofs still run with accounts of their own, in containers and rootless jobs: that code installs nowhere any more, and taking it out touches the frozen kernel, so it is the director's to rule on (B-661).
+
+## D-738 — What only the old installation asked for is no parameter any more (autopilot ruling)
+
+`install.service_start_seconds`, `project.import.max_bytes`, `project.import.git_seconds` and `app.windows_link_seconds` and `app.windows_link_poll_ms` are removed with the code that read them. The words of what holds an AI's files closed keep their names (`project.import.secret_names` and its neighbours): settings that name them go on working.
+
+## D-739 — `docs/using-juno.md` is one page for all three systems (autopilot ruling, 3A.8 item 3)
+
+Two lines to paste, one for Windows and one for macOS and Linux, and no other line but the uninstall outside Windows. It names the address the downloads get when they are published (D-735). `/send-back` stays a command that says it is no longer needed, for a hand that remembers it. The runbook of the first weeks and the page about the first terminal app are removed: both described a JUNO that is gone.
+
+## D-740 — JUNO in a real window of Windows is checked from the keyboard (autopilot ruling, D-598's successor)
+
+`verify-windows-app` sets the packed download up on a clean Windows with its one question, then works in JUNO in the real terminal through the keyboard alone: Windows' own key windows, a pasted path, `/add`, `/trust`, `/install`, the desktop's link and the uninstall. It asks no AI anything: GitHub's x64 Windows has no sandbox, so JUNO starts none there. The AIs' work is `verify-clean-machine`.
+
+## D-741 — What a secret link led to stays closed when the link is gone (autopilot ruling)
+
+A file named like a secret may be a link to one with another name (`.env` to `conf/shop`). No system but macOS holds a link in its place, so a held program can take it away, and the next box would see no secret. JUNO therefore remembers, beside its own files, what in a project such links led to, and keeps it closed in every later box until the operator has moved it elsewhere (away and back is enough). A path nobody can look at counts as there, since a program can close the folder above it. A program that plants such a link can so close a folder to the AIs, never open one. A kept path that is a link keeps every link on its way and what they lead to; where that cannot be held, no program starts and JUNO says which link it is.
+
+## D-742 — The earlier JUNO's own Setup, run once the new JUNO is on GitHub, changes nothing (autopilot ruling)
+
+The Setup of 87be211 brings its folder to GitHub's `main` first and then starts `scripts/windows/juno-setup.ps1` there. With that file gone, his shortcut, his start at logon and Setup itself would all have ended without a word (#162's first review). A small file of that name stays: it puts the folder back as it was and says in a window how the new JUNO is set up. `scripts/rootless/upgrade-check.sh` runs the real old Setup against it. It can go once no JUNO inside WSL is left.
+
+## D-743 — A command that left a file as it was has not changed it (autopilot ruling)
+
+A file's times move without a change of what it holds: `touch` does it. D-558 counted that as the command's change, so the next undo said "undone" and gave back nothing, and the edit before it stayed. The files whose fingerprint moved are now read after the command, and one that holds the same is no change. One that cannot be read stays a change.
+
+## D-744 — A program held on Windows has the folders Windows names for it (autopilot ruling)
+
+Windows' sandbox points each held program at folders for its own files, under a name of that box alone, and nobody makes them. A program that wrote a temporary file failed; and Windows PowerShell, finding no folder for its own files, wrote its list of modules into the project, where the next undo took that back instead of the AI's edit. JUNO now makes the folders inside the box, gives temporary files and that list a lasting place in the box's own folder, and the box itself takes its own away when its program ended (D-746).
+
+## D-745 — On Windows JUNO's files are put in place again for up to 5 s (autopilot ruling)
+
+Windows lets nobody replace a file, or rename a folder, that another program reads without sharing it, as virus scanners and indexers do with every new file. One such moment made a write of the journal fail, and with it an engine's registration (CI, 2026-12-24). Every place where JUNO puts a file or folder of its own in place now asks the platform, and on Windows that tries again for up to 5 s, a fifth of what the hook waits for an answer. Then it fails as before: closed.
+
+## D-746 — JUNO itself makes and deletes nothing below a held program's folders (autopilot ruling)
+
+3A.7's sixth review: every Claude box shares one folder of its own, and `juno doctor` starts one from another process, so JUNO cannot know that no held program is alive there. Tried on Windows 11: a held program can rename `AppData\Local`, and where the person may make links (developer mode), put a link to a folder outside in its place; JUNO's clearing away would then have deleted what it leads to. So JUNO makes only folders right in the box's own folder, one name at a time, and deletes none. What lies deeper the bridge makes and takes away inside the box, with no more rights than the program it holds. A box that is cut off leaves that small folder behind.
+
+## D-747 — The director's rulings of 2026-12-25: what is accepted, the fixes, 3B, main, publishing
+
+> Director: a new thread. Read CLAUDE.md, STATE.md, docs/state-3b.md and this. Record it as D-numbers. 3A.5 to 3A.8 and 3B.0 to 3B.6 are accepted. The operator's weekly limit is short: be sparing, one PR at a time.
+>
+> STEP 1. FIXES, one PR into phase-3a. The kernel is open for a and b only.
+> 0. Apply JUNO-kernel-spec-0.7.1.patch from Context with git am, word for word. SHA-256 2ff7c0ba4faebe0e15991a71043155652c0110c313fb28c0c3f34eb276d58128. Correct the version where CLAUDE.md names it. The doctor says whether anchors are kept only here or also off this machine.
+> a. B-693, the freeze.
+> b. B-594: an undo never loses the operator's own bytes. Keep them first, or refuse.
+> c. B-691: each project's box has a home of its own, or nothing one project writes can steer another. Keep Claude's sign-in working. Attack it on all three systems.
+> d. Free space (his C: was full and npm's raw error was all he saw): Setup, updates and the proof check every drive they write to before they change anything, and say how much is needed and where. JUNO warns before the journal's drive runs out.
+> e. Setup finds the protection level BEFORE it installs. Where it is not Strong it says that JUNO would start no AI here and what to do ("Windows' sandbox is off. Install the Windows updates, then run this again"), and changes nothing unless he still wants it.
+> f. The facts from his PC, 2026-12-24, build 28000.2956: "PSEC is not enabled". 26H1 needs KB5124006 (28000.3086) or later; correct D-673 and every place that names 2804.
+> Take in #166 with its wrong line corrected.
+>
+> STEP 2. phase-3b into phase-3a. Every job runs, the six that stood aside too. Carry 3B's decisions, backlog and state into the main files, keeping their numbers.
+> RULINGS: Vazirmatn may ship under OFL-1.1, that font only, with its licence. unicode-ident is accepted. B-1030: yes. D-1021 is accepted. B-661: after his try.
+>
+> STEP 3. The merge into main is ordered, once 1 and 2 are done and every job is green on the exact head.
+> Publishing: allowed, as the one exception to D-260. One workflow, on pushes to main only; write rights in the publishing job alone; it publishes only what the green jobs of that same commit built, with its sums. The download carries the licence text of every part in it (Node.js, OpenCode, MXC, the Rust and npm parts, the font); a test proves none is missing.
+> Then set JUNO up from the real public address on clean Windows, macOS and Linux machines in CI.
+>
+> STEP 4. For his week of real work on a web shop. Each off until he approves it for that project, in plain words that say what it opens:
+> - B-616: a project's commands may reach the package registries he allows, and nothing else, so that npm install works.
+> - B-615: he may name a file, such as .env, that the project's own server may read. No AI ever reads it.
+>
+> STEP 5. Level Medium on Windows, needed by NS-9: a separate low-privilege account, one administrator prompt at setup. Prove it with every attack of 3A.0's table, the network included, on Windows 11 and Windows Server x64. At most 2 build days. Report the table; do not merge the driver.
+>
+> The merge gate is unchanged. Park what blocks and go on. STOP after step 5 and post "Report for the director", NOT PROVEN first. If the limit runs out earlier, report after the last whole step.
+
+## D-748 — What the operator's PC is (facts, 2026-12-24)
+
+Windows 11 26H1, x64, build 28000.2956. Windows answers "PSEC is not enabled": MXC's process isolation does not run there. On 26H1 it needs KB5124006 (28000.3086) or later. Microsoft's table, which D-668's note quoted, says 28000.2804 and is wrong. His C: drive was full, and npm's raw error was all he saw.
+
+## D-749 — JUNO works on any system as it is (the operator's word under NS-9; the director's order of 2026-12-25)
+
+> Director: this changes the order. The operator, 2026-12-25, under NS-9: "juno shouldn't need it to be updated, it should work on any os of anykind ... the issue of windows has to be fixed outside my computer and no computer with any os should have problem installing juno". Record as D-numbers. Never ask him to update his system or to run a proof.
+>
+> Finish STEP 1, but not its item e: that is replaced by B below. Then do A and B BEFORE steps 2 and 3. They replace step 5. Steps 2, 3 and 4 follow as written.
+>
+> A. SETUP SURVIVES A BAD NETWORK. His cut npm off twice over (EIDLETIMEOUT, registry.npmjs.org).
+> - Every download resumes where it stopped, tries again with growing pauses, keeps what it has checked, and says in plain words how far it is. Running Setup again goes on, never from zero.
+> - It uses the system's own proxy settings.
+> - Claude's programs are a part of their own: if they do not come, JUNO installs, works with other models, and goes on fetching them later by itself.
+> - One whole file for each system can be fetched by browser and set up with no internet, Claude's programs apart.
+> - Test it on a network that is slow, drops often, stalls without closing, has no DNS for a while, and stands behind a proxy.
+>
+> B. WINDOWS: A LADDER, TRIED FROM THE TOP AT EACH START. Setup always succeeds; the level only decides how much JUNO asks.
+> 1. MXC, where it is on.
+> 2. JUNO's own AppContainer driver: the system's own calls, no capability, no network, the bridge over standard input and output as now (D-675); no administrator. Settle at the source and by test: that Claude Code, OpenCode, Node.js, PowerShell and git run in it; the rights it needs on the project's folder, given to the box's own SID alone, said to him before, and taken back after a crash too; secret files refused, also after a renamed folder; the time for a large node_modules. MXC dropped its own such fallback as unreliable: find out why, and avoid the cause.
+> 3. A separate low-privilege account, one administrator prompt, only if 2 fails there and he wants it.
+> 4. Basic, which must WORK (architecture §5.6; today no engine starts, which contradicts it). Engines run. An edit in the project goes by his grant. Every command waits for his yes, word for word, or for a grant that names it exactly. No third-party server or plugin, and nothing unattended. The key that approves is never usable by an AI's command without his own confirmation in the system's window; if that cannot be had, say so and stop there with the options. The screen says plainly that at this level Windows does not hold a command he allows.
+> Every attack of 3A.0's table runs on levels 1, 2 and 3, and the result decides the name, Strong or Medium; never call a level more than its attacks show.
+> Prove it on Windows Server 2022 and 2025 x64, and on Windows 11 ARM64 with MXC on and with it switched off. State what no free machine can show, Windows 10 among it.
+>
+> C. THE SAME PROMISE ELSEWHERE. On Linux and macOS too, a machine with no sandbox gets a working Basic, never a JUNO that starts no AI. A clean-machine test for each level on each system: Setup, a real edit on each engine with a scripted model, a denied call, undo, uninstall.
+>
+> Limits: A 1 build day, B 4, C 1. If 2 does not hold, go on with 3 and 4 and say so. No PR waits for the operator. STOP and report after step 3.
+
+Read with D-747: step 1's item e is not built; A, B and C stand between step 1 and step 2, and take step 5's place. The proof of 3A.0 is not changed any more, since nobody is asked to run it: of step 1's item d, its part for the proof falls away.
+
+## D-750 — The room on a drive is looked at first (autopilot ruling, D-747 step 1 item d)
+
+One function asks a drive how much this person may still write, on every system (`packages/platform/src/room.ts`). Setup, `juno setup` and the update ask before they change anything, and say how much must be free, on the drive of which folder, and how much is. All they write is in JUNO's own folder: npm's cache was in the person's own, perhaps on another drive, and is now beside the download and taken away with it. `make pack` measures what each download takes at most (its archive, unpacked, and its copy), for the two setup scripts and for `juno.json`. JUNO warns from 2 GB free on its journal's drive (`service.room.warn_mb`), and below 256 MB (`service.room.stop_mb`) it takes no new message, so that the work under way can still be recorded to its end.
+
+## D-751 — JUNO makes its journal's folders one at a time (autopilot ruling, B-693)
+
+Node 22's own way of making a folder with those above it never returns below a folder that is held open and was deleted. JUNO makes each folder itself, and fails at once where the one above is gone. A record makes only the folder of its own task and of its content: on Windows, where a journal is reached by its name, a journal that was deleted would else have been begun anew without a word. The test runs in a program of its own: on the old code it is ended by its hang guard.
+
+## D-752 — An undo keeps every byte first (autopilot ruling, B-594; it replaces D-547's order)
+
+Before the first file changes, JUNO reads all the undo's files as they stand, writes what they hold into its store and flushes it to the disk. Where one cannot be read or kept (too large for a checkpoint, a full disk), the undo is refused and nothing is changed, also when he said to undo it anyway. The program that then changes the files is told exactly which bytes it may take away: a file changed in between refuses the undo. A content is written beside its place in the store and then takes it, so a full disk leaves no part under a content's name, and one that an earlier JUNO left is replaced.
+
+## D-753 — Each project's box of Claude has a home of its own (autopilot ruling, B-691)
+
+The home, with Claude Code's settings and conversations, is `projects/<sixteen letters of the project's path, hashed>` in JUNO's folder for Claude, so nothing a program leaves there reaches another project. A real task on a scratch project gets a home that goes with it, and so does a look at the sign-in. Only the sign-in is shared: Claude Code keeps it in a folder named by `CLAUDE_SECURESTORAGE_CONFIG_DIR`, which holds nothing else. Claude Code renews it itself, so it must be able to write there (B-617 stays). On macOS the folders a box may write can no longer be moved or replaced themselves. OpenCode's boxes had a home for each project already. `steering-acceptance.ts` leaves every file that git, a shell, Node.js, npm, Claude Code or OpenCode would read, from one project's box, and looks for each from the next one, through both real engines on all three systems. With one shared home it finds 36.
+
+## D-754 — JUNO is a complete harness by itself (NS-10; the operator's charter change and the director's order of 2026-12-25)
+
+> Director: a charter change by the operator. It goes ahead of everything except the work you have open.
+>
+> ORDER NOW: finish STEP 1. Do STEP 2 (phase-3b into phase-3a). Then E below. Then A, B and C of my last message, without OpenCode. Then STEP 3 and STEP 4.
+>
+> 1. THE CHARTER. In spec/north-star.md, as its own small PR into phase-3a:
+> - §8, add: "NS-10 | 2026-12-25 | JUNO is a complete harness by itself. The operator: "juno should be a complete harness without the need of any other harness except claude codes, this is by far the biggest gap we have had in this project and there are already too many, this has to be fixed immediately, juno is a whole entity, not just a control layer, not just an app, long term it even should evolve to an operating system, NO DEPENDECIES OTHER THAN THE COMPONENTS OF JUNO ITSELF". It replaces NS-2 where that gives other models to an open engine. How to reach it is the director's to decide."
+> - P8 becomes: "Own the harness: the agent loop, the tools, the provider connections, the control plane, orchestration, extensions, governance and UI. Only Claude on the operator's plan runs through Anthropic's own programs. Small open-source libraries may be built into JUNO, pinned and replaceable."
+> - §5, the line against re-implementing engine internals becomes: "Needing another harness, or a program the user must install or JUNO must fetch, for anything but Claude on the operator's plan (NS-10)."
+> - Bring architecture §4.2, the roadmap and the plans into line. The operating system is a long-term direction: build nothing for it.
+>
+> 2. E: JUNO'S OWN ENGINE. Time limit 6 build days. Small PRs, usual gate.
+> - One engine behind the Engine contract, for every model but Claude on his plan. Take what is good from engine `native` (its loop, admission, budgets), but no Docker, and a real conversation: many turns, steering, stop, park and resume, and going on after a restart.
+> - The loop, the provider connections and the keys live in JUNO's own process, never in the box. JUNO itself does reading, searching, editing and web reading, after the kernel's judgement and through the same undo and journal. Only commands run in the box.
+> - Tools, at least: read, find files, search in files, write, edit, several edits at once, command, long-running command with its output, web page, a task list the user sees, skills, and tool servers (MCP) through the gateway. All pass the same kernel door as Claude's. No second judgement path.
+> - Providers: the OpenAI-compatible form first, which covers today's presets and local servers; then Gemini's and Anthropic's own forms, for paid keys. Text arrives word by word. Free-tier limits are waited out and said plainly; tool calls a weak model writes wrongly are repaired or sent back to it; a long conversation is shortened before it overflows, and the user sees that it was.
+> - Prompts are data and every value is a parameter: sampling, effort, turns, retries, when to shorten.
+> - All that works on engine `open` today works on this one: skills, profiles, DPBDS, per-project keys, undo, Farsi, switching model within a project. Old conversations stay readable.
+> - PROOF: the conformance suite; scripted providers that also misbehave (cut streams, broken calls, 429s, overflow); and a REAL small open model, run locally in CI as a test tool only, doing a real edit, a denied call and an undo on Windows, Linux and macOS. Compare with OpenCode on the same tasks BEFORE you remove it, and put the numbers in the report.
+> - THEN remove OpenCode: package, plugin, program, pins, presets' package names, tests and texts. The core must build and pass without it. main stays as it is until STEP 3.
+>
+> 3. THE DEPENDENCY LIST. One file naming every outside thing JUNO uses: built in, given by the system, or fetched, each with its version, licence and how to replace it. A check in CI fails on anything not in it. Look hard at git, npm, ssh-keygen, Docker, bubblewrap and the web view on Linux, and Microsoft's sandbox program. Whatever a user would have to install is brought by Setup or replaced, or JUNO works without it. Only Claude's programs may be fetched, and JUNO is whole without them: test an install with no Claude at all.
+>
+> If 6 days are not enough, keep OpenCode off as soon as the engine does real work, and list what is missing. Never ask the operator to install or update anything. STOP and report after STEP 3, NOT PROVEN first. If his weekly limit runs out, stop at a clean point and write where to go on.
+
+Applied word for word in `spec/north-star.md` (§3 P8, §5, §8), by the operator's own message. Brought into line on the director's order: architecture §2, §4, §4.2 and §5.6 (now 1.2), the roadmap's Phase 3A, and the plan of Phase 3A, which holds the work as increments 3A.9 (the engine), 3A.10 (the dependency list), 3A.11 (part A of D-749) and 3A.12 (its parts B and C). The new engine keeps the name `open` (autopilot ruling): his keys, models, settings, profiles and conversations carry it, and go on with nothing to move. `native` stays as it is until it has taken what is good in it; whether it then still has a use is asked when 3A.9 ends.
+
+## D-755 — Setup survives a bad network (part A of D-749; autopilot rulings)
+
+1. **One way to fetch a file** (`own-download.ts`), for a newer JUNO and for Claude's programs. What has come stays on the disk; a connection that breaks, or brings nothing for `download.stall_seconds`, (also one a proxy takes and never answers) is opened again after a pause that grows from 2 s to `download.pause_seconds`, and goes on from there. What came is used only when its sum is the one JUNO's list names; spoiled bytes begin anew once. It says how far it is at every break and every 10 s.
+2. **JUNO Setup itself** runs before there is a JUNO, so its two scripts hold the same rules in their system's own words, with the numbers put in from the registry when JUNO is packed. What was fetched goes only once JUNO is set up: a Setup that is run again never begins from zero.
+3. **The system's proxy:** the environment's word first, then what the system is set to (Windows answers itself, automatic settings and a company's script among them; macOS and GNOME give a named proxy only). Windows' curl does not ask for lists of withdrawn certificates, which many networks shut off: what came is judged by its sum alone.
+4. **Claude's programs are a part of their own.** JUNO is installed and started without them first. While Setup is open they are tried `download.claude_tries` times; after that JUNO fetches them by itself while it is open, and puts them in place when no AI is at work. His later no to Claude takes away what had come. One program at a time fetches for a JUNO; before JUNO replaces its own files, or is taken away, that program is told to end and waited for, since it runs from those very files. JUNO takes them from npm's registry itself, by the sums of its own list; npm is not used for it.
+5. **The whole JUNO in one file** for each kind of machine: `juno-whole-<system>`, a script with JUNO behind it on macOS and Linux, a zip with the script and JUNO on Windows, whose `tar` unpacks it. It asks no network. A Linux without bubblewrap still needs its distribution for that one program (D-759 item 4).
+6. **Proof:** the real scripts of each system and JUNO's own downloads against a server that is slow, drops, stalls, is not found for a while, spoils bytes or stands behind a proxy (`verify-confinement`); and each clean machine sets JUNO up from its one file with every address closed (`verify-clean-machine`).
+7. **An answer half written** is told to a surface that comes to it in the middle too: a slow Windows machine of the tests showed that JUNO told it only of what the model wrote after.
+
+## D-756 — JUNO ships Vazirmatn, and Phase 3B goes into Phase 3A (the director's rulings in D-747; autopilot rulings for the rest)
+
+1. `packages/app/fonts/vazirmatn.woff2` is the variable font of Vazirmatn 33.0.3 (npm package `vazirmatn`, file `fonts/webfonts/Vazirmatn[wght].woff2`, SHA-256 `4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92`), unchanged, with its licence `OFL.txt` beside it. It is the only thing under OFL-1.1. The app shows Farsi in it on every system. The page may load fonts from the app's own files and nowhere else (`font-src 'self'`). A page's file may now be bytes: the shell gets them in base64, and the shells' conformance suite loads the font.
+2. `unicode-ident` (used by the compiler alone) and D-1021 are accepted as they are.
+3. B-1030 and B-680: the terminal says what holds the programs of a version that waits, before he accepts it.
+4. The decisions, the backlog and the state of Phase 3B stand in the main files from here on, under their own numbers: D-1000 to D-1021 below, B-1000 to B-1040 in `BACKLOG.md`. No job stands aside any more, and `phase-3b` runs none of its own: D-1001 and D-1017's item 2 have ended.
+
+## D-757 — JUNO's own engine (NS-10, D-754; autopilot rulings)
+
+1. **Its place.** It is engine `open`, in `packages/open`: the operator's keys, models, profiles, settings (`engine.open.*`) and conversations go on with nothing to move. An engines file that still names OpenCode's `program`, and a provider that still names its `package`, are read, and those words are passed over.
+2. **Where things run.** The loop, the providers' connections and the keys are in JUNO's own process. JUNO reads, searches, writes, edits and reads web pages itself, after the kernel's judgement of the call and through the same undo and journal. Only a command runs in the box, started from the words the kernel rebuilt, never through a shell; its one way out opens no address. Where a launcher starts only the programs of its list, a command goes through `/usr/bin/env` on that list.
+3. **A web page** is read over TLS alone, never from this computer or its own network whatever name leads there, and a redirect is told to the model, not followed: the kernel judged one address, and judges the next one when the model asks for it.
+4. **A command that runs on.** The kernel is told that a command goes on (Engine contract 1.6, `watched`, `commandEnded`); its lock stays until nothing of it is alive. A look at it (`BashOutput`) and its end (`KillBash`) are journalled as `command_look` and counted. It ends with the turn at the latest, as D-504 has it.
+5. **A stop ends the turn at once**, whatever a command left alive or the kernel still judges; the project is let go once nothing of the calls is alive (D-669).
+6. **He writes while it works** (Engine contract 1.6, Service API 1.22): his words reach the model with its next request, where the engine takes them (`next.steer`). The answer is shown as it is written; it is journalled once, whole.
+7. **Limits.** A provider that is busy or at its limit is asked again, after the time it names or growing pauses, and he is told in words. A key that is refused, a model that is gone and a payment that is wanted are never asked again.
+8. **Wrongly written calls** are read where they can be read in one way only, and otherwise sent back with why. A tool nobody has goes to the kernel, which refuses it; the model is told the tools there are. After `engine.open.repairs` in a row the turn ends.
+9. **A long conversation** loses old tool results first (`clear_percent`), then its start is summarised (`shorten_percent`), and he sees that it was. The record he reads stays whole.
+10. **Providers' own forms:** OpenAI's for all today's presets and local servers; Gemini's and Anthropic's own for paid keys, as the presets `gemini-paid` and `anthropic`. The two are written from the makers' documents and tested on scripted answers only: no paid key is used.
+11. **The real small model** in the tests is Qwen3.5-4B (Apache-2.0), run by llama.cpp's server (MIT); both are named with their sums in `scripts/native/small-model.json`. Nothing of them goes into JUNO.
+12. **The architecture's words** follow the director's order in D-754 ("Bring architecture §4.2 … into line"): its list of L2 names `native`, and its row of `open` says JUNO's own loop. Nothing else in `spec/` was touched.
+13. **The time limits of the tests that start the service with this engine** are sized as D-471 says, and had not been: they were a round 60 s. The slowest machine JUNO has tests on is Windows 11 ARM64 on GitHub, where a start with the conformance suite takes 34.7 to 37.0 s beside the engine's other files (4 s on Linux). That time is the system's own: starting programs and flushing nine journals to the disk, the kernel's promise (profiled on Linux). One test starts the service twice and was cut at 60 s in two runs (51743005715, 51744105945). Each limit is now about 3 times its measured work, with the numbers beside it. No assertion changed.
+14. **A model's answer is read through once** (#173's last review). The patterns that found a call written into an answer took time with the cube of the blanks after a sign that is never closed: 4,000 took 16 s, and JUNO's service has one thread, so every session would have waited. The signs are found one after the other now; 200,000 blanks take no time that is seen.
+
+## D-758 — OpenCode is removed (NS-10, D-754; autopilot rulings)
+
+1. **All of it:** the adapter, its plugin, gateway and scripted stand-ins, the program and its pin, the parts of the download and of Setup, the doctor's check of it (the doctor now asks seven things), its tests and proofs. The comparison ran first; its numbers are in `docs/evidence/phase-3a-9-engine.md`.
+2. **What an earlier JUNO left:** an update takes the old `opencode` folder away once the newer JUNO has started. A settings file that still sets `engine.open.start_deadline` is read and that line passed over; an engines file and a provider that name OpenCode's program or package are read too (D-757 item 1).
+3. **A conversation begun under OpenCode** stays readable and can be gone on with; the model itself starts afresh there, since OpenCode kept what it knew in a form of its own.
+4. **Web search** is Claude's alone: OpenCode asked a service of a third party. The words of the trust levels say so.
+5. **The proof programs of 3A.0** go too, with their workflow `proof.yml`: they ran OpenCode, guarded nothing in the product, and their attacks are permanent in `verify-confinement` and `verify-engines-native`. The file made for the operator's PC goes with them, since no proof is ever asked of him (D-749). The build of an ordinary Next.js project in the box, which only they tried, stands as a result in `docs/evidence/phase-3a-0-runs-anywhere.md`.
+6. **What still names OpenCode** is history: decisions, evidence, closed plans, and the scripts that take away or test the removal of the earlier JUNO inside WSL.
+
+## D-759 — The dependency list, git, and JUNO without Claude (NS-10, D-754; autopilot rulings)
+
+1. **The list** is `docs/outside.json`: every outside thing JUNO uses, built in, given by the system or fetched, with its version, its licence, what JUNO does without it and how to replace it; the parts of the window by name; what only builds and tests JUNO; and every address the code names. `test/evidence/outside.test.ts` fails on a package, program, address or workflow action that is not in it, and `packages/app/shell/test/licences.test.ts` on a part of the window. The check reads the code: a program whose name is put together while JUNO runs would escape it. The clean machines of CI stand against that: they have no Node.js, git or Docker.
+2. **git is not needed any more** to install a package from a git address. JUNO asks the server itself in git's protocol (version 2) and reads what it sends in memory. What stands under a commit's name is that commit's, for JUNO makes every name from the content. It works on Windows and macOS too, where nothing could be fetched before. A server that speaks only the older protocol is refused, in words. What a server sends is bounded in bytes, in files (counted, and their paths judged, as they are listed) in how often it may send JUNO on (20 times, as git) and in time, for the fetching and once more for all the reading that follows, and JUNO's other work goes on meanwhile: a few bytes can unpack to a great deal. git and ssh stay for one thing: copying the journal's anchors to a public repository of his.
+3. **ssh-keygen, Docker, Python** are needed by nothing Setup sets up: JUNO approves with the system's key or its own; the sealed container is for who wants it (P3A-R4); Python is the need of a package that says so.
+4. **bubblewrap** cannot be in the download, for its licence is the LGPL: Setup installs it from the distribution with one administrator's yes. Until 3A.12, JUNO starts no AI on a Linux without it. The same holds for WebKitGTK, without which JUNO opens in the terminal.
+5. **npm** comes with Node.js in the download since 3A.7. Its licence is Artistic-2.0, and nine of its parts are under BlueOak-1.0.0 or CC-BY-3.0, which CLAUDE.md rule 13 does not name. They may be passed on unchanged; whether JUNO keeps npm is the director's to rule. Without it a project's `npm test` would not run on a computer that has no Node.js.
+6. **JUNO without Claude:** on each clean machine Setup runs first with "no" to Claude. Nothing of Anthropic's is on the machine, and JUNO's own engine does the whole round: a skill, an edit, a denied read, the project's tests, an undo, a restart, an update and the uninstall.
+
+## D-760 — A level on every machine (D-749 parts B and C; autopilot rulings)
+
+1. **The ladder is tried from the top at each start.** On Windows: Microsoft's program (MXC), then JUNO's own container, then Basic. Each is held against decoys of its own before it is used, and is never called more than its attacks show. Setup always succeeds; the level decides only how much JUNO asks.
+2. **JUNO's own container** (`packages/platform/windows-box`, a small program in Rust) starts an AI's program in Windows' container for apps, by the system's own calls: no capability, no network, no administrator, and JUNO's one address over its input and output as before (D-675). All that a program started ends with it, by a job of Windows.
+3. **Its name is Strong,** by its attacks: every attack of 3A.0's table fails on Windows Server 2022 and 2025 and on Windows 11 ARM64, and each succeeds when nothing holds the program.
+4. **The rights on his files.** The container reaches only what names its own number. So the project's folder gets one entry for it, which what lies below inherits; a refused file and a kept one are taken out of what they inherit. That a folder is touched is said to him with the level. Every change stands in a ledger before it is made. JUNO takes them back when it stops, when it starts again after a crash, and at the uninstall. A folder that was renamed meanwhile keeps an entry that names nobody any more, and a refused file stays closed in it.
+5. **Why Microsoft's program dropped its own such way** (read in microsoft/mxc on GitHub: pull requests 1558 and 876, issues 1582 and 572, and what others wrote who use it): it was taken out after 1.0.1 as a "degraded" isolation, and MXC now refuses where Windows' newer interface is missing. What had gone wrong: sandboxes at the same time shared one identity, and one took back rights the other still used; every start gave the rights to a whole folder and took them back, which large folders did not bear; and it changed rights where that was switched off. JUNO avoids each: a container's name belongs to one JUNO and one home, its rights stay until that JUNO stops, so a second start changes nothing, and one entry at the top is handed down by Windows. Measured: about 0.4 s to take back.
+6. **Level 3, an account of its own,** is not built: the order wants it only where the container fails, and it does not.
+7. **Basic works** (architecture §5.6). An engine starts; reading and editing in the project go by his grant; every command waits for his yes, word for word, or for a grant that names it exactly. A yes to one command is a signed approval of that one call and is used once. No tool server or plugin of others runs, nothing runs unattended, and JUNO says plainly that this computer does not hold a command he allows. The secret files stay closed all the same (P3A-R3): JUNO's own engine opens and searches none, and engine `claude-sdk` lets Claude Code's own tools read, change or search nothing that holds one; a search of a folder above one is denied, and the model is told where in it it can search. What a command started is ended with it, as far as the system tells which programs those are: on Windows by the same job, or, where Smart App Control refuses JUNO's own program, by Windows' own command. For that case Claude Code starts no PowerShell ahead of need; it left one behind.
+8. **The key that approves, at Basic.** On Windows it is a key Windows keeps, or Windows Hello's: Windows itself asks him, in its own window, whenever a program uses it, and refuses one that asks to stay silent (D-585). So no command an AI starts can use it without him. **On Linux and macOS it cannot be had** at no cost: JUNO keeps the key in a file of his account, which a command he allowed could read. JUNO says so beside the level. The ways out are the director's to choose: a passphrase he types for each approval; Linux' own administrator's question for each; on macOS the keychain with his fingerprint, which wants a paid certificate.
+9. **PowerShell in the container** may look at no folder above the project, and it asks for each from the drive's root down, so it stands in none and starts nothing (Microsoft's own program met the same: its pull request 876). JUNO's command text gives it a drive that begins at the folder it was started in. Claude Code is told to hand that text over as it is, for its own wrapping begins with a command that PowerShell cannot find before.
+10. **What the container cannot do** (measured): git on Windows Server 2022 and 2025, which asks a part of Windows that is closed to containers there; `git commit` on Windows 11, for git looks at `C:\Users`, which only an administrator can open to a container. Windows 11 has a named right for just that ("no capability", D-749, forbids it): whether to use it is the director's to rule. Git Bash does not start in it. A link to a folder that a program makes inside leads nowhere for Node.js.
+11. **What no free machine shows:** Windows 10; a real computer whose maker or owner locked Windows down further. On CI, Basic is a machine with its sandbox taken away.
+
+# Phase 3B, the desktop app (carried from its own file; numbers from D-1000)
+
+## D-1000: Phase 3B starts beside Phase 3A, this once (2026-12-24)
+
+The director's plan, quoting the operator: "instruct it to start another part too". The roadmap's rule 1 (only the current phase is worked on) and the coordinator's rule (one thread at a time) stand aside for this phase only. Its rulings R1 to R5 are in `docs/plans/phase-3b-desktop-app.md` and bind as written.
+
+## D-1001: which jobs run for phase-3b (2026-12-24)
+
+After the plan: a pull request into `phase-3b`, and each push to it, run the seven Linux jobs and the app's own (`verify-app`, from 3B.1). `verify-windows`, `verify-windows-app`, `verify-confinement` and `verify-native` stand aside there with an `if:` each. The pull request that takes `phase-3b` into `phase-3a` has `phase-3a` as its base, so every job runs on it. `test/lint/workflows.test.ts` holds the four conditions to exactly these words, and holds that no other job has one.
+
+## D-1002: the app's shell is Tauri (2026-12-24, autopilot ruling)
+
+After the proof of 3B.0 (`docs/evidence/phase-3b-0-shell.md`). It did what was asked on every system measured, except that smooth streaming on macOS is not shown; it ships no browser and needs nothing installed on Windows or macOS. JUNO's own Node runs the bridge's host beside it; the shell only opens the window and passes lines (R1). Electron is the way back if a system's web view fails the conformance suite in 3B.6: only the thin driver would change. On Linux it needs the system's web view, or an AppImage that carries it: 3B.6 settles which.
+
+## D-1003: Service API 1.16, what the app needs of the service (2026-12-24, autopilot ruling)
+
+R2 says a fact the app needs comes from the Service API. Four were missing, and each is only added:
+
+1. **Text for a page.** The service escapes every character a terminal may act on (D-249), and Farsi's zero-width non-joiner is one, so a Farsi answer read as `\u{200c}` in the middle of words. `sessions.watch` and `sessions.history` take `screen: "page"`: a tab, a non-joiner between two Arabic letters and the joiner inside one emoji stay; everywhere else, and every direction override, stays escaped. Without `screen` the answer is a terminal's, as before.
+2. **A session's title and use** in `sessions.list` and `sessions.show`: the start of his first words, its place in the order he started them, and the sum of the tokens its runs reported. New parameter: `service.view.title_characters`.
+3. **A park's fix as facts** (`fix` in `sessions.show`): what stopped the call, and the way out. The remedy's English words are now made from it, so one function decides (D-413).
+4. **`ServiceClient.onClose`**: a surface is told when the service goes away, and a request on an ended connection is answered `closed` at once; until now it was never answered.
+
+## D-1004: the bridge and the shell's contract (2026-12-24, autopilot ruling)
+
+After R1. **The bridge** (`packages/app/src/bridge.ts`, version 1.0.0) is one line of JSON each way over `window.juno`, which has `send` and `listen` and nothing else. The page may ask for 46 of the Service API's operations, passed on as they are, and six of the app's own (`app.*`). `grants.sign`, `grants.held` and `projects.add` are not on the list: a page is shown a draft's words, never the bytes that are signed, and it can only ask the platform for its approval (`app.approve`, R4). **The shell's contract** (`shell.ts`, version 1.0.0) is four things only the system can do: open the window, open a link, show the folder window, ask for the approval. `shellConformance` holds every driver to it from inside a page of its own: text unchanged and in order, no script from markup, no request, no other window, no other global, and a page that cannot leave. The page's files and their headers come from one function, `pageFile`; a shell serves nothing else.
+
+## D-1005: words, colours and sizes are data; no font is shipped (2026-12-24, autopilot ruling)
+
+`words/<language>.jsonc` holds every word, `design/tokens.jsonc` every colour, size, space and duration; tests refuse a colour anywhere else, a missing word, a word nothing uses, and `left` or `right` in the style sheet. Another language is another file. The fonts are the ones the system has (Segoe UI on Windows, San Francisco on macOS, both with Persian letters): the best free Persian font, Vazirmatn, is under the Open Font License, and CLAUDE.md allows MIT, Apache-2.0, BSD and ISC only. It is used where he installed it. B-1001 asks the director.
+
+## D-1006: the app keeps its own settings (2026-12-24, autopilot ruling)
+
+R5's rulings are parameters (`app.language`, `app.theme`, `app.view`, `app.opens_on`, `app.text_scale`) in a configuration file of the app's own, `app.jsonc`, read by THE configuration reader. They are the window's, not the service's: the app must know its language before the service answers, and when it does not. A file that does not read is left as it is, the app opens on the defaults and says so. Where he was is kept beside it.
+
+## D-1007: hostile text (2026-12-24, autopilot ruling)
+
+After R3. Every element is made by one function, `h()`, which takes text as text and has no attribute that loads, navigates or runs. What a model writes is laid out by a small reader of Markdown that makes elements, never markup; no image; a link is a button that shows the site's name when its words are not its address, and the bridge opens only `http` and `https` with no name or password in them. The content policy allows the app's own scripts and styles and no request at all.
+
+## D-1008: the job verify-app, and what its tests drive (2026-12-24, autopilot ruling)
+
+The app's browser tests run on Linux, Windows and macOS with the Chrome each machine has, driven by `playwright-core` (Apache-2.0), locked in `packages/app/browser` and never part of JUNO or its lockfile. The test's shell answers the page's requests itself, so no port is opened. Every screen is stood up in English and Farsi, light and dark, and checked for errors, stray requests, missing words and sideways cut-off; its pictures are kept with the run. The tests wait for events, never for a time; the 60 s guard is for a hang. Since 3B.6 what a page comes to show is asked for until it is there (`expect.poll`, 30 s like Playwright's own waits): read once and at once it failed on a slow Mac.
+
+## D-1009: Service API 1.17, the Claude he picks and a title that stays (2026-12-24, autopilot ruling)
+
+The engine `claude-sdk` offers one model, `claude`, and which Claude it asks for is its own parameter (D-543). The plan wants that choice in the app, "as the engine truly offers them", and the app may not know an optional package's parameter. So `models.list` says it: `picks` is the engine's own declared parameter, its values and the one in force. `sessions.create` takes `values`, which the first run already has; `sessions.switch` takes them too, and goes on in a new session, as a switch to another engine does (D-544), because such a parameter is read when a run starts. The values have the session's authority and no more: the same rule judges them as in `parameters.set`. A session that continues another has its title, so a conversation keeps its name.
+
+Also from #151's review (B-1005): a title is cut so that it never ends in a joiner and never passes its limit; the joiner is spelling after a vowel mark, and is not between digits or beside a sign; a list works the order out once.
+
+From #153's own review: a text is read once whatever it holds (a run of vowel marks a model writes, or of blanks he pastes, would have held the service for minutes), and a pick he names is kept in the session that goes on, also when it equals the one the earlier run had and the project's has changed since.
+## D-1010: work, as the app shows it (2026-12-24, autopilot ruling)
+
+A folder he adds starts at the trust level `edit` (`app.project_trust`, a parameter): with less, the first thing he asks for would stop. He still approves it each time, in the platform's own window (R4). From a new project to its first message is 3 clicks: choose the folder, approve, send. A call is one line, which opens to its change. A held call is a card in place of the box he writes in, with what stopped it and the ways out the service names. Undo shows what he changed since, and asks once more only then.
+
+From #152's review: nothing a model writes is laid out by work that grows with its square, and none of its words is left out without a sign; a link shows the site it truly leads to whenever its words do not begin with it; the shell's contract also takes WebRTC from every frame, for no content policy holds it; a page is given a conversation's views and never the raw notes; a settings file that cannot be read is said and never replaced, and one that is refused is kept beside the new one as `.before`.
+## D-1011: models and keys, as the app shows them (2026-12-24, autopilot ruling)
+
+He chooses among models, never engines: each pick an engine offers behind one name (Claude Sonnet, Opus, Haiku) is a choice of its own, with its name in the language files. The one in use is marked, and choosing it only closes the window (B-574). A choice on the start screen is for that project until the window is closed; the project's lasting default stays the service's (B-1012).
+
+A switch that the service carries on in a new session is the same conversation to him: the list shows the last one only, the screen shows all that was said, and undo reaches back through all of them. Nothing of this is kept by the app; it reads `handoff`.
+
+"Free" is said only of a model that a provider with his key serves and that the service does not know to need payment, with a line on what that means; of Claude's models the app says that they use his plan. Of anything else it says nothing.
+
+A key goes one way: from a hidden field, emptied as it is sent, to the service. No answer of the service holds a key, and a test holds the page, what it is told and the app's files to that.
+
+From #153's own review: a text is read once whatever it holds (a run of vowel marks a model writes, or of blanks he pastes, would have held the service for minutes), and a pick he names is kept in the session that goes on, also when it equals the one the earlier run had and the project's has changed since.
+
+From #154's review: an answer about a call is put on a call only when it can be that call's, a refused call never looks done, and an answer that fits none is said on its own (B-1013); what JUNO could not keep of a command's changes stands under the command; a message that was not taken comes back to where he writes, with why, unless it already stands in the conversation; what he began to write belongs to its project; and "since" says that a file changed, never that he changed it.
+## D-1012: the library, as the app shows it (2026-12-24, autopilot ruling)
+
+The library is a screen of its own beside his conversations, not a setting: first what needs a look (a version that asks for more, a damaged package), then what he added, then the skills his projects' folders hold. An empty one offers one thing to do.
+
+A package's page is short (B-572): what it is, what it asks for (its furthest-reaching asks first, as the service orders them), and where it is on. The rest, with going back and removing, comes on request. Adding runs nothing and turns nothing on, and the page says so. That asking gives a package nothing stands beside its asks (P2-R2).
+
+A server's tools are chosen for one project at a time: what the server is and the keys it wants are shown before anything of it starts, then each tool with what he lets it do in the app's own words, then the platform's approval (R4).
+
+From #156's review: what he set for a tool stands when the approval is declined; the app approves nothing of a server with a tool named `__proto__`, whose class a request would lose; closing the tools window stops an approval on its way; an answer that comes after he went elsewhere changes nothing on the page; a version that only differs inside is not said to ask for more.
+
+From #155's review: a first message goes once, however long the engine takes to start, and what he writes meanwhile stays; a change of model never says that he stopped something, and names the model as the picker does; the picker warns when a held call would be dropped.
+
+**Since D-1013** the service refuses a tool named `__proto__` itself, and the app's own rule for it is gone.
+
+## D-1013: Service API 1.18, for the control room and the conversation's lines (2026-12-24, autopilot ruling)
+
+All of it is added; a client that asks for none of it is answered as before.
+
+What a session wants of him is a fact of the service (`wants`, in `records.ts`): his answer, a look, or nothing. So are whether it is at work and the last thing it set out to do. A list of sessions carries all three, so the control room asks once.
+
+A decision and a result carry the tool as the model called it (`called`), where the kernel names only the ability. The table is the kernel's; the service keeps the names and a test holds the two together, because the service does not import the kernel's engine side.
+
+An undo may name what he was shown (`seen`). Without "anyway" it is refused when JUNO's changes are others by then. With "anyway" the question is asked again first, and only the same answer to the same question is acted on; a change JUNO made after it stops both (B-1014). What is changed between that second look and the undo itself, a moment later, is still not covered.
+
+A path has its words for a page beside it (`shown`), and never in place of it: he acts on the path and reads the words (B-1008, B-1015). A draft's words are left to the platform's approval (3B.6).
+
+A tool named `__proto__` is refused when a server lists it: it is shown as refused, never approved, and never run, so the app no longer has a rule of its own for it (B-1021, whose second half, a draft with a tool left without a class, stays open).
+
+## D-1014: the control room (2026-12-24, autopilot ruling)
+
+Three groups, in the order he should look: what needs his answer, what is at work, what stopped by itself and is worth a look. All others are folded away beneath. Which conversation is in which group is the service's fact (`wants`, `at_work`; D-1013), and the app only sets them out.
+
+Among those that wait for his answer the one he began first comes first, since it has most likely waited longest; the service does not give the time a wait began. In the other groups the newest comes first.
+
+He answers there. The card is the conversation's own card for a held call, with the conversation's name above it, so there is one way to say yes and it opens the platform's approval as everywhere else (R4).
+
+What a conversation uses is given in tokens, as the service counts them. No price is shown: JUNO does not know what he pays, and budgets are Phase 4's.
+
+The control room is a button in the side bar, one click from every screen, with the number of those that wait for him. R5's parameter `app.view` decides if the app opens there or on the last conversation.
+
+The room and the side list are changed in place: what did not change is not taken out and put back, so a click under way, the keyboard's place, what he marked and how far he scrolled all stand while others work (`Kept`, `dom.ts`). A card whose approval is open stands until he has answered.
+
+## D-1015: the app's own window (2026-12-24, autopilot ruling)
+
+What of 3B.6 does not wait for 3A.7, built now: the window itself, `packages/app/shell`, a program of some 200 lines of Rust and under 1 MB, and its driver on JUNO's side, `src/window.ts`. The rest of 3B.6 (setup, first start, the platform's approval in the app) waits.
+
+1. **It stands on the window library that Tauri is made of (`wry` and `tao`), not on Tauri's whole framework.** D-1002's reasons hold, since the web view, the size and the makers are the same. The framework would add a second way for a page to give commands, which R1 and R3 would then have to hold shut; here a page can say one text and nothing else. Tauri's tools for making installers can still be used on it in 3B.6.
+2. **It speaks over its standard input and output**, a line of JSON each way. There is no port and no file between JUNO and the window, and each ends when the other is gone.
+3. **It asks JUNO's side for every file** the page names, so which files a page may have stays decided in `pages.ts` alone.
+4. **Nothing of a page is kept**: no history, no cache, no offer to keep what he types, no download, no developer's tools, no other window and no permission.
+5. **Licences.** Every part on every system has a licence JUNO takes, and a test reads them. Two were not so: the tables for foreign alphabets in web addresses (Unicode licence) are left out, for the window opens no web address itself; `option-ext` (MPL-2.0) is a stand-in of JUNO's own, three lines. One is left, `unicode-ident`: MIT or Apache-2.0 with a Unicode table, used by the compiler and in nothing that is shipped (B-1026).
+6. A driver whose page left or whose window closed now fails the conformance suite, where it hung before (B-1010).
+7. **The window ends from the thread that hears its starter**, not from its own loop: on Windows on ARM that loop was held up at closing, and the window stayed. A dialog that is open can hold it too.
+8. **macOS 15 kept two lines of the contract less than the others** (run 51589532889), and the suite found both. Its WebKit knows no Trusted Types, which came with Safari 26, so `port.js` shuts the ways from text to markup that Trusted Types would, and the attributes of a frame with them, where they are missing; `port.test.ts` lists them. The content policy stands behind it: a script in such markup would not run. And a frame that a script makes and reads at once still had WebRTC: WebKit's own setting takes it from every frame. That setting has no public name; a macOS that drops it makes the window say so and the suite fail. Both held on macOS 15 and 26 before the attributes were added (run 51607431707); CI runs macOS 15.
+9. **Tried on** Linux, Windows 11 and Windows on ARM, where the suite passed (run 51578298755 and 51585143197). CI runs it on Linux, Windows and macOS; the runs on ARM were done by hand, since GitHub's ARM machine shows Windows' first-start page over every window.
+
+## D-1016: phase-3a taken in with 3A.5 and 3A.6 (2026-12-24, autopilot ruling)
+
+1. **The Service API's numbers.** Both lines of work had added a 1.16 and a 1.17. Phase 3A's stand, for it goes to main first. What 3B added as 1.16, 1.17 and 1.18 is 1.18, 1.19 and 1.20 from here on; nothing of it changed, and no client outside this repository knows the old numbers. At each later take-in 3B's three move up again if 3A added one. So only `server.ts` names them; comments and tests elsewhere name the decision (D-1003, D-1009, D-1013).
+2. **Going back** (3A's D-719: a version is on only where he turned it on). A package's page says before the click if the earlier version stays on, stays on in some projects, or will be off. Above the switches it says what holds the package's programs on this machine, or that JUNO does not control them (3A's D-718): he reads it before he turns it on. A version that waits says it for itself (`waiting.holds`, new and only added): its page showed nothing when a new version of a system brought the first program, because `holds` is of the version in use. This stands here and not in a pull request of its own, since the take-in would lose a warning without it.
+3. **CI.** `verify-engines-native`, 3A's new job on Windows and macOS, stands aside for phase-3b as the other four do (D-1001). `verify-app` leaves macOS out on a draft (3A's D-726); marking a pull request ready runs it, so the gate now reads the checks after that.
+
+## D-1017: phase-3a taken in a second time, with 3A.7 and 3A.8 (2026-12-24, autopilot ruling)
+
+1. **The Service API's numbers**, as in D-1016 item 1: Phase 3A's 1.18 (`service.stop`) stands, and what 3B added is 1.19, 1.20 and 1.21 from here on. Nothing of it changed, and no client outside this repository speaks it.
+2. **Six jobs stand aside** for pull requests into `phase-3b` (D-1001): `verify-clean-machine`, five machines on Windows, macOS and Linux, is the sixth. `pack`, one Linux job, runs here, since it packs the app too once setup brings it. All run before `phase-3b` goes into `phase-3a`.
+3. **A parked call's remedy** has Phase 3A's words (`grantCommand`), and stays derived from the one fix (`parkFix`, D-1003).
+4. **The STOP of the plan has ended.** It stood while 3B.6 waited for 3A.7. That was merged into `phase-3a` at 18:54 UTC, after the report for the director, so the work goes on with 3B.6.
+
+## D-1018: the platform's own approval, in a window of its own (2026-12-24, autopilot ruling)
+
+R4 says that the app never approves by itself: a click opens the platform's own approval. On a JUNO for one person (3A's D-732, D-733) that approval has two parts, the words with his yes in JUNO's own window, and then the signature, for which Windows asks him itself or which JUNO makes with the key it keeps. The terminal app shows the words in its window. In the desktop app the window that shows the conversation also shows what models and packages say, so his yes may not be given there.
+
+1. **A second window over the app's, on a page of its own.** The two pages share nothing: another address, another web view with its own folder, another port, and each text names the window it came from by what the window's program knows, never by what the page says. The app's page can ask for an approval, as before, and hears only what came of it.
+2. **It shows the whole of what he approves**, in the service's words, above them the project, its folder, and the level in his language. His yes there lets `systemDeskIo().sign` run, the same function the terminal app uses. "Don't approve", Escape, a closed window and a text that does not read are a no.
+3. **"Don't approve" has the keyboard, and Approve cannot be pressed at first** (`app.approval_pause_seconds`, 0.7 s): a page could ask for an approval just as he clicks somewhere, and that click must not land on Approve.
+4. **The shell's contract is 2.0.0**: `over` opens the second window, `pickFile` the system's window for a file, and `approve` is gone, for no driver has a part in an approval but to show it. The conformance suite holds the second window to the same rules as the first, and checks that neither hears the other. Windows and Linux hold the first window still meanwhile; a Mac has no such state, and there the second only stays above.
+5. **A package from a folder or a zip file** (B-1018): the page asks for the system's window and never names a place (`app.pick_package`). JUNO's own side takes what he picked into the packages' inbox, and the page hears its id, which `extensions.install` adds as anything else: checked, and off until he turns it on. The bridge is 1.1.0.
+6. **The sizes of the two windows are data** (`windows` in `design/tokens.jsonc`).
+
+7. **After #168's first review:** the words of a draft, the folder's path and the project's name are written for a page before any page is told them (`SCREENS.page`, D-249, D-1003), because a folder's name can hold a line break or U+202E and so write a sentence of its own into what he approves. `app.approval_pause_seconds` is governed as the operator's, and `Settings.set`, which is the page's way, takes only free parameters: a page that is taken over cannot take the pause away. A project's name comes from its folder by the one rule the terminal has (`projectNameOf` and `freeProjectName`, now in `packages/service`), so a folder called "My Shop" can be added.
+
+## D-1019: `juno app` (2026-12-24, autopilot ruling)
+
+1. **A command of its own**, in the registry of entry points, that loads `packages/app` by name as `juno` loads the terminal app. Without the package or the window's program it says so and names the terminal app.
+2. **It lies in `packages/runner`**, though the plan keeps 3B to `packages/app`: only the runner knows where JUNO is installed, how its service starts and how the platform signs, and the plan's own 3B.6 is "shell, setup, first start". It is a new file and a line in the registry; of 3A's code one check is taken out into a function (`methodOf`), so that both apps ask it (D-413).
+3. **It starts the service once, as it opens.** A service that ends later is not started again from the app: an update and `juno service stop` end it on purpose.
+4. The app keeps its settings, where he was and the web view's folder beside the terminal app's settings.
+
+## D-1020: the first start (2026-12-24, autopilot ruling)
+
+1. **The window is there at once.** `app.open` no longer waits for the service, which may have to be started first: the page says "Starting JUNO", and goes on by itself when the service answers. Only a start that lasts is seen: the words come after 0.6 s (`late` in `design/tokens.jsonc`). A service that does not come says why, as before.
+2. **An AI comes before a folder.** Where he has no project, is not signed in to Claude and has given no other company's key, the first screen offers both, and "Later". Whether he is signed in is Claude Code's own word, whether a model can be used is the service's (`providers.list`).
+3. **He signs in to Claude inside the app.** `juno claude-login` runs Claude Code's own sign-in in its box and passes texts through; the app gives that the two texts it needs. The page is told the web address alone and hands in the code; of what Claude Code says otherwise it sees only the last line when the sign-in failed. JUNO keeps neither the code nor the sign-in: Claude Code does (D-712). It is offered in "Models and keys" too, for a sign-in that ran out. The bridge is 1.2.0.
+4. **What stays as it is**: at protection level Basic a new conversation says why no AI starts, in the service's words (`sessions.next`). A newer JUNO comes with the setup's part of 3B.6.
+5. **Not proven**: the sign-in with a real account, for no test may hold one. The real Claude Code's own sign-in is 3A's to run (D-712); a scripted one stands in here.
+
+## D-1021: the app in JUNO's setup, opened by one click (2026-12-24, autopilot ruling)
+
+1. **The window's program, started alone, opens JUNO.** It finds the `juno` command of the JUNO it lies in, starts `juno app --opened` without a console and leaves; that starts the program again with `--page`, which is the window. So the Start menu, the desktop, the taskbar, a Mac's Dock and a Linux menu all start one program, no terminal is seen, and `juno app` stays THE way the app opens. The launcher has ended before a newer JUNO takes the place of its file, which Windows would not let go of otherwise.
+2. **A newer JUNO that is ready is put in place first**, as when the terminal app is opened: the `juno` command does it for both.
+3. **Setup asks the program whether this system can show the window** (`--check`), once, after the new JUNO is in place (`opensIn`), and then writes what opens it: the window, or the terminal app where there is no web view or the download brought no window. What opened JUNO the other way is removed. `PlatformSetup` names where the program lies (`window`), the files for each way (`files`), and all that may lie outside JUNO's folder (`outside`), which the uninstall takes away.
+4. **On a Mac the window lies in an application folder of its own** (`JUNO.app`), because the Dock takes the name and the icon from it. Setup puts a small copy of it in the person's Applications, which holds the program, the icon, and the place of the `juno` command; it is made on his computer, so macOS does not hold it back as a download.
+5. **JUNO is open once** (B-1033). The window holds a file while it is open; a second start finds it held, asks the first by a file's coming to come to the front, and ends. No port and no channel is opened for it, and the system lets go of the file however the window ends.
+6. **The window opens where it stood** (B-1027): its place and size are kept beside the app's settings as it closes, never where no screen is. The first size and the smallest are in `design/tokens.jsonc`.
+7. **The mark** is the app's own planet, orbit and moon (`shell/icon/juno.svg`), and the other forms are made from it. A Mac's menu is data in `src/menu.ts`, in his language; without one, copy and paste by the keyboard do nothing there.
+8. **What goes wrong when no terminal is there** is said in the system's own message window (`--say`), with the way that still works.
+9. **Compiled on each system:** `verify-app` compiles the window for both kinds of Windows and of Mac, a new job `window-linux` for both kinds of Linux, on the oldest Ubuntu GitHub has a machine of, and `pack` waits for them. A draft has no Mac, so its downloads for one open in a terminal.
+10. **It lies in the platform's, the setup's and the scripts' code**, which the plan of 3B keeps to 3A, because the plan's own 3B.6 is "shell, setup, first start" and waited for 3A.7 for this. The changes only add the second way.
+11. **Where the window cannot be there, the terminal app opens** (review round 1): setup run over SSH goes on in the terminal, and the program says so and ends where a Linux has no screen. The menu still gets the window, for when he sits at the computer. The Windows program carries its own Visual C++ runtime, which Windows does not bring (NS-9).
+12. **A program of someone else's named JUNO in a Mac's Applications** is neither written into nor removed; JUNO's copy then takes the name "JUNO Mothership".
+13. **Lines of an approval's text** cannot be faked by a line break within one (`app.css`, no `pre-wrap`; #168's second review).
+
+Measured on Linux with a real installation, the service running: the window is there 0.4 to 0.5 s after the click; with a newer JUNO to put in place first, 6.6 s.
+
+## D-761 — The public download (the director's order of 2026-12-25, D-747 step 3; the one exception to D-260; autopilot rulings for the rest)
+
+1. **One workflow, `publish.yml`, on a push to `main` and nothing else.** It calls `verify.yml` itself, so that every job runs on that very commit, and `verify.yml` no longer runs by itself on a push to `main`: the merge gate's step 6d reads the run of `publish` there.
+2. **One job may write, and only it** (`contents: write`; a test holds its lines word for word). It waits for every job of `verify`, takes the downloads those jobs made and used, compiles nothing, installs nothing, and uses no secret but the token GitHub makes for that job.
+3. **What goes to the address is a closed list** (`tools/publish.mjs`, `wanted`): an archive for each system with the sum its list names, the six whole downloads, the two setup scripts, the list, and `SHA256SUMS`. A download of another commit, one that is missing or one whose sum differs stops it before anything is changed. The certificate the clean machines use is never among them.
+4. **The address stays one: the release `next`** (what `docs/using-juno.md` names since 3A.7). An archive's name carries its sum, so new ones lie beside the old; the setup scripts and the list go last; the archives of the JUNO before stay for a computer that is fetching them. A run whose commit is no longer the newest of `main` changes nothing.
+5. **Then JUNO is set up from the real address** on five clean machines (`verify-public-download`: Linux and Windows on both processors, and a Mac), with the drive of `verify-clean-machine`. The files are fetched as a person fetches them, without a sign-in.
+6. **Each download carries `licences.txt`**: the name, version and licence text of every part in it, written by `tools/pack.mjs` from the parts themselves (Node.js, npm and all it brings, the packages in the lockfile, the Rust parts compiled for that system, Vazirmatn). A part whose package brings no text gets its licence's standard text from `tools/licences/`; one that has neither stops the build. A Rust part may bring another maker's compiled file, which the linker puts into JUNO's program: Microsoft's WebView2 loader is one, in the window on Windows, and goes along under Microsoft's own terms (BSD-3-Clause) with its notices; one nobody looked up stops the build too. Microsoft's sandbox programs carry Rust parts of their own, for which Microsoft passes on a list and no texts: JUNO passes on what Microsoft gives. The clean machine compares the file with what was installed.
+7. **JUNO itself has no licence file.** Being public does not give anyone the right to use it; which licence it takes, if any, is the owner's to choose.
+
+## D-762 — GitHub's code scan is green before the merge into main (autopilot ruling)
+
+GitHub's own scan (CodeQL) runs only on a pull request into `main`, so #179, `phase-3a` into `main`, was the first to meet it. It marked six places. Each was read: one is the Linux menu file's quoting, which was right by the rules of such files, and five are tests; none lets anything through. They are written another way, each proving what it proved before (the quoting gives the same text as before on 200,000 made-up ones), and the scan is neither switched off nor told to look away. So that the whole does not go through CI twice, these mends and the last records are one branch that holds all of `phase-3a`, with its own pull request into `main`; #179 is closed for it.
+
+The scan of `main` is set up for C# too, since `main` had one C# file, a stand-in that 3A.8 took away; with none left it ends in an error. The C# that the real-Windows check does have stood inside two PowerShell scripts, where nothing reads it. It is two files of their own now, `hand.cs` and `silent-sign.cs`, and the scan has them to read.
+
+## D-763 — A program's way to JUNO takes a free port (autopilot ruling, D-675)
+
+A program JUNO starts reaches it through a port of this machine that JUNO's own bridge listens on. On macOS and at level Basic, JUNO thought of a number between 49152 and 65535, the very ones Windows and macOS hand to every program that asks for one. When another program had it, the start failed with "address already in use": `npm test` did so once at Basic on Windows Server 2025 (run 51813544319), and for a person a command would have failed now and then with no reason to see. Now the system gives a free port wherever the box need not name it beforehand. macOS's sandbox opens one port alone and must name it; there JUNO takes one from 30000 to 49151, which macOS hands to nobody by itself. A program that chose that very number for itself still makes the start fail, in words (B-746).

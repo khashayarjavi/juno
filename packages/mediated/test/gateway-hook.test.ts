@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -31,7 +32,7 @@ function installIo(files: Record<string, string> = {}, uid = 0): InstallIo & { w
   return { claudeVersion: () => Promise.resolve("2.1.319 (Claude Code)\n"), readSettings: (file) => files[file] ?? null, writeSettings: (file, text) => written.set(file, text), managedSettings: MANAGED_SETTINGS, uid, written };
 }
 
-describe("juno hook install --gateway (D-190)", () => {
+describe.runIf(platform().accounts.separate)("juno hook install --gateway (D-190)", () => {
   // proves D-190 item 1 and 2: the relay is the managed MCP file's one server, and the settings keep every other server out
   it("writes the relay as the only managed MCP server, and the allowlist and denylist that keep every other server out", async () => {
     const target = installIo({ [MANAGED_SETTINGS]: JSON.stringify({ deniedMcpServers: [{ serverName: "legacy" }] }) });
@@ -175,7 +176,7 @@ function preflightIo(files: Layout): PreflightIo {
 
 const CHECK: PreflightInput = { agentUser: "juno-agent", runnerUser: "juno-runner", settings: MANAGED_SETTINGS, socket: SOCKET, client: CLIENT, node: NODE, state: ["/var/lib/juno-runner"], gateway: { name: "juno", shim: SHIM, socket: GATEWAY_SOCKET } };
 
-describe("juno hook check --gateway (D-190 item 3)", () => {
+describe.runIf(platform().accounts.separate)("juno hook check --gateway (D-190 item 3)", () => {
   // proves D-190 item 3: the check passes on what `juno hook install --gateway` writes, with every file root's
   it("passes on what the install writes, laid out as Part E sets it up", async () => {
     expect(hookPreflight(CHECK, preflightIo(layout(await installedTexts())))).toEqual([]);
@@ -231,7 +232,7 @@ function sessionsWith(gateway?: { server: string }): MediatedSessions {
   return new MediatedSessions({
     layer,
     grants,
-    paths: new PathMap([work]),
+    paths: new PathMap(work),
     resolver: new HostPathResolver(work),
     view: new Workspace(execFileScript(process.execPath, []), "/work", work),
     filesystem: systemFilesystemIo(),

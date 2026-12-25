@@ -1,0 +1,85 @@
+name: publish
+
+# JUNO's public download (the director's order of 2026-12-25, the one exception to D-260; D-747, D-761). On a push to main,
+# and nowhere else: every job of `verify` runs on that commit; only when all are green, the downloads those very jobs made
+# and used are put at their public address; then JUNO is set up from there on clean machines.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+
+  # The one job of this repository that may write, and to its releases alone. It runs nothing that was fetched, and uses no
+  # secret but the token GitHub makes for this job and takes back when it ends.
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    # One at a time, and none is stopped in the middle.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: juno
+          path: juno-download
+
+      - id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/publish.mjs juno-download "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+
+  # As a person does it: the documented address, on machines with none of what JUNO brings. The same drive as
+  # `verify-clean-machine`; Claude's models are scripted there too, with the certificate of this run (D-002).
+  verify-public-download:
+    needs: publish
+    if: ${{ needs.publish.outputs.published == 'yes' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      JUNO_CLEAN_FROM: ${{ github.server_url }}/${{ github.repository }}/releases/download/next
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - name: What the public address gives this machine
+        run: node scripts/clean-machine/fetch.mjs ${{ env.JUNO_CLEAN_FROM }} ${{ github.sha }} juno-public
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: certificate
+          path: juno-public/certificate
+
+      - name: On Linux and macOS
+        if: runner.os != 'Windows'
+        run: bash scripts/clean-machine/run.sh "$PWD/juno-public"
+
+      - name: On Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: scripts\clean-machine\run.cmd "%CD%\juno-public"

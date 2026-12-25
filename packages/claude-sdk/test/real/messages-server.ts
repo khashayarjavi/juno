@@ -1,3 +1,4 @@
+import { type Duplex, duplexPair } from "node:stream";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 
 /**
@@ -9,6 +10,8 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 export type ModelTurn = {
   readonly text?: string;
   readonly call?: { readonly name: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string };
+  /** More calls in the same message, after `call`. */
+  readonly and?: readonly { readonly name: string; readonly input: Readonly<Record<string, unknown>>; readonly id: string }[];
   /** The answer waits for this. */
   readonly held?: Promise<void>;
   /** What the last frame counts, for this turn (default 7). */
@@ -29,13 +32,16 @@ export function textOf(content: unknown): string {
 
 function frames(turn: ModelTurn, at: number, model: string): [string, unknown][] {
   const usage = { input_tokens: 11, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
-  const block = turn.call === undefined ? { type: "text", text: "" } : { type: "tool_use", id: turn.call.id ?? `toolu_real_${String(at)}`, name: turn.call.name, input: {} };
-  const delta = turn.call === undefined ? { type: "text_delta", text: turn.text ?? "done" } : { type: "input_json_delta", partial_json: JSON.stringify(turn.call.input) };
+  const blocks = turn.call === undefined
+    ? [{ block: { type: "text", text: "" }, delta: { type: "text_delta", text: turn.text ?? "done" } }]
+    : [turn.call, ...(turn.and ?? [])].map(({ id, name, input }) => ({ block: { type: "tool_use", id: id ?? `toolu_real_${String(at)}`, name, input: {} }, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } }));
   return [
     ["message_start", { type: "message_start", message: { id: `msg_real_${String(at)}`, type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { ...usage, output_tokens: 1 } } }],
-    ["content_block_start", { type: "content_block_start", index: 0, content_block: block }],
-    ["content_block_delta", { type: "content_block_delta", index: 0, delta }],
-    ["content_block_stop", { type: "content_block_stop", index: 0 }],
+    ...blocks.flatMap(({ block, delta }, index): [string, unknown][] => [
+      ["content_block_start", { type: "content_block_start", index, content_block: block }],
+      ["content_block_delta", { type: "content_block_delta", index, delta }],
+      ["content_block_stop", { type: "content_block_stop", index }],
+    ]),
     ["message_delta", { type: "message_delta", delta: { stop_reason: turn.call === undefined ? "end_turn" : "tool_use", stop_sequence: null }, usage: { ...usage, output_tokens: turn.output_tokens ?? 7 } }],
     ["message_stop", { type: "message_stop" }],
   ];
@@ -82,7 +88,7 @@ export class MessagesServer {
     else this.others.push(body);
     // A call JUNO parked ends the conversation: a request Claude Code still sends as it is stopped takes no turn.
     const last = body.messages.at(-1);
-    const parked = Array.isArray(last?.content) && (last.content as ModelBlock[]).some((block) => block.type === "tool_result" && /JUNO parked this|JUNO holds this|is parked, waiting/.test(textOf(block.content)));
+    const parked = Array.isArray(last?.content) && (last.content as ModelBlock[]).some((block) => block.type === "tool_result" && /JUNO parked this|JUNO holds this|is parked, waiting|STOP what you are doing and wait|closed its connection, so its PreToolUse hook/.test(textOf(block.content)));
     const turn: ModelTurn = conversation && !parked ? (this.#turns.shift() ?? this.otherwise) : { text: "done" };
     const { held } = turn;
     if (held === undefined) this.#say(turn, body, response);
@@ -96,6 +102,22 @@ export class MessagesServer {
     response.writeHead(200, { "content-type": "text/event-stream" });
     for (const [name, data] of frames(turn, this.#at, body.model)) response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
     response.end();
+  }
+
+  /** One address in a box: this model for what is asked of the address itself, and `beyond` for every connection carried on. */
+  inFrontOf(beyond: () => Duplex): () => Duplex {
+    const front = createServer((request, response) => void this.#server.emit("request", request, response));
+    front.on("connect", (request, socket: Duplex) => {
+      const other = beyond();
+      other.write(`CONNECT ${request.url ?? ""} HTTP/1.1\r\n\r\n`);
+      socket.pipe(other).pipe(socket);
+      for (const [one, two] of [[socket, other], [other, socket]] as const) one.on("error", () => undefined).on("close", () => two.destroy());
+    });
+    return () => {
+      const [box, model] = duplexPair();
+      front.emit("connection", model);
+      return box;
+    };
   }
 
   /** More turns, after those it has. */

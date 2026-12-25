@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ const sessionFile = (id: string): Record<string, unknown> => ({
 function writePin(journal: string): string {
   const path = join(dir, "root-owned", "anchors.json");
   mkdirSync(join(dir, "root-owned"), { recursive: true, mode: 0o755 });
-  writeFileSync(path, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals: [{ path: journal, recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
+  writeFileSync(path, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: GIT, journals: [{ path: journal, recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
   return path;
 }
 
@@ -100,7 +101,7 @@ async function adminCopy(): Promise<{ journal: string; anchors: string; key: str
     writeFileSync(join(anchors, path), JSON.stringify(anchor));
   }
   const git = async (args: readonly string[]): Promise<void> => {
-    const result = await executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-C", anchors, ...args] });
+    const result = await executeOutbound({ file: GIT, args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-C", anchors, ...args] });
     if (result.exitCode !== 0) throw new Error(result.stderr.toString("utf8"));
   };
   await git(["init", "--quiet"]);
@@ -297,7 +298,7 @@ describe("juno journal report (D-251 queue item 2, D-254)", () => {
     expect(result.out).toContain(`journal record "${second}" does not agree with its anchors in the clone: truncated (the journal names it, its anchors exist, and its entries are gone: it was deleted)`);
     expect(result.out).not.toContain("tool calls");
     // Its anchors removed from the clone too: a commit that deletes anchor files is refused by the history check ...
-    const git = (args: readonly string[]) => executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=o", "-c", "user.email=o@o", "-C", copy.anchors, ...args] });
+    const git = (args: readonly string[]) => executeOutbound({ file: GIT, args: ["-c", "user.name=o", "-c", "user.email=o@o", "-C", copy.anchors, ...args] });
     expect((await git(["rm", "-r", "--quiet", taskDigest(second)])).exitCode).toBe(0);
     expect((await git(["commit", "--quiet", "-m", "remove"])).exitCode).toBe(0);
     const removed = await report(copy);
@@ -330,7 +331,7 @@ describe("juno journal report (D-251 queue item 2, D-254)", () => {
     const copy = await adminCopy();
     const first = [...sink.stored.keys()].sort()[0] ?? "";
     writeFileSync(join(copy.anchors, first), "{}");
-    const git = (args: readonly string[]) => executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=o", "-c", "user.email=o@o", "-C", copy.anchors, ...args] });
+    const git = (args: readonly string[]) => executeOutbound({ file: GIT, args: ["-c", "user.name=o", "-c", "user.email=o@o", "-C", copy.anchors, ...args] });
     expect((await git(["commit", "--quiet", "-am", "change"])).exitCode).toBe(0);
     const result = await report(copy);
     expect(result.code).toBe(1);

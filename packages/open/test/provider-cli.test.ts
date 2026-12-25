@@ -1,3 +1,4 @@
+import { modeKept } from "../../../test/support/programs.js";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,9 +41,9 @@ describe("Increment 1.8 item 4: juno provider add (D-551)", () => {
     expect(await runProviderCli(["add", "groq", "--model", "openai/gpt-oss-20b", "--model", "qwen/qwen3-32b", "--ceiling", "internal"], io()), said.join("")).toBe(0);
     const keyFile = join(dir, "providers", "keys", "groq.key");
     expect(readFileSync(keyFile, "utf8")).toBe(`${typed}\n`);
-    expect(statSync(keyFile).mode & 0o777).toBe(0o600);
-    expect(statSync(join(dir, "providers", "keys")).mode & 0o777).toBe(0o700);
-    expect(statSync(join(dir, "providers", "providers.jsonc")).mode & 0o777).toBe(0o600);
+    expect(statSync(keyFile).mode & 0o777).toBe(modeKept(0o600));
+    expect(statSync(join(dir, "providers", "keys")).mode & 0o777).toBe(modeKept(0o700));
+    expect(statSync(join(dir, "providers", "providers.jsonc")).mode & 0o777).toBe(modeKept(0o600));
     const providersText = readFileSync(join(dir, "providers", "providers.jsonc"), "utf8");
     expect(providersText).not.toContain(typed);
     const file = readOpenProviders(join(dir, "providers", "providers.jsonc"));
@@ -89,7 +90,7 @@ describe("Increment 1.8 item 4: juno provider add (D-551)", () => {
   });
 
   // proves D-551: the shipped presets read, each over https
-  it("ships presets for OpenRouter, Groq and Gemini", () => {
-    expect(Object.keys(readPresets()).sort()).toEqual(["gemini", "groq", "openrouter"]);
+  it("ships presets for three free providers and two paid ones", () => {
+    expect(Object.keys(readPresets()).sort()).toEqual(["anthropic", "gemini", "gemini-paid", "groq", "openrouter"]);
   });
 });

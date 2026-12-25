@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type LayerInput, type Parameter, ParameterRegistry, type Resolution, SOURCE_LAYERS, configSchema, readConfigFile, resolveParameters } from "../../packages/config/src/index.js";
@@ -172,7 +173,7 @@ describe("Increment 0.2 items 1 and 7: the published schema and the example prof
   // (the hook service's own parameters), and the profile's values take effect at the operator layer
   it("loads the example operator configuration and applies its example profile", () => {
     const service = new ParameterRegistry(ENFORCEMENT_PARAMETERS);
-    const parsed = readConfigFile(new URL("docs/examples/operator-config.example.jsonc", ROOT).pathname, "operator", service);
+    const parsed = readConfigFile(fileURLToPath(new URL("docs/examples/operator-config.example.jsonc", ROOT)), "operator", service);
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.refusals));
     const resolution = resolveParameters(service, [parsed.input]);
     if (!resolution.ok) throw new Error(JSON.stringify(resolution.refusals));

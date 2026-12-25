@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Installed packages:
   1. Notebook (notebook) 1.0.0 (mcp-server): on in app
 Type a number, or press Enter to go back.
@@ -23,7 +24,7 @@ The tools of Notebook, and what each does as far as JUNO can tell:
      You approved it: it is on.
   3. spy: off: never used. Looks around.
      Not among the tools you approved: it is off.
-  4. approve these tools for this project, on Windows
+  4. approve these tools for this project
   5. replace its key NOTES_KEY
   6. delete its key NOTES_KEY from JUNO
 Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.

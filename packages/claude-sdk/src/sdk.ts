@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { pathToFileURL } from "node:url";
 import type { AgentProcess } from "../../engine/src/index.js";
 
@@ -53,7 +54,7 @@ export type SdkOptions = {
   readonly settingSources: readonly [];
   readonly strictMcpConfig: true;
   /** `McpStdioServerConfig` (0.3.346): JUNO's own tool server, when the session has one; never another. */
-  readonly mcpServers: Readonly<Record<string, { readonly type: "stdio"; readonly command: string; readonly args: string[] }>>;
+  readonly mcpServers: Readonly<Record<string, { readonly type: "stdio"; readonly alwaysLoad: true; readonly command: string; readonly args: string[] }>>;
   /** The stream's own events too: the only place a turn's final token count is (D-662). */
   readonly includePartialMessages: true;
   readonly permissionMode: "default";
@@ -103,7 +104,7 @@ export class ClaudeSdkLoadError extends Error {
  * `query`. The operator's own act, on his own machine (docs/evidence/phase-0-claude-sdk.md); JUNO ships no copy.
  */
 export async function loadClaudeSdk(moduleFile: string): Promise<ClaudeSdk> {
-  if (!moduleFile.startsWith("/")) throw new ClaudeSdkLoadError(`the Claude Agent SDK must be named by an absolute path, not ${JSON.stringify(moduleFile)}`);
+  if (!isHostPath(moduleFile)) throw new ClaudeSdkLoadError(`the Claude Agent SDK must be named by an absolute path, not ${JSON.stringify(moduleFile)}`);
   let loaded: unknown;
   try {
     loaded = await import(pathToFileURL(moduleFile).href);

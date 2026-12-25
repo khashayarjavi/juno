@@ -1,6 +1,6 @@
 # Phase 3A: runs anywhere — plan
 
-**Phase:** 3A of `spec/roadmap.md`. **Time box:** 5 weeks from its first commit. **Layers:** L0, L1, L2, L5, L8.
+**Phase:** 3A of `spec/roadmap.md`. **Time box:** 5 weeks from its first commit. **Layers:** L0, L1, L2, L3, L4, L5, L8.
 **Written by:** the director, 2026-12-23. **Starts:** when the director says so, after the operator's Phase 2 try succeeds.
 
 **Goal:** JUNO installs and works on Windows, macOS and Linux with nothing installed first (NS-9, P9; architecture §5.6).
@@ -78,6 +78,34 @@ P3A-R5 and P3A-R6.
 2. The scripts that installed JUNO into WSL from Windows are removed.
 3. `docs/using-juno.md` for all three systems, one page.
 4. "Report for the director", then stop. The director issues the operator's steps.
+
+---
+
+## Added on 2026-12-25 (the director's orders under NS-9 and NS-10: D-747, D-749, D-754)
+
+Where a line above speaks of OpenCode, JUNO's own engine takes its place, under the same name `open`, once 3A.9 has removed it.
+
+## Increment 3A.9: JUNO's own engine (layer: L2, L3, L4). Time limit: 6 build days
+
+1. One engine of JUNO's own, named `open`, behind the Engine contract, for every model but Claude on the operator's plan: many turns, steering, stop, park and resume, going on after a restart. No Docker. The loop, the provider connections and the keys live in JUNO's own process; only commands run in the box.
+2. Tools: read, find files, search in files, write, edit, several edits at once, command, long-running command with its output, web page, a task list the user sees, skills, and tool servers through the gateway. All pass the one kernel door.
+3. Providers: the OpenAI-compatible form first, then Gemini's and Anthropic's own. Text arrives word by word; limits are waited out and said; wrongly written tool calls are repaired or sent back; a long conversation is shortened before it overflows, and the user sees it.
+4. Prompts are data and every value is a parameter.
+5. All that works on engine `open` works on this one. Old conversations stay readable.
+6. Proof: the conformance suite; scripted providers that misbehave; a real small open model, a test tool only, doing a real edit, a denied call and an undo on Windows, Linux and macOS. OpenCode is compared on the same tasks first, and the numbers are reported.
+7. Then OpenCode is removed whole. If the time is not enough, it goes as soon as this engine does real work, and what is missing is listed.
+
+## Increment 3A.10: the dependency list (layer: L0)
+
+One file names every outside thing JUNO uses: built in, given by the system, or fetched, with its version, its licence and how to replace it. CI fails on anything not in it. What a user would have to install is brought by Setup or replaced, or JUNO works without it. An installation with no Claude at all is tested.
+
+## Increment 3A.11: setup on a bad network (layer: L0, L8). Time limit: 1 build day
+
+Part A of D-749.
+
+## Increment 3A.12: a level on every machine (layer: L0, L1). Time limit: 5 build days
+
+Parts B and C of D-749: Windows' ladder, a Basic that works on every system, and a clean-machine test for each level.
 
 ---
 

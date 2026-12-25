@@ -1,26 +1,29 @@
+import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { dirname, resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary } from "../../contracts/src/index.js";
+import { type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
-import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
+import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
-import { type EntryView, entryView, toolTarget } from "./view.js";
+import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
+import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, wants } from "./records.js";
+import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedDocument, LoadedPackage, ProjectFolder } from "./extensions.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
-import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
+import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, takenTools, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
-import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
-import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
+import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, type ParkFix, parkFix, parkRemedy } from "./trust.js";
+import { isAbsolute, join as joinPath, relative as relativePath, sep } from "node:path";
 
 /**
  * The session manager (layer L6; Phase 1 Increment 1.2; D-516): JUNO's projects and its sessions on the registered
@@ -31,7 +34,7 @@ import { isAbsolute, join as joinPath, relative as relativePath } from "node:pat
 /** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544), and the skills'. */
 export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
 const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1), plugin: z.string().min(1), documents: z.string().min(1), document: z.string().min(1), document_text: z.string().min(1), document_given: z.string().min(1), document_opened: z.string().min(1), document_here: z.string().min(1), document_no_room: z.string().min(1), document_taken_back: z.string().min(1), document_fits: z.string().min(1), document_fits_none: z.string().min(1), document_dropped: z.string().min(1) });
-const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
+const PROMPTS = parseAtBoundary(`the service's prompts ${fileURLToPath(SERVICE_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
 
 /** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
 function fill(template: string, values: Readonly<Record<string, string>>): string {
@@ -64,7 +67,7 @@ export type ApiLayer = (typeof API_LAYERS)[number];
  * What an engine needs to start one run of a session, beyond its model (its workspace, its kernel request): the
  * hosting service's to build (each engine reads its own settings; architecture §4.1 `start(session, config)`).
  */
-export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
+export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; /** How strongly this machine holds an AI's program now. */ readonly protection: ProtectionLevel; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
 
 export type ManagerOptions = {
   readonly journal: ServiceJournal;
@@ -73,6 +76,10 @@ export type ManagerOptions = {
   /** The service's registry, and the configuration below the project layer (the operator's files and options). */
   readonly registry: ParameterRegistry;
   readonly base: () => readonly LayerInput[];
+  /** How strongly this machine holds an AI's program, as found at this start (Phase 3A Increment 3A.4); without it, what the platform gives before it is asked to try. */
+  readonly protection?: Protection;
+  /** How many bytes are free where the journal is, and where that is; without it, JUNO warns of nothing. */
+  readonly room?: () => { readonly free: number; readonly path: string };
   /** A new session's id; random unless a test gives its own. */
   readonly newId?: () => string;
   /**
@@ -83,7 +90,7 @@ export type ManagerOptions = {
   readonly trust?: {
     readonly levels: () => readonly TrustLevel[];
     readonly grants: GrantStore;
-    readonly workspace: string;
+    readonly workspace: string | WorkFolders;
     readonly checkCommand: (command: string, programs: TrustAccess["fixed_programs"]) => string | null;
     /** The trust anchor's own text, as the grant store's anchor was read from it: it names each key's approval method (D-586). */
     readonly anchorText?: string;
@@ -123,17 +130,25 @@ export type SkillView = { readonly package: string; readonly title: string; read
  */
 export type ChangeKeeper = {
   changes(runs: readonly string[]): readonly { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] }[];
-  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[] }>;
+  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[]; readonly since?: readonly SinceView[] }>;
 };
 
 /** A change, as the Service API shows it (D-547): its run and call, its tool, and its files with whether each is undone. */
-export type ChangeView = { readonly run: string; readonly call: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
+export type ChangeView = { readonly run: string; readonly call: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean; readonly shown?: string }[] };
 
-/** An undo's answer (D-547): the outcome, its reason, each file put back or removed, and the session as it is now. */
-export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly session: SessionView };
+/**
+ * A file somebody else changed after JUNO did, which an undo asks about first (D-685): whether JUNO knows what its own
+ * change left there, whether the file is gone, and the lines that differ, as JUNO left them and as they are now.
+ */
+export type SinceView = { readonly path: string; readonly shown?: string; readonly known: boolean; readonly removed: boolean; readonly lines: { readonly from: number; readonly left: readonly string[]; readonly now: readonly string[] } | null };
+
+/** An undo's answer (D-547): the outcome, its reason, each file put back or removed, what it asks about first, and the session as it is now. */
+export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean; readonly shown?: string }[]; readonly since: readonly SinceView[]; /** The mark of what this answer shows, for an undo anyway to name (D-1013). */ readonly seen: string; readonly session: SessionView };
 
 /** What a new session is asked for: the operator's own choices; what he left out is the agent's or the project's. */
 type StartRequest = { readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string };
+/** Values of the session's own layer a session starts with (D-1009). */
+type SessionValues = { readonly values?: Readonly<Record<string, unknown>> };
 /** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
 type Drafted = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly grant: Omit<Grant, "signature"> };
 type Draft = Drafted & { readonly isNew: boolean; readonly access: TrustAccess };
@@ -200,7 +215,33 @@ function pluginMayBeOn(journal: ServiceJournal): boolean {
 /** What data whose class is not known counts as. */
 const HIGHEST = SENSITIVITY_LEVELS.reduce(maxSensitivity);
 
+/**
+ * THE choice behind an engine's one model (D-1009): the engine's own parameter that picks which model it asks
+ * for, with every value it takes and the one in force. Null where the engine names its models itself.
+ */
+export type ModelPicks = { readonly parameter: string; readonly values: readonly string[]; readonly now: string };
+function picksOf(declared: readonly Parameter[], effective: EffectiveParameters): ModelPicks | null {
+  const parameter = declared.find((each) => each.type === "enum" && /^engine\..+\.model$/.test(each.id));
+  return parameter?.type !== "enum" ? null : { parameter: parameter.id, values: parameter.values, now: String(effective.read(parameter)) };
+}
+
+/** A text without the blanks and joiners at its two ends: each end is walked once, so a long run inside costs nothing. */
+function bare(text: string): string {
+  const blank = (at: number): boolean => /[\s\u200c\u200d]/u.test(text.charAt(at));
+  let [from, to] = [0, text.length];
+  while (from < to && blank(from)) from += 1;
+  while (to > from && blank(to - 1)) to -= 1;
+  return text.slice(from, to);
+}
+
+/** What a list says of a session beyond its state (D-1003); `title` is null until he has written in it. */
+export type SessionBrief = { readonly title: string | null; /** Its place in the order he started them, from 0: a list sorts by it, for an id says nothing of time. */ readonly place: number; readonly used: { readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number };
+  /** What it wants of him, whether it is at work, and the last thing it set out to do in this turn, as a page may show it (D-1013). */
+  readonly wants: ReturnType<typeof wants>; readonly at_work: boolean; readonly doing: { readonly tool: string; readonly target: string | null } | null };
+
 export type Watcher = (entry: NoteEntry) => void;
+/** Hears the words so far of an answer that is still being written; "" once it stands in the conversation, or is gone. */
+export type PartialWatcher = (text: string) => void;
 
 export class SessionManager {
   readonly #options: ManagerOptions;
@@ -209,6 +250,9 @@ export class SessionManager {
   readonly #live = new Map<string, EngineSession>();
   readonly #stopAsked = new Set<string>();
   readonly #watchers = new Map<string, Set<Watcher>>();
+  readonly #partials = new Map<string, Set<PartialWatcher>>();
+  /** What those watchers were told last of an answer that is still being written. */
+  readonly #growing = new Map<string, string>();
   /** Drafts waiting for the operator's signature, one per project id; held in memory only (sign again after a restart). */
   readonly #drafts = new Map<string, Draft & { readonly id: string; readonly expiresAt: Date }>();
 
@@ -218,8 +262,12 @@ export class SessionManager {
   /** Why no call may run: the packages could not be opened, and a plugin may be on among them (Phase 2 Increment 2.5 item 4). */
   readonly #pluginsLost: string | null;
 
+  /** Where each project's folder stands under `/work`; null for a service that drafts no grant. */
+  readonly #folders: WorkFolders | null;
+
   private constructor(options: ManagerOptions) {
     this.#options = options;
+    this.#folders = options.trust === undefined ? null : WorkFolders.of(options.trust.workspace);
     this.#tools = options.doors === undefined || options.extensions === undefined || options.trust === undefined ? null : new ToolRuns({ extensions: options.extensions, grants: options.trust.grants, doors: options.doors, project: (id) => this.project(id), now: () => this.#now() });
     this.#plugins = options.extensions === undefined ? null : new PluginRuns({ extensions: options.extensions, limits: () => ({ sensitivity: Sensitivity.parse(this.#parameters().read(SERVICE_PLUGINS_SENSITIVITY)), maxFailures: this.#parameters().read(SERVICE_PLUGINS_MAX_FAILURES) }) });
     this.#pluginsLost = options.packagesOff === undefined || !pluginMayBeOn(options.journal) ? null : `JUNO could not open your packages at this start (${options.packagesOff}), and a plugin that is on may check calls, so no call runs. Start JUNO again; if this stays, run JUNO Setup again`;
@@ -249,9 +297,16 @@ export class SessionManager {
 
   addProject(name: string, path: string): ProjectView {
     const id = this.#newProjectId(name);
-    this.#folder(path);
-    this.#writeIndex({ type: "service_project", id, name, path });
+    this.#folder(id, path);
+    this.#newProject(id, name, path);
     return this.project(id);
+  }
+
+  #newProject(id: string, name: string, path: string): void {
+    // Judged again here: another project may have taken the folder since this one was drafted.
+    this.#folder(id, path);
+    this.#writeIndex({ type: "service_project", id, name, path });
+    this.#folders?.place(id, path);
   }
 
   #newProjectId(name: string): string {
@@ -263,21 +318,21 @@ export class SessionManager {
 
   /**
    * THE check of a project's folder (review of 1.2, note 7): an absolute, normalised path to an existing folder, never
-   * the root, and, where the service drafts grants, inside its workspace (the folder mounted at `/work`).
+   * the root, and, where the service drafts grants, one it can give a place under `/work` (WorkFolders): that place.
    */
-  #folder(path: string): string | null {
+  #folder(id: string, path: string): string | null {
     let folder: boolean;
     try {
-      folder = path.startsWith("/") && resolvePath(path) === path && path !== "/" && statSync(path).isDirectory();
+      folder = isHostPath(path) && resolvePath(path) === path && dirname(path) !== path && statSync(path).isDirectory();
     } catch {
       folder = false;
     }
     if (!folder) throw new ServiceError("refused", `${path} is not a folder this service can see (an absolute, normalised path to an existing folder, not /)`);
-    const workspace = this.#options.trust?.workspace;
-    if (workspace === undefined) return null;
-    const work = workPathOf(workspace, path);
-    if (work === null) throw new ServiceError("refused", `${path} is outside the service's workspace (${workspace}); a project lives inside it`);
-    return work;
+    const folders = this.#folders;
+    if (folders === null) return null;
+    const refusals = folders.refusals(id, path);
+    if (refusals.length > 0) throw new ServiceError("refused", refusals.join("; "));
+    return folders.placeOf(id, path);
   }
 
   projects(): ProjectView[] {
@@ -336,6 +391,27 @@ export class SessionManager {
     return this.#options.clock?.() ?? new Date();
   }
 
+  /** How strongly this machine holds an AI's program now. */
+  get protection(): Protection {
+    return this.#options.protection ?? { ...platform().confinement, why: null };
+  }
+
+  /** The level in force for a project, in plain words, and why none of its sessions may run at it, if so (architecture §5.6). */
+  protectionOf(id: string): Pick<Protection, "level"> & { readonly says: readonly string[]; readonly refusal: string | null } {
+    return { level: this.protection.level, says: protectionWords(this.protection), refusal: protectionRefusal(this.project(id), true, this.protection) };
+  }
+
+  /** The script that runs a project's own web server when he names none: the project's own setting, else his (3A.5). */
+  serverScript(id: string): string {
+    return this.#resolution(this.#inputs({ project: this.project(id) })).read(PROJECT_SERVER_SCRIPT);
+  }
+
+  /** The files of a project no AI may open, because they are named like a secret or hold one (P3A-R3), by their paths in it. */
+  async closedFiles(id: string): Promise<readonly string[]> {
+    const parameters = this.#parameters();
+    return (await lookedThrough(this.project(id).path, new ContentScanner(loadSecretPatterns(), { parameters }), parameters)).secrets;
+  }
+
   /** How the operator approves now, and how this project's grant was approved, in plain words (D-586); null when unknown. */
   approval(id: string): { readonly now: string | null; readonly grant: string | null } {
     const words = (method: ApprovalMethod | null): string | null => (method === null ? null : approvalWords(method));
@@ -369,7 +445,7 @@ export class SessionManager {
       target = { id: this.#newProjectId(request.name), name: request.name, path: request.path };
       isNew = true;
     }
-    const work = this.#folder(target.path);
+    const work = this.#folder(target.id, target.path);
     if (work === null) throw new ServiceError("refused", "this service has no workspace, so it drafts no grant");
     const levels = trust.levels();
     const level = levels.find((candidate) => candidate.name === levelName);
@@ -382,7 +458,7 @@ export class SessionManager {
     // D-568: a draft waits `project.draft.minutes` for its signature, then a signature for it is refused.
     const expiresAt = new Date(this.#now().getTime() + this.#parameters().read(PROJECT_DRAFT_MINUTES) * 60_000);
     this.#drafts.set(target.id, { id, project: target, isNew, grant, access, expiresAt });
-    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
+    return { draft: id, project: target, trust: level.name, grant, says: [...grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), ...protectionWords(this.protection)], signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
   }
 
   /**
@@ -401,9 +477,9 @@ export class SessionManager {
       throw new ServiceError("refused", `draft ${draftId} expired at ${draft.expiresAt.toISOString()}, before its signature came back, so nothing was signed or changed; draft it again`);
     }
     const grant = this.#signed(draft.grant, signature);
-    if (draft.isNew) this.#writeIndex({ type: "service_project", id: this.#newProjectId(draft.project.name), name: draft.project.name, path: draft.project.path });
+    if (draft.isNew) this.#newProject(this.#newProjectId(draft.project.name), draft.project.name, draft.project.path);
     const previous = this.project(draft.project.id).grant;
-    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? "") });
+    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? ""), protection: this.protection.level });
     this.#drafts.delete(draft.project.id);
     trust.grants.add(grant);
     if (previous !== null && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());
@@ -435,8 +511,8 @@ export class SessionManager {
 
   #serverView(project: ProjectView, loaded: LoadedServer): ServerView {
     const approved = this.#approvedOf(project, loaded.name);
-    const { name, title, description, version, hash, server } = loaded;
-    return { package: name, title, description, version, hash, says: serverWords(server), keys: this.#options.extensions?.keys(name) ?? [], tools: approved?.tools.length ?? 0, expires_at: approved?.grant.expires_at ?? null };
+    const { name, title, description, version, hash } = loaded;
+    return { package: name, title, description, version, hash, says: serverWords(loaded), keys: this.#options.extensions?.keys(name) ?? [], tools: approved?.tools.length ?? 0, expires_at: approved?.grant.expires_at ?? null };
   }
 
   /** The tool servers on in a project, each with what it is, its keys and how many of its tools he approved. */
@@ -450,7 +526,7 @@ export class SessionManager {
     const connection = this.#options.extensions?.connect(loaded);
     if (connection === undefined) throw new ServiceError("refused", "this service has no tool servers");
     try {
-      return await connection.tools();
+      return takenTools(await connection.tools());
     } catch (error: unknown) {
       throw new ServiceError("refused", `${loaded.title} did not answer: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -488,7 +564,7 @@ export class SessionManager {
    */
   async draftTools(projectId: string, server: string, classes: Readonly<Record<string, ToolClass | "off">>, seen: string): Promise<DraftAnswer> {
     const project = this.project(projectId);
-    const work = this.#folder(project.path);
+    const work = this.#folder(project.id, project.path);
     if (work === null) throw new ServiceError("refused", "this service has no workspace, so it drafts no grant");
     const loaded = this.#server(project, server);
     const { tools } = await this.#listed(loaded);
@@ -501,21 +577,26 @@ export class SessionManager {
     const parameters = this.#parameters();
     const approval: ToolsApproval = { package: server, hash: loaded.hash, tools: approved.map((tool) => ApprovedTool.parse(tool)) };
     const grant = draftToolsGrant({ principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), sensitivity: this.#toolSensitivity(), approval, days: parameters.read(PROJECT_GRANT_DAYS) });
-    return this.#keepToolDraft(project, grant, approval, toolsWords(grant, loaded.title, project.path, approval, loaded.server));
+    return this.#keepToolDraft(project, grant, approval, toolsWords(grant, loaded.title, project.path, approval, loaded));
   }
 
   /** Drafts a grant for the one call a session is parked on: a tool that cannot be undone, with exactly that input. */
   draftToolCall(sessionId: string): DraftAnswer {
     const view = this.session(sessionId);
     const project = this.project(view.project);
-    const target = view.park?.target;
+    const target = view.park?.target ?? null;
+    const work = this.#folder(project.id, project.path);
     const held = target?.field === "input" ? (this.#tools?.approved(project.id) ?? []).find(({ tool }) => tool.capability === view.park?.tool || `${DOOR_TOOL_PREFIX}${tool.offered}` === view.park?.tool) : undefined;
-    const work = this.#folder(project.path);
-    if (target === null || target === undefined || held === undefined || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call of a tool server's tool`);
-    if (target.value.length > 4_096) throw new ServiceError("refused", "that call's input is longer than 4096 characters, which is more than one approval can hold");
+    const command = target?.field === "command" && view.park?.tool === FIXED_COMMAND_CAPABILITY;
+    if (target === null || (held === undefined && !command) || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call he can approve by itself`);
+    if (target.value.length > 4_096) throw new ServiceError("refused", "what that call was given is longer than 4096 characters, which is more than one approval can hold");
     const parameters = this.#parameters();
-    const grant = draftCallGrant({ principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), sensitivity: this.#toolSensitivity(), capability: held.tool.capability, input: target.value, minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) });
-    return this.#keepToolDraft(project, grant, null, [`One call of the tool ${held.tool.name} of ${held.server}, which cannot be undone.`, `With exactly this input: ${shownInput(target.value)}`, `Once, until ${grant.expires_at}.`]);
+    const made = { principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) };
+    const grant = draftCallGrant(held === undefined ? { ...made, sensitivity: sessionSensitivity(project), capability: FIXED_COMMAND_CAPABILITY, exactly: [target, { field: "cwd", value: work }] } : { ...made, sensitivity: this.#toolSensitivity(), capability: held.tool.capability, exactly: [target] });
+    const says = held === undefined
+      ? ["One command, which cannot be undone as a whole.", `Exactly this one: ${shownInput(target.value)}`, `It runs in the project's folder: ${project.path}`, ...(this.protection.level === "basic" ? protectionWords(this.protection) : [])]
+      : [`One call of the tool ${held.tool.name} of ${held.server}, which cannot be undone.`, `With exactly this input: ${shownInput(target.value)}`];
+    return this.#keepToolDraft(project, grant, null, [...says, `Once, until ${grant.expires_at}.`]);
   }
 
   #keepToolDraft({ id, name, path }: ProjectView, grant: Omit<Grant, "signature">, approval: ToolsApproval | null, says: readonly string[]): DraftAnswer {
@@ -584,6 +665,12 @@ export class SessionManager {
     return this.#tools === null ? "this service has no tool servers" : this.#tools.refusal(run, tool);
   }
 
+  /** Stops, in every run, what the operator just turned off: its program ends now, not at the run's end (D-696). */
+  stopOff(): void {
+    this.#tools?.stopOff();
+    this.#plugins?.stopOff();
+  }
+
   /** Stops every tool server; the service's own stop. */
   closeTools(): void {
     this.#tools?.closeAll();
@@ -593,7 +680,19 @@ export class SessionManager {
   /** THE status of a project's grant now (plan item 3), with the warning days the operator configured. */
   grantStatus(id: string): GrantStatus {
     this.#trust();
-    return grantStatus(this.project(id), this.#now(), this.#parameters().read(PROJECT_GRANT_WARN_DAYS));
+    const status = grantStatus(this.project(id), this.#now(), this.#parameters().read(PROJECT_GRANT_WARN_DAYS));
+    const room = this.#roomLeft();
+    return room === null ? status : { ...status, warning: status.warning === null ? room.says : `${room.says} ${status.warning}` };
+  }
+
+  /** THE judgement of the free space on the journal's drive (D-750): null while there is enough; else what to say, and whether new work still starts. */
+  #roomLeft(): { readonly says: string; readonly stops: boolean } | null {
+    if (this.#options.room === undefined) return null;
+    const { free, path } = this.#options.room();
+    const parameters = this.#parameters();
+    const stops = free < parameters.read(SERVICE_ROOM_STOP_MB) * 1e6;
+    if (!stops && free >= parameters.read(SERVICE_ROOM_WARN_MB) * 1e6) return null;
+    return { stops, says: `Only ${roomText(free)} is free on the drive that holds JUNO's journal (${path}). ${stops ? "JUNO starts nothing new until there is more" : "When it is full, JUNO can do nothing"}: make room there.` };
   }
 
   /** The service's own effective parameters now (below any project), read through the registry. */
@@ -687,17 +786,68 @@ export class SessionManager {
    * A session with what it may do next and, while parked, what its park offers (Increment 1.5 item 2): THE rules
    * (`continuation`, `parkOffer`), so a surface shows the operator's choices without deciding them.
    */
-  detail(id: string): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null } {
+  detail(id: string, screen?: Screen): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null; readonly fix: ParkFix | null } & SessionBrief {
     const view = this.session(id);
-    return { ...view, next: continuation(view), offer: parkOffer(view, this.#remedy(view)) };
+    const fix = this.#fix(view);
+    return { ...view, ...this.#brief(view, sessionsOf(this.#index)), next: continuation(view, this.#hears(id)), offer: parkOffer(view, this.#remedy(view)), fix: fix === null || fix.value === null || screen === undefined ? fix : { ...fix, shown: SCREENS[screen].one(fix.value) } };
+  }
+
+  /** Whether the session's engine takes his words while its model works (contract 1.6). */
+  #hears(id: string): boolean {
+    return this.#live.get(id)?.steer !== undefined;
+  }
+
+  /** Every session, or a project's, as a list shows it (D-1003): with its title and what it used. */
+  listed(project?: string): (SessionView & SessionBrief)[] {
+    const order = sessionsOf(this.#index);
+    return this.sessions(project).map((view) => ({ ...view, ...this.#brief(view, order) }));
+  }
+
+  /** THE title of a session (D-413), and THE sum of what its runs reported. */
+  #brief(view: SessionView, order: readonly string[]): SessionBrief {
+    const used = { tokens_in: 0, tokens_out: 0, tokens_cached: 0 };
+    const { stop } = continuation(view);
+    const working = stop === "at_safe_point";
+    let doing: SessionBrief["doing"] = null;
+    for (const entry of this.#sessions.get(view.id) ?? []) {
+      const { note } = entry;
+      if (note.type === "service_input") doing = null;
+      if (working && note.type === "service_event" && note.event.type === "tool_call") {
+        const call = entryView(entry, 0, SCREENS.page);
+        if (call?.kind === "tool_call") doing = { tool: call.tool, target: call.target };
+      }
+      if (note.type === "service_event" && note.event.type === "usage") for (const key of ["tokens_in", "tokens_out", "tokens_cached"] as const) used[key] += typeof note.event[key] === "number" ? note.event[key] : 0;
+    }
+    return { title: this.#title(view.id), place: order.indexOf(view.id), used, wants: wants(view), at_work: working, doing };
+  }
+
+  /**
+   * THE title of a session (D-413): the first line he wrote in it, or in the one it continues, as a page may show it, and
+   * no longer than the parameter allows. A joiner is never its first or last character: there it is no spelling.
+   */
+  #title(id: string): string | null {
+    const entries = this.#sessions.get(id) ?? [];
+    const from = entries.map(({ note }) => (note.type === "service_handoff" ? (note.from ?? null) : null)).find((each) => each !== null);
+    const before = from === undefined || from === null ? null : this.#title(from);
+    if (before !== null) return before;
+    const first = entries.map(({ note }) => note).find((note) => note.type === "service_input");
+    if (first?.type !== "service_input") return null;
+    const written = bare(first.text);
+    const line = written === "" ? (first.skill?.name ?? null) : bare(written.split("\n", 1)[0] ?? "");
+    if (line === null) return null;
+    const most = this.#parameters().read(SERVICE_VIEW_TITLE_CHARACTERS);
+    const letters = [...line].slice(0, most);
+    const shown = (): string => SCREENS.page.one(bare(letters.join("")));
+    while ([...shown()].length > most) letters.pop();
+    return shown();
   }
 
   /** THE view of a session's entries (D-534), with the diff lines its effective parameters allow. */
-  views(id: string, entries: readonly NoteEntry[]): (EntryView | null)[] {
+  views(id: string, entries: readonly NoteEntry[], screen: Screen = "terminal"): (EntryView | null)[] {
     const view = this.session(id);
     const resolution = resolveParameters(this.#options.registry, this.#inputs({ project: this.project(view.project), session: view }));
     const lines = resolution.ok ? resolution.parameters.read(SERVICE_VIEW_DIFF_LINES) : 0;
-    return entries.map((entry) => entryView(entry, lines));
+    return entries.map((entry) => entryView(entry, lines, SCREENS[screen]));
   }
 
   session(id: string): SessionView {
@@ -740,7 +890,7 @@ export class SessionManager {
       (described(engine)?.models ?? []).map((model) => {
         const choice = { engine, model };
         const listed = catalogue.get(keyOf(choice));
-        return { engine, model, says: listed?.says ?? null, listed: listed !== undefined, paid: described(engine)?.paid?.includes(model) ?? false, ceiling: ceilingOf(choice, catalogue, parameters), refusal: routing === null ? null : modelRefusal(choice, routing) };
+        return { engine, model, picks: picksOf(described(engine)?.parameters ?? [], parameters), says: listed?.says ?? null, listed: listed !== undefined, paid: described(engine)?.paid?.includes(model) ?? false, ceiling: ceilingOf(choice, catalogue, parameters), refusal: routing === null ? null : modelRefusal(choice, routing) };
       }),
     );
   }
@@ -761,21 +911,24 @@ export class SessionManager {
    * Increment 2.3): the one it works as; the engine and model that agent prefers come after the operator's choice and
    * before the project's defaults.
    */
-  async create(request: { readonly project: string; readonly attended?: boolean } & StartRequest): Promise<SessionView> {
+  async create(request: { readonly project: string; readonly attended?: boolean } & StartRequest & SessionValues): Promise<SessionView> {
     const project = this.project(request.project);
     const { asked, profile, works } = this.#startsOn(project, request);
     const agent = works === null ? null : asSessionAgent(works);
     if (asked.engine === "" || asked.model === "") throw new ServiceError("refused", `no engine and model were named, and project ${project.id} has no default (set ${ROUTER_DEFAULT_ENGINE.id} and ${ROUTER_DEFAULT_MODEL.id})`);
     const attended = request.attended ?? true;
+    const unheld = protectionRefusal(project, attended, this.protection);
+    if (unheld !== null) throw new ServiceError("refused", unheld);
     const packaged = this.#packaged(project, profile);
-    const parameters = this.#resolution(this.#inputs({ project, session: { values: {}, profile, packaged, agent } }));
+    const values = request.values ?? {};
+    const parameters = this.#resolution(this.#inputs({ project, session: { values, profile, packaged, agent } }));
     const decided = route(asked, this.#routing(project, attended, parameters));
     if (decided.chosen === null) {
       this.#writeIndex({ type: "service_route", cause: "create", project: project.id, route: { ...decided } });
       throw new ServiceError("refused", `no model may serve this session: ${routeRefusalText(decided)}`);
     }
     this.#carries(decided.chosen.engine, agent);
-    const id = this.#newSession({ project, chosen: decided.chosen, profile, packaged, agent, attended, effective: parameters.snapshot(), decided });
+    const id = this.#newSession({ project, chosen: decided.chosen, profile, packaged, agent, attended, values, effective: parameters.snapshot(), decided });
     await this.#startRun(id, "created");
     return this.#view(id);
   }
@@ -801,18 +954,20 @@ export class SessionManager {
     const project = this.project(request.project);
     const { asked, profile } = this.#startsOn(project, request);
     if (asked.engine === "" || asked.model === "") return { engine: null, model: null, profile, refusal: "no model is set" };
+    const unheld = protectionRefusal(project, true, this.protection);
     const decided = route(asked, this.#routing(project, true, this.#resolution(this.#inputs({ project }))));
     const { engine, model } = decided.chosen ?? asked;
-    return { engine, model, profile, refusal: decided.chosen === null ? routeRefusalText(decided) : null };
+    return { engine, model, profile, refusal: unheld ?? (decided.chosen === null ? routeRefusalText(decided) : null) };
   }
 
   /** Journals a new session: named in the index, created on its route's model, and its route. */
-  #newSession(made: { readonly project: ProjectView; readonly chosen: ModelChoice; readonly profile: string | null; readonly packaged: SessionProfile | null; readonly agent: SessionAgent | null; readonly attended: boolean; readonly effective: Readonly<Record<string, unknown>>; readonly decided: Route; readonly cause?: "create" | "switch" }): string {
+  #newSession(made: { readonly project: ProjectView; readonly chosen: ModelChoice; readonly profile: string | null; readonly packaged: SessionProfile | null; readonly agent: SessionAgent | null; readonly attended: boolean; readonly values: Readonly<Record<string, unknown>>; readonly effective: Readonly<Record<string, unknown>>; readonly decided: Route; readonly cause?: "create" | "switch" }): string {
     const id = this.#options.newId?.() ?? `s${randomBytes(6).toString("hex")}`;
     if (!ID.test(id) || this.#sessions.has(id)) throw new ServiceError("refused", `the session id ${id} is taken or not valid`);
     this.#writeIndex({ type: "service_listed", id });
     this.#sessions.set(id, []);
     this.#write(id, { type: "service_session", id, project: made.project.id, engine: made.chosen.engine, model: made.chosen.model, profile: made.profile, effective: made.effective, attended: made.attended, ...(made.agent === null ? {} : { agent: made.agent }), ...(made.packaged === null ? {} : { packaged: made.packaged }) });
+    if (Object.keys(made.values).length > 0) this.#write(id, { type: "service_values", scope: "session", target: id, values: { ...made.values }, effective: made.effective });
     this.#write(id, { type: "service_route", cause: made.cause ?? "create", route: { ...made.decided } });
     return id;
   }
@@ -824,16 +979,18 @@ export class SessionManager {
    * session in the same project continues this one: seeded with this one's transcript summary and a reference to it,
    * both journalled (D-544), while this one is stopped and names its successor. Answers the session that runs on.
    */
-  async switchModel(id: string, request: { readonly engine?: string; readonly model: string }): Promise<SessionView> {
+  async switchModel(id: string, request: { readonly engine?: string; readonly model: string } & SessionValues): Promise<SessionView> {
     const view = this.session(id);
     if (view.handoff.to !== null) throw new ServiceError("refused", `session ${id} goes on as ${view.handoff.to}; switch that session`);
     const allowed = continuation(view);
     if (!allowed.switch) throw new ServiceError("refused", `the switch is refused: ${allowed.why}`);
     const asked = { engine: request.engine ?? view.engine, model: request.model };
-    if (asked.engine === view.engine && asked.model === view.model) throw new ServiceError("bad_request", `session ${id} already runs on ${keyOf(asked)}`);
     const project = this.project(view.project);
+    const named = request.values ?? {};
+    const changed = Object.keys(named).length > 0 && this.#changes(view, project, named);
+    if (asked.engine === view.engine && asked.model === view.model && !changed) throw new ServiceError("bad_request", `session ${id} already runs on ${keyOf(asked)}`);
     this.#agentStillOn(view);
-    const parameters = this.#resolution(this.#inputs({ project, session: view }));
+    const parameters = this.#resolution(this.#inputs({ project, session: { ...view, values: { ...view.values, ...named } } }));
     const decided = route(asked, this.#routing(project, view.attended, parameters));
     if (decided.chosen === null) {
       this.#write(id, { type: "service_route", cause: "switch", route: { ...decided } });
@@ -843,7 +1000,7 @@ export class SessionManager {
     this.#carries(chosen.engine, view.agent);
     const live = this.#live.get(id);
     const running = live !== undefined && holdsRun(view);
-    if (chosen.engine === view.engine && (!running || live.switchModel !== undefined)) {
+    if (!changed && chosen.engine === view.engine && (!running || live.switchModel !== undefined)) {
       if (running) {
         // The documents in use stay whole, so a model without the room for them does not take the session on (Phase 2 Increment 2.6).
         const inUse = documentsNow(this.#sessions.get(id) ?? []).filter(({ outcome }) => outcome === "given");
@@ -852,7 +1009,7 @@ export class SessionManager {
         try {
           await live.switchModel?.(chosen.model);
         } catch (error: unknown) {
-          if (error instanceof NeedsNewRun) return this.#handoff(view, project, decided, chosen, parameters);
+          if (error instanceof NeedsNewRun) return this.#handoff(view, project, decided, chosen, parameters, named);
           throw new ServiceError("refused", `the engine did not switch the model: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
@@ -860,15 +1017,21 @@ export class SessionManager {
       this.#write(id, { type: "service_switched", model: chosen.model, live: running });
       return this.#view(id);
     }
-    return this.#handoff(view, project, decided, chosen, parameters);
+    return this.#handoff(view, project, decided, chosen, parameters, named);
+  }
+
+  /** Whether any of `named` is another value than the session was last given, or than a run of it would start with now. */
+  #changes(view: SessionView, project: ProjectView, named: Readonly<Record<string, unknown>>): boolean {
+    const now = this.#resolution(this.#inputs({ project, session: view })).snapshot();
+    const holds = (effective: Readonly<Record<string, unknown>>, key: string): unknown => (effective[key] as { readonly value?: unknown } | undefined)?.value;
+    return Object.entries(named).some(([key, value]) => holds(view.effective, key) !== value || holds(now, key) !== value);
   }
 
   // Undo (Phase 1 Increment 1.7; D-547).
 
   /** A path under /work as the operator reads it: relative to the project's folder when it lies there, else the host's. */
   #shown(project: ProjectView, work: string): string {
-    const workspace = this.#options.trust?.workspace;
-    const host = workspace === undefined ? null : hostPathOf(workspace, work);
+    const host = this.#folders?.toHost(work) ?? null;
     if (host === null) return work;
     const rel = relativePath(project.path, host);
     return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) ? rel : host;
@@ -881,14 +1044,21 @@ export class SessionManager {
     return (this.#options.changes?.changes(view.runs) ?? []).map((change) => ({ run: change.session, call: change.call_seq, tool: change.tool, files: change.files.map((file) => ({ path: this.#shown(project, file.path), undone: file.undone })) }));
   }
 
+  /** The changes as one kind of screen may show them, and THE mark of them (D-1013). */
+  shownChanges(id: string, screen?: Screen): { readonly changes: readonly ChangeView[]; readonly seen: string } {
+    const changes = this.changes(id);
+    return { changes: screen === undefined ? changes : changes.map((change) => ({ ...change, files: change.files.map((file) => ({ ...file, shown: SCREENS[screen].one(file.path) })) })), seen: seenHash(changes) };
+  }
+
   /**
    * The operator undoes the session's changes (plan item 2): the last one, the last `count`, or only those to one file
    * (relative to the project's folder, or absolute). Refused while the session is running or damaged (THE rule,
    * `continuation`), so no change of its is under way. The kernel decides what is undone (THE plan) and journals it in
    * the run whose change it undid; the service journals the outcome in the session's record (`service_undo`), whatever
-   * it is, so every undo, refused ones included, is in its history. `by`: the principal who asked (the API's).
+   * it is, so every undo, refused ones included, is in its history. `by`: the principal who asked (the API's). `seen`:
+   * the mark of what he was shown; when that is no longer what stands there, nothing is undone.
    */
-  async undo(id: string, ask: { readonly count?: number; readonly file?: string }, by: string): Promise<UndoView> {
+  async undo(id: string, ask: { readonly count?: number; readonly file?: string; readonly anyway?: true; readonly seen?: string }, by: string, screen?: Screen): Promise<UndoView> {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.undo) throw new ServiceError("refused", `the undo is refused: ${allowed.why}`);
@@ -896,23 +1066,43 @@ export class SessionManager {
     const count = ask.count ?? 1;
     let file: string | null = null;
     if (ask.file !== undefined) {
-      const workspace = this.#options.trust?.workspace;
       const host = isAbsolute(ask.file) ? ask.file : joinPath(project.path, ask.file);
-      file = workspace === undefined ? null : workPathOf(workspace, host);
+      file = this.#folders?.toWork(host) ?? null;
       if (file === null) throw new ServiceError("bad_request", `${ask.file} is not a file of this service's workspace`);
     }
-    const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file }, by);
+    const { changes } = this.#options;
+    const sinceOf = (settled: { readonly since?: readonly SinceView[] }): SinceView[] => (settled.since ?? []).map((each) => ({ ...each, path: this.#shown(project, each.path) }));
+    /** THE mark in two halves: what JUNO changed, as `shownChanges` gives it, and what this undo asked about. */
+    const [made, asks] = [this.shownChanges(id).seen, (since: readonly SinceView[]): string => seenHash({ count, file, since })];
+    if (ask.seen !== undefined && ask.seen.slice(0, made.length) !== made) throw new ServiceError("refused", "what JUNO changed here is not as you were shown it, so nothing was undone; look at it again");
+    const undo = (anyway: boolean): ReturnType<ChangeKeeper["undo"]> => (changes === undefined ? Promise.resolve({ outcome: "refused", reason: "this service keeps no change, so there is nothing to undo", restored: [] }) : changes.undo(view.runs, { count, file, ...(anyway ? { anyway: true } : {}) }, by));
+    // "Anyway" is for what he was shown: it is asked again first, and stands only when the answer is the same one.
+    const again = ask.anyway === true && ask.seen !== undefined ? await undo(false) : null;
+    const settled = again !== null && ((again.since ?? []).length === 0 || ask.seen !== `${made}${asks(sinceOf(again))}`) ? again : await undo(ask.anyway === true);
     const files = settled.restored.map((entry) => ({ path: this.#shown(project, entry.path), removed: entry.to === null }));
-    this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason: settled.reason, files });
-    return { outcome: settled.outcome, reason: settled.reason, files, session: this.#view(id) };
+    const since = sinceOf(settled);
+    // The kernel names files under /work; the operator reads them as his project's.
+    const reason = since.reduce((text, file, index) => text?.replaceAll(settled.since?.[index]?.path ?? file.path, () => file.path) ?? null, settled.reason);
+    this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason, files });
+    const seen = `${this.shownChanges(id).seen}${asks(since)}`;
+    if (screen === undefined) return { outcome: settled.outcome, reason, files, since, seen, session: this.#view(id) };
+    const { one } = SCREENS[screen];
+    return {
+      outcome: settled.outcome,
+      reason: reason === null ? null : one(reason),
+      files: files.map((each) => ({ ...each, shown: one(each.path) })),
+      since: since.map((each) => ({ ...each, shown: one(each.path), lines: each.lines === null ? null : { ...each.lines, left: each.lines.left.map(one), now: each.lines.now.map(one) } })),
+      seen,
+      session: this.#view(id),
+    };
   }
 
   /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */
-  async #handoff(view: SessionView, project: ProjectView, decided: Route, chosen: ModelChoice, parameters: EffectiveParameters): Promise<SessionView> {
+  async #handoff(view: SessionView, project: ProjectView, decided: Route, chosen: ModelChoice, parameters: EffectiveParameters, more: Readonly<Record<string, unknown>> = {}): Promise<SessionView> {
     const summary = transcriptSummary(this.#sessions.get(view.id) ?? [], parameters.read(SERVICE_HANDOFF_SUMMARY_BYTES));
-    const effective = this.#resolution(this.#inputs({ project, session: view })).snapshot();
-    const next = this.#newSession({ project, chosen, profile: view.profile, packaged: view.packaged, agent: view.agent, attended: view.attended, effective, decided, cause: "switch" });
-    if (Object.keys(view.values).length > 0) this.#write(next, { type: "service_values", scope: "session", target: next, values: { ...view.values }, effective });
+    const values = { ...view.values, ...more };
+    const effective = this.#resolution(this.#inputs({ project, session: { ...view, values } })).snapshot();
+    const next = this.#newSession({ project, chosen, profile: view.profile, packaged: view.packaged, agent: view.agent, attended: view.attended, values, effective, decided, cause: "switch" });
     this.#write(next, { type: "service_handoff", from: view.id, summary });
     this.#write(view.id, { type: "service_handoff", to: next });
     // The earlier session's run is no longer needed: it stops, which the handoff says; the operator decided no stop (D-665).
@@ -942,6 +1132,8 @@ export class SessionManager {
     try {
       if (engine === undefined) throw new Error(`the engine ${view.engine} is no longer registered`);
       const project = this.project(view.project);
+      const unheld = protectionRefusal(project, view.attended, this.protection);
+      if (unheld !== null) throw new Error(unheld);
       // Contract 1.2 (D-541): the run reads the session's own effective parameters (its project's and its own layers).
       const parameters = this.#resolution(this.#inputs({ project, session: view }));
       // D-539: a new run is judged again (a project's grant, the catalogue or the operator's parameters may have changed
@@ -950,10 +1142,10 @@ export class SessionManager {
       if (refusal !== null) throw new Error(`the router refuses ${keyOf({ engine: view.engine, model: view.model })} now: ${refusal}`);
       const offered = engine.describe().tools === true ? this.#toolsFor(project, view.agent) : [];
       const sensitivity = this.#toolSensitivity();
-      const settings = this.#options.settings(view.engine, { id: run, project, session: view, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
+      const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
       this.#plugins?.open(run, { project: project.id, given: this.#workOf(id), write: (note) => this.#write(id, note) });
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
-      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
+      const started = await engine.start({ id: run, conversation: id, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
@@ -1097,8 +1289,15 @@ export class SessionManager {
    */
   async send(id: string, text: string, skill: string | null = null): Promise<SessionView> {
     const view = this.session(id);
-    const allowed = continuation(view);
+    const allowed = continuation(view, this.#hears(id));
+    // Contract 1.6 (D-757): what he writes while the model works reaches it with its next turn, where its engine can.
+    if (allowed.steer && skill === null && text.trim() !== "" && this.#live.get(id)?.steer?.(text) === true) {
+      this.#write(id, { type: "service_input", text });
+      return this.#view(id);
+    }
     if (!allowed.send) throw new ServiceError("refused", `the input is refused: ${allowed.why}`);
+    const room = this.#roomLeft();
+    if (room?.stops === true) throw new ServiceError("refused", room.says);
     this.#agentStillOn(view);
     const live = this.#live_(id);
     const named = skill === null ? null : this.#namedSkill(view, skill);
@@ -1189,7 +1388,7 @@ export class SessionManager {
   /** The kernel let the model open a file: when it is a document's, the whole of it is given once the turn ends. */
   #documentOpened(id: string, { hash, file }: { readonly hash: string; readonly file: string }): void {
     const view = this.#view(id);
-    const document = this.#documentsOf(view).find((loaded) => loaded.hash === hash && loaded.file.endsWith(`/${hash}/files/${file}`));
+    const document = this.#documentsOf(view).find((loaded) => loaded.hash === hash && loaded.file.endsWith(joinPath(sep, hash, "files", file)));
     if (document === undefined || documentsNow(this.#sessions.get(id) ?? []).some((note) => documentKey(note) === documentKey(document) && (note.outcome === "opened" || note.outcome === "given"))) return;
     this.#documentNote(view, document, "opened", this.#room(view, document.bytes));
   }
@@ -1341,7 +1540,11 @@ export class SessionManager {
       }
       written = Math.max(written, events.length);
     };
-    const unobserve = live.observe?.(flush) ?? null;
+    const partial = this.#partial(id, live);
+    const unobserve = live.observe?.(() => {
+      flush();
+      partial.look();
+    }) ?? null;
     let outcome: Pick<EngineOutcome, "state" | "reason" | "goes_on">;
     try {
       outcome = await call();
@@ -1349,11 +1552,41 @@ export class SessionManager {
       outcome = { state: "failed", reason: `the engine failed: ${error instanceof Error ? error.message : String(error)}` };
     } finally {
       unobserve?.();
+      partial.end();
     }
     flush();
     this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason, ...(outcome.goes_on === true ? { goes_on: true as const } : {}) });
     if (this.#stopAsked.delete(id)) this.#settleStopped(id);
     if (!holdsRun(this.#view(id))) this.#endRun(id);
+  }
+
+  /**
+   * The words of an answer that is being written, for whoever watches the session now (D-757): never journalled, for the
+   * whole text is; told at most once in `service.view.partial_ms`, the newest words last.
+   */
+  #partial(id: string, live: EngineSession): { readonly look: () => void; readonly end: () => void } {
+    let timer: NodeJS.Timeout | null = null;
+    const tell = (text: string): void => {
+      if (text === (this.#growing.get(id) ?? "")) return;
+      if (text === "") this.#growing.delete(id);
+      else this.#growing.set(id, text);
+      for (const watcher of this.#partials.get(id) ?? []) watcher(text);
+    };
+    const now = (): string => live.partial?.() ?? "";
+    return {
+      look: () => {
+        // The text stands in the conversation now, so its beginnings go at once.
+        if (now() === "") return tell("");
+        timer ??= setTimeout(() => {
+          timer = null;
+          tell(now());
+        }, this.#parameters().read(SERVICE_VIEW_PARTIAL_MS));
+      },
+      end: () => {
+        if (timer !== null) clearTimeout(timer);
+        tell("");
+      },
+    };
   }
 
   /**
@@ -1389,14 +1622,22 @@ export class SessionManager {
     return (this.#sessions.get(id) ?? []).filter((entry) => entry.seq >= from).slice(0, limit);
   }
 
-  /** Tells `watcher` of every note written to the session from now on; returns its removal. */
-  watch(id: string, watcher: Watcher): () => void {
+  /** Tells `watcher` of every note written to the session from now on, and `partial` of an answer that is being written now; returns its removal. */
+  watch(id: string, watcher: Watcher, partial?: PartialWatcher): () => void {
     this.session(id);
+    const partials = this.#partials.get(id) ?? new Set<PartialWatcher>();
+    if (partial !== undefined) {
+      partials.add(partial);
+      const growing = this.#growing.get(id);
+      if (growing !== undefined) partial(growing);
+    }
+    this.#partials.set(id, partials);
     const set = this.#watchers.get(id) ?? new Set<Watcher>();
     set.add(watcher);
     this.#watchers.set(id, set);
     return () => {
       set.delete(watcher);
+      if (partial !== undefined) partials.delete(partial);
     };
   }
 
@@ -1414,6 +1655,13 @@ export class SessionManager {
     const trust = this.#options.trust;
     const project = this.projects().find((candidate) => candidate.id === view.project);
     return trust === undefined || project === undefined ? null : parkRemedy(view, project, trust.levels());
+  }
+
+  /** THE fix of a session's park, as facts (D-1003); null when a plugin holds it, or JUNO knows none. */
+  #fix(view: SessionView): ParkFix | null {
+    const trust = this.#options.trust;
+    const project = this.projects().find((candidate) => candidate.id === view.project);
+    return trust === undefined || project === undefined || view.reason === "plugin_hold" ? null : parkFix(view, project, trust.levels());
   }
 
   /** The operator's decision on a park: resume (with grants) or stop; refused for a session that is not parked. */

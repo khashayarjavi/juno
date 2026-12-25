@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ beforeEach(() => {
   writeFileSync(join(dir, "anchor", "operator.pub"), TEST_ANCHOR.export({ type: "spki", format: "pem" }), { mode: 0o444 });
   chmodSync(join(dir, "anchor"), 0o555);
   mkdirSync(join(dir, "root-owned"), { mode: 0o755 });
-  writeFileSync(join(dir, "root-owned", "anchors.json"), JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals: [{ path: join(dir, "journal"), recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
+  writeFileSync(join(dir, "root-owned", "anchors.json"), JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: GIT, journals: [{ path: join(dir, "journal"), recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
 });
 
 afterEach(() => {
@@ -154,7 +155,7 @@ async function operatorReport(flags?: readonly string[]): Promise<{ sessions: Re
       writeFileSync(join(copy, "anchors", path), JSON.stringify(anchor));
     }
     for (const step of [["init", "--quiet"], ["add", "-A"], ["commit", "--quiet", "-m", "anchors"]]) {
-      expect((await executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-C", join(copy, "anchors"), ...step] })).exitCode).toBe(0);
+      expect((await executeOutbound({ file: GIT, args: ["-c", "user.name=o", "-c", "user.email=o@o", "-c", "init.defaultBranch=main", "-C", join(copy, "anchors"), ...step] })).exitCode).toBe(0);
     }
     writeFileSync(join(copy, "key.pem"), journalKey.publicKey.export({ type: "spki", format: "pem" }).toString());
     const out: string[] = [];

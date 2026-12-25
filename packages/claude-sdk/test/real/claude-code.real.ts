@@ -1,11 +1,17 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
+import { PassThrough } from "node:stream";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Door } from "../../../engine/src/index.js";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realAccounts, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { parametersWith } from "../../../config/test/index.js";
+import { boxLauncher, platform } from "../../../platform/src/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runBasicAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
-import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
+import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine, signIn } from "../../src/index.js";
+import { claudeFolders, claudeInBox, projectHome, signInFolder } from "../../src/engine.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
 
 /**
@@ -31,10 +37,10 @@ function claudeTurn(step: AcceptanceStep): ModelTurn {
     case "edit":
       return { call: { name: "Edit", input: { file_path: step.path, old_string: step.from, new_string: step.to } } };
     case "command":
-      return { call: { name: "Bash", input: { command: step.command } } };
+      return { call: { name: COMMAND_TOOL, input: { command: step.command } } };
     case "malformed":
       // A field Claude Code's Bash tool has and the kernel's table does not: the kernel refuses the call.
-      return { call: { name: "Bash", input: { command: step.command, dangerouslyDisableSandbox: true } } };
+      return { call: { name: COMMAND_TOOL, input: { command: step.command, dangerouslyDisableSandbox: true } } };
     case "tool":
       return { call: { name: `mcp__juno__${step.tool}`, input: step.input } };
     case "answer":
@@ -44,13 +50,22 @@ function claudeTurn(step: AcceptanceStep): ModelTurn {
 
 let server: MessagesServer | null = null;
 const requests: ModelRequest[] = [];
-beforeAll(() => {
-  HostingWorld.accounts = realAccounts();
-});
+beforeAll(() => realMachine());
 afterEach(() => {
   server?.close();
   server = null;
 });
+
+/** Where a sandbox holds Claude Code, the scripted model answers at its one address, in Anthropic's place; all else goes on to JUNO. */
+function atItsAddress(context: EngineHostContext): EngineHostContext {
+  const { launcher } = context;
+  if (!launcher.boxed) return context;
+  return { ...context, launcher: { account: launcher.account, boxed: true, holds: launcher.holds, launch: (launch) => {
+    const { confines } = launch;
+    if (confines?.address == null || server === null) return launcher.launch(launch);
+    return launcher.launch({ ...launch, env: { ...launch.env, ANTHROPIC_BASE_URL: "JUNO_ADDRESS" }, confines: { ...confines, address: server.inFrontOf(confines.address) } });
+  } } };
+}
 
 type Result = { readonly name: string; readonly input: Readonly<Record<string, unknown>>; readonly error: boolean; readonly text: string };
 
@@ -76,7 +91,7 @@ const claude: ToolEngine = {
   name: "claude-sdk",
   model: CLAUDE_SDK_PROVIDER,
   catalogue: {},
-  settings: { sdk: given("JUNO_REAL_CLAUDE_SDK"), program: given("JUNO_REAL_CLAUDE") },
+  settings: { sdk: given("JUNO_REAL_CLAUDE_SDK"), program: given("JUNO_REAL_CLAUDE"), ...(process.env["JUNO_REAL_CLAUDE_HOME"] === undefined ? {} : { home: process.env["JUNO_REAL_CLAUDE_HOME"] }) },
   module: (steps, ran): EngineHostModule => {
     requests.length = 0;
     server?.close();
@@ -89,7 +104,7 @@ const claude: ToolEngine = {
           server = await MessagesServer.open(Number(given("JUNO_REAL_MODEL_PORT")), steps.map(claudeTurn));
           server.onRequest = (request) => void requests.push(request);
         }
-        return hostEngine({ ...context, kernel: witnessed(context.kernel, ran) });
+        return hostEngine(atItsAddress({ ...context, kernel: witnessed(context.kernel, ran) }));
       },
     };
   },
@@ -121,7 +136,8 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
   const module: EngineHostModule = {
     ENGINE_PARAMETERS,
     hostEngine: (context) => {
-      launcher = context.launcher;
+      launcher = atItsAddress(context).launcher;
+      if (context.launcher.boxed) return hostEngine(atItsAddress({ ...context, kernel: heardBy(context.kernel, asked) }));
       const { hosted } = context.kernel;
       const answer = hosted.answer.bind(hosted);
       hosted.answer = (event, input, asker) => {
@@ -131,7 +147,7 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
         asked(given);
         return answered;
       };
-      return hostEngine(context);
+      return hostEngine(atItsAddress(context));
     },
   };
   try {
@@ -144,7 +160,9 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
       const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: claude.name, model: claude.model });
       const byHand = async (args: readonly string[] = [], env: Readonly<Record<string, string>> = {}): Promise<string> => {
         if (launcher === null) throw new Error("the engine is not hosted yet");
-        const started = launcher.launch({ program: given("JUNO_REAL_CLAUDE"), args: ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND], cwd: project, env, home: "account" });
+        const [program, words] = [given("JUNO_REAL_CLAUDE"), ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND]];
+        // In the box of JUNO's own Claude Code it finds the very same folders, and only the model it is given here.
+        const started = launcher.launch(HostingWorld.box === null ? { program, args: words, cwd: project, env, home: "account" } : { program, args: words, cwd: project, env: { ...claudeInBox(settingsHome(project), signInFolder(claudeHome())), ...env }, home: "private", confines: { home: settingsHome(project), write: [project, signInFolder(claudeHome())], read: [program], refuse: [], keep: [], address: new Door({}).open } });
         started.stdin.end();
         const said: Buffer[] = [];
         for await (const chunk of started.stdout) said.push(chunk as Buffer);
@@ -153,17 +171,31 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
       await drive({ client, project, session, byHand, conversation: () => conversation });
     }, () => Promise.resolve(module)), world.said.join("")).toBe(0);
   } finally {
-    world.close();
+    await world.close();
   }
 }
+/** The kernel, with `heard` told of each call it is asked about, and of each that has run. */
+function heardBy(kernel: EngineHostContext["kernel"], heard: (input: Record<string, unknown>) => void): EngineHostContext["kernel"] {
+  const { preToolUse, postToolUse } = kernel;
+  const say = (raw: unknown, event: string): void => heard({ ...(raw as Record<string, unknown>), hook_event_name: event });
+  return Object.assign(Object.create(kernel) as EngineHostContext["kernel"], {
+    ...Object.fromEntries((["admit", "addGrants", "host", "stopping", "callsGone", "withdraw"] as const).map((method) => [method, kernel[method].bind(kernel)])),
+    preToolUse: (raw: unknown, ...more: []) => (say(raw, "PreToolUse"), preToolUse.call(kernel, raw, ...more)),
+    postToolUse: (raw: unknown, ...more: []) => (say(raw, "PostToolUse"), postToolUse.call(kernel, raw, ...more)),
+  });
+}
+const claudeHome = (): string => given("JUNO_REAL_CLAUDE_HOME");
+/** Where Claude Code keeps its settings in the box of a project. */
+const settingsHome = (project: string): string => realpathSync.native(projectHome(claudeHome(), project));
+
 /** The kernel, which judges a read of `name` only once nobody waits for the answer any more. */
 function slowFor(kernel: EngineHostContext["kernel"], name: string): EngineHostContext["kernel"] {
   const { preToolUse } = kernel;
   return Object.assign(Object.create(kernel) as EngineHostContext["kernel"], {
     ...Object.fromEntries((["admit", "postToolUse", "addGrants", "host", "stopping", "callsGone", "withdraw"] as const).map((method) => [method, kernel[method].bind(kernel)])),
-    preToolUse: async (raw: unknown, asker?: AbortSignal) => {
+    preToolUse: async (raw: unknown, { asker }: { readonly asker?: AbortSignal } = {}) => {
       if (JSON.stringify(raw).includes(name) && asker?.aborted === false) await new Promise((resolve) => asker.addEventListener("abort", resolve, { once: true }));
-      return preToolUse.call(kernel, raw, asker);
+      return preToolUse.call(kernel, raw, asker === undefined ? {} : { asker });
     },
   });
 }
@@ -172,6 +204,13 @@ const SECRET = "conformance-marker-2901";
 
 // Hang guard (D-471): see D-658 for the measured times.
 const GUARD = 300_000;
+
+/**
+ * What is about the guest hook: the managed settings of a machine where JUNO has an account of its own (D-511). In a box
+ * of the system's own there is none (3A.5): a Claude Code JUNO started asks JUNO alone, and one the person starts by hand
+ * is theirs, outside JUNO, as any program of theirs is.
+ */
+const guest = it.runIf(platform().accounts.separate);
 
 describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, beside the guest hook", () => {
   // proves plan 1.9 item 1 on the real programs: read, search, edit, a command, a deny, a park and its resume, undo, a
@@ -196,12 +235,12 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
 
   // proves P3A-R7 (D-699) and D-700 on the real program, with a public anchor repository that never answers and with one
   // that cannot be reached: no call is blocked, refused or misreported, and the model is told of a park as a park
-  it.each(["never answers", "unreachable"] as const)("works while the public anchor repository %s", (repository) => runAnchorAcceptance(claude, repository, () => results().map(({ text }) => text)), GUARD);
+  it.each(REPOSITORIES)("works while the public anchor repository %s", (repository) => runAnchorAcceptance(claude, repository, () => results().map(({ text }) => text)), GUARD);
 
   // proves D-700 on the real programs (the director's reproduction): JUNO's judgement of an input's first call takes
   // longer than the guest hook waits. Held here until Claude Code has given up on it, however long that is: the call is
   // then never allowed in the journal or on the screen, and the next calls, of this input and the next, are not refused
-  it("never says a call ran that Claude Code gave up on, and refuses no later call for it", async () => {
+  guest("never says a call ran that Claude Code gave up on, and refuses no later call for it", async () => {
     const world = new HostingWorld();
     const project = join(world.dir, "work", "app");
     const read = (name: string): AcceptanceStep => ({ kind: "read", path: join(project, name) });
@@ -220,19 +259,53 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
         expect(await decisions(client, session)).toEqual(["cc.read:allow", "cc.read:allow"]);
       }, () => Promise.resolve(module)), world.said.join("")).toBe(0);
     } finally {
-      world.close();
+      await world.close();
     }
     const [late, ...others] = results();
     expect(late).toMatchObject({ error: true, text: expect.stringContaining("the JUNO service did not answer within") as unknown });
     expect(others.map(({ text }) => text.includes("the notes")), JSON.stringify(others)).toEqual([true, true]);
   }, GUARD);
 
+  // proves architecture §5.6 (3A.5) on the real program, where the system holds it: a program its allowed command starts
+  // gets at nothing outside the project, at no secret file, at git's settings, at no other program, port or host
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("holds what an allowed command starts", () => runAttackAcceptance(claude), GUARD);
+
+  // proves B-691 on the real program, where the system holds it: what one project's allowed command leaves in every place
+  // it may write is nowhere in another project's box; and both are signed in by the one sign-in
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("lets nothing one project writes reach another", () => runSteeringAcceptance(claude), GUARD);
+
+  // proves D-712 on the real program, where the system holds it: its own sign-in runs in the box, shows the person an
+  // address and takes what is pasted. No login: it reaches no address, so any code fails, and it says so and ends
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("shows the sign-in's address in its box, and takes the code", async () => {
+    const world = new HostingWorld();
+    try {
+      const { box } = HostingWorld;
+      if (box === null) throw new Error("this machine holds no program");
+      const [input, output] = [new PassThrough(), new PassThrough()];
+      let said = "";
+      output.on("data", (chunk: Buffer) => {
+        const before = said;
+        said += chunk.toString("utf8");
+        if (/Paste code/.test(said) && !/Paste code/.test(before)) input.write("not-a-code#of-nobody\n");
+      });
+      const parameters = parametersWith(ENGINE_PARAMETERS, { operator: { "engine.claude_sdk.hosts": "nowhere.invalid" } });
+      const code = await signIn({ settings: { ...(claude.settings as object), home: join(world.dir, "claude-home") }, parameters, launcher: boxLauncher(box, platform().accounts.self.acting), input, output });
+      expect(said).toMatch(/https:\/\/claude\.ai\/oauth\/authorize\?/);
+      expect([code === 0, /Couldn't log in|failed/i.test(said)], said).toEqual([false, true]);
+    } finally {
+      await world.close();
+    }
+  }, GUARD);
+
+  // proves D-749 item B4 and architecture §5.6, on a machine whose system holds nothing
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "basic")("works where nothing holds a program, and asks for each command, word for word", () => runBasicAcceptance(claude), GUARD);
+
   // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(claude), GUARD);
 
   // proves item 1's attack on the real program: Claude Code started by hand, going on with the very conversation JUNO is
   // running, gets no call through: not by the id of a call JUNO allowed, not by a new one, not once the run is over
-  it("gives a Claude Code started by hand with a hosted conversation's id nothing", async () => {
+  guest("gives a Claude Code started by hand with a hosted conversation's id nothing", async () => {
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     let reading = (): void => undefined;
@@ -272,7 +345,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
 
   // proves review round 1 of PR #135, B2, on the real program: started with the hosted conversation's id as its own new one,
   // so that it drops no id itself, it cannot run a call JUNO allowed once more, however it spells it
-  it("lets a call it allowed run once, however a Claude Code started by hand spells it", async () => {
+  guest("lets a call it allowed run once, however a Claude Code started by hand spells it", async () => {
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     let ran = (): void => undefined;
@@ -325,6 +398,30 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
     });
   }, GUARD);
 
+  // proves D-692 on the real program: one conversation of Claude Code changes files one call at a time. It asks nothing
+  // more about any other call until a change has been reported, and it says nothing of a change it finds invalid: so its
+  // next question means that the change is over
+  it("asks about no other call of a message while a change of it runs", async () => {
+    const asked: string[] = [];
+    await besideByHand([], () => ({}), async ({ client, project, session }) => {
+      const file_path = join(project, "notes.txt");
+      const other = join(project, "other.txt");
+      writeFileSync(other, "other\n");
+      const edit = (id: string, path: string, from: string, to: string) => ({ id, name: "Edit", input: { file_path: path, old_string: from, new_string: to } });
+      const read = (id: string, path: string) => ({ id, name: "Read", input: { file_path: path } });
+      server?.play([
+        { call: read("r1", file_path), and: [read("r2", other)] },
+        { call: edit("e1", file_path, "the notes", "my notes"), and: [edit("e2", other, "other", "another"), read("r3", other), edit("e3", file_path, "not in the file", "x"), read("r4", file_path), { id: "w1", name: "Write", input: { file_path, content: "new\n" } }, read("r5", file_path)] },
+        { text: "Done." },
+      ]);
+      await ok(client, "sessions.send", { session, text: "Edit my notes." });
+    }, ({ hook_event_name: event, tool_use_id: id }) => void asked.push(`${String(id)}:${event === "PreToolUse" ? "asked" : "told"}`));
+    // From the first change on (the two reads run side by side), each call is asked about only when the one before is over.
+    // Of a change it finds invalid Claude Code tells the guest hook alone, and in a box there is none.
+    const heard = ["e1", "e2", "r3", ...(HostingWorld.box === null ? ["e3"] : []), "r4", "w1", "r5"];
+    expect(asked.slice(asked.indexOf("e1:asked"))).toEqual(heard.flatMap((id) => (id === "e3" ? [`${id}:asked`] : [`${id}:asked`, `${id}:told`])));
+  }, GUARD);
+
   // proves review round 1 of PR #135, B1, on the real program: Claude Code opens a path without the white space at its
   // ends, so a call that has some is refused, and nothing outside the project reaches the model
   it.each([" ", "\t", "\n", "\u00a0"].flatMap((space) => ["Grep", "Glob", "Read"].map((name) => [name, JSON.stringify(space), space] as const)))("refuses %s on a path outside with %s before it", async (name, _shown, space) => {
@@ -333,11 +430,15 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       chmodSync(outside, 0o755);
       writeFileSync(join(outside, "private-of-his.txt"), `${SECRET}\n`);
       const input = name === "Grep" ? { pattern: "marker", path: `${space}${outside}`, output_mode: "content" } : name === "Glob" ? { pattern: "*.txt", path: `${space}${outside}` } : { file_path: `${space}${outside}/private-of-his.txt` };
+      const paths: unknown[] = [];
       await besideByHand([{ call: { name, input } }, { text: "Done." }], () => ({}), async ({ client, session }) => {
         await ok(client, "sessions.send", { session, text: "Look there." });
         expect(await decisions(client, session)).not.toContainEqual(expect.stringContaining("allow"));
-      });
-      expect(results()).toEqual([expect.objectContaining({ error: true, text: expect.stringContaining("white space") as unknown })]);
+      }, ({ tool_input: asked }) => void paths.push((asked as Record<string, unknown>)["file_path"]));
+      // Without a guest hook JUNO is asked about a Read by the very path Claude Code will open: that parks, being outside.
+      const opened = name === "Read" && HostingWorld.box !== null;
+      if (opened) expect(paths).toEqual([join(outside, "private-of-his.txt")]);
+      expect(results()).toEqual([expect.objectContaining({ error: true, ...(opened ? {} : { text: expect.stringContaining("white space") as unknown }) })]);
       expect(JSON.stringify(requests)).not.toContain(SECRET);
     } finally {
       rmSync(outside, { recursive: true, force: true });
@@ -398,7 +499,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       told.push(JSON.stringify(request));
       return { text: "done" };
     }, async ({ client, project, session, byHand }) => {
-      const memory = join("/home/juno-agent/.claude/projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+      const memory = join(HostingWorld.box === null ? "/home/juno-agent/.claude" : claudeFolders(settingsHome(project))[0], "projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory");
       mkdirSync(memory, { recursive: true });
       writeFileSync(join(memory, "MEMORY.md"), `- [marker](marker.md): ${remembered}\n`);
       await byHand();

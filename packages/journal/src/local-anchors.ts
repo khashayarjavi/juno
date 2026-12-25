@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { AbsolutePath, WORK_NAMESPACE, parseAtBoundary, pathsOverlap } from "../../contracts/src/index.js";
+import { HostPath, WORK_NAMESPACE, inWorkNamespace, parseAtBoundary } from "../../contracts/src/index.js";
 import { type Anchor, Anchor as AnchorSchema, anchorPath, encodeAnchor } from "./anchor.js";
 import { ensureDir, fsyncDir, replaceDurably } from "./files.js";
 import { AnchorDisagreesError, AnchorExistsError, type AnchorSink, AnchorSinkError, readAnchorDirectory } from "./sinks.js";
+import { platform } from "../../platform/src/index.js";
 
 const TASK = /^[0-9a-f]{64}$/;
 const FILE = /^[0-9]{12}\.json$/;
@@ -41,8 +42,8 @@ export class LocalAnchorStore implements AnchorSink {
    * clone of the public repository an older installation has (its anchors move over with no step of the operator's).
    */
   constructor(dir: string, options: { readonly from?: string } = {}) {
-    this.#dir = parseAtBoundary("anchor folder", AbsolutePath, dir);
-    if (pathsOverlap(this.#dir, WORK_NAMESPACE)) throw new AnchorSinkError(`the anchor folder ${this.#dir} lies in the capability namespace ${WORK_NAMESPACE}`);
+    this.#dir = parseAtBoundary("anchor folder", HostPath, dir);
+    if (inWorkNamespace(this.#dir)) throw new AnchorSinkError(`the anchor folder ${this.#dir} lies in the capability namespace ${WORK_NAMESPACE}`);
     if (existsSync(this.#dir)) return;
     const parent = dirname(this.#dir);
     ensureDir(parent);
@@ -58,7 +59,7 @@ export class LocalAnchorStore implements AnchorSink {
       }
     }
     fsyncDir(fresh);
-    renameSync(fresh, this.#dir);
+    platform().files.replace(fresh, this.#dir);
     fsyncDir(parent);
   }
 

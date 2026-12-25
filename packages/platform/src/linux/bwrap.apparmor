@@ -1,0 +1,11 @@
+# JUNO's one AppArmor profile (DECISIONS.md D-730, D-733). JUNO Setup installs it after your yes, on a system where a
+# program needs a profile to make a sandbox of its own. It lets bubblewrap do that, and gives it nothing else it had not.
+# To take it away: sudo apparmor_parser -R /etc/apparmor.d/juno-bwrap && sudo rm /etc/apparmor.d/juno-bwrap
+abi <abi/4.0>,
+include <tunables/global>
+
+profile juno-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/juno-bwrap>
+}

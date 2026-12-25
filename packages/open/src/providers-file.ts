@@ -1,21 +1,21 @@
+import { HostAddress } from "../../contracts/src/index.js";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
 
 /**
- * The operator's providers file (D-551), the service's own (readable by its account alone): each provider in OpenCode's
- * own terms, its key named `{env:NAME}`, and where each named key is kept (a file of the service's).
+ * The operator's providers file (D-551), the service's own (readable by its account alone): each provider, its key named `{env:NAME}`, and where each named key is kept (a file of the service's).
  */
 
-/** One provider, in OpenCode's own configuration terms (its `providers` entries), as the operator configures it. */
-export const OpenProvider = z.object({ name: z.string().optional(), package: z.string().optional(), settings: z.record(z.string(), z.unknown()).optional(), models: z.record(z.string(), z.unknown()) });
+/** One provider: how it is asked, its address and its key's name (`settings`), and its models. An entry JUNO wrote before 3A.9 also names a `package`, which says nothing any more. */
+export const OpenProvider = z.object({ name: z.string().optional(), package: z.string().optional(), /** How it is asked: openai (the form most speak), anthropic or gemini. */ form: z.string().optional(), settings: z.record(z.string(), z.unknown()).optional(), models: z.record(z.string(), z.unknown()) });
 export type OpenProvider = z.infer<typeof OpenProvider>;
 
 const KEY_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 export const OpenProvidersFile = z.strictObject({
   schema: z.literal(1),
   providers: z.record(z.string(), OpenProvider),
-  keys: z.record(z.string().regex(KEY_NAME), z.string().startsWith("/")).default({}),
+  keys: z.record(z.string().regex(KEY_NAME), HostAddress).default({}),
 });
 export type OpenProvidersFile = z.output<typeof OpenProvidersFile>;
 

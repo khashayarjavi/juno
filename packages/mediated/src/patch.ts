@@ -1,9 +1,9 @@
 /**
- * The file-oriented patch format (OpenCode 2.5.1's `patch` tool, the one engine `open` offers GPT-family models in place
- * of `edit` and `write`; Phase 1 Increment 1.4, D-527), read strictly, so that JUNO judges every file a patch touches
+ * The file-oriented patch format (engine `open` writes several edits at once as one patch; Phase 1 Increment 1.4, D-527,
+ * and D-757), read strictly, so that JUNO judges every file a patch touches
  * and what runs is exactly what was judged (D-152's rule, applied to a patch).
  *
- * The format, as OpenCode's tool describes it to the model:
+ * The format:
  *
  *     *** Begin Patch
  *     *** Add File: <path>          every following line starts with `+` (the new file's lines)
@@ -12,14 +12,14 @@
  *                                   with ` `, `-` or `+`, and `*** End of File`
  *     *** End Patch
  *
- * The reading is stricter than OpenCode's own, so OpenCode can never find a file operation JUNO did not see:
+ * The reading is strict, so that no reader of a patch can find a file operation JUNO did not see:
  *   - every marker starts its line, written exactly as above; any other line whose trimmed text starts with `***` is
- *     refused (OpenCode trims a header line before matching it: an indented `*** Add File:` is a header to it);
+ *     refused (a reader that trims a header line before matching it takes an indented `*** Add File:` for one);
  *   - a carriage return, a NUL, or any text before `*** Begin Patch` or after `*** End Patch` is refused;
  *   - a path is non-empty, has no leading or trailing white space and no control character;
  *   - a line inside a file section that is none of the forms above is refused.
  * The patch that runs is then written again from what was read, every path replaced by the absolute host path JUNO
- * judged (OpenCode 2.5.1 applies an absolute path as given; observed 2026-12-17, docs/evidence/phase-1-tools.md).
+ * judged.
  */
 
 /** One file operation of a patch. `lines` are the section's lines after its header (and `Move to`), as written. */
@@ -106,7 +106,7 @@ export function readPatch(text: string): PatchReading {
     }
   }
   if (operations.length === 0) return { ok: false, reason: "a patch must change at least one file" };
-  // OpenCode trims a header line before matching it, so an indented marker anywhere is refused: nothing it could take
+  // A reader may trim a header line before matching it, so an indented marker anywhere is refused: nothing it could take
   // for a file operation may hide inside a section JUNO read as content.
   for (const [at, line] of body.entries()) {
     if (line.trim().startsWith("***") && !isMarker(line)) return { ok: false, reason: `line ${String(at + 2)}: a line starting with *** must be one of the patch's own markers, written exactly` };

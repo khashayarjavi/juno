@@ -1,9 +1,10 @@
+import { platform } from "../../platform/src/index.js";
 import { type KeyObject, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { delimiter, basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { AbsolutePath, WORK_NAMESPACE, parseAtBoundary, pathsOverlap } from "../../contracts/src/index.js";
+import { HostPath, WORK_NAMESPACE, parseAtBoundary, hostPathsOverlap, inWorkNamespace } from "../../contracts/src/index.js";
 import { type Anchor, TaskDigest, anchorPath, encodeAnchor } from "./anchor.js";
 import { SSH_ENVIRONMENT } from "./anchor-ssh.js";
 import { executeOutbound } from "../../registry/src/index.js";
@@ -91,14 +92,14 @@ const PUBLIC_FILE = JOURNAL_KEY_PUBLIC_FILE;
  * `juno journal check`.
  */
 export function loadOrCreateJournalKey(dir: string, options: { readonly journalRoot: string }): JournalKey {
-  const path = parseAtBoundary("journal key directory", AbsolutePath, dir);
-  if (pathsOverlap(path, WORK_NAMESPACE)) throw new JournalKeyError(`the journal key directory ${path} lies in the capability namespace ${WORK_NAMESPACE} (§3.2, §3.4.1)`);
-  if (pathsOverlap(path, options.journalRoot)) throw new JournalKeyError(`the journal key directory ${path} overlaps the journal ${options.journalRoot} (§3.4.1)`);
+  const path = parseAtBoundary("journal key directory", HostPath, dir);
+  if (inWorkNamespace(path)) throw new JournalKeyError(`the journal key directory ${path} lies in the capability namespace ${WORK_NAMESPACE} (§3.2, §3.4.1)`);
+  if (hostPathsOverlap(path, options.journalRoot)) throw new JournalKeyError(`the journal key directory ${path} overlaps the journal ${options.journalRoot} (§3.4.1)`);
   const privatePath = join(path, PRIVATE_FILE);
   if (!existsSync(privatePath)) {
     mkdirSync(path, { recursive: true, mode: 0o700 });
     const pair = generateKeyPairSync("ed25519");
-    writeExclusive(privatePath, pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(), 0o600);
+    platform().secrets.keep(privatePath, pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString());
     writeExclusive(join(path, PUBLIC_FILE), pair.publicKey.export({ type: "spki", format: "pem" }).toString(), 0o644);
   }
   const privateKey = createPrivateKey(readFileSync(privatePath, "utf8"));
@@ -122,7 +123,7 @@ export function sameKey(a: KeyObject, b: KeyObject): boolean {
   return der(a).equals(der(b));
 }
 
-const ContainerTarget = z.strictObject({ composeFile: AbsolutePath, project: z.string().min(1), service: z.string().min(1) });
+const ContainerTarget = z.strictObject({ composeFile: HostPath, project: z.string().min(1), service: z.string().min(1) });
 
 /**
  * The test stand-in for the off-host destination (§3.4.1: "a separate container exposing an append-only interface and
@@ -161,7 +162,7 @@ export class ContainerAnchorSink implements AnchorSink {
   }
 }
 
-async function outbound(args: readonly string[], file = "docker", env?: Readonly<Record<string, string>>, timeoutMs?: number, cwd?: string, signal?: AbortSignal): Promise<{ exitCode: number | null; stdout: Buffer; stderr: Buffer }> {
+async function outbound(args: readonly string[], file = platform().programs.containers, env?: Readonly<Record<string, string>>, timeoutMs?: number, cwd?: string, signal?: AbortSignal): Promise<{ exitCode: number | null; stdout: Buffer; stderr: Buffer }> {
   try {
     return await executeOutbound({ file, args }, { ...(env === undefined ? {} : { env }), ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(cwd === undefined ? {} : { cwd }), ...(signal === undefined ? {} : { signal }) });
   } catch (error: unknown) {
@@ -333,24 +334,24 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
   readonly #configs = new Map<string, string>();
 
   constructor(options: { readonly clone: string; readonly pin: PinnedRepository; readonly ssh?: { readonly wrapper?: string; readonly program?: string }; readonly timeoutMs?: number }) {
-    this.#clone = parseAtBoundary("anchor repository clone", AbsolutePath, options.clone);
-    if (pathsOverlap(this.#clone, WORK_NAMESPACE)) throw new AnchorSinkError(`the anchor clone ${this.#clone} lies in the capability namespace ${WORK_NAMESPACE}`);
+    this.#clone = parseAtBoundary("anchor repository clone", HostPath, options.clone);
+    if (inWorkNamespace(this.#clone)) throw new AnchorSinkError(`the anchor clone ${this.#clone} lies in the capability namespace ${WORK_NAMESPACE}`);
     this.#at = this.#clone;
     const pin = options.pin as PinnedRepository | undefined;
     if (pin === undefined || pin === null || typeof pin.url !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(pin.branch) || pin.url.startsWith("-")) throw new AnchorSinkError("the anchor destination needs the pinned repository address and branch (D-208)");
     if (pin.transport === "ssh" && (pin.knownHosts === null || pin.pushKey === null)) throw new AnchorSinkError("an SSH anchor repository needs the pinned host key file and push key (D-208)");
     // D-211 item 1: the git program comes from the pin and from nowhere else; it is never looked up on PATH.
-    if (typeof pin.git !== "string" || !AbsolutePath.safeParse(pin.git).success) throw new AnchorSinkError("the anchor destination needs the git program the anchor pin names, as an absolute path (D-211, D-213)");
+    if (typeof pin.git !== "string" || !HostPath.safeParse(pin.git).success) throw new AnchorSinkError("the anchor destination needs the git program the anchor pin names, as an absolute path (D-211, D-213)");
     this.#git = pin.git;
     this.#pin = pin;
     this.#timeoutMs = options.timeoutMs ?? GIT_TIMEOUT_MS;
     if (!Number.isSafeInteger(this.#timeoutMs) || this.#timeoutMs < 1) throw new AnchorSinkError("the git time limit must be a positive whole number of milliseconds");
     // Git's whole environment (D-208): nothing of the runner's own (no GIT_* variable, no HOME configuration) reaches it.
     this.#env = {
-      PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+      PATH: `${dirname(process.execPath)}${delimiter}${platform().programs.searchPath}`,
       HOME: "/nonexistent",
       LC_ALL: "C",
-      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_GLOBAL: platform().programs.gitNothing,
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0",
       GIT_ALLOW_PROTOCOL: pin.transport === "ssh" ? "ssh:file" : "file",
@@ -358,7 +359,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
         ? {
             GIT_SSH: options.ssh?.wrapper ?? defaultSshWrapper(),
             GIT_SSH_VARIANT: "ssh",
-            [SSH_ENVIRONMENT.program]: options.ssh?.program ?? "/usr/bin/ssh",
+            [SSH_ENVIRONMENT.program]: options.ssh?.program ?? platform().programs.ssh,
             [SSH_ENVIRONMENT.knownHosts]: pin.knownHosts ?? "",
             [SSH_ENVIRONMENT.pushKey]: pin.pushKey ?? "",
           }
@@ -388,7 +389,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
 
   async #try(repo: string, args: readonly string[], as: "utf8" | "latin1" = "utf8"): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
     this.#unchanged(repo);
-    const result = await outbound(["-C", repo, "-c", "user.name=juno-runner", "-c", "user.email=juno-runner@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false", "-c", "core.symlinks=false", ...args], this.#git, this.#env, this.#timeoutMs, undefined, this.#ending.signal);
+    const result = await outbound(["-C", repo, "-c", `user.name=${platform().places.runner}`, "-c", `user.email=${platform().places.runner}@localhost`, "-c", "commit.gpgsign=false", "-c", `core.hooksPath=${platform().programs.gitNothing}`, "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false", "-c", "core.symlinks=false", ...args], this.#git, this.#env, this.#timeoutMs, undefined, this.#ending.signal);
     // A git command ended by the time limit has no exit code: it is a failure, and says why.
     const stderr = result.exitCode === null ? `git did not finish within ${String(this.#timeoutMs / 1000)} s (the pinned anchor repository did not answer)` : result.stderr.toString("utf8");
     return { exitCode: result.exitCode, stdout: result.stdout.toString(as), stderr };
@@ -529,8 +530,8 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     // the old one away if this one does not.
     const old = `${this.#clone}.fetch-old`;
     rmSync(old, { recursive: true, force: true });
-    if (existsSync(this.#clone)) renameSync(this.#clone, old);
-    renameSync(fresh, this.#clone);
+    if (existsSync(this.#clone)) platform().files.replace(this.#clone, old);
+    platform().files.replace(fresh, this.#clone);
     this.#configs.set(this.#clone, this.#configs.get(fresh) ?? "");
     this.#configs.delete(fresh);
     this.#at = this.#clone;

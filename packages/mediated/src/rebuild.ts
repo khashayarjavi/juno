@@ -1,4 +1,5 @@
 import { readCommandString, readFixedCommand } from "../../enforcement/src/index.js";
+import { type PlatformPrograms, platform } from "../../platform/src/index.js";
 
 /**
  * What runs is what was judged (operator ruling of 2026-11-07, DECISIONS.md D-152, D-153).
@@ -14,7 +15,13 @@ import { readCommandString, readFixedCommand } from "../../enforcement/src/index
  *
  * Before the string is handed out it is read back by the strict reader (`readCommandString`, §2.3.2) and must give
  * exactly the judged program and argv; otherwise there is no rebuilt command and the call is denied.
+ *
+ * Where the system's own shell is another (`programs.commandShell`; Phase 3A Increment 3A.5, D-706), its driver writes the
+ * command, or says that it cannot be written exactly.
  */
+
+/** The shell a command is written for; null is one that reads POSIX words. */
+export type Shell = PlatformPrograms["commandShell"];
 
 /** An absolute program path the rebuilt command may start with: plain path characters only, so it needs no quoting. */
 const PROGRAM_PATH = /^\/[A-Za-z0-9._+-]+(?:\/[A-Za-z0-9._+-]+)*$/;
@@ -33,19 +40,20 @@ export function readRebuiltCommand(text: string, program: string): ReturnType<ty
  * The command Claude Code is told to run for a judged program and argv, or null when it cannot be written so that the
  * strict reader gives back exactly that program and argv (then the call is denied).
  */
-export function rebuildBashCommand(program: string, argv: readonly string[]): string | null {
-  return rebuildWith(program, argv, readRebuiltCommand);
+export function rebuildBashCommand(program: string, argv: readonly string[], shell: Shell = platform().programs.commandShell): string | null {
+  return rebuildWith(program, argv, readRebuiltCommand, shell);
 }
 
 /**
  * The command Claude Code is told to run for an operator-fixed command (D-521): rebuilt as any other, and read back by
  * the fixed-command reading, which lets a later word be a keyword's spelling (`npm 'test'`).
  */
-export function rebuildFixedCommand(program: string, argv: readonly string[]): string | null {
-  return rebuildWith(program, argv, readFixedCommand);
+export function rebuildFixedCommand(program: string, argv: readonly string[], shell: Shell = platform().programs.commandShell): string | null {
+  return rebuildWith(program, argv, readFixedCommand, shell);
 }
 
-function rebuildWith(program: string, argv: readonly string[], read: (text: string, program: string) => ReturnType<typeof readCommandString>): string | null {
+function rebuildWith(program: string, argv: readonly string[], read: (text: string, program: string) => ReturnType<typeof readCommandString>, shell: Shell): string | null {
+  if (shell !== null) return shell.write(program, argv);
   if (!PROGRAM_PATH.test(program) || program.split("/").includes("..")) return null;
   // execve cannot pass a NUL inside an argument, so such an argument can never run as judged.
   if (argv.some((argument) => argument.includes("\0"))) return null;
@@ -53,4 +61,17 @@ function rebuildWith(program: string, argv: readonly string[], read: (text: stri
   const back = read(command, program);
   if (!back.ok || back.program !== program || back.argv.length !== argv.length || back.argv.some((argument, index) => argument !== argv[index])) return null;
   return command;
+}
+
+/**
+ * The program and words of a command JUNO allowed, for an engine that starts it itself, without any shell (D-757): the
+ * rebuilt text read back as it was judged. Where the system's own shell is another, that shell is started on the text its
+ * driver wrote. Null: it does not read back.
+ */
+export function judgedCommand(text: string, shell: Shell = platform().programs.commandShell): { readonly program: string; readonly argv: readonly string[] } | null {
+  if (shell !== null) return { program: shell.program, argv: shell.run(text) };
+  const program = text.split(" ", 1)[0] ?? "";
+  if (!PROGRAM_PATH.test(program)) return null;
+  const read = readFixedCommand(text, program);
+  return read.ok ? { program, argv: read.argv } : null;
 }

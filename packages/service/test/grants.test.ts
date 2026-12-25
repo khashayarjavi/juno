@@ -1,3 +1,5 @@
+import { programOf } from "../../../test/support/programs.js";
+import { WorkFolders } from "../../contracts/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -10,8 +12,11 @@ import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement
 import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js";
 import {
   type DraftAnswer,
+  INDEX_RECORD,
+  PROJECT_DRAFT_MINUTES,
   PROJECT_GRANT_DAYS,
   PROJECT_GRANT_WARN_DAYS,
+  type Protection,
   SERVICE_PARAMETERS,
   SHIPPED_TRUST_LEVELS,
   ServiceApiServer,
@@ -22,6 +27,7 @@ import {
   connectService,
   grantPlainWords,
   layerJournal,
+  onThisSystem,
   readTrustLevels,
   runRequest,
   sessionAccess,
@@ -32,7 +38,7 @@ import { ENFORCEMENT_PARAMETERS, checkpointIgnore } from "../../enforcement/src/
 /**
  * Phase 1 Increment 1.3 (D-519 to D-523): projects and grants without hand-writing, over the real Service API socket,
  * on a real (test) journal and grant store. The operator's signature is made in memory with the test operator key, over
- * exactly the bytes the service hands out, as the Windows command (`juno-project.ps1`) signs them through Windows' agent (D-568). Each test names its item.
+ * exactly the bytes the service hands out, as JUNO's own window has them signed (D-568, D-732). Each test names its item.
  */
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
@@ -50,6 +56,11 @@ let client: ServiceClient | null;
 let now: Date;
 let base: LayerInput[];
 let levels: TrustLevel[];
+let protection: Protection;
+const MEDIUM: Protection = { level: "medium", how: "an account of its own holds every AI program", why: null };
+const BASIC: Protection = { level: "basic", how: "only JUNO's own judgement of every call holds an AI's program", why: "the sandbox did not start" };
+
+let free: number;
 
 async function start(): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
@@ -64,6 +75,8 @@ async function start(): Promise<void> {
     trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal },
     clock: () => now,
     models: scriptModels(),
+    protection,
+    room: () => ({ free, path: join(dir, "journal") }),
   });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
@@ -95,7 +108,7 @@ async function refusal(op: string, args: Record<string, unknown> = {}): Promise<
   return answer["error"] as { code: string; message: string };
 }
 
-/** The operator's signature over exactly the bytes the service handed out (what the Windows command asks Windows' agent for). */
+/** The operator's signature over exactly the bytes the service handed out (what JUNO's own window has signed). */
 function sign(draft: DraftAnswer, key = TEST_OPERATOR_KEY): string {
   return sshsigSign(new Uint8Array(Buffer.from(draft.signing_bytes, "base64")), key);
 }
@@ -114,7 +127,9 @@ beforeEach(async () => {
   socket = join(dir, "sock", "api.sock");
   now = T0;
   base = [];
-  levels = shipped();
+  levels = shipped().map((level) => onThisSystem(level, programOf));
+  protection = MEDIUM;
+  free = 100e9;
   server = null;
   client = null;
   await start();
@@ -123,6 +138,19 @@ beforeEach(async () => {
 afterEach(async () => {
   await stopService();
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe("a project noted before (D-683)", () => {
+  it("does not stop the service when JUNO no longer takes its folder: the other projects still open", async () => {
+    // What an earlier JUNO wrote for a folder whose name holds a backslash, and for one written with two slashes.
+    const old = [["b".repeat(8), "/work/a\\b"], ["c".repeat(8), "//work/c"]] as const;
+    for (const [id, path] of old) layerJournal(layer).record(INDEX_RECORD, { type: "service_project", id, name: id, path });
+    const added = await ok<{ id: string }>("projects.add", { name: "app", path: join(work, "app") });
+    await stopService();
+    await start();
+    const projects = await ok<{ id: string }[]>("projects.list");
+    expect(projects.map(({ id }) => id).sort()).toEqual([...old.map(([id]) => id), added.id].sort());
+  });
 });
 
 describe("Increment 1.3 item 1: trust levels are named profiles in configuration (D-519)", () => {
@@ -151,6 +179,20 @@ describe("Increment 1.3 item 1: trust levels are named profiles in configuration
     expect(merged.map((level) => level.name)).toEqual(["read", "edit", "build", "audit"]);
     expect(merged.find((level) => level.name === "build")?.commands).toEqual(["pytest -q"]);
     expect(merged.find((level) => level.name === "audit")?.capabilities).toEqual(["cc.read", "cc.glob", "cc.grep", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"]);
+  });
+
+  // proves D-708: a level names programs where they are on this machine, and allows nothing of one that is not there; a
+  // read-only command's name stays only where its program is the very one the kernel judges
+  it("gives a level as this system can give it", () => {
+    const build = shipped().find(({ name }) => name === "build");
+    if (build === undefined) throw new Error("no level build");
+    const places: Readonly<Record<string, string>> = { npm: "C:\\Program Files\\nodejs\\npm.cmd", npx: "C:\\Program Files\\nodejs\\npx.cmd", ls: "/bin/ls", cat: "/usr/bin/cat" };
+    const here = onThisSystem(build, (name) => places[name] ?? null);
+    expect([here.programs, Object.keys(here.names)]).toEqual([{ npm: places["npm"], npx: places["npx"] }, ["cat"]]);
+    expect(here.commands.length).toBeGreaterThan(0);
+    expect(here.commands.filter((command) => command.startsWith("git"))).toEqual([]);
+    expect(here.says.at(-1)).toBe("Not on this computer, so no command of it is allowed: git.");
+    expect(onThisSystem(build, (_name, written) => written)).toEqual(build);
   });
 
   // proves item 1 (fail closed): a file that does not read is refused with its source and field
@@ -201,6 +243,16 @@ describe("Increment 1.3 items 1 and 2: `project add` drafts a grant from a level
     expect(grants.ids()).toEqual([]);
   });
 
+  // proves D-568: a signature made for another draft, or for one that expired, is refused, and nothing changes
+  it("refuses a signature made for another draft, or handed back too late", async () => {
+    const [first, second] = [await ok<DraftAnswer>("grants.draft", { name: "app", path: join(work, "app"), trust: "read" }), await ok<DraftAnswer>("grants.draft", { name: "other", path: join(work, "other"), trust: "read" })];
+    expect((await refusal("grants.sign", { draft: second.draft, signature: sign(first) })).message).toMatch(/does not verify/);
+    now = new Date(T0.getTime() + EffectiveParameters.defaults(REGISTRY).read(PROJECT_DRAFT_MINUTES) * 60_000);
+    expect((await refusal("grants.sign", { draft: first.draft, signature: sign(first) })).message).toContain(`draft ${first.draft} expired at ${now.toISOString()}`);
+    expect((await refusal("grants.sign", { draft: first.draft, signature: sign(first) })).message).toContain(`no draft ${first.draft} is waiting`);
+    expect(grants.ids()).toEqual([]);
+  });
+
   // proves item 2: a changed trust level is a new grant, signed the same way; the old one is revoked at once
   it("makes a new signed grant for a changed trust level and revokes the old one", async () => {
     await addProject("build");
@@ -247,6 +299,23 @@ describe("Increment 1.3 items 1 and 2: `project add` drafts a grant from a level
   });
 });
 
+describe("D-750: the journal's drive", () => {
+  // proves D-750: JUNO warns, wherever a project's state is shown, before the journal's drive is full; and nearly full, it
+  // takes no new message, so that what is under way can still be recorded
+  it("warns before the drive is full, and starts nothing new when it nearly is", async () => {
+    const shown = async (): Promise<string | null> => (await ok<{ grant_status: { warning: string | null } }>("projects.show", { project: "app" })).grant_status.warning;
+    await addProject("edit");
+    const session = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    expect(await shown()).toBeNull();
+    free = 1.5e9;
+    expect(await shown()).toBe(`Only 1.5 GB is free on the drive that holds JUNO's journal (${join(dir, "journal")}). When it is full, JUNO can do nothing: make room there.`);
+    await ok("sessions.send", { session: session.id, text: "hello" });
+    free = 100e6;
+    expect(await shown()).toContain("JUNO starts nothing new until there is more");
+    expect(await refusal("sessions.send", { session: session.id, text: "hello" })).toMatchObject({ code: "refused", message: expect.stringContaining("Only 100 MB is free") });
+  });
+});
+
 describe("Increment 1.3 item 3: grants expire after project.grant.days; JUNO warns and renews in one step (D-523)", () => {
   // proves item 3: the parameter sets the expiry, the warning starts project.grant.warn_days before, and renewal keeps the level
   it("expires after the configured days, warns before, and renews at the same level", async () => {
@@ -257,7 +326,7 @@ describe("Increment 1.3 item 3: grants expire after project.grant.days; JUNO war
     now = new Date(T0.getTime() + 7 * DAY + 1);
     const expiring = await ok<{ grant_status: { state: string; warning: string } }>("projects.show", { project: "app" });
     expect(expiring.grant_status).toMatchObject({ state: "expiring", days_left: 2 });
-    expect(expiring.grant_status.warning).toContain("in the JUNO app, on project app, type /renew");
+    expect(expiring.grant_status.warning).toContain("in JUNO, on project app, type /renew");
     now = new Date(T0.getTime() + 10 * DAY);
     expect((await ok<{ grant_status: { state: string } }>("projects.show", { project: "app" })).grant_status.state).toBe("expired");
     const renewal = await ok<DraftAnswer>("grants.draft", { project: "app" });
@@ -285,19 +354,19 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: the level whose allowlist holds the command, and the command that moves the project to it
   it("names the trust level whose allowlist holds a parked command", async () => {
     await addProject("edit");
-    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in the JUNO app, on project app, type /trust build');
+    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in JUNO, on project app, type /trust build');
   });
 
   // proves item 4: a command no level lists names the allowlist to add it to
   it("names the allowlist entry to add for a command no level lists", async () => {
     await addProject("build");
-    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toMatch(/No trust level lists the command `git push`\. To allow it, add it exactly to the "commands" allowlist/);
+    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toMatch(/No trust level lists the command `git push`\. In the JUNO app, type \/approve to look at it and allow it once\. To allow it always, add it exactly to the "commands" allowlist/);
   });
 
   // proves item 4: a capability the project's level lacks names the first level that has it
   it("names the first trust level with a parked capability", async () => {
     await addProject("read");
-    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: in the JUNO app, on project app, type /trust edit');
+    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: in JUNO, on project app, type /trust edit');
   });
 });
 
@@ -309,7 +378,7 @@ describe("Increment 1.8: each run of a project's session brings the request the 
     await addProject("edit");
     const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
     const [listed] = await ok<{ grant: { grant: { id: string } } }[]>("projects.list");
-    const request = runRequest(project, { attended: true }, work, { minutes: 30, toolCalls: 40, internet: "public" });
+    const request = runRequest("medium", project, { attended: true }, WorkFolders.of(work), { minutes: 30, toolCalls: 40, internet: "public" });
     expect(request.cwd).toBe(join(work, "app"));
     expect(request.session).toMatchObject({
       principal: "operator",
@@ -324,13 +393,74 @@ describe("Increment 1.8: each run of a project's session brings the request the 
       reversible_workspaces: ["/work/app"],
     });
     expect(SessionRequest.safeParse({ ...request.session, session_id: "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab" }).success).toBe(true);
-    expect(runRequest(project, { attended: false }, work, { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
+    expect(runRequest("medium", project, { attended: false }, WorkFolders.of(work), { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
   });
 
   // proves D-550: a project with no valid grant brings none (every call parks), never a grant a client named
   it("brings no grant for a project without one", async () => {
     await ok("projects.add", { name: "other", path: join(work, "other") });
     const { project } = await ok<{ project: never }>("projects.show", { project: "other" });
-    expect(runRequest(project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
+    expect(runRequest("medium", project, { attended: true }, WorkFolders.of(work), { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
+  });
+});
+
+describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §5.6; D-689)", () => {
+  const again = async (level: Protection): Promise<void> => {
+    await stopService();
+    protection = level;
+    await start();
+  };
+  const shown = async (): Promise<{ level: string; says: string[]; refusal: string | null }> => (await ok<{ protection: { level: string; says: string[]; refusal: string | null } }>("projects.show", { project: "app" })).protection;
+
+  // proves §5.6 ("always shows which it is"): the level is in the words he reads before he signs, and in what the app shows
+  it("is shown when a project is added, and afterwards", async () => {
+    await again(BASIC);
+    const draft = await ok<DraftAnswer>("grants.draft", { name: "app", path: join(work, "app"), trust: "edit" });
+    expect(draft.says.slice(-3)).toEqual([
+      "Protection: Basic. Here only JUNO's own judgement of every call holds an AI's program.",
+      "It is not stronger because the sandbox did not start.",
+      "So every command waits for your yes, unless your grant names it exactly, and this computer does not hold a command you allow: it can reach whatever you can, JUNO's own files among it. No tool server or plugin of others runs, and nothing runs while you are away.",
+    ]);
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect(await shown()).toEqual({ level: "basic", says: draft.says.slice(-3), refusal: null });
+  });
+
+  // proves §5.6 (Basic): only the commands the grant names exactly run; what it allows by a program's name alone parks
+  it("leaves no command but the exact ones at Basic", async () => {
+    // With the names as they are written: the programs they name are Linux's own, and another system's level names none (D-708).
+    levels = shipped().map((level) => ({ ...onThisSystem(level, programOf), names: level.names }));
+    await addProject("build");
+    const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
+    const at = (level: "medium" | "basic"): Readonly<Record<string, unknown>> => runRequest(level, project, { attended: true }, WorkFolders.of(work), { minutes: 1, toolCalls: 1, internet: "public" }).session;
+    const [names, fixed] = [at("medium")["name_map"], at("medium")["fixed_programs"]] as [readonly { readonly name: string; readonly program: string }[], readonly { readonly name: string }[]];
+    expect(names).not.toEqual([]);
+    // Each of those programs' commands is judged by its exact words there, so it waits for his yes (D-760).
+    const exact = names.filter(({ name }) => fixed.every((one) => one.name !== name)).map(({ name, program }) => ({ name, program }));
+    expect(at("basic")).toEqual({ ...at("medium"), name_map: [], fixed_programs: [...fixed, ...exact] });
+  });
+
+  // proves §5.6 (Basic: nothing unattended runs): at a new session and at a resume alike
+  it("runs nothing unattended at Basic", async () => {
+    await again(BASIC);
+    await addProject("edit");
+    expect((await refusal("sessions.create", { project: "app", engine: "script", model: "script-model", attended: false })).message).toMatch(/nothing runs unattended at protection level Basic/);
+    expect(await ok("sessions.create", { project: "app", engine: "script", model: "script-model" })).toMatchObject({ state: "ready" });
+  });
+
+  // proves §5.6 ("never lowers the level silently"): a project approved at a stronger level runs nothing at a lower
+  // one, says why, and goes on once he approves it again; a stronger level than he approved asks nothing
+  it("asks again when the level a project was approved at is gone", async () => {
+    await addProject("edit");
+    const session = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    await again(BASIC);
+    expect((await shown()).refusal).toMatch(/you approved app at protection level Medium, and this machine now gives Basic: the sandbox did not start\. To go on at this level, approve the project again: .*renew/);
+    expect((await refusal("sessions.create", { project: "app", engine: "script", model: "script-model" })).message).toMatch(/now gives Basic/);
+    expect(await ok("sessions.resume", { session: session.id })).toMatchObject({ state: "failed", reason: expect.stringMatching(/now gives Basic/) as unknown });
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app" });
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect((await shown()).refusal).toBeNull();
+    expect(await ok("sessions.resume", { session: session.id })).toMatchObject({ state: "ready" });
+    await again({ ...MEDIUM, level: "strong" });
+    expect((await shown()).refusal).toBeNull();
   });
 });

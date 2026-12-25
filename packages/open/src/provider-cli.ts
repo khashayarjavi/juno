@@ -10,7 +10,7 @@ import { type ProviderPaths, ProviderStore, keyRefusal, readPresets } from "./st
  *   juno provider add <name> --model <id> [--model <id> ...] --ceiling public|internal
  *       reads the key (typed or pasted, not shown) and keeps it in a file of its own, readable by the service's account
  *       alone, in the providers folder (mode 0700); names it in the providers file as `{env:JUNO_PROVIDER_<NAME>_KEY}`,
- *       which the engine fills in its own gateway (D-511): the key reaches neither OpenCode nor the agent account; and
+ *       which the engine reads in JUNO's own process (D-511, D-757): the key reaches no box and no agent account; and
  *       lists each model in the operator's model catalogue with the ceiling he chose (D-540)
  *   juno provider list      the providers and their models (never a key)
  *   juno provider remove <name>
@@ -29,7 +29,7 @@ export type ProviderCliIo = {
 
 const USAGE = `usage: ${junoProgramText()} provider add <name> --model <id> [--model <id> ...] --ceiling public|internal | ${junoProgramText()} provider list | ${junoProgramText()} provider remove <name>\n`;
 
-const RESTART = `Restart JUNO for it to take effect: ${commandText(serviceCommand("restart"))} (docs/operator-install.md).\n`;
+const RESTART = `Restart JUNO for it to take effect: ${commandText(serviceCommand("restart"))}.\n`;
 
 async function add(args: readonly string[], io: ProviderCliIo): Promise<number> {
   const name = args[0];

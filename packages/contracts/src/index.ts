@@ -15,3 +15,5 @@ export * from "./artifact.js";
 export * from "./surface.js";
 export * from "./override.js";
 export * from "./steer.js";
+export * from "./host-path.js";
+export * from "./work-folders.js";

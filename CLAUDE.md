@@ -28,7 +28,7 @@ In this order, every session:
 2. `STATE.md`: the current phase, increment, and what is left.
 3. `spec/architecture.md`, and the current phase plan in `docs/plans/phase-<n>-*.md`.
 4. `spec/roadmap.md`: only to know where the current phase stops.
-5. `spec/core-semantic-model.md` (the kernel specification, v0.7.0): the sections the current increment touches.
+5. `spec/core-semantic-model.md` (the kernel specification, v0.7.1): the sections the current increment touches.
 6. `DECISIONS.md` (latest 30 entries at least) and `BACKLOG.md`.
 
 **If `spec/north-star.md` or `spec/architecture.md` is missing, stop** and tell the operator. Do not reconstruct either.

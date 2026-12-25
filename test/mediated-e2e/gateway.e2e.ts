@@ -180,7 +180,7 @@ beforeAll(async () => {
   sessions = new MediatedSessions({
     layer,
     grants,
-    paths: new PathMap(["/workspace"]),
+    paths: new PathMap("/workspace"),
     resolver: new HostPathResolver(workspace),
     view: new Workspace(execFileScript(process.execPath, []), "/work", workspace),
     filesystem: systemFilesystemIo(),

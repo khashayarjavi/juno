@@ -49,7 +49,7 @@ const CATALOGUE = readModelCatalogue([
 async function start(base: readonly LayerInput[] = []): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
   const store = new ParameterStore(REGISTRY, base);
-  const manager = SessionManager.open({ journal: layerJournal(layer), engines: await scriptRegistry(script, other, claude), settings: () => ({}), registry: REGISTRY, base: () => base, models: () => CATALOGUE });
+  const manager = SessionManager.open({ journal: layerJournal(layer), engines: await scriptRegistry(script, other, claude), settings: () => ({}), registry: REGISTRY, base: () => base, models: () => CATALOGUE, protection: { level: "medium", how: "an account of its own holds every AI program", why: null } });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
   client = await connectService(socket);

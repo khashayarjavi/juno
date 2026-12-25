@@ -5,7 +5,7 @@ import { type At, Refused, call, pick, saying } from "./extensions.js";
 
 /**
  * A tool server's tools (Phase 2 Increment 2.4 items 3, 4, 6 and 7): what JUNO does not control about it, its keys, its
- * tools as it lists them now, and his approval of them, which he gives on Windows. Numbered lists only: no tool's or
+ * tools as it lists them now, and his approval of them. Numbered lists only: no tool's or
  * key's name is ever typed. Everything it shows and does is the service's (`tools.*`); a key he pastes goes to the
  * service in one request and nowhere else: it is not echoed, not printed and not kept here.
  */

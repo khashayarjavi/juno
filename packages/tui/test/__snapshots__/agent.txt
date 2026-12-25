@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Agents:
   1. Notes reader (reader): Reads your notes
      It starts on script / script-model, unless you pick another with /model afterwards.

@@ -31,7 +31,7 @@ const grants = new GrantStore(createPublicKey(readFileSync("/etc/juno/operator.p
 const sessions = new MediatedSessions({
   layer,
   grants,
-  paths: new PathMap(["/srv/work"]),
+  paths: new PathMap("/srv/work"),
   resolver: new HostPathResolver("/srv/work"),
   view: new Workspace(execFileScript(process.execPath, []), "/work", "/srv/work"),
   filesystem: systemFilesystemIo(),

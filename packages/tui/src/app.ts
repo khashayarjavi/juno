@@ -1,8 +1,9 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
-import type { DraftAnswer, EntryView, ServiceClient } from "../../service/src/index.js";
-import { type TuiAction, type TuiConfig, TuiConfigError, commandFor, fill, loadTuiConfig } from "./config.js";
+import type { DraftAnswer, EntryView, ProjectServerView, ServiceClient } from "../../service/src/index.js";
+import { type TuiAction, type TuiConfig, TuiConfigError, commandFor, loadTuiConfig } from "./config.js";
 import { type At, installPackage, manageExtensions, pickAgent, pickSkill, pick as pickNumber, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
 import { CommandTyped, Lines, type TerminalOutput } from "./lines.js";
@@ -16,16 +17,17 @@ import { Painter, shown } from "./render.js";
  *
  *   juno [--api <socket>] [--config <file>] [--project <id>] [--last <file>]
  *
- * Increment 1.12 (D-576): started by the JUNO shortcut (`juno app open`), it opens the project named, else the last one
- * (`--last`, which it keeps), else the project list. /add, /send-back, /renew and /trust are the Windows app's: this app
- * stays open, says what it is waiting for, and then shows the result and opens the project (the director's ruling of
- * 2026-12-22, D-592). /projects goes to the list and /keys to the providers and their keys (D-594), all in this window. /install and
+ * With `--last` (D-576) it opens the project named, else the last one (which it keeps there), else the project list. What
+ * lies outside a conversation (/add, /renew, /trust, /install, /approve) is the desk's, which asks in this window (D-732).
+ * /projects goes to the list and /keys to the providers and their keys (D-594), all in this window. /install and
  * /extensions (Phase 2 Increment 2.1) are in extensions.ts, a tool server's tools (Increment 2.4) in tools.ts.
  */
 
-/** What came of a Windows action (the JUNO shortcut's side, packages/runner/src/windows-link.ts). */
-export type WindowsResult = { readonly status: "done" | "cancelled" | "problem"; readonly text: string; readonly project: string | null; readonly upload?: string | null };
-type AskWindows = (request: Readonly<Record<string, string>>, signal: AbortSignal) => Promise<WindowsResult>;
+/** What came of what lies outside a conversation (packages/runner/src/own-desk.ts). */
+export type DeskResult = { readonly status: "done" | "cancelled" | "problem"; readonly text: string; readonly project: string | null; readonly upload?: string | null };
+/** JUNO's own window, in which the desk asks the person. */
+type Talk = { say(line: string): void; answer(): Promise<string | null> };
+type AskDesk = (request: Readonly<Record<string, string>>, signal: AbortSignal, talk: Talk) => Promise<DeskResult>;
 
 export type TuiIo = {
   readonly input: NodeJS.ReadableStream;
@@ -39,8 +41,8 @@ export type TuiIo = {
   readonly read?: (path: string | URL) => string | null;
   /** Writes the last-project file (default: the file system, mode 0600). */
   readonly write?: (path: string, text: string) => void;
-  /** Asks Windows for an action and waits for its result; absent when the JUNO shortcut did not open the app. */
-  readonly windows?: AskWindows;
+  /** Does what lies outside a conversation, asking the person in this window (D-732); absent when the app was opened without it. */
+  readonly desk?: AskDesk;
 };
 
 /** The operations each action asks of the service: an action the service does not offer is said so, never faked. */
@@ -67,12 +69,15 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   skill: ["skills.list", "skills.found", "extensions.install", "extensions.enable", "sessions.create", "sessions.send"],
   agent: ["agents.list", "sessions.create"],
   approve: ["tools.draft_call", "queue.decide"],
+  server: ["projects.serve", "projects.served", "projects.unserve"],
 };
 
 /** Where the operator goes after a line: on in this project, out of the app, to the project list, or to a project. */
 type Going = "on" | "leave" | "list" | { readonly project: string };
 
 type Detail = { readonly id: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly agent: { readonly name: string } | null; readonly next: { readonly send: boolean; readonly resume: string | false; readonly why: string }; readonly offer: { readonly remedy: string | null; readonly decisions: readonly string[] } | null };
+/** A file somebody changed after JUNO did, as the service shows it before an undo (D-685). */
+type Since = { readonly path: string; readonly removed: boolean; readonly lines: { readonly from: number; readonly left: readonly string[]; readonly now: readonly string[] } | null };
 type Project = { readonly id: string; readonly path: string; readonly trust: string | null; readonly grant_status: { readonly warning: string | null } | null };
 type HistoryEntry = { readonly seq: number; readonly view: EntryView | null };
 
@@ -85,8 +90,8 @@ export class TerminalApp {
   readonly #out: (line: string) => void;
   #project: Project;
   readonly #lines: Lines;
-  readonly #windows: AskWindows | null;
-  /** Stops waiting for Windows (Ctrl+C) while it waits. */
+  readonly #desk: AskDesk | null;
+  /** Leaves what the desk asks (Ctrl+C) while it asks. */
   #waiting: AbortController | null = null;
   #session: string | null = null;
   #watch: string | null = null;
@@ -104,10 +109,10 @@ export class TerminalApp {
   /** On a terminal the operator's line is already on the screen as he typed it, so its streamed echo is not printed again. */
   readonly #typed: boolean;
 
-  constructor(client: ServiceClient, config: TuiConfig, painter: Painter, out: (line: string) => void, project: Project, lines: Lines, typed = false, windows: AskWindows | null = null) {
+  constructor(client: ServiceClient, config: TuiConfig, painter: Painter, out: (line: string) => void, project: Project, lines: Lines, typed = false, desk: AskDesk | null = null) {
     this.#client = client;
     this.#lines = lines;
-    this.#windows = windows;
+    this.#desk = desk;
     this.#config = config;
     this.#p = painter;
     this.#out = out;
@@ -143,7 +148,7 @@ export class TerminalApp {
     if (warning !== null) this.#print([this.#p.say("park", "grant_warning", { warning })]);
   }
 
-  /** Ctrl+C: waiting for Windows stops; a turn that runs is told to stop at its next safe point. False: neither. */
+  /** Ctrl+C: what the desk asks is left; a turn that runs is told to stop at its next safe point. False: neither. */
   interrupt(): boolean {
     if (this.#waiting !== null) {
       this.#waiting.abort();
@@ -298,12 +303,14 @@ export class TerminalApp {
       }
       case "agent":
         return this.#agent();
+      case "server":
+        return this.#server(args);
       case "approve":
         return this.#approveCall();
       case "install": {
         const stop = new AbortController();
         this.#waiting = stop;
-        await installPackage(this.#at(), word, args, (kind) => askWindows(this.#windows, word, { action: "install", kind }, stop.signal, this.#lines, this.#config, this.#p, this.#out)).finally(() => {
+        await installPackage(this.#at(), word, args, (kind) => askDesk(this.#desk, word, { action: "install", kind }, stop.signal, this.#lines, this.#config, this.#p, this.#out)).finally(() => {
           this.#waiting = null;
         });
         return "on";
@@ -313,16 +320,16 @@ export class TerminalApp {
       case "renew":
       case "trust":
         if (command.action === "trust" && (args.length !== 1 || args[0] === undefined)) return this.#usage(word, "<level>");
-        return this.#onWindows(word, { action: command.action, ...(command.action === "add" ? {} : { project: this.#project.id }), ...(command.action === "trust" ? { level: args[0] ?? "" } : {}) });
+        return this.#onDesk(word, { action: command.action, ...(command.action === "add" ? {} : { project: this.#project.id }), ...(command.action === "trust" ? { level: args[0] ?? "" } : {}) });
     }
   }
 
-  /** A Windows action (D-592): this window waits for it, shows what came of it, and opens the project it is about. */
-  async #onWindows(word: string, request: Readonly<Record<string, string>>): Promise<Going> {
+  /** What lies outside a conversation (D-732): the desk asks in this window, which then shows what came of it and opens the project it is about. */
+  async #onDesk(word: string, request: Readonly<Record<string, string>>): Promise<Going> {
     this.#waiting = new AbortController();
     let project: string | null;
     try {
-      project = (await askWindows(this.#windows, word, request, this.#waiting.signal, this.#lines, this.#config, this.#p, this.#out))?.project ?? null;
+      project = (await askDesk(this.#desk, word, request, this.#waiting.signal, this.#lines, this.#config, this.#p, this.#out))?.project ?? null;
     } finally {
       this.#waiting = null;
     }
@@ -332,6 +339,7 @@ export class TerminalApp {
     const shown = await this.#call<{ project: Project; grant_status: Project["grant_status"] }>("projects.show", { project });
     this.#project = { ...shown.project, grant_status: shown.grant_status };
     this.opened();
+    await sayProtection(this.#client, project, this.#p, this.#out);
     return "on";
   }
 
@@ -340,11 +348,11 @@ export class TerminalApp {
     return { client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id, approve: (draft) => this.#approve(draft) };
   }
 
-  /** Asks him to approve a draft of the service on Windows (Phase 2 Increment 2.4); null when he did not. */
-  async #approve(draft: string): Promise<WindowsResult | null> {
+  /** Asks him to approve a draft of the service (Phase 2 Increment 2.4); null when he did not. */
+  async #approve(draft: string): Promise<DeskResult | null> {
     this.#waiting = new AbortController();
     try {
-      return await askWindows(this.#windows, commandFor(this.#config, "approve"), { action: "approve", draft }, this.#waiting.signal, this.#lines, this.#config, this.#p, this.#out);
+      return await askDesk(this.#desk, commandFor(this.#config, "approve"), { action: "approve", draft }, this.#waiting.signal, this.#lines, this.#config, this.#p, this.#out);
     } finally {
       this.#waiting = null;
     }
@@ -412,20 +420,37 @@ export class TerminalApp {
   }
 
   /**
-   * `/undo [<n>] [<file>]` (Increment 1.7, D-547): the service undoes, and journals the outcome, which streams here as
-   * the session's entry; what is undone is the kernel's to decide.
+   * `/undo [<n>] [<file>] [anyway]` (Increment 1.7, D-547): the service undoes, and journals the outcome, which streams here as
+   * the session's entry; what is undone is the kernel's to decide. When somebody else changed a file since, he is shown
+   * what differs and asked (D-685): the same command with `anyway` is his yes.
    */
   async #undo(word: string, args: readonly string[]): Promise<Going> {
     if (this.#session === null) {
       this.#print([this.#p.say("error", "no_session")]);
       return "on";
     }
-    const [first, second] = args;
+    const anyway = args.at(-1) === "anyway";
+    const asked = anyway ? args.slice(0, -1) : args;
+    const [first, second] = asked;
     const counted = first !== undefined && /^[1-9][0-9]{0,3}$/.test(first);
     const file = counted ? second : first;
-    if (args.length > 2 || (args.length === 2 && !counted)) return this.#usage(word, "[<n>] [<file>]");
-    await this.#call("sessions.undo", { session: this.#session, ...(counted ? { count: Number(first) } : {}), ...(file === undefined ? {} : { file }) });
+    if (asked.length > 2 || (asked.length === 2 && !counted)) return this.#usage(word, "[<n>] [<file>] [anyway]");
+    const { since } = await this.#call<{ since?: Since[] }>("sessions.undo", { session: this.#session, ...(counted ? { count: Number(first) } : {}), ...(file === undefined ? {} : { file }), ...(anyway ? { anyway } : {}) });
+    if (since !== undefined && since.length > 0) this.#print([...since.flatMap((one) => this.#since(one)), this.#p.say("park", "undo_ask", { command: [word, ...asked, "anyway"].join(" ") })]);
     return "on";
+  }
+
+  /** One file somebody changed after JUNO did: the lines that differ, each side cut to what the configuration shows. */
+  #since({ path, removed, lines }: Since): string[] {
+    if (removed) return [this.#p.say("text", "undo_since_gone", { path })];
+    if (lines === null) return [this.#p.say("text", "undo_since_unknown", { path })];
+    const most = this.#config.since_lines;
+    const side = (heading: "undo_left" | "undo_now", all: readonly string[]): string[] => [
+      this.#p.say("text", heading),
+      ...(all.length === 0 ? [this.#p.say("dim", "undo_since_none")] : all.slice(0, most).map((line) => this.#p.say("dim", "undo_since_line", { line }))),
+      ...(all.length > most ? [this.#p.say("dim", "undo_since_more", { count: all.length - most })] : []),
+    ];
+    return [this.#p.say("text", "undo_since", { path, from: lines.from }), ...side("undo_left", lines.left), ...side("undo_now", lines.now)];
   }
 
   /** `/changes`: the session's changes as the service lists them, each file marked when undone. */
@@ -510,10 +535,29 @@ export class TerminalApp {
     return "on";
   }
 
+  /** The project's own web server: started, looked at, or ended. */
+  async #server(args: readonly string[]): Promise<Going> {
+    const project = this.#project.id;
+    const command = commandFor(this.#config, "server");
+    const [word] = args;
+    let server = await this.#call<ProjectServerView | null>(word === "stop" ? "projects.unserve" : "projects.served", { project });
+    if (word !== "stop" && server?.alive !== true) {
+      this.#print([this.#p.say("dim", "server_starting", { script: word ?? server?.script ?? "" })]);
+      server = await this.#call<ProjectServerView>("projects.serve", { project, ...(word === undefined ? {} : { script: word }) });
+    }
+    if (word === "stop" || server === null) this.#print([this.#p.say("text", "server_none", { command })]);
+    else if (server.address !== null) this.#print([this.#p.say("heading", "server_running", { address: server.address, script: server.script, command })]);
+    else this.#print([this.#p.say("park", server.alive ? "server_silent" : "server_ended", { script: server.script, command }), ...server.says.map((line) => this.#p.say("dim", "server_line", { line }))]);
+    return "on";
+  }
+
   async #grant(): Promise<Going> {
-    const shown = await this.#call<{ grant_status: { grant: string | null; trust: string | null; expires_at: string | null; days_left: number | null; warning: string | null } | null; grant_says: string[] | null; approval: { now: string | null; grant: string | null } }>("projects.show", { project: this.#project.id });
+    const shown = await this.#call<{ grant_status: { grant: string | null; trust: string | null; expires_at: string | null; days_left: number | null; warning: string | null } | null; grant_says: string[] | null; approval: { now: string | null; grant: string | null }; protection?: { says: string[] } }>("projects.show", { project: this.#project.id });
     const status = shown.grant_status;
     const current = shown.approval.now === null ? [] : [this.#p.say("text", "approval_now", { method: shown.approval.now })];
+    this.#print((shown.protection?.says ?? []).map((line) => this.#p.say("text", "protection", { line })));
+    const { files } = this.#client.api.operations.includes("projects.closed") ? await this.#call<{ files: string[] }>("projects.closed", { project: this.#project.id }) : { files: [] };
+    this.#print(files.map((file) => this.#p.say("text", "closed_file", { file })));
     if (status === null || status.grant === null) {
       this.#print([this.#p.say("park", "grant_none"), ...current]);
       return "on";
@@ -531,22 +575,15 @@ export class TerminalApp {
   }
 }
 
-/** Asks Windows, saying what is waited for, and prints the result; what was done, or null when nothing was. */
-async function askWindows(windows: AskWindows | null, word: string, request: Readonly<Record<string, string>>, signal: AbortSignal, lines: Lines, config: TuiConfig, p: Painter, write: (line: string) => void): Promise<WindowsResult | null> {
-  if (windows === null) {
-    write(p.say("dim", "windows_only", { command: word }));
+/** Asks the desk and prints the result; what was done, or null when nothing was. */
+async function askDesk(desk: AskDesk | null, word: string, request: Readonly<Record<string, string>>, signal: AbortSignal, lines: Lines, config: TuiConfig, p: Painter, write: (line: string) => void): Promise<DeskResult | null> {
+  if (desk === null) {
+    write(p.say("dim", "desk_none", { command: word }));
     return null;
   }
-  const waiting = config.waiting[request["kind"] === undefined ? (request["action"] ?? "") : `${request["action"] ?? ""}_${request["kind"]}`];
-  if (waiting !== undefined) write(p.paint("park", fill(waiting, request)));
-  write(p.say("dim", "waiting_stop"));
-  const result = await windows(request, signal);
-  // What was typed at a waiting window is not run after it.
-  lines.forget();
-  if (signal.aborted) {
-    write(p.say("text", "waiting_stopped"));
-    return null;
-  }
+  const back = (): void => lines.back();
+  signal.addEventListener("abort", back);
+  const result = await desk(request, signal, { say: (line) => write(p.paint("text", displayLine(line))), answer: () => (signal.aborted ? Promise.resolve("") : lines.answer(config.commands)) }).finally(() => signal.removeEventListener("abort", back));
   const role = result.status === "done" ? "allow" : result.status === "problem" ? "error" : "text";
   for (const line of result.text.split("\n")) write(p.paint(role, displayLine(line)));
   return result.status === "done" ? result : null;
@@ -566,7 +603,7 @@ function flags(args: readonly string[]): Map<string, string> | null {
 function operatorConfig(given: string | undefined, io: TuiIo): string {
   if (given !== undefined) return given;
   const base = io.env["XDG_CONFIG_HOME"];
-  return join(base !== undefined && base.startsWith("/") ? base : join(io.home, ".config"), "juno", "tui.jsonc");
+  return join(base !== undefined && isHostPath(base) ? base : join(io.home, ".config"), "juno", "tui.jsonc");
 }
 
 /** `juno`: opens the terminal app on the project holding the current folder, or offers to add it. */
@@ -606,7 +643,7 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
   // The operator's lines are read only once the app is ready for them: the input waits until then (D-576).
   let reader: Lines | null = null;
   const lines = (): Lines => (reader ??= new Lines(io.input, io.output, config.words.prompt));
-  const windows = io.windows ?? null;
+  const desk = io.desk ?? null;
   const listProjects = async (): Promise<Project[]> => {
     const listed = await client.request("projects.list");
     return listed["ok"] === true ? (listed["result"] as Project[]) : [];
@@ -633,13 +670,14 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
     }
     for (;;) {
       if (project === null) {
-        const picked: Project | "leave" = await pick(client, listProjects, p, write, lines(), windows, config);
+        const picked: Project | "leave" = await pick(client, listProjects, p, write, lines(), desk, config);
         if (picked === "leave") return 0;
         project = picked;
       }
       if (lastFile !== undefined) writeFile(lastFile, `${project.id}\n`);
-      const app = new TerminalApp(client, config, p, write, project, lines(), io.output.isTTY === true, windows);
+      const app = new TerminalApp(client, config, p, write, project, lines(), io.output.isTTY === true, desk);
       app.opened();
+      await sayProtection(client, project.id, p, write);
       await sayWithoutModel(client, project.id, p, write);
       await sayPackages(client, project.id, config, p, write);
       const going = await drive(app, lines());
@@ -661,6 +699,18 @@ function readText(path: string | URL): string | null {
   }
 }
 
+/** How strongly this machine holds an AI's program here, and why no session may run at it, if so (architecture §5.6). */
+async function sayProtection(client: ServiceClient, project: string, p: Painter, write: (line: string) => void): Promise<void> {
+  const shown = await client.request("projects.show", { project });
+  const protection = shown["ok"] === true ? (shown["result"] as { protection?: { says: string[]; refusal: string | null } }).protection : undefined;
+  if (protection === undefined) return;
+  write(p.say("dim", "protection", { line: protection.says[0] ?? "" }));
+  if (protection.refusal !== null) write(p.say("park", "protection_refused", { why: protection.refusal }));
+  const closed = client.api.operations.includes("projects.closed") ? await client.request("projects.closed", { project }) : {};
+  const count = closed["ok"] === true ? (closed["result"] as { files: string[] }).files.length : 0;
+  if (count > 0) write(p.say("dim", "closed_files", { count }));
+}
+
 /** With no model he can use, JUNO opens anyway and points to /keys (D-594); whether there is one is the service's answer. */
 async function sayWithoutModel(client: ServiceClient, project: string | null, p: Painter, write: (line: string) => void): Promise<void> {
   if (!client.api.operations.includes("providers.list")) return;
@@ -675,9 +725,9 @@ function unlessCommand(error: unknown): void {
 
 /**
  * The project list (D-576): each project with its trust level, and any expiry warning, as the service gives them; the
- * operator types a number or a name, /add (Windows does it, and the new project opens), /keys, /install, /extensions, or /quit.
+ * operator types a number or a name, /add (the new project opens), /keys, /install, /extensions, or /quit.
  */
-async function pick(client: ServiceClient, listProjects: () => Promise<Project[]>, p: Painter, write: (line: string) => void, lines: Lines, windows: AskWindows | null, config: TuiConfig): Promise<Project | "leave"> {
+async function pick(client: ServiceClient, listProjects: () => Promise<Project[]>, p: Painter, write: (line: string) => void, lines: Lines, desk: AskDesk | null, config: TuiConfig): Promise<Project | "leave"> {
   let projects: readonly Project[] = [];
   const show = async (): Promise<void> => {
     projects = await listProjects();
@@ -706,25 +756,25 @@ async function pick(client: ServiceClient, listProjects: () => Promise<Project[]
       await show();
       continue;
     }
-    /** Asks Windows; Ctrl+C stops the waiting. */
-    const onWindows = (request: Readonly<Record<string, string>>): Promise<WindowsResult | null> => {
+    /** Asks the desk; Ctrl+C leaves it. */
+    const onDesk = (request: Readonly<Record<string, string>>): Promise<DeskResult | null> => {
       const stop = new AbortController();
       lines.onInterrupt = () => (stop.abort(), true);
-      return askWindows(windows, word, request, stop.signal, lines, config, p, write).finally(() => {
+      return askDesk(desk, word, request, stop.signal, lines, config, p, write).finally(() => {
         lines.onInterrupt = () => false;
       });
     };
     if (action === "extensions" || action === "install") {
-      const at = { client, config, painter: p, write, lines, project: null, approve: (draft: string) => onWindows({ action: "approve", draft }) };
-      await (action === "extensions" ? manageExtensions(at) : installPackage(at, word, args, (kind) => onWindows({ action, kind }))).catch(unlessCommand);
+      const at = { client, config, painter: p, write, lines, project: null, approve: (draft: string) => onDesk({ action: "approve", draft }) };
+      await (action === "extensions" ? manageExtensions(at) : installPackage(at, word, args, (kind) => onDesk({ action, kind }))).catch(unlessCommand);
       await show();
       continue;
     }
     if (action === "add") {
-      const added = (await onWindows({ action }))?.project ?? null;
+      const added = (await onDesk({ action }))?.project ?? null;
       const found = added === null ? undefined : (await listProjects()).find((project) => project.id === added);
       if (found !== undefined) return found;
-      if (windows !== null) await show();
+      if (desk !== null) await show();
       continue;
     }
     const found = /^[0-9]+$/.test(text) ? projects[Number(text) - 1] : projects.find((project) => project.id === text);

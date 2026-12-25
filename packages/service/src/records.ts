@@ -1,11 +1,12 @@
-import { posix } from "node:path";
+import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
+import { Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
 import { ID, PACKAGE_HASH } from "./ids.js";
 import { PLUGIN_POINTS } from "./plugins.js";
+import { PROTECTION_LEVELS, type ProtectionLevel } from "../../platform/src/index.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 import { type ProjectTools, ToolsApproval, approvalHash } from "./tools.js";
 
@@ -51,8 +52,11 @@ export type SessionState = (typeof SESSION_STATES)[number];
 export const ServiceNote = z.discriminatedUnion("type", [
   /** In the index: a session's record named, before its first note is written. */
   z.strictObject({ type: z.literal("service_listed"), id: z.string().regex(ID) }),
-  /** A project added: its id, name and workspace folder. */
-  z.strictObject({ type: z.literal("service_project"), id: z.string().regex(ID), name: z.string().min(1).max(200), path: z.string().startsWith("/") }),
+  /**
+   * A project added: its id, name and workspace folder. Read as leniently as it was ever written: a note that no longer
+   * reads would stop the whole service, while a folder JUNO no longer takes only has its own calls refused (`projectAt`).
+   */
+  z.strictObject({ type: z.literal("service_project"), id: z.string().regex(ID), name: z.string().min(1).max(200), path: z.string().refine((path) => isAbsolute(path) || path.startsWith("/"), "must be an absolute path") }),
   /** Parameter values set at a project's or a session's layer through the API, and the session's effective set after. */
   z.strictObject({ type: z.literal("service_values"), scope: z.enum(["project", "session"]), target: z.string().regex(ID), values: Values, effective: Values.optional() }),
   /**
@@ -71,6 +75,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
       reversible: z.boolean(),
     }),
     method: z.enum(APPROVAL_METHODS).optional(),
+    /** How strongly the machine held an AI's program when he approved it (Phase 3A Increment 3A.4). */
+    protection: z.enum(PROTECTION_LEVELS).optional(),
   }),
   /**
    * A session created, with its effective parameters (architecture §5.2: every session journals them). `attended`
@@ -170,7 +176,7 @@ export type NoteEntry = { readonly seq: number; readonly note: ServiceNote };
 export type ProjectAccess = Extract<ServiceNote, { type: "service_grant" }>["access"];
 
 /** A project's signed grant, as the replay derives it: the grant, its access, how it was approved (null when its record is from before D-586), and every grant it superseded. */
-export type ProjectGrant = { readonly grant: Grant; readonly access: ProjectAccess; readonly method: ApprovalMethod | null; readonly superseded: readonly string[] };
+export type ProjectGrant = { readonly grant: Grant; readonly access: ProjectAccess; readonly method: ApprovalMethod | null; /** The protection level he approved it at; Medium for a record from before 3A.4, all of them made on Linux. */ readonly protection: ProtectionLevel; readonly superseded: readonly string[] };
 
 /** A project, as the replay of the projects record derives it. */
 export type ProjectView = { readonly id: string; readonly name: string; readonly path: string; readonly values: Readonly<Record<string, unknown>>; readonly trust: string | null; readonly grant: ProjectGrant | null; /** The tool servers' tools he approved here, by package (Phase 2 Increment 2.4). */ readonly tools: readonly ProjectTools[] };
@@ -200,7 +206,7 @@ export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
       const grant = Grant.safeParse(note.grant);
       // A grant that does not parse is no grant (fail closed); the project keeps the one before it.
       if (project !== undefined && grant.success) {
-        project.grant = { grant: grant.data, access: note.access, method: note.method ?? null, superseded: project.grant === null ? [] : [...project.grant.superseded, project.grant.grant.id] };
+        project.grant = { grant: grant.data, access: note.access, method: note.method ?? null, protection: note.protection ?? "medium", superseded: project.grant === null ? [] : [...project.grant.superseded, project.grant.grant.id] };
         project.trust = note.access.level;
       }
     }
@@ -217,8 +223,8 @@ export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
  * holds it, the deepest when projects nest; null when none does. `path` is absolute and normalised, or nothing matches.
  */
 export function projectAt(projects: readonly ProjectView[], path: string): ProjectView | null {
-  if (!path.startsWith("/") || posix.normalize(path) !== path) return null;
-  const holds = (folder: string): boolean => path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+  if (!isHostPath(path) || normalize(path) !== path) return null;
+  const holds = (folder: string): boolean => hostPathWithin(path, folder);
   return projects.filter((project) => holds(project.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 
@@ -393,41 +399,54 @@ export function transcriptSummary(entries: readonly NoteEntry[], bytes: number):
 /** The states in which a session holds a live engine run (D-516: after a start of the service, none does). */
 export const LIVE_STATES: readonly SessionState[] = ["ready", "running", "parked", "ended"];
 
+/** What a session he did not end may want of him when it holds nothing for his decision: a look, for it stopped by itself. */
+const STOPPED_BY_ITSELF: readonly SessionState[] = ["failed", "interrupted", "refused", "damaged"];
+
+/**
+ * THE rule of what a session wants of the operator (D-413; D-1013): his answer to what it holds, a look at why it
+ * stopped, or nothing. One that goes on in another wants nothing: the other does.
+ */
+export function wants(view: SessionView): "answer" | "look" | null {
+  if (view.handoff.to !== null) return null;
+  if (continuation(view).resume === "park") return "answer";
+  return STOPPED_BY_ITSELF.includes(view.state) ? "look" : null;
+}
+
 /** THE rule whether a session holds a live engine run (D-413, D-516). */
 export function holdsRun(view: SessionView): boolean {
   return LIVE_STATES.includes(view.state) || (view.state === "failed" && view.goes_on);
 }
 
 /**
- * What a session may do next, with the reason for each "no": `send` input; `stop` now, or at the running turn's next
+ * What a session may do next, with the reason for each "no": `send` input; `steer`, write while its model works; `stop` now, or at the running turn's next
  * safe point; `resume` a park with the operator's decision, or by a new engine run.
  */
-export type Continuation = { readonly send: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly switch: boolean; readonly undo: boolean; readonly why: string };
+export type Continuation = { readonly send: boolean; readonly steer: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly switch: boolean; readonly undo: boolean; readonly why: string };
 
 /**
  * THE rule of what a session may do next (D-413; plan item 3, "whether it can continue"): send input when it is ready
  * or has ended its last turn; stop while it has a live run; resume a park (with the operator's decision), or start a new
- * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, and
- * a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
+ * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, unless
+ * its engine hears him while its model works (`hears`; `steer`, contract 1.6, D-757), and a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
  * D-547), whenever it is not running and not damaged: no change of its can be under way then.
  */
-export function continuation(view: SessionView): Continuation {
+export function continuation(view: SessionView, hears = false): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":
-      return { send: true, stop: "now", resume: false, switch: true, undo: true, why: `the session is ${view.state}: it takes input` };
+      return { send: true, steer: false, stop: "now", resume: false, switch: true, undo: true, why: `the session is ${view.state}: it takes input` };
     case "running":
-      return { send: false, stop: "at_safe_point", resume: false, switch: false, undo: false, why: "the session is running: it takes input once its turn ends" };
+      return { send: false, steer: hears, stop: "at_safe_point", resume: false, switch: false, undo: false, why: `the session is running: it takes input ${hears ? "for the model's next turn" : "once its turn ends"}` };
     case "parked":
-      return { send: false, stop: "now", resume: "park", switch: true, undo: true, why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
+      return { send: false, steer: false, stop: "now", resume: "park", switch: true, undo: true, why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
     case "interrupted":
     case "stopped":
     case "failed":
     case "refused":
-      if (holdsRun(view)) return { send: true, stop: "now", resume: false, switch: true, undo: true, why: "its last turn failed: it takes input" };
-      return { send: false, stop: false, resume: "new_run", switch: true, undo: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
+      if (holdsRun(view)) return { send: true, steer: false, stop: "now", resume: false, switch: true, undo: true, why: "its last turn failed: it takes input" };
+      return { send: false, steer: false, stop: false, resume: "new_run", switch: true, undo: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
     case "damaged":
-      return { send: false, stop: false, resume: false, switch: false, undo: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
+      return { send: false, steer: false, stop: false, resume: false, switch: false, undo: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
   }
 }
 
@@ -464,26 +483,23 @@ export type GrantStatus = {
 };
 
 /**
- * THE words naming the Windows command that signs a project's grant (D-413; Increment 1.11 item 1; D-568): the
- * operator's key lives only in Windows' OpenSSH agent, so add, trust and renew run in PowerShell, from his Windows copy
- * of JUNO, never in WSL. Every message that tells him to sign a grant names it through this function.
+ * THE words naming where a project's grant is approved (D-413, D-568, D-732): JUNO's own window. Every message that tells
+ * the operator to approve a grant names it through this function.
  */
-export function windowsGrantCommand(words: string): string {
-  // Increment 1.12 item 3 (D-574): grants are signed from the JUNO app, with Windows Hello; the PowerShell command
-  // (juno-project.cmd) stays for support only.
+export function grantCommand(words: string): string {
   const [command, project, level] = words.split(" ");
-  if (command === "add") return "the JUNO app's /add (Add project), from the JUNO shortcut";
-  if (command === "trust") return `in the JUNO app, on project ${project ?? "<project>"}, type /trust ${level ?? "<level>"}`;
-  return `in the JUNO app, on project ${project ?? "<project>"}, type /renew`;
+  if (command === "add") return "type /add in JUNO";
+  if (command === "trust") return `in JUNO, on project ${project ?? "<project>"}, type /trust ${level ?? "<level>"}`;
+  return `in JUNO, on project ${project ?? "<project>"}, type /renew`;
 }
 
 /** THE status of a project's grant at `now` (D-413; plan item 3): expiring once fewer than `warnDays` days are left. */
 export function grantStatus(project: ProjectView, now: Date, warnDays: number): GrantStatus {
-  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${windowsGrantCommand(`trust ${project.id} <level>`)}` };
+  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${grantCommand(`trust ${project.id} <level>`)}` };
   const { grant } = project.grant;
   const left = instant(grant.expires_at) - now.getTime();
   const days = Math.max(0, Math.floor(left / 86_400_000));
-  const renew = windowsGrantCommand(`renew ${project.id}`);
+  const renew = grantCommand(`renew ${project.id}`);
   if (left <= 0) return { state: "expired", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: 0, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expired at ${grant.expires_at}; its sessions can do nothing until you renew it: ${renew}` };
   if (left <= warnDays * 86_400_000) return { state: "expiring", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expires at ${grant.expires_at}, in ${String(days)} day(s). Renew it in one step: ${renew}` };
   return { state: "valid", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: null };

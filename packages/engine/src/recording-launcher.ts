@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
-import type { AgentLaunch, AgentLauncher, AgentProcess } from "./agent-account.js";
-import { IsolationError } from "./agent-account.js";
+import { type Duplex, PassThrough } from "node:stream";
+import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../platform/src/index.js";
+import { IsolationError } from "../../platform/src/index.js";
 
 /**
  * A recording agent launcher (D-511; in the engine package's own code since Phase 1 Increment 1.8, D-549, for the
@@ -12,9 +12,17 @@ import { IsolationError } from "./agent-account.js";
  */
 export class RecordingLauncher implements AgentLauncher {
   readonly account = 4242;
+  readonly boxed: boolean;
+  readonly holds: boolean;
   readonly launches: AgentLaunch[] = [];
   readonly processes: StandInProcess[] = [];
   refuse: string | null = null;
+
+  /** `boxed`: it is told what a box may use, as the launcher of a system's own box is (3A.5). */
+  constructor(options: { readonly boxed?: boolean; readonly holds?: boolean } = {}) {
+    this.boxed = options.boxed ?? false;
+    this.holds = options.holds ?? true;
+  }
 
   launch(spec: AgentLaunch): AgentProcess {
     this.launches.push(spec);
@@ -35,6 +43,11 @@ export class StandInProcess extends EventEmitter implements AgentProcess {
   signalCode: NodeJS.Signals | null = null;
   /** Every signal the engine sent, in order. */
   readonly signals: NodeJS.Signals[] = [];
+
+  /** Nothing of a stand-in listens. */
+  reach(): Duplex {
+    return new PassThrough().destroy(new Error("a stand-in serves nothing"));
+  }
 
   constructor(refusal: string | null, uid: number) {
     super();
@@ -57,6 +70,11 @@ export class StandInProcess extends EventEmitter implements AgentProcess {
     this.killed = true;
     this.#exit(null, signal);
     return true;
+  }
+
+  /** The program ends by itself. */
+  exit(code: number): void {
+    this.#exit(code, null);
   }
 
   #exit(code: number | null, signal: NodeJS.Signals | null): void {

@@ -1,8 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { GIT, KEEPS_MODES } from "../../../test/support/programs.js";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sshFingerprint, startupCheck } from "../src/index.js";
+import { laterFileRefusals, sshFingerprint, startupCheck } from "../src/index.js";
 import { ordinaryHost } from "./layer.js";
 
 // The shared start-up check (D-194) on the state a service opens after it: D-195 (review round 2, PR #46, note 1).
@@ -18,7 +19,7 @@ afterEach(() => {
 
 const spec = (journal: string) => ({ service: "runner" as const, journal, workspaces: [join(dir, "work")], state: [], anchor: null });
 
-describe("D-195: state not yet created is never left to a shared folder", () => {
+describe.runIf(KEEPS_MODES)("D-195: state not yet created is never left to a shared folder", () => {
   // proves §3.4.1 / D-195: a journal that does not exist yet, under a folder others can write (even with the sticky bit),
   // is refused, since another user could create it between the check and the open
   it("refuses a journal not yet created in a shared sticky folder", () => {
@@ -51,7 +52,7 @@ describe("D-206 item 2 (D-208): the anchor pin, as the operator writes it, in th
     writeFileSync(knownHosts, overrides.knownHosts ?? `github.com ssh-ed25519 ${KEY}\n`, { mode: 0o644 });
     writeFileSync(pushKey, "key\n", { mode: 0o600 });
     const pin = join(etc, "anchors.json");
-    writeFileSync(pin, JSON.stringify({ url: "git@github.com:operator/juno-anchors.git", branch: "main", host_key_fingerprint: sshFingerprint(KEY), known_hosts: knownHosts, push_key: pushKey, git: "/usr/bin/git", journals: [{ path: join(dir, "journal"), recovery_epoch: "2026-11-13T00:00:00Z" }], ...overrides.pin }), { mode: 0o644 });
+    writeFileSync(pin, JSON.stringify({ url: "git@github.com:operator/juno-anchors.git", branch: "main", host_key_fingerprint: sshFingerprint(KEY), known_hosts: knownHosts, push_key: pushKey, git: GIT, journals: [{ path: join(dir, "journal"), recovery_epoch: "2026-11-13T00:00:00Z" }], ...overrides.pin }), { mode: 0o644 });
     return { pin, knownHosts, pushKey };
   }
   const check = (pin: string, journal = join(dir, "journal")) => startupCheck({ ...spec(journal), state: [{ what: "the anchor pin", path: pin, kind: "pin" }] }, ordinaryHost());
@@ -69,10 +70,10 @@ describe("D-206 item 2 (D-208): the anchor pin, as the operator writes it, in th
     expect(refusals(check(layout({ pinDir: "runner-owned" }).pin))).toMatch(/the anchor pin .* is owned by uid [0-9]+, not root/);
     const loose = layout();
     chmodSync(loose.knownHosts, 0o666);
-    expect(refusals(check(loose.pin))).toMatch(/the pinned known-hosts file .* is writable by group or others/);
+    if (KEEPS_MODES) expect(refusals(check(loose.pin))).toMatch(/the pinned known-hosts file .* is writable by group or others/);
     chmodSync(loose.knownHosts, 0o644);
     chmodSync(loose.pushKey, 0o666);
-    expect(refusals(check(loose.pin))).toMatch(/the anchor push key .* is writable by group or others/);
+    if (KEEPS_MODES) expect(refusals(check(loose.pin))).toMatch(/the anchor push key .* is writable by group or others/);
     chmodSync(loose.pushKey, 0o600);
     expect(refusals(check(layout({ knownHosts: `github.com ssh-ed25519 ${Buffer.from("another key").toString("base64")}\n` }).pin))).toMatch(/not the pinned SHA256:/);
     expect(refusals(check(layout({ knownHosts: `github.com ssh-ed25519 ${KEY}\n@cert-authority * ssh-ed25519 ${KEY}\n` }).pin))).toMatch(/markers such as @cert-authority are refused/);
@@ -82,3 +83,13 @@ describe("D-206 item 2 (D-208): the anchor pin, as the operator writes it, in th
   });
 });
 
+describe("D-148, D-196: JUNO's own files are never in a workspace, whatever their real path looks like", () => {
+  // proves review round 1 of PR #139: a file whose real path is in the workspace, in a form JUNO takes from nobody (a \ in
+  // a folder's name), is refused: what JUNO cannot tell apart overlaps
+  it.runIf(KEEPS_MODES)("refuses a file whose real path is in the workspace under a name JUNO would not take", () => {
+    mkdirSync(join(dir, "work", "a\\b", "state"), { recursive: true });
+    symlinkSync(join(dir, "work", "a\\b", "state"), join(dir, "state"));
+    writeFileSync(join(dir, "state", "grant.json"), "{}", { mode: 0o600 });
+    expect(laterFileRefusals("the grant file", join(dir, "state", "grant.json"), [join(dir, "work")], ordinaryHost()).join()).toMatch(/overlaps the workspace/);
+  });
+});

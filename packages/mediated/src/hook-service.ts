@@ -1,4 +1,4 @@
-import { chmodSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
 import { type Server, type Socket, createServer } from "node:net";
 import { ASKER_GONE } from "./hosted-calls.js";
 import type { MediatedSessions } from "./session.js";
@@ -35,15 +35,16 @@ export { nothingAnswers };
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 
 /** One request line: whether it reads as JSON, its hook event and Claude Code's hook input. */
-function readRequest(line: string): { readonly read: boolean; readonly event: unknown; readonly input: unknown } {
+function readRequest(line: string): { readonly read: boolean; readonly event: unknown; readonly input: unknown; readonly program: number | null } {
   let request: unknown;
   try {
     request = JSON.parse(line);
   } catch {
-    return { read: false, event: undefined, input: undefined };
+    return { read: false, event: undefined, input: undefined, program: null };
   }
   const record = typeof request === "object" && request !== null ? (request as Record<string, unknown>) : {};
-  return { read: true, event: record["event"], input: record["input"] };
+  const program = record["program"];
+  return { read: true, event: record["event"], input: record["input"], program: typeof program === "number" && Number.isSafeInteger(program) && program > 1 ? program : null };
 }
 
 export class HookService {
@@ -81,22 +82,12 @@ export class HookService {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
     // D-243: a socket file left by a service killed without a stop is removed first, under the journal's lock.
-    return this.#sessions.layer.clearStaleSocket(path, nothingAnswers).then(() => new Promise<void>((resolve, reject) => {
+    return this.#sessions.layer.clearStaleSocket(path, nothingAnswers).then(async () => {
       // D-247: a socket already in use is named by its real path, with a remedy that works.
-      const failed = (error: Error): void => reject(listenError(error, path));
-      this.#server.once("error", failed);
-      this.#server.listen(path, () => {
-        this.#server.off("error", failed);
-        try {
-          chmodSync(path, mode);
-        } catch (error: unknown) {
-          this.#server.close();
-          reject(error instanceof Error ? error : new Error(String(error)));
-          return;
-        }
-        resolve();
+      await platform().channels.listen(this.#server, path, mode).catch((error: unknown) => {
+        throw listenError(error instanceof Error ? error : new Error(String(error)), path);
       });
-    }));
+    });
   }
 
   close(): Promise<void> {
@@ -142,12 +133,12 @@ export class HookService {
     socket.on("error", () => socket.destroy());
   }
 
-  async #answer({ read, event, input }: ReturnType<typeof readRequest>, asker: AbortSignal): Promise<unknown> {
+  async #answer({ read, event, input, program }: ReturnType<typeof readRequest>, asker: AbortSignal): Promise<unknown> {
     if (!read) return { decision: "deny", reason: "JUNO could not read the request, so the call is blocked (§4.3 fail-closed)" };
     try {
       if (event === "PreToolUse") {
         if (asker.aborted) return { decision: "deny", reason: ASKER_GONE };
-        const decision = await this.#sessions.preToolUse(input, asker);
+        const decision = await this.#sessions.preToolUse(input, { guest: program, asker });
         if (asker.aborted && decision.decision !== "deny") this.#sessions.withdraw(input);
         return decision;
       }

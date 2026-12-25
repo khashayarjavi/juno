@@ -1,5 +1,6 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync } from "node:fs";
-import { type Socket, connect } from "node:net";
+import { platform } from "../../platform/src/index.js";
+import { closeSync, fstatSync, lstatSync, readFileSync, readSync } from "node:fs";
+import { type Socket } from "node:net";
 import { basename, dirname, resolve } from "node:path";
 import { PHONE_CHALLENGE_PREFIX } from "./phone-service.js";
 import { type RelayAnswer, type RelayMessage, TELEGRAM_API, TelegramRelay } from "./telegram-relay.js";
@@ -25,7 +26,7 @@ export type TokenFileIo = {
 };
 
 /** Users who must never read the bot token (D-286). */
-const NEVER_READERS = new Set(["juno-runner", "juno-agent"]);
+const NEVER_READERS = new Set([platform().places.runner, platform().places.agent]);
 
 /**
  * D-286: the token file must be root's, a regular file (never a link), and readable by root and the relay's own user
@@ -57,15 +58,17 @@ export function tokenFileRefusals(path: string, io: TokenFileIo): string[] {
 
 /** The token file's facts as the system has them. */
 export function systemTokenFileIo(): TokenFileIo {
+  const lists = platform().accounts.lists();
+  if (lists.accounts === null || lists.groups === null) throw new Error("the system's lists of accounts cannot be read, so who may read the token file cannot be told");
   return {
     stat: (path) => {
       const facts = lstatSync(path);
       return { uid: facts.uid, gid: facts.gid, mode: facts.mode & 0o7777, file: facts.isFile(), link: facts.isSymbolicLink() };
     },
-    uid: process.getuid?.() ?? -1,
-    gid: process.getgid?.() ?? -1,
-    passwd: readFileSync("/etc/passwd", "utf8"),
-    group: readFileSync("/etc/group", "utf8"),
+    uid: platform().accounts.self.started,
+    gid: platform().accounts.self.group,
+    passwd: lists.accounts,
+    group: lists.groups,
   };
 }
 
@@ -84,7 +87,7 @@ export function challengeSecret(socketPath: string, named: unknown): string | nu
   let fd: number;
   try {
     // Without blocking (D-439): a FIFO with the challenge's name could otherwise hang the relay; it is refused below.
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    fd = platform().files.open(path, "read-at-once");
   } catch {
     return null;
   }
@@ -127,7 +130,7 @@ export type RelayLink = {
 
 export function linkRelay(socketPath: string, onMessage: (message: RelayMessage) => void): Promise<RelayLink> {
   return new Promise((resolve, reject) => {
-    const socket: Socket = connect(socketPath);
+    const socket: Socket = platform().channels.connect(socketPath);
     socket.setEncoding("utf8");
     let buffered = "";
     let linked = false;

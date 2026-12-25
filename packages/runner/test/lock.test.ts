@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AbsolutePath } from "../../contracts/src/index.js";
+import { makePipe, startTimeOfStat } from "../../platform/src/index.js";
 import { readTrajectory } from "../../journal/src/index.js";
-import { type HostProbe, LIVENESS_PIPE, LOCK_FILE, RunnerLockError, RunnerLockRefused, TAKEOVER_FILE, acquireRunnerLock, ensureLivenessPipe, judgeLock, pipeHasReader, startTimeOfStat, systemProbe } from "../src/lock.js";
+import { type HostProbe, LIVENESS_PIPE, LOCK_FILE, RunnerLockError, RunnerLockRefused, TAKEOVER_FILE, acquireRunnerLock, ensureLivenessPipe, judgeLock, pipeHasReader, systemProbe } from "../src/lock.js";
 import { RUNNER_RECORD } from "../src/runner.js";
 import { type Harness, harness } from "./helpers.js";
 
@@ -52,6 +53,18 @@ const expectRefused = (p: HostProbe, reason: RegExp): void => {
 };
 
 describe("a stale runner lock is cleared only when its owner is provably dead (D-025, D-064 amended by D-069)", () => {
+  // proves D-690: on a system without PID namespaces (Windows, macOS) a PID nobody has ends the lock; one somebody has,
+  // or that cannot be asked about, never does; and nothing of it holds where namespaces exist but cannot be read
+  it("takes a PID nobody has as proof only where the machine numbers all its processes in one row", () => {
+    const lone = holder({ pid_ns: null, pid_start: null });
+    const at = (running: boolean | null, oneNumbering: boolean) => judgeLock(lone, probe({ pidNamespace: () => null, oneNumbering }, running));
+    expect(at(false, true)).toEqual({ dead: true, reason: "owner_not_running" });
+    for (const judged of [at(true, true), at(null, true), at(false, false)]) expect(judged).toEqual({ dead: false, reason: "pid_namespace_unknown" });
+    // A lock from a system that has namespaces, and one whose sign of life is held, stay.
+    expect(judgeLock(holder(), probe({ pidNamespace: () => null, oneNumbering: true }, false))).toMatchObject({ dead: false });
+    expect(judgeLock(holder({ pid_ns: null, pid_start: null, pipe: { dev: 1, ino: 2 } }), probe({ pidNamespace: () => null, oneNumbering: true }, false), () => true)).toEqual({ dead: false, reason: "owner_holds_pipe" });
+  });
+
   // proves D-069 case 1: a live owner on the same host keeps the journal; the new runner refuses
   it("refuses when the recorded owner is running", () => {
     writeFileSync(lockPath, holder());
@@ -344,9 +357,11 @@ describe("a lock left by a service killed without a stop is taken over; one JUNO
     const { runCheckpointCli } = await import("../src/restore.js");
     const journalDir = join(root, "journal");
     mkdirSync(journalDir, { mode: 0o700 });
-    const stale = holder({ pid: 4243, host: systemProbe.hostId(), boot: systemProbe.bootId(), pid_ns: systemProbe.pidNamespace(), pid_start: 1 });
+    // The last number Linux could give, above every one of macOS, and odd, which Windows never gives: a small one belonged to a program on a CI machine once.
+    const NOBODY = 4_194_303;
+    const stale = holder({ pid: NOBODY, host: systemProbe.hostId(), boot: systemProbe.bootId(), pid_ns: systemProbe.pidNamespace(), pid_start: 1 });
     // A PID that is not running here: the owner is provably dead, so only the refusal to take over can stop the restore.
-    expect(systemProbe.isRunning(4243)).toBe(false);
+    expect(systemProbe.isRunning(NOBODY)).toBe(false);
     writeFileSync(join(journalDir, LOCK_FILE), stale);
     const lines: string[] = [];
     const io = { readFile: () => "", out: (text: string) => lines.push(text), err: (text: string) => lines.push(text) };
@@ -402,7 +417,7 @@ describe("D-270 (finding 19 of the field report): a lock from another PID namesp
     expect(readFileSync(join(root, LIVENESS_PIPE), "utf8")).toBe("not a pipe");
     expect(pipeHasReader(root, pipeOf())).toBeNull();
     rmSync(join(root, LIVENESS_PIPE));
-    expect(await ensureLivenessPipe(root, root, join(root, "no-such-mkfifo"))).toMatch(/could not make .*runner\.lock\.pipe/);
+    expect(await makePipe(root, root, LIVENESS_PIPE, join(root, "no-such-mkfifo"))).toMatch(/could not make .*runner\.lock\.pipe/);
   });
 
   // proves D-270: a holder keeps the pipe open while it holds the lock and records it; it lets it go on release, and a

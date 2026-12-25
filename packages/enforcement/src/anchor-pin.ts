@@ -1,7 +1,8 @@
+import { platform } from "../../platform/src/index.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { PinnedRepository } from "../../journal/src/index.js";
-import { AbsolutePath, Timestamp, instant } from "../../contracts/src/index.js";
+import { HostPath, Timestamp, instant } from "../../contracts/src/index.js";
 
 /**
  * The anchor pin (operator ruling D-206 item 2; DECISIONS.md D-208).
@@ -29,7 +30,7 @@ const Fingerprint = z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/, "must be an O
 const Branch = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/, "must be a plain branch name").max(200);
 
 const Journals = z
-    .array(z.strictObject({ path: AbsolutePath, recovery_epoch: Timestamp }))
+    .array(z.strictObject({ path: HostPath, recovery_epoch: Timestamp }))
     .min(1)
     .refine((journals) => new Set(journals.map((journal) => journal.path)).size === journals.length, "each journal folder is named once");
 
@@ -37,9 +38,9 @@ const RepositoryPin = z.strictObject({
   url: z.string().min(1).max(1024),
   branch: Branch,
   host_key_fingerprint: Fingerprint.nullable(),
-  known_hosts: AbsolutePath.nullable(),
-  push_key: AbsolutePath.nullable(),
-  git: AbsolutePath,
+  known_hosts: HostPath.nullable(),
+  push_key: HostPath.nullable(),
+  git: HostPath,
   journals: Journals,
 });
 /** P3A-R7: the public repository is an option. A pin whose `url` is null names none, and says nothing else of one. */
@@ -65,7 +66,7 @@ const SSH_URL = /^ssh:\/\/[a-z_][a-z0-9_-]{0,31}@([a-z0-9](?:[a-z0-9.-]{0,251}[a
 export function pinnedTransport(url: string): { readonly transport: "ssh"; readonly host: string } | { readonly transport: "local" } | { readonly refusal: string } {
   const ssh = SSH_URL.exec(url) ?? SCP_URL.exec(url);
   if (ssh !== null) return { transport: "ssh", host: ssh[1] ?? "" };
-  if (AbsolutePath.safeParse(url).success) return { transport: "local" };
+  if (HostPath.safeParse(url).success) return { transport: "local" };
   return { refusal: "the pinned url is neither an SSH address (git@host:owner/repository.git or ssh://git@host/owner/repository.git) nor an absolute local path" };
 }
 
@@ -125,7 +126,7 @@ export function parseAnchorPin(text: string): ParsedPin {
 }
 
 /** D-208: ssh is named by an absolute path, never looked up on PATH; the start-up check judges it for an SSH pin. */
-export const PINNED_SSH = "/usr/bin/ssh";
+export const PINNED_SSH = platform().programs.ssh;
 
 /** The recovery epoch as a time. */
 export function recoveryEpochOf(pin: VerifiedPin): number {

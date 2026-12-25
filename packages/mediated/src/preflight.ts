@@ -1,3 +1,5 @@
+import { isHostPath } from "../../contracts/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import { type Stats, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { displayLine, junoCommand, junoProgramText, operatorText } from "../../journal/src/index.js";
@@ -75,12 +77,12 @@ export function holds(who: Account, facts: FileFacts, bit: 4 | 2 | 1): boolean {
   return (facts.mode & bit) !== 0;
 }
 
-/** Every directory from `/` down to the parent of `path`. */
+/** Every directory from the root (`/`, or a drive of Windows) down to the parent of `path`. */
 function ancestors(path: string): string[] {
   const out: string[] = [];
   for (let at = dirname(path); ; at = dirname(at)) {
     out.unshift(at);
-    if (at === "/") break;
+    if (dirname(at) === at) break;
   }
   return out;
 }
@@ -89,7 +91,7 @@ const describeMode = (facts: FileFacts): string => `owner ${String(facts.uid)}, 
 
 /** Refusals for a path only root may change: it, its kernel-resolved form, and every ancestor of each, owned by root and not writable by group or others. */
 function rootOnly(what: string, path: string, io: PreflightIo): string[] {
-  if (!path.startsWith("/")) return [`${what} ${path} is not an absolute path`];
+  if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
   const real = io.realpath(path);
   if (real === null) return [`${what} ${path} does not exist`];
   const refusals: string[] = [];
@@ -146,8 +148,8 @@ export function hookPreflight(input: PreflightInput, io: PreflightIo): string[] 
   const refusals: string[] = [];
   const agent = account(input.agentUser, io.passwd, io.group);
   const runner = account(input.runnerUser, io.passwd, io.group);
-  if (agent === null) return [`the Claude Code user ${input.agentUser} is not in /etc/passwd`];
-  if (runner === null) return [`the runner's user ${input.runnerUser} is not in /etc/passwd`];
+  if (agent === null) return [`the Claude Code user ${input.agentUser} is not an account of this machine`];
+  if (runner === null) return [`the runner's user ${input.runnerUser} is not an account of this machine`];
   // 1. Identities.
   if (agent.uid === 0) refusals.push(`the Claude Code user ${agent.name} is root; it must be an ordinary user (D-173)`);
   if (runner.uid === 0) refusals.push(`the runner's user ${runner.name} is root (D-130)`);
@@ -324,15 +326,15 @@ export function systemPreflightIo(): PreflightIo {
       }
     },
     readFile: read,
-    passwd: read("/etc/passwd") ?? "",
-    group: read("/etc/group") ?? "",
+    passwd: platform().accounts.lists().accounts ?? "",
+    group: platform().accounts.lists().groups ?? "",
   };
 }
 
 const CHECK_USAGE = `usage: ${junoProgramText()} hook check --agent-user <name> --runner-user <name> --socket <path> --client <juno-hook.js> --node <node> --state <path> [--state <path> ...] --workspace <path> [--workspace <path> ...] [--source <path> ...] [--anchor <file>] [--anchor-pin <file>] [--settings <file>] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n`;
 
 /** D-208: the anchor pin's place unless the operator names another (the services' default too). */
-const ANCHOR_PIN = "/etc/juno/anchors.json";
+const ANCHOR_PIN = platform().places.anchorPin;
 
 /**
  * `juno hook check …` (see USAGE in install.ts). Exit 0 when the separation holds and every workspace and source is on

@@ -77,35 +77,127 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "windows_link_poll_ms": {
-              "type": "integer",
-              "minimum": 20,
-              "maximum": 5000,
-              "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
-              "default": 200
+            "approval_pause_seconds": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 0.7
             },
-            "windows_link_seconds": {
-              "type": "integer",
-              "minimum": 5,
-              "maximum": 600,
-              "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
-              "default": 60
+            "language": {
+              "type": "string",
+              "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+              "maxLength": 12,
+              "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+              "default": "system"
+            },
+            "opens_on": {
+              "enum": [
+                "last_conversation",
+                "new_conversation"
+              ],
+              "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+              "default": "last_conversation"
+            },
+            "project_trust": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "maxLength": 64,
+              "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+              "default": "edit"
+            },
+            "reconnect_seconds": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 60,
+              "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+              "default": 1
+            },
+            "text_scale": {
+              "type": "number",
+              "minimum": 0.8,
+              "maximum": 2,
+              "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+              "default": 1
+            },
+            "theme": {
+              "enum": [
+                "system",
+                "light",
+                "dark"
+              ],
+              "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+              "default": "system"
+            },
+            "view": {
+              "enum": [
+                "calm",
+                "control"
+              ],
+              "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+              "default": "calm"
             }
           }
         },
-        "app.windows_link_poll_ms": {
-          "type": "integer",
-          "minimum": 20,
-          "maximum": 5000,
-          "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
-          "default": 200
+        "app.approval_pause_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 0.7
         },
-        "app.windows_link_seconds": {
-          "type": "integer",
-          "minimum": 5,
-          "maximum": 600,
-          "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
-          "default": 60
+        "app.language": {
+          "type": "string",
+          "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+          "maxLength": 12,
+          "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+          "default": "system"
+        },
+        "app.opens_on": {
+          "enum": [
+            "last_conversation",
+            "new_conversation"
+          ],
+          "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+          "default": "last_conversation"
+        },
+        "app.project_trust": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 64,
+          "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+          "default": "edit"
+        },
+        "app.reconnect_seconds": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 60,
+          "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+          "default": 1
+        },
+        "app.text_scale": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 2,
+          "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+          "default": 1
+        },
+        "app.theme": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+          "default": "system"
+        },
+        "app.view": {
+          "enum": [
+            "calm",
+            "control"
+          ],
+          "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+          "default": "calm"
         },
         "approval": {
           "type": "object",
@@ -115,9 +207,10 @@
               "enum": [
                 "auto",
                 "hello",
-                "device"
+                "device",
+                "kept"
               ],
-              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
               "default": "auto"
             }
           }
@@ -126,9 +219,10 @@
           "enum": [
             "auto",
             "hello",
-            "device"
+            "device",
+            "kept"
           ],
-          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
           "default": "auto"
         },
         "checkpoint": {
@@ -160,6 +254,15 @@
               "maximum": 1000000,
               "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
               "default": 20000
+            },
+            "runs_in": {
+              "enum": [
+                "auto",
+                "container",
+                "program"
+              ],
+              "description": "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise. Governance: operator. Layers: operator.",
+              "default": "auto"
             }
           }
         },
@@ -188,6 +291,15 @@
           "maximum": 1000000,
           "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
           "default": 20000
+        },
+        "checkpoint.runs_in": {
+          "enum": [
+            "auto",
+            "container",
+            "program"
+          ],
+          "description": "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise. Governance: operator. Layers: operator.",
+          "default": "auto"
         },
         "doctor": {
           "type": "object",
@@ -237,6 +349,82 @@
           "description": "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 300
         },
+        "download": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "background_tries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
+              "default": 240
+            },
+            "claude_tries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself. Governance: operator. Layers: operator. Unit: count.",
+              "default": 3
+            },
+            "pause_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "description": "The longest pause before JUNO tries a broken download again. The first is 2 seconds, and each one after it twice as long. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 60
+            },
+            "stall_seconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 600,
+              "description": "How long a download may bring nothing before JUNO takes the connection for dead, opens a new one and goes on from what has come. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 30
+            },
+            "tries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there. Governance: operator. Layers: operator. Unit: count.",
+              "default": 10
+            }
+          }
+        },
+        "download.background_tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
+          "default": 240
+        },
+        "download.claude_tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself. Governance: operator. Layers: operator. Unit: count.",
+          "default": 3
+        },
+        "download.pause_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "The longest pause before JUNO tries a broken download again. The first is 2 seconds, and each one after it twice as long. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 60
+        },
+        "download.stall_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600,
+          "description": "How long a download may bring nothing before JUNO takes the connection for dead, opens a new one and goes on from what has come. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 30
+        },
+        "download.tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there. Governance: operator. Layers: operator. Unit: count.",
+          "default": 10
+        },
         "engine": {
           "type": "object",
           "additionalProperties": false,
@@ -260,6 +448,13 @@
                   ],
                   "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
                   "default": "high"
+                },
+                "hosts": {
+                  "type": "string",
+                  "pattern": "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+                  "maxLength": 2048,
+                  "description": "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it. Governance: operator. Layers: operator.",
+                  "default": "api.anthropic.com platform.claude.com claude.ai"
                 },
                 "max_turns": {
                   "type": "integer",
@@ -297,19 +492,103 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "clear_percent": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "How full a model's context may be before the open engine takes older tool results out of what the model is sent. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                  "default": 60
+                },
+                "command_look_seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 600,
+                  "description": "How long a look at a command that runs on waits for something new, so a model does not ask again and again. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 10
+                },
+                "command_most_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 86400,
+                  "description": "The longest time a model may name for one command in the open engine. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 600
+                },
+                "command_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 86400,
+                  "description": "How long a command may run in the open engine when the model names no time. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 120
+                },
+                "context_tokens": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 100000000,
+                  "description": "How many tokens the open engine takes a model for whose provider does not say how many it takes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                  "default": 128000
+                },
+                "file_bytes": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 268435456,
+                  "description": "The largest file the open engine reads, changes or searches in. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                  "default": 10485760
+                },
+                "found": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000,
+                  "description": "How many files or lines a search of the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: results.",
+                  "default": 200
+                },
+                "keep_percent": {
+                  "type": "integer",
+                  "minimum": 5,
+                  "maximum": 90,
+                  "description": "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                  "default": 25
+                },
+                "line_chars": {
+                  "type": "integer",
+                  "minimum": 80,
+                  "maximum": 1000000,
+                  "description": "The most characters of one line of a file the open engine shows a model. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                  "default": 2000
+                },
                 "max_output_tokens": {
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 1000000,
-                  "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                  "description": "The most tokens one answer of the model may have in the open engine; 0 leaves the provider's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
                   "default": 0
                 },
                 "max_turns": {
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 1000,
-                  "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+                  "description": "The most model turns the open engine takes for one input before the model must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                   "default": 50
+                },
+                "output_told_tokens": {
+                  "type": "integer",
+                  "minimum": 256,
+                  "maximum": 1000000,
+                  "description": "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form). Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                  "default": 32000
+                },
+                "page_bytes": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 268435456,
+                  "description": "How much of a page of the internet the open engine reads. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                  "default": 5242880
+                },
+                "page_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 600,
+                  "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 30
                 },
                 "provider_ceiling": {
                   "enum": [
@@ -333,6 +612,13 @@
                   "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
                   "default": 30
                 },
+                "read_lines": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000,
+                  "description": "How many lines of a file the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: lines.",
+                  "default": 2000
+                },
                 "reasoning_effort": {
                   "enum": [
                     "provider",
@@ -340,17 +626,68 @@
                     "minimal",
                     "low",
                     "medium",
-                    "high"
+                    "high",
+                    "xhigh",
+                    "max"
                   ],
                   "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
                   "default": "provider"
                 },
-                "start_deadline": {
+                "repairs": {
                   "type": "integer",
-                  "minimum": 1000,
-                  "maximum": 600000,
-                  "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
-                  "default": 60000
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: answers.",
+                  "default": 4
+                },
+                "result_chars": {
+                  "type": "integer",
+                  "minimum": 200,
+                  "maximum": 10000000,
+                  "description": "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                  "default": 40000
+                },
+                "retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tries.",
+                  "default": 5
+                },
+                "retry_seconds": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 600,
+                  "description": "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 2
+                },
+                "search_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3600,
+                  "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 20
+                },
+                "search_skips": {
+                  "type": "string",
+                  "pattern": "^[^\\s]+( [^\\s]+)*$",
+                  "maxLength": 4096,
+                  "description": "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": "node_modules .git .venv venv .next .turbo __pycache__"
+                },
+                "shorten_percent": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "How full a model's context may be before the open engine has the start of the conversation summarised. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                  "default": 80
+                },
+                "stall_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 86400,
+                  "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 600
                 },
                 "temperature": {
                   "type": "number",
@@ -365,6 +702,13 @@
                   "maximum": 1,
                   "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
                   "default": -1
+                },
+                "wait_seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 86400,
+                  "description": "The longest wait a provider may ask for before the open engine ends the turn and says so instead. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 180
                 }
               }
             }
@@ -385,6 +729,13 @@
           ],
           "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
           "default": "high"
+        },
+        "engine.claude_sdk.hosts": {
+          "type": "string",
+          "pattern": "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+          "maxLength": 2048,
+          "description": "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it. Governance: operator. Layers: operator.",
+          "default": "api.anthropic.com platform.claude.com claude.ai"
         },
         "engine.claude_sdk.max_turns": {
           "type": "integer",
@@ -416,19 +767,103 @@
           "description": "Whether a session the operator is not attending (later, a Bot) may run on the claude-sdk engine, which draws on the operator's plan. Governance: operator. Layers: operator.",
           "default": false
         },
+        "engine.open.clear_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How full a model's context may be before the open engine takes older tool results out of what the model is sent. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+          "default": 60
+        },
+        "engine.open.command_look_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "How long a look at a command that runs on waits for something new, so a model does not ask again and again. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 10
+        },
+        "engine.open.command_most_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "The longest time a model may name for one command in the open engine. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 600
+        },
+        "engine.open.command_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "How long a command may run in the open engine when the model names no time. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 120
+        },
+        "engine.open.context_tokens": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 100000000,
+          "description": "How many tokens the open engine takes a model for whose provider does not say how many it takes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+          "default": 128000
+        },
+        "engine.open.file_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 268435456,
+          "description": "The largest file the open engine reads, changes or searches in. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+          "default": 10485760
+        },
+        "engine.open.found": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "How many files or lines a search of the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: results.",
+          "default": 200
+        },
+        "engine.open.keep_percent": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 90,
+          "description": "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+          "default": 25
+        },
+        "engine.open.line_chars": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 1000000,
+          "description": "The most characters of one line of a file the open engine shows a model. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+          "default": 2000
+        },
         "engine.open.max_output_tokens": {
           "type": "integer",
           "minimum": 0,
           "maximum": 1000000,
-          "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+          "description": "The most tokens one answer of the model may have in the open engine; 0 leaves the provider's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
           "default": 0
         },
         "engine.open.max_turns": {
           "type": "integer",
           "minimum": 1,
           "maximum": 1000,
-          "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+          "description": "The most model turns the open engine takes for one input before the model must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
           "default": 50
+        },
+        "engine.open.output_told_tokens": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 1000000,
+          "description": "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form). Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+          "default": 32000
+        },
+        "engine.open.page_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 268435456,
+          "description": "How much of a page of the internet the open engine reads. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+          "default": 5242880
+        },
+        "engine.open.page_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 30
         },
         "engine.open.provider_ceiling": {
           "enum": [
@@ -452,6 +887,13 @@
           "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
           "default": 30
         },
+        "engine.open.read_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "description": "How many lines of a file the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: lines.",
+          "default": 2000
+        },
         "engine.open.reasoning_effort": {
           "enum": [
             "provider",
@@ -459,17 +901,68 @@
             "minimal",
             "low",
             "medium",
-            "high"
+            "high",
+            "xhigh",
+            "max"
           ],
           "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
           "default": "provider"
         },
-        "engine.open.start_deadline": {
+        "engine.open.repairs": {
           "type": "integer",
-          "minimum": 1000,
-          "maximum": 600000,
-          "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
-          "default": 60000
+          "minimum": 0,
+          "maximum": 100,
+          "description": "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: answers.",
+          "default": 4
+        },
+        "engine.open.result_chars": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 10000000,
+          "description": "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+          "default": 40000
+        },
+        "engine.open.retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tries.",
+          "default": 5
+        },
+        "engine.open.retry_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 2
+        },
+        "engine.open.search_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 20
+        },
+        "engine.open.search_skips": {
+          "type": "string",
+          "pattern": "^[^\\s]+( [^\\s]+)*$",
+          "maxLength": 4096,
+          "description": "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": "node_modules .git .venv venv .next .turbo __pycache__"
+        },
+        "engine.open.shorten_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How full a model's context may be before the open engine has the start of the conversation summarised. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+          "default": 80
+        },
+        "engine.open.stall_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 600
         },
         "engine.open.temperature": {
           "type": "number",
@@ -485,6 +978,13 @@
           "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
           "default": -1
         },
+        "engine.open.wait_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "The longest wait a provider may ask for before the open engine ends the turn and says so instead. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 180
+        },
         "extensions": {
           "type": "object",
           "additionalProperties": false,
@@ -493,7 +993,7 @@
               "type": "integer",
               "minimum": 5,
               "maximum": 3600,
-              "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+              "description": "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more. Governance: operator. Layers: operator. Unit: seconds.",
               "default": 300
             },
             "max_agent_prompt_bytes": {
@@ -614,7 +1114,7 @@
           "type": "integer",
           "minimum": 5,
           "maximum": 3600,
-          "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+          "description": "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 300
         },
         "extensions.max_agent_prompt_bytes": {
@@ -729,26 +1229,6 @@
           "description": "How long a tool server may take to start, or to say which tools it has the first time. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 30
         },
-        "install": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "service_start_seconds": {
-              "type": "integer",
-              "minimum": 10,
-              "maximum": 3600,
-              "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
-              "default": 300
-            }
-          }
-        },
-        "install.service_start_seconds": {
-          "type": "integer",
-          "minimum": 10,
-          "maximum": 3600,
-          "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
-          "default": 300
-        },
         "kernel": {
           "type": "object",
           "additionalProperties": false,
@@ -862,20 +1342,6 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "git_seconds": {
-                  "type": "integer",
-                  "minimum": 10,
-                  "maximum": 86400,
-                  "description": "How long one git step of bringing a project in, or sending it back, may run. Governance: operator. Layers: operator. Unit: seconds.",
-                  "default": 1800
-                },
-                "max_bytes": {
-                  "type": "integer",
-                  "minimum": 1048576,
-                  "maximum": 68719476736,
-                  "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
-                  "default": 8589934592
-                },
                 "scan_bytes": {
                   "type": "integer",
                   "minimum": 1024,
@@ -887,7 +1353,7 @@
                   "type": "string",
                   "pattern": "^[^\\s]+( [^\\s]+)*$",
                   "maxLength": 4096,
-                  "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
+                  "description": "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored. Governance: operator. Layers: operator.",
                   "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
                 },
                 "source_names": {
@@ -903,6 +1369,60 @@
                   "maxLength": 4096,
                   "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
                   "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
+                }
+              }
+            },
+            "kept_paths": {
+              "type": "string",
+              "pattern": "^[^\\s/]+(/[^\\s/]+)*( [^\\s/]+(/[^\\s/]+)*)*$",
+              "maxLength": 4096,
+              "description": "Files and folders of a project that no AI may change, at any depth, because your own programs run what they name; paths with /, separated by spaces, case is ignored. Governance: operator. Layers: operator.",
+              "default": ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"
+            },
+            "secrets": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "skipped_folders": {
+                  "type": "string",
+                  "pattern": "^[^\\s]+( [^\\s]+)*$",
+                  "maxLength": 4096,
+                  "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+                  "default": "node_modules .git .venv venv .next .turbo __pycache__"
+                }
+              }
+            },
+            "server": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "hosts": {
+                  "type": "string",
+                  "pattern": "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+                  "maxLength": 4096,
+                  "description": "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all. Governance: operator. Layers: operator.",
+                  "default": ""
+                },
+                "lines": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000,
+                  "description": "How many of the last lines a project's web server printed JUNO shows. Governance: free. Layers: operator. Unit: count.",
+                  "default": 20
+                },
+                "script": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+                  "maxLength": 128,
+                  "description": "Which script of a project's package.json runs its web server when you type /server without a name. Governance: free. Layers: operator, project.",
+                  "default": "dev"
+                },
+                "start_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 600,
+                  "description": "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting. Governance: operator. Layers: operator. Unit: seconds.",
+                  "default": 60
                 }
               }
             }
@@ -929,20 +1449,6 @@
           "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
           "default": 3
         },
-        "project.import.git_seconds": {
-          "type": "integer",
-          "minimum": 10,
-          "maximum": 86400,
-          "description": "How long one git step of bringing a project in, or sending it back, may run. Governance: operator. Layers: operator. Unit: seconds.",
-          "default": 1800
-        },
-        "project.import.max_bytes": {
-          "type": "integer",
-          "minimum": 1048576,
-          "maximum": 68719476736,
-          "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
-          "default": 8589934592
-        },
         "project.import.scan_bytes": {
           "type": "integer",
           "minimum": 1024,
@@ -954,7 +1460,7 @@
           "type": "string",
           "pattern": "^[^\\s]+( [^\\s]+)*$",
           "maxLength": 4096,
-          "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
+          "description": "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored. Governance: operator. Layers: operator.",
           "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
         },
         "project.import.source_names": {
@@ -970,6 +1476,48 @@
           "maxLength": 4096,
           "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
           "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
+        },
+        "project.kept_paths": {
+          "type": "string",
+          "pattern": "^[^\\s/]+(/[^\\s/]+)*( [^\\s/]+(/[^\\s/]+)*)*$",
+          "maxLength": 4096,
+          "description": "Files and folders of a project that no AI may change, at any depth, because your own programs run what they name; paths with /, separated by spaces, case is ignored. Governance: operator. Layers: operator.",
+          "default": ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"
+        },
+        "project.secrets.skipped_folders": {
+          "type": "string",
+          "pattern": "^[^\\s]+( [^\\s]+)*$",
+          "maxLength": 4096,
+          "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+          "default": "node_modules .git .venv venv .next .turbo __pycache__"
+        },
+        "project.server.hosts": {
+          "type": "string",
+          "pattern": "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+          "maxLength": 4096,
+          "description": "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all. Governance: operator. Layers: operator.",
+          "default": ""
+        },
+        "project.server.lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "How many of the last lines a project's web server printed JUNO shows. Governance: free. Layers: operator. Unit: count.",
+          "default": 20
+        },
+        "project.server.script": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+          "maxLength": 128,
+          "description": "Which script of a project's package.json runs its web server when you type /server without a name. Governance: free. Layers: operator, project.",
+          "default": "dev"
+        },
+        "project.server.start_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 60
         },
         "router": {
           "type": "object",
@@ -1115,7 +1663,7 @@
               "type": "integer",
               "minimum": 30,
               "maximum": 3600,
-              "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "description": "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not. Governance: operator. Layers: operator. Unit: seconds.",
               "default": 180
             },
             "documents": {
@@ -1164,6 +1712,13 @@
                 }
               }
             },
+            "log_lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+              "default": 40
+            },
             "plugins": {
               "type": "object",
               "additionalProperties": false,
@@ -1184,6 +1739,26 @@
                   ],
                   "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
                   "default": "internal"
+                }
+              }
+            },
+            "room": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "stop_mb": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576,
+                  "description": "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way. Governance: operator. Layers: operator. Unit: MB.",
+                  "default": 256
+                },
+                "warn_mb": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576,
+                  "description": "JUNO warns you when less than this is free on the drive that holds its journal. Governance: operator. Layers: operator. Unit: MB.",
+                  "default": 2048
                 }
               }
             },
@@ -1240,6 +1815,13 @@
                 }
               }
             },
+            "stop_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 120
+            },
             "tools": {
               "type": "object",
               "additionalProperties": false,
@@ -1273,6 +1855,20 @@
                   "maximum": 100000,
                   "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
                   "default": 60
+                },
+                "partial_ms": {
+                  "type": "integer",
+                  "minimum": 20,
+                  "maximum": 10000,
+                  "description": "How often the words of an answer that is still being written reach the screens that follow it. Governance: free. Layers: operator. Unit: milliseconds.",
+                  "default": 80
+                },
+                "title_characters": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 1000,
+                  "description": "The longest title JUNO gives a conversation in a list; the title is the start of the first message. Governance: free. Layers: operator. Unit: characters.",
+                  "default": 80
                 }
               }
             }
@@ -1296,7 +1892,7 @@
           "type": "integer",
           "minimum": 30,
           "maximum": 3600,
-          "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "description": "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 180
         },
         "service.documents.bytes_per_token": {
@@ -1327,6 +1923,13 @@
           "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
           "default": 16384
         },
+        "service.log_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+          "default": 40
+        },
         "service.plugins.max_failures": {
           "type": "integer",
           "minimum": 1,
@@ -1343,6 +1946,20 @@
           ],
           "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
           "default": "internal"
+        },
+        "service.room.stop_mb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576,
+          "description": "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way. Governance: operator. Layers: operator. Unit: MB.",
+          "default": 256
+        },
+        "service.room.warn_mb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576,
+          "description": "JUNO warns you when less than this is free on the drive that holds its journal. Governance: operator. Layers: operator. Unit: MB.",
+          "default": 2048
         },
         "service.run.internet_sensitivity": {
           "enum": [
@@ -1385,6 +2002,13 @@
           "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
           "default": "internal"
         },
+        "service.stop_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 120
+        },
         "service.tools.call_minutes": {
           "type": "integer",
           "minimum": 1,
@@ -1408,6 +2032,20 @@
           "maximum": 100000,
           "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
           "default": 60
+        },
+        "service.view.partial_ms": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 10000,
+          "description": "How often the words of an answer that is still being written reach the screens that follow it. Governance: free. Layers: operator. Unit: milliseconds.",
+          "default": 80
+        },
+        "service.view.title_characters": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000,
+          "description": "The longest title JUNO gives a conversation in a list; the title is the start of the first message. Governance: free. Layers: operator. Unit: characters.",
+          "default": 80
         },
         "supervision": {
           "type": "object",
@@ -1482,6 +2120,36 @@
           "maximum": 99,
           "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
           "default": 5
+        },
+        "update": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "automatic": {
+              "type": "boolean",
+              "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+              "default": true
+            },
+            "check_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+              "default": 24
+            }
+          }
+        },
+        "update.automatic": {
+          "type": "boolean",
+          "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+          "default": true
+        },
+        "update.check_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8760,
+          "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+          "default": 24
         }
       },
       "description": "Parameter values, by their dotted ids."
@@ -1516,6 +2184,114 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "clear_percent": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "command_look_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "command_most_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "command_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "context_tokens": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "file_bytes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "found": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "keep_percent": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "line_chars": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
                 "max_output_tokens": {
                   "type": "object",
                   "additionalProperties": false,
@@ -1529,6 +2305,150 @@
                   }
                 },
                 "max_turns": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "output_told_tokens": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "page_bytes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "page_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "read_lines": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "repairs": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "result_chars": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "retries": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "retry_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "search_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "shorten_percent": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "stall_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "wait_seconds": {
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
@@ -1556,6 +2476,114 @@
             }
           }
         },
+        "engine.open.clear_percent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.command_look_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.command_most_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.command_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.context_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.file_bytes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.found": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.keep_percent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.line_chars": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
         "engine.open.max_output_tokens": {
           "type": "object",
           "additionalProperties": false,
@@ -1569,6 +2597,150 @@
           }
         },
         "engine.open.max_turns": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.output_told_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.page_bytes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.page_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.read_lines": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.repairs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.result_chars": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.retries": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.retry_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.search_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.shorten_percent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.stall_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.wait_seconds": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -1644,35 +2816,127 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "windows_link_poll_ms": {
-                "type": "integer",
-                "minimum": 20,
-                "maximum": 5000,
-                "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
-                "default": 200
+              "approval_pause_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10,
+                "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 0.7
               },
-              "windows_link_seconds": {
-                "type": "integer",
-                "minimum": 5,
-                "maximum": 600,
-                "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
-                "default": 60
+              "language": {
+                "type": "string",
+                "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+                "maxLength": 12,
+                "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+                "default": "system"
+              },
+              "opens_on": {
+                "enum": [
+                  "last_conversation",
+                  "new_conversation"
+                ],
+                "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+                "default": "last_conversation"
+              },
+              "project_trust": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "maxLength": 64,
+                "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+                "default": "edit"
+              },
+              "reconnect_seconds": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 60,
+                "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+                "default": 1
+              },
+              "text_scale": {
+                "type": "number",
+                "minimum": 0.8,
+                "maximum": 2,
+                "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+                "default": 1
+              },
+              "theme": {
+                "enum": [
+                  "system",
+                  "light",
+                  "dark"
+                ],
+                "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+                "default": "system"
+              },
+              "view": {
+                "enum": [
+                  "calm",
+                  "control"
+                ],
+                "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+                "default": "calm"
               }
             }
           },
-          "app.windows_link_poll_ms": {
-            "type": "integer",
-            "minimum": 20,
-            "maximum": 5000,
-            "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
-            "default": 200
+          "app.approval_pause_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 0.7
           },
-          "app.windows_link_seconds": {
-            "type": "integer",
-            "minimum": 5,
-            "maximum": 600,
-            "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
-            "default": 60
+          "app.language": {
+            "type": "string",
+            "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+            "maxLength": 12,
+            "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+            "default": "system"
+          },
+          "app.opens_on": {
+            "enum": [
+              "last_conversation",
+              "new_conversation"
+            ],
+            "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+            "default": "last_conversation"
+          },
+          "app.project_trust": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 64,
+            "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+            "default": "edit"
+          },
+          "app.reconnect_seconds": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 60,
+            "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+            "default": 1
+          },
+          "app.text_scale": {
+            "type": "number",
+            "minimum": 0.8,
+            "maximum": 2,
+            "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+            "default": 1
+          },
+          "app.theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+            "default": "system"
+          },
+          "app.view": {
+            "enum": [
+              "calm",
+              "control"
+            ],
+            "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+            "default": "calm"
           },
           "approval": {
             "type": "object",
@@ -1682,9 +2946,10 @@
                 "enum": [
                   "auto",
                   "hello",
-                  "device"
+                  "device",
+                  "kept"
                 ],
-                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
                 "default": "auto"
               }
             }
@@ -1693,9 +2958,10 @@
             "enum": [
               "auto",
               "hello",
-              "device"
+              "device",
+              "kept"
             ],
-            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
             "default": "auto"
           },
           "checkpoint": {
@@ -1727,6 +2993,15 @@
                 "maximum": 1000000,
                 "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
                 "default": 20000
+              },
+              "runs_in": {
+                "enum": [
+                  "auto",
+                  "container",
+                  "program"
+                ],
+                "description": "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise. Governance: operator. Layers: operator.",
+                "default": "auto"
               }
             }
           },
@@ -1755,6 +3030,15 @@
             "maximum": 1000000,
             "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
             "default": 20000
+          },
+          "checkpoint.runs_in": {
+            "enum": [
+              "auto",
+              "container",
+              "program"
+            ],
+            "description": "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise. Governance: operator. Layers: operator.",
+            "default": "auto"
           },
           "doctor": {
             "type": "object",
@@ -1804,6 +3088,82 @@
             "description": "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 300
           },
+          "download": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "background_tries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000,
+                "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
+                "default": 240
+              },
+              "claude_tries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "description": "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself. Governance: operator. Layers: operator. Unit: count.",
+                "default": 3
+              },
+              "pause_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600,
+                "description": "The longest pause before JUNO tries a broken download again. The first is 2 seconds, and each one after it twice as long. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 60
+              },
+              "stall_seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 600,
+                "description": "How long a download may bring nothing before JUNO takes the connection for dead, opens a new one and goes on from what has come. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 30
+              },
+              "tries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "description": "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there. Governance: operator. Layers: operator. Unit: count.",
+                "default": 10
+              }
+            }
+          },
+          "download.background_tries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
+            "default": 240
+          },
+          "download.claude_tries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself. Governance: operator. Layers: operator. Unit: count.",
+            "default": 3
+          },
+          "download.pause_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "The longest pause before JUNO tries a broken download again. The first is 2 seconds, and each one after it twice as long. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 60
+          },
+          "download.stall_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 600,
+            "description": "How long a download may bring nothing before JUNO takes the connection for dead, opens a new one and goes on from what has come. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 30
+          },
+          "download.tries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there. Governance: operator. Layers: operator. Unit: count.",
+            "default": 10
+          },
           "engine": {
             "type": "object",
             "additionalProperties": false,
@@ -1827,6 +3187,13 @@
                     ],
                     "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
                     "default": "high"
+                  },
+                  "hosts": {
+                    "type": "string",
+                    "pattern": "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+                    "maxLength": 2048,
+                    "description": "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it. Governance: operator. Layers: operator.",
+                    "default": "api.anthropic.com platform.claude.com claude.ai"
                   },
                   "max_turns": {
                     "type": "integer",
@@ -1864,19 +3231,103 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                  "clear_percent": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "How full a model's context may be before the open engine takes older tool results out of what the model is sent. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                    "default": 60
+                  },
+                  "command_look_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600,
+                    "description": "How long a look at a command that runs on waits for something new, so a model does not ask again and again. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 10
+                  },
+                  "command_most_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "description": "The longest time a model may name for one command in the open engine. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 600
+                  },
+                  "command_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "description": "How long a command may run in the open engine when the model names no time. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 120
+                  },
+                  "context_tokens": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 100000000,
+                    "description": "How many tokens the open engine takes a model for whose provider does not say how many it takes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                    "default": 128000
+                  },
+                  "file_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 268435456,
+                    "description": "The largest file the open engine reads, changes or searches in. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                    "default": 10485760
+                  },
+                  "found": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "How many files or lines a search of the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: results.",
+                    "default": 200
+                  },
+                  "keep_percent": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 90,
+                    "description": "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                    "default": 25
+                  },
+                  "line_chars": {
+                    "type": "integer",
+                    "minimum": 80,
+                    "maximum": 1000000,
+                    "description": "The most characters of one line of a file the open engine shows a model. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                    "default": 2000
+                  },
                   "max_output_tokens": {
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 1000000,
-                    "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                    "description": "The most tokens one answer of the model may have in the open engine; 0 leaves the provider's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
                     "default": 0
                   },
                   "max_turns": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 1000,
-                    "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+                    "description": "The most model turns the open engine takes for one input before the model must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                     "default": 50
+                  },
+                  "output_told_tokens": {
+                    "type": "integer",
+                    "minimum": 256,
+                    "maximum": 1000000,
+                    "description": "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form). Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                    "default": 32000
+                  },
+                  "page_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 268435456,
+                    "description": "How much of a page of the internet the open engine reads. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                    "default": 5242880
+                  },
+                  "page_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600,
+                    "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 30
                   },
                   "provider_ceiling": {
                     "enum": [
@@ -1900,6 +3351,13 @@
                     "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
                     "default": 30
                   },
+                  "read_lines": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000,
+                    "description": "How many lines of a file the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: lines.",
+                    "default": 2000
+                  },
                   "reasoning_effort": {
                     "enum": [
                       "provider",
@@ -1907,17 +3365,68 @@
                       "minimal",
                       "low",
                       "medium",
-                      "high"
+                      "high",
+                      "xhigh",
+                      "max"
                     ],
                     "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
                     "default": "provider"
                   },
-                  "start_deadline": {
+                  "repairs": {
                     "type": "integer",
-                    "minimum": 1000,
-                    "maximum": 600000,
-                    "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
-                    "default": 60000
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: answers.",
+                    "default": 4
+                  },
+                  "result_chars": {
+                    "type": "integer",
+                    "minimum": 200,
+                    "maximum": 10000000,
+                    "description": "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                    "default": 40000
+                  },
+                  "retries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tries.",
+                    "default": 5
+                  },
+                  "retry_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 600,
+                    "description": "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 2
+                  },
+                  "search_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3600,
+                    "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 20
+                  },
+                  "search_skips": {
+                    "type": "string",
+                    "pattern": "^[^\\s]+( [^\\s]+)*$",
+                    "maxLength": 4096,
+                    "description": "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": "node_modules .git .venv venv .next .turbo __pycache__"
+                  },
+                  "shorten_percent": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "How full a model's context may be before the open engine has the start of the conversation summarised. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                    "default": 80
+                  },
+                  "stall_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 600
                   },
                   "temperature": {
                     "type": "number",
@@ -1932,6 +3441,13 @@
                     "maximum": 1,
                     "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
                     "default": -1
+                  },
+                  "wait_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 86400,
+                    "description": "The longest wait a provider may ask for before the open engine ends the turn and says so instead. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 180
                   }
                 }
               }
@@ -1952,6 +3468,13 @@
             ],
             "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
             "default": "high"
+          },
+          "engine.claude_sdk.hosts": {
+            "type": "string",
+            "pattern": "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+            "maxLength": 2048,
+            "description": "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it. Governance: operator. Layers: operator.",
+            "default": "api.anthropic.com platform.claude.com claude.ai"
           },
           "engine.claude_sdk.max_turns": {
             "type": "integer",
@@ -1983,19 +3506,103 @@
             "description": "Whether a session the operator is not attending (later, a Bot) may run on the claude-sdk engine, which draws on the operator's plan. Governance: operator. Layers: operator.",
             "default": false
           },
+          "engine.open.clear_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How full a model's context may be before the open engine takes older tool results out of what the model is sent. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+            "default": 60
+          },
+          "engine.open.command_look_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600,
+            "description": "How long a look at a command that runs on waits for something new, so a model does not ask again and again. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 10
+          },
+          "engine.open.command_most_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "description": "The longest time a model may name for one command in the open engine. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 600
+          },
+          "engine.open.command_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "description": "How long a command may run in the open engine when the model names no time. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 120
+          },
+          "engine.open.context_tokens": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 100000000,
+            "description": "How many tokens the open engine takes a model for whose provider does not say how many it takes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+            "default": 128000
+          },
+          "engine.open.file_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 268435456,
+            "description": "The largest file the open engine reads, changes or searches in. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+            "default": 10485760
+          },
+          "engine.open.found": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "How many files or lines a search of the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: results.",
+            "default": 200
+          },
+          "engine.open.keep_percent": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 90,
+            "description": "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+            "default": 25
+          },
+          "engine.open.line_chars": {
+            "type": "integer",
+            "minimum": 80,
+            "maximum": 1000000,
+            "description": "The most characters of one line of a file the open engine shows a model. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+            "default": 2000
+          },
           "engine.open.max_output_tokens": {
             "type": "integer",
             "minimum": 0,
             "maximum": 1000000,
-            "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+            "description": "The most tokens one answer of the model may have in the open engine; 0 leaves the provider's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
             "default": 0
           },
           "engine.open.max_turns": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1000,
-            "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+            "description": "The most model turns the open engine takes for one input before the model must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
             "default": 50
+          },
+          "engine.open.output_told_tokens": {
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 1000000,
+            "description": "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form). Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+            "default": 32000
+          },
+          "engine.open.page_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 268435456,
+            "description": "How much of a page of the internet the open engine reads. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+            "default": 5242880
+          },
+          "engine.open.page_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 30
           },
           "engine.open.provider_ceiling": {
             "enum": [
@@ -2019,6 +3626,13 @@
             "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
             "default": 30
           },
+          "engine.open.read_lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "How many lines of a file the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: lines.",
+            "default": 2000
+          },
           "engine.open.reasoning_effort": {
             "enum": [
               "provider",
@@ -2026,17 +3640,68 @@
               "minimal",
               "low",
               "medium",
-              "high"
+              "high",
+              "xhigh",
+              "max"
             ],
             "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
             "default": "provider"
           },
-          "engine.open.start_deadline": {
+          "engine.open.repairs": {
             "type": "integer",
-            "minimum": 1000,
-            "maximum": 600000,
-            "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
-            "default": 60000
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: answers.",
+            "default": 4
+          },
+          "engine.open.result_chars": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 10000000,
+            "description": "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+            "default": 40000
+          },
+          "engine.open.retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tries.",
+            "default": 5
+          },
+          "engine.open.retry_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 600,
+            "description": "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 2
+          },
+          "engine.open.search_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 20
+          },
+          "engine.open.search_skips": {
+            "type": "string",
+            "pattern": "^[^\\s]+( [^\\s]+)*$",
+            "maxLength": 4096,
+            "description": "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": "node_modules .git .venv venv .next .turbo __pycache__"
+          },
+          "engine.open.shorten_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How full a model's context may be before the open engine has the start of the conversation summarised. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+            "default": 80
+          },
+          "engine.open.stall_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 600
           },
           "engine.open.temperature": {
             "type": "number",
@@ -2052,6 +3717,13 @@
             "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
             "default": -1
           },
+          "engine.open.wait_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400,
+            "description": "The longest wait a provider may ask for before the open engine ends the turn and says so instead. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 180
+          },
           "extensions": {
             "type": "object",
             "additionalProperties": false,
@@ -2060,7 +3732,7 @@
                 "type": "integer",
                 "minimum": 5,
                 "maximum": 3600,
-                "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+                "description": "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more. Governance: operator. Layers: operator. Unit: seconds.",
                 "default": 300
               },
               "max_agent_prompt_bytes": {
@@ -2181,7 +3853,7 @@
             "type": "integer",
             "minimum": 5,
             "maximum": 3600,
-            "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+            "description": "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 300
           },
           "extensions.max_agent_prompt_bytes": {
@@ -2296,26 +3968,6 @@
             "description": "How long a tool server may take to start, or to say which tools it has the first time. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 30
           },
-          "install": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "service_start_seconds": {
-                "type": "integer",
-                "minimum": 10,
-                "maximum": 3600,
-                "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
-                "default": 300
-              }
-            }
-          },
-          "install.service_start_seconds": {
-            "type": "integer",
-            "minimum": 10,
-            "maximum": 3600,
-            "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
-            "default": 300
-          },
           "kernel": {
             "type": "object",
             "additionalProperties": false,
@@ -2429,20 +4081,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "git_seconds": {
-                    "type": "integer",
-                    "minimum": 10,
-                    "maximum": 86400,
-                    "description": "How long one git step of bringing a project in, or sending it back, may run. Governance: operator. Layers: operator. Unit: seconds.",
-                    "default": 1800
-                  },
-                  "max_bytes": {
-                    "type": "integer",
-                    "minimum": 1048576,
-                    "maximum": 68719476736,
-                    "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
-                    "default": 8589934592
-                  },
                   "scan_bytes": {
                     "type": "integer",
                     "minimum": 1024,
@@ -2454,7 +4092,7 @@
                     "type": "string",
                     "pattern": "^[^\\s]+( [^\\s]+)*$",
                     "maxLength": 4096,
-                    "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
+                    "description": "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored. Governance: operator. Layers: operator.",
                     "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
                   },
                   "source_names": {
@@ -2470,6 +4108,60 @@
                     "maxLength": 4096,
                     "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
                     "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
+                  }
+                }
+              },
+              "kept_paths": {
+                "type": "string",
+                "pattern": "^[^\\s/]+(/[^\\s/]+)*( [^\\s/]+(/[^\\s/]+)*)*$",
+                "maxLength": 4096,
+                "description": "Files and folders of a project that no AI may change, at any depth, because your own programs run what they name; paths with /, separated by spaces, case is ignored. Governance: operator. Layers: operator.",
+                "default": ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "skipped_folders": {
+                    "type": "string",
+                    "pattern": "^[^\\s]+( [^\\s]+)*$",
+                    "maxLength": 4096,
+                    "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+                    "default": "node_modules .git .venv venv .next .turbo __pycache__"
+                  }
+                }
+              },
+              "server": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "hosts": {
+                    "type": "string",
+                    "pattern": "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+                    "maxLength": 4096,
+                    "description": "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all. Governance: operator. Layers: operator.",
+                    "default": ""
+                  },
+                  "lines": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "description": "How many of the last lines a project's web server printed JUNO shows. Governance: free. Layers: operator. Unit: count.",
+                    "default": 20
+                  },
+                  "script": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+                    "maxLength": 128,
+                    "description": "Which script of a project's package.json runs its web server when you type /server without a name. Governance: free. Layers: operator, project.",
+                    "default": "dev"
+                  },
+                  "start_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600,
+                    "description": "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting. Governance: operator. Layers: operator. Unit: seconds.",
+                    "default": 60
                   }
                 }
               }
@@ -2496,20 +4188,6 @@
             "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
             "default": 3
           },
-          "project.import.git_seconds": {
-            "type": "integer",
-            "minimum": 10,
-            "maximum": 86400,
-            "description": "How long one git step of bringing a project in, or sending it back, may run. Governance: operator. Layers: operator. Unit: seconds.",
-            "default": 1800
-          },
-          "project.import.max_bytes": {
-            "type": "integer",
-            "minimum": 1048576,
-            "maximum": 68719476736,
-            "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
-            "default": 8589934592
-          },
           "project.import.scan_bytes": {
             "type": "integer",
             "minimum": 1024,
@@ -2521,7 +4199,7 @@
             "type": "string",
             "pattern": "^[^\\s]+( [^\\s]+)*$",
             "maxLength": 4096,
-            "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
+            "description": "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored. Governance: operator. Layers: operator.",
             "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
           },
           "project.import.source_names": {
@@ -2537,6 +4215,48 @@
             "maxLength": 4096,
             "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
             "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
+          },
+          "project.kept_paths": {
+            "type": "string",
+            "pattern": "^[^\\s/]+(/[^\\s/]+)*( [^\\s/]+(/[^\\s/]+)*)*$",
+            "maxLength": 4096,
+            "description": "Files and folders of a project that no AI may change, at any depth, because your own programs run what they name; paths with /, separated by spaces, case is ignored. Governance: operator. Layers: operator.",
+            "default": ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"
+          },
+          "project.secrets.skipped_folders": {
+            "type": "string",
+            "pattern": "^[^\\s]+( [^\\s]+)*$",
+            "maxLength": 4096,
+            "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+            "default": "node_modules .git .venv venv .next .turbo __pycache__"
+          },
+          "project.server.hosts": {
+            "type": "string",
+            "pattern": "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+            "maxLength": 4096,
+            "description": "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all. Governance: operator. Layers: operator.",
+            "default": ""
+          },
+          "project.server.lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "How many of the last lines a project's web server printed JUNO shows. Governance: free. Layers: operator. Unit: count.",
+            "default": 20
+          },
+          "project.server.script": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+            "maxLength": 128,
+            "description": "Which script of a project's package.json runs its web server when you type /server without a name. Governance: free. Layers: operator, project.",
+            "default": "dev"
+          },
+          "project.server.start_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 60
           },
           "router": {
             "type": "object",
@@ -2682,7 +4402,7 @@
                 "type": "integer",
                 "minimum": 30,
                 "maximum": 3600,
-                "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "description": "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not. Governance: operator. Layers: operator. Unit: seconds.",
                 "default": 180
               },
               "documents": {
@@ -2731,6 +4451,13 @@
                   }
                 }
               },
+              "log_lines": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+                "default": 40
+              },
               "plugins": {
                 "type": "object",
                 "additionalProperties": false,
@@ -2751,6 +4478,26 @@
                     ],
                     "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
                     "default": "internal"
+                  }
+                }
+              },
+              "room": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "stop_mb": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1048576,
+                    "description": "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way. Governance: operator. Layers: operator. Unit: MB.",
+                    "default": 256
+                  },
+                  "warn_mb": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1048576,
+                    "description": "JUNO warns you when less than this is free on the drive that holds its journal. Governance: operator. Layers: operator. Unit: MB.",
+                    "default": 2048
                   }
                 }
               },
@@ -2807,6 +4554,13 @@
                   }
                 }
               },
+              "stop_seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 3600,
+                "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 120
+              },
               "tools": {
                 "type": "object",
                 "additionalProperties": false,
@@ -2840,6 +4594,20 @@
                     "maximum": 100000,
                     "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
                     "default": 60
+                  },
+                  "partial_ms": {
+                    "type": "integer",
+                    "minimum": 20,
+                    "maximum": 10000,
+                    "description": "How often the words of an answer that is still being written reach the screens that follow it. Governance: free. Layers: operator. Unit: milliseconds.",
+                    "default": 80
+                  },
+                  "title_characters": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 1000,
+                    "description": "The longest title JUNO gives a conversation in a list; the title is the start of the first message. Governance: free. Layers: operator. Unit: characters.",
+                    "default": 80
                   }
                 }
               }
@@ -2863,7 +4631,7 @@
             "type": "integer",
             "minimum": 30,
             "maximum": 3600,
-            "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "description": "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 180
           },
           "service.documents.bytes_per_token": {
@@ -2894,6 +4662,13 @@
             "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
             "default": 16384
           },
+          "service.log_lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "How many of the last lines of JUNO's service `juno service log` prints. Governance: operator. Layers: operator. Unit: lines.",
+            "default": 40
+          },
           "service.plugins.max_failures": {
             "type": "integer",
             "minimum": 1,
@@ -2910,6 +4685,20 @@
             ],
             "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
             "default": "internal"
+          },
+          "service.room.stop_mb": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576,
+            "description": "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way. Governance: operator. Layers: operator. Unit: MB.",
+            "default": 256
+          },
+          "service.room.warn_mb": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576,
+            "description": "JUNO warns you when less than this is free on the drive that holds its journal. Governance: operator. Layers: operator. Unit: MB.",
+            "default": 2048
           },
           "service.run.internet_sensitivity": {
             "enum": [
@@ -2952,6 +4741,13 @@
             "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
             "default": "internal"
           },
+          "service.stop_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3600,
+            "description": "How long `juno service stop` waits for JUNO's service to end before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 120
+          },
           "service.tools.call_minutes": {
             "type": "integer",
             "minimum": 1,
@@ -2975,6 +4771,20 @@
             "maximum": 100000,
             "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
             "default": 60
+          },
+          "service.view.partial_ms": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 10000,
+            "description": "How often the words of an answer that is still being written reach the screens that follow it. Governance: free. Layers: operator. Unit: milliseconds.",
+            "default": 80
+          },
+          "service.view.title_characters": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 1000,
+            "description": "The longest title JUNO gives a conversation in a list; the title is the start of the first message. Governance: free. Layers: operator. Unit: characters.",
+            "default": 80
           },
           "supervision": {
             "type": "object",
@@ -3049,6 +4859,36 @@
             "maximum": 99,
             "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
             "default": 5
+          },
+          "update": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "automatic": {
+                "type": "boolean",
+                "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+                "default": true
+              },
+              "check_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8760,
+                "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+                "default": 24
+              }
+            }
+          },
+          "update.automatic": {
+            "type": "boolean",
+            "description": "Whether JUNO looks for a newer JUNO by itself and puts it in place the next time it is opened. When off, `juno update` does it when you ask. Governance: operator. Layers: operator.",
+            "default": true
+          },
+          "update.check_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8760,
+            "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
+            "default": 24
           }
         }
       },

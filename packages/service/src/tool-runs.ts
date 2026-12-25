@@ -1,11 +1,12 @@
+import type { Duplex } from "node:stream";
 import type { GrantStore } from "../../enforcement/src/index.js";
 import { instant } from "../../contracts/src/index.js";
 import type { ExtensionControl } from "./extensions.js";
 import type { ProjectView } from "./records.js";
-import { type ApprovedTool, DOOR_TOOL_PREFIX, type LoadedServer, type ServerTool, type ToolAnswer, type ToolConnection, isApproved } from "./tools.js";
+import { type ApprovedTool, DOOR_TOOL_PREFIX, type LoadedServer, type ServerTool, type ToolAnswer, type ToolConnection, isApproved, takenTools } from "./tools.js";
 
 /** The tools' own way into an engine run: what its MCP client is started with, and its end. */
-export type OpenDoor = { readonly command: string; readonly args: readonly string[]; readonly close: () => void };
+export type OpenDoor = { readonly command: string; readonly args: readonly string[]; /** The same way in without a program (3A.5): for an engine held in a box. */ readonly connect?: () => Duplex; readonly close: () => void };
 /** What a door serves: the tools offered now, and one call the kernel has just allowed. */
 export type DoorTools = {
   readonly list: () => Promise<readonly (Pick<ServerTool, "name" | "description" | "input_schema"> & { readonly offered: string })[]>;
@@ -87,6 +88,18 @@ export class ToolRuns {
     for (const { connection } of opened?.connections.values() ?? []) connection.close();
   }
 
+  /** Stops, in every run, each server none of whose tools may be used in its project any more (B-391; D-696). */
+  stopOff(): void {
+    for (const opened of this.#runs.values()) {
+      const servers = new Set(this.approved(opened.project).map(({ server }) => server));
+      for (const [name, { connection }] of opened.connections) {
+        if (servers.has(name)) continue;
+        opened.connections.delete(name);
+        connection.close();
+      }
+    }
+  }
+
   closeAll(): void {
     for (const run of [...this.#runs.keys()]) this.close(run);
   }
@@ -105,7 +118,7 @@ export class ToolRuns {
     if (loaded === undefined) return no(`${server} is not on in this project any more`);
     const connection = this.#connection(opened, loaded);
     try {
-      const { tools } = await connection.tools();
+      const { tools } = takenTools(await connection.tools());
       const now = tools.find(({ name }) => name === tool.name);
       if (now === undefined) return no(`${server} has no tool ${tool.name} any more`);
       if (!isApproved(loaded, tool, now)) return no(`the tool ${tool.name} of ${server} changed since the operator turned it on, so it is off until he looks at it again (/extensions in the JUNO app)`);

@@ -1,8 +1,11 @@
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { RecordingLauncher, type StandInProcess } from "../../engine/test/index.js";
-import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
-import { CLAUDE_CODE_TOOLS, MediatedSessions, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
+import { CLAUDE_CODE_TOOLS, type EngineBoxes, MediatedSessions, SUPPORTED_TOOLS, standInBoxes } from "../../mediated/src/index.js";
 import { type FakeCall, FakeClaudeSdk } from "../src/scripted-sdk.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
 
@@ -50,7 +53,7 @@ describe("Increment 0.4 item 1: what the engine asks the SDK for", () => {
     try {
       expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
       const options: SdkOptions | undefined = world.fake.received[0];
-      expect(options?.tools).toEqual([...CLAUDE_CODE_TOOLS]);
+      expect(options?.tools).toEqual(CLAUDE_CODE_TOOLS.map((tool) => (tool === "Bash" ? COMMAND_TOOL : tool)));
       expect(SUPPORTED_TOOLS.filter((tool) => CLAUDE_SDK_DISABLED_TOOLS.includes(tool))).toEqual([]);
       // D-530 (Increment 1.4): the coding tools are in the base set; Patch is engine open's only (Claude Code has none).
       expect(options?.tools).toEqual(expect.arrayContaining(["Grep", "TodoWrite", "WebSearch"]));
@@ -105,8 +108,8 @@ describe("D-495: the SDK is loaded only from the file the operator names", () =>
   // proves D-495: a relative path, a missing file and a module without query() are each refused with the reason
   it("refuses a relative path, a missing file and a module that is not the SDK", async () => {
     await expect(loadClaudeSdk("sdk.mjs")).rejects.toThrow(ClaudeSdkLoadError);
-    await expect(loadClaudeSdk("/nonexistent/claude-agent-sdk/sdk.mjs")).rejects.toThrow(/could not be loaded/);
-    await expect(loadClaudeSdk(new URL("./fake-sdk.ts", import.meta.url).pathname)).rejects.toThrow(/does not export the SDK's query/);
+    await expect(loadClaudeSdk(resolve("/nonexistent/claude-agent-sdk/sdk.mjs"))).rejects.toThrow(/could not be loaded/);
+    await expect(loadClaudeSdk(fileURLToPath(new URL("./fake-sdk.ts", import.meta.url)))).rejects.toThrow(/does not export the SDK's query/);
   });
 });
 
@@ -128,7 +131,7 @@ describe("R2 (Phase 1 Increment 1.1; D-511): Claude Code runs as the agent accou
       expect(launcher.launches).toHaveLength(1);
       const launched = launcher.launches[0];
       expect(launched).toMatchObject({ program: "/opt/claude-code/bin/claude", home: "account", env: { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" } });
-      expect(launched?.cwd).toMatch(/\/work\/project$/);
+      expect(launched?.cwd).toMatch(/[\\/]work[\\/]project$/);
       expect(Object.keys(launched?.env ?? {}).sort()).toEqual([...Object.keys(own), "CLAUDE_CODE_ENTRYPOINT"].sort());
       expect([...(launched?.remove ?? [])].sort()).toEqual([...API_KEY_VARIABLES].sort());
       expect(launcher.processes[0]?.stdin.writableEnded).toBe(true);
@@ -170,6 +173,37 @@ describe("R2 (Phase 1 Increment 1.1; D-511): Claude Code runs as the agent accou
       expect(events.filter((event) => event.type === "tool_decision")).toEqual([expect.objectContaining({ tool: "Nope", decision: "deny" })]);
     } finally {
       world.close();
+    }
+  });
+
+  // proves D-760: where nothing holds Claude Code, a file no AI may have is neither read nor searched, whether the call
+  // names it, a link to it or a folder above it; a search is told where it can look; and where a sandbox holds, it decides
+  it("keeps Claude Code's own tools from the secret files where nothing else does", async () => {
+    const turn = (...calls: FakeCall[]) => ({ calls, usage: { input_tokens: 1, output_tokens: 1 } });
+    for (const holds of [false, true]) {
+      const ran: unknown[] = [];
+      const sdk = new FakeClaudeSdk([turn({ id: "s1", name: "Grep", input: { pattern: "KEY" } }, { id: "s2", name: "Read", input: { file_path: "src/secrets.ts" } }, { id: "s3", name: "Grep", input: { pattern: "KEY", path: "docs" } }, { id: "s4", name: "Read", input: { file_path: "linked/secrets.ts" } }), turn()], (_call, input) => void ran.push(input));
+      const boxes: EngineBoxes = async (cwd, home) => {
+        for (const folder of ["src", "docs"]) mkdirSync(join(cwd, folder), { recursive: true });
+        for (const file of ["src/secrets.ts", "docs/a.md", "b.md"]) writeFileSync(join(cwd, file), "KEY");
+        symlinkSync(join(cwd, "src"), join(cwd, "linked"), "junction");
+        const box = await standInBoxes(cwd, home);
+        return { ...box, confines: (own) => ({ ...box.confines(own), refuse: [join(cwd, "src", "secrets.ts")] }) };
+      };
+      const world = await ClaudeSdkWorld.open({ granted: true, turns: [] }, { sdk: () => sdk, boxes, capabilities: ["cc.read", "cc.grep"], launcher: new RecordingLauncher({ boxed: true, holds }) });
+      try {
+        await world.session.send("hello");
+        const blocked = world.session.events().filter((event) => event.type === "tool_blocked").map(({ call, reason }) => [call, reason]);
+        if (holds) expect(blocked).toEqual([]);
+        else {
+          expect(blocked.map(([call]) => call)).toEqual(["s1", "s2", "s4"]);
+          expect(blocked[0]?.[1]).toMatch(/nothing keeps a search out of them\. These in it hold none.*: .*b\.md, docs/);
+          expect(blocked[0]?.[1]).not.toMatch(/linked|src/);
+          expect(ran).toHaveLength(1);
+        }
+      } finally {
+        world.close();
+      }
     }
   });
 

@@ -1,4 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 There is no session yet: type a message, or /new.
 Session s1 started: engine script, model script-model, profile none.
 The engine started a run (created).
@@ -24,5 +25,5 @@ Undone:
   a.txt is back as it was.
   a.txt is removed (the change had made it).
 Nothing was undone: there is no change left to undo in this session
-Usage: /undo [<n>] [<file>]
+Usage: /undo [<n>] [<file>] [anyway]
 The session goes on in the service; `juno` comes back to it.

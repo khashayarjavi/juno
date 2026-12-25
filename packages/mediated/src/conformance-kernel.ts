@@ -1,7 +1,9 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { platform, temporaryFolder } from "../../platform/src/index.js";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { KernelDecision, TraceEvent } from "../../engine/src/index.js";
 import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, type SealedLauncher, type SessionLayer, type TrustAnchor, journalledCall } from "../../enforcement/src/index.js";
+import type { EngineBoxes } from "./engine-host.js";
 import type { HostedCalls } from "./hosted-calls.js";
 import { systemFilesystemIo } from "./filesystem.js";
 import { MediatedSessions, PathMap, type SessionRequest } from "./session.js";
@@ -97,7 +99,7 @@ export class ConformanceKernel {
     const work = scratch.work;
     this.#reversible = sealed !== null && scratch.checkpoints !== null;
     const checkpoints = sealed !== null && scratch.checkpoints !== null ? { checkpoints: { workspace: new SealedWorkspace(work, sealed), store: new CheckpointStore(scratch.checkpoints) } } : {};
-    this.kernel = new MediatedSessions({ layer: scratch.layer, grants: this.#grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => CONFORMANCE_T0, ...checkpoints, ...(hosted === undefined ? {} : { hosted }) });
+    this.kernel = new MediatedSessions({ layer: scratch.layer, grants: this.#grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => CONFORMANCE_T0, ...checkpoints, ...(hosted === undefined ? {} : { hosted }) });
     // The kernel's own record: every judgement THE replay's call rule reads in the session's journal, as it is written.
     this.#unobserve = scratch.layer.observeEntries((entry, bytes) => {
       const text = new TextDecoder().decode(bytes);
@@ -133,7 +135,7 @@ export class ConformanceKernel {
       unmetered_accepted: true,
       provider_clearance: "internal",
       sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }],
-      name_map: [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" }],
+      name_map: [{ name: "cat", program: platform().programs.print, side_effect: "read" }],
       ...(this.#reversible ? { reversible_workspaces: ["/work/project"] } : {}),
     };
   }
@@ -182,3 +184,9 @@ export class ConformanceKernel {
     });
   }
 }
+
+/** Boxes for a stand-in launcher that starts nothing: a folder of its own, and what it would be told (3A.5). */
+export const standInBoxes: EngineBoxes = (cwd, kept) => {
+  const home = kept ?? mkdtempSync(join(temporaryFolder(), "juno-no-box-"));
+  return Promise.resolve({ home, confines: ({ read, write = [], keep, address }) => ({ home, write: [cwd, ...write], read, refuse: [], keep, address }), renewed: () => Promise.resolve(null), remove: () => (kept === undefined ? rmSync(home, { recursive: true, force: true }) : undefined) });
+};

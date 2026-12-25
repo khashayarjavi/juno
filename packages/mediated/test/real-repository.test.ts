@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -136,7 +136,7 @@ function open(): MediatedSessions {
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(grant("grant-build", ["cc.read", "cc.write", "cc.edit", "cc.patch"]));
   grants.add(grant("grant-npm", ["cc.bash.fixed"], { enumerated_targets: [{ field: "command", value: "npm run build" }, { field: "cwd", value: "/work/project" }] }));
-  return new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store } });
+  return new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store } });
 }
 
 /** Asks; when JUNO did not deny, does what the harness would (`effect`), then reports the result. */
@@ -289,5 +289,16 @@ describe("Increment 1.10 item 1: a real repository in a build project (D-558, D-
     const order = notes().map((note) => note["type"]);
     expect(order.lastIndexOf("shell_uncaptured")).toBeLessThan(order.lastIndexOf("updated_input"));
     expect(await sessions.postToolUse({ ...asked, hook_event_name: "PostToolUse", tool_response: { ok: true } })).toEqual({ recorded: true });
+  }, SESSION_GUARD_MS);
+
+  // proves D-743: a command that moves a file's times and leaves what it holds has changed nothing, so the next undo takes
+  // back the edit before it, as he sees it
+  it("counts no change where a command left what a file holds", async () => {
+    const edited = at("src", "components", "c3", "f3.tsx");
+    const before = text("src", "components", "c3", "f3.tsx");
+    await call("Edit", { file_path: edited, old_string: "return null; // body", new_string: "return <b/>;" }, () => writeFileSync(edited, "edited\n"));
+    await call("Bash", { command: "npm run build" }, () => utimesSync(edited, 1, 1));
+    expect(await sessions.undo([RUN], { count: 1, file: null }, "operator")).toMatchObject({ outcome: "undone" });
+    expect(text("src", "components", "c3", "f3.tsx")).toBe(before);
   }, SESSION_GUARD_MS);
 });

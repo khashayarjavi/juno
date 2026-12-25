@@ -1,5 +1,7 @@
+import { isHostPath } from "../../contracts/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { runHookCheckCli } from "./preflight.js";
 import { asRootCommand, commandText, junoCommand, junoProgramText } from "../../journal/src/index.js";
@@ -22,7 +24,7 @@ import { asRootCommand, commandText, junoCommand, junoProgramText } from "../../
  */
 
 /** Claude Code's managed settings file on Linux (and so in WSL2), as the 2.1.319 binary names it (D-173). */
-export const MANAGED_SETTINGS = "/etc/claude-code/managed-settings.json";
+export const MANAGED_SETTINGS = platform().places.claudeSettings;
 
 export const MINIMUM_CLAUDE_CODE = "2.1.299";
 export const HOOK_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const;
@@ -65,7 +67,7 @@ export function gatewayInputRefusals(gateway: GatewayInstall): string[] {
   const refusals: string[] = [];
   if (!GATEWAY_NAME.test(gateway.name)) refusals.push(`the gateway's server name ${JSON.stringify(gateway.name)} must be letters, digits and hyphens only (D-190)`);
   for (const [what, path] of [["node", gateway.node], ["the gateway shim", gateway.shim], ["the gateway socket", gateway.socket]] as const) {
-    if (!path.startsWith("/") || path.includes("${")) refusals.push(`${what} must be an absolute path with no \${...} expansion (D-190)`);
+    if (!isHostPath(path) || path.includes("${")) refusals.push(`${what} must be an absolute path with no \${...} expansion (D-190)`);
   }
   return refusals;
 }
@@ -205,10 +207,10 @@ export const SYSTEM_INSTALL_IO = (claude: string): InstallIo => ({
     const temporary = join(dirname(file), `.${basename(file)}.juno-${String(process.pid)}`);
     writeFileSync(temporary, text, { encoding: "utf8", flag: "wx", mode: 0o644 });
     chmodSync(temporary, 0o644);
-    renameSync(temporary, file);
+    platform().files.replace(temporary, file);
   },
   managedSettings: MANAGED_SETTINGS,
-  uid: typeof process.geteuid === "function" ? process.geteuid() : -1,
+  uid: platform().accounts.self.acting,
 });
 
 export type InstallResult = { readonly installed: true; readonly settings: Record<string, unknown>; readonly not_controlled: readonly string[] } | { readonly installed: false; readonly refusals: readonly string[] };
@@ -231,7 +233,7 @@ export async function installHook(file: string, hook: HookCommand, client: strin
   if (version !== "" && !versionAtLeast(version)) refusals.push(`Claude Code ${version.trim()} is older than ${MINIMUM_CLAUDE_CODE}, which onFailure "block" and the file-mentions setting need (D-139)`);
   if (hook.args.length === 0 || !hook.args.includes(client)) refusals.push("the hook command must name JUNO's client in its args");
   const socket = hook.args[hook.args.indexOf("--socket") + 1];
-  if (!hook.args.includes("--socket") || socket === undefined || !socket.startsWith("/")) refusals.push("--socket must be an absolute Unix socket path (D-148)");
+  if (!hook.args.includes("--socket") || socket === undefined || !isHostPath(socket)) refusals.push("--socket must be an absolute Unix socket path (D-148)");
   let settings: Record<string, unknown> = {};
   const existing = io.readSettings(file);
   if (existing !== null) {
@@ -273,7 +275,7 @@ export async function installHook(file: string, hook: HookCommand, client: strin
   return { installed: true, settings: result, not_controlled: gateway === undefined ? NOT_CONTROLLED : [...NOT_CONTROLLED, ...GATEWAY_NOT_CONTROLLED] };
 }
 
-const USAGE = `usage: ${junoProgramText()} hook install --socket <path> --client <juno-hook.js> [--node <node>] [--claude <claude>] [--settings /etc/claude-code/managed-settings.json] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n       ${junoProgramText()} hook check --agent-user <name> --runner-user <name> --socket <path> --client <juno-hook.js> --node <node> --state <path> [--state <path> ...] --workspace <path> [--workspace <path> ...] [--source <path> ...] [--anchor <file>] [--anchor-pin <file>] [--settings <file>] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n`;
+const USAGE = `usage: ${junoProgramText()} hook install --socket <path> --client <juno-hook.js> [--node <node>] [--claude <claude>] [--settings ${MANAGED_SETTINGS}] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n       ${junoProgramText()} hook check --agent-user <name> --runner-user <name> --socket <path> --client <juno-hook.js> --node <node> --state <path> [--state <path> ...] --workspace <path> [--workspace <path> ...] [--source <path> ...] [--anchor <file>] [--anchor-pin <file>] [--settings <file>] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n`;
 
 /**
  * `juno hook install --socket <path> --client <juno-hook.js> [--node <node>] [--claude <claude>] [--settings <file>]`

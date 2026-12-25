@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { executeOutbound } from "../../registry/src/index.js";
@@ -14,10 +15,10 @@ import { executeOutbound } from "../../registry/src/index.js";
 const ANCHOR_FILE = /^[0-9a-f]{64}\/[0-9]{12}\.json$/;
 
 /** The git program: root's own (guide, Part E step 3 checks it). */
-export const HISTORY_GIT = "/usr/bin/git";
+export const HISTORY_GIT = platform().programs.git;
 
 /** Git with none of the caller's environment and no user or system settings (the check runs under `env -i`). */
-const GIT_ENV: Readonly<Record<string, string>> = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", PATH: "/usr/bin:/bin" };
+const GIT_ENV: Readonly<Record<string, string>> = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: platform().programs.gitNothing, GIT_TERMINAL_PROMPT: "0", PATH: platform().programs.searchPath };
 
 export type HistoryVerdict = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 

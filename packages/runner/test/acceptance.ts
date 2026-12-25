@@ -7,6 +7,7 @@ import { TEST_OPERATOR_KEY } from "../../enforcement/test/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 import { journalReport } from "../src/journal-report.js";
+import { commandText } from "./command-text.js";
 import { HostingWorld } from "./engine-hosting.js";
 
 /**
@@ -140,7 +141,7 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
     // The first start: steps 1 to 4.
     expect(await world.serving(enginesFile, async (client) => {
       // The engine is registered with the report its conformance suite made at this start (architecture §4.1).
-      expect(await HostingWorld.registered(client)).toEqual([engine.name]);
+      expect(await HostingWorld.registered(client), world.said.join("")).toEqual([engine.name]);
 
       // Step 1 (plan 1.9; 1.3 items 1 and 2): the project at trust level `build`, its grant signed by the operator.
       const added = await signProject(client, { name: "app", path: project, trust: "build" });
@@ -158,7 +159,7 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
       expect(readFileSync(notes, "utf8")).toBe(EDITED);
       expect(ran.map((what) => what.kind)).toEqual(["read", "search", "edit", "command"]);
       // What ran is the command the kernel judged, rebuilt from its program and argv (D-152, D-521).
-      expect(ran[3]?.detail).toBe("/usr/bin/npm 'test'");
+      expect(ran[3]?.detail).toBe(commandText("npm", "/usr/bin/npm", "test"));
       // The park's remedy, from the service (1.3 item 4): the level that allows the command.
       const queue = await ok<{ session: string; remedy: string | null }[]>(client, "queue.list");
       expect(queue).toEqual([expect.objectContaining({ session, remedy: expect.stringContaining(`trust level "${EXTRA_LEVEL}"`) as unknown })]);
@@ -170,7 +171,7 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
       const resumed = await ok<View>(client, "queue.decide", { session, decision: "resume", grants: [secondGrant] });
       expect(resumed.state, JSON.stringify(resumed)).toBe("ended");
       expect((await decisions(client, session)).slice(6)).toEqual(["cc.bash.fixed:allow"]);
-      expect(ran.at(-1)).toEqual({ kind: "command", detail: "/usr/bin/npm 'run' 'e2e'" });
+      expect(ran.at(-1)).toEqual({ kind: "command", detail: commandText("npm", "/usr/bin/npm", "run", "e2e") });
 
       // Step 4: the edit is undone (1.7): the file is as it was.
       expect(await ok(client, "sessions.undo", { session })).toMatchObject({ outcome: "undone" });
@@ -185,7 +186,7 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
     // and works on, on the switched model.
     const before = engine.modelsAsked().length;
     expect(await world.serving(enginesFile, async (client) => {
-      expect(await HostingWorld.registered(client)).toEqual([engine.name]);
+      expect(await HostingWorld.registered(client), world.said.join("")).toEqual([engine.name]);
       const listed = await ok<View[]>(client, "sessions.list", { project: projectId });
       expect(listed.map((view) => view.id)).toContain(session);
       const back = await ok<View>(client, "sessions.resume", { session });
@@ -204,6 +205,6 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
     const report = journalReport(journal, (digest) => [...world.anchors.stored.entries()].filter(([path]) => path.startsWith(`${digest}/`)).map(([, anchor]) => ({ ...anchor })), world.journalKey.publicKey, "not_checked");
     expect(report.ok, JSON.stringify(report).slice(0, 2000)).toBe(true);
   } finally {
-    world.close();
+    await world.close();
   }
 }

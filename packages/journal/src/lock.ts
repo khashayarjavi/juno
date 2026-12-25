@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { hostname } from "node:os";
+import { platform } from "../../platform/src/index.js";
+import { closeSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { AbsolutePath } from "../../contracts/src/index.js";
+import type { HostPath } from "../../contracts/src/index.js";
 import { LIVENESS_PIPE, LOCK_FILE, TAKEOVER_FILE, commandText, livenessPipeOf, lockFileOf, ownerName, removeIfNoJunoRuns, serviceCommand, takeoverFileOf } from "./operator-names.js";
 
 /**
@@ -46,6 +45,8 @@ export type HostProbe = {
   bootId(): string | null;
   /** The PID namespace this process runs in; null when it cannot be read. */
   pidNamespace(): string | null;
+  /** Whether the machine has no PID namespaces at all, so a PID nobody has is proof that its process has ended (D-690). */
+  readonly oneNumbering?: boolean;
   /** true running, false not running, null unknown. */
   isRunning(pid: number): boolean | null;
   /**
@@ -55,73 +56,8 @@ export type HostProbe = {
   startTime(pid: number): number | null;
 };
 
-/** Field 22 of a `/proc/<pid>/stat` line, read after the last `)` so a command name holding spaces or `)` is skipped. */
-export function startTimeOfStat(line: string): { readonly pid: number; readonly start: number } | null {
-  const open = line.indexOf(" (");
-  const close = line.lastIndexOf(")");
-  if (open <= 0 || close < open) return null;
-  const pid = Number(line.slice(0, open));
-  // After ")": state is field 3, so starttime (field 22) is the 20th word.
-  const words = line.slice(close + 1).trim().split(/\s+/);
-  const start = Number(words[19]);
-  if (!Number.isSafeInteger(pid) || pid < 1 || words.length < 20 || !/^\d+$/.test(words[19] ?? "") || !Number.isSafeInteger(start)) return null;
-  return { pid, start };
-}
-
-const readStat = (pid: number | "self"): { readonly pid: number; readonly start: number } | null => {
-  try {
-    return startTimeOfStat(readFileSync(`/proc/${String(pid)}/stat`, "utf8"));
-  } catch {
-    return null;
-  }
-};
-
-const readTrimmed = (path: string, pattern: RegExp): string | null => {
-  try {
-    const value = readFileSync(path, "utf8").trim();
-    return pattern.test(value) ? value : null;
-  } catch {
-    return null;
-  }
-};
-
-export const systemProbe: HostProbe = {
-  pid: process.pid,
-  hostId(): string | null {
-    const machine = readTrimmed("/etc/machine-id", /^[0-9a-f]{32}$/);
-    const name = hostname();
-    return machine === null || name === "" ? null : `${machine}/${name}`;
-  },
-  bootId(): string | null {
-    return readTrimmed("/proc/sys/kernel/random/boot_id", /^[0-9a-f-]{36}$/);
-  },
-  pidNamespace(): string | null {
-    try {
-      return readlinkSync("/proc/self/ns/pid");
-    } catch {
-      return null;
-    }
-  },
-  isRunning(pid: number): boolean | null {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (error: unknown) {
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
-      if (code === "ESRCH") return false;
-      // EPERM: the process exists but belongs to someone else.
-      if (code === "EPERM") return true;
-      return null;
-    }
-  },
-  startTime(pid: number): number | null {
-    // `/proc` must be this PID namespace's: its view of this process must carry this process's own PID.
-    const self = readStat("self");
-    if (self?.pid !== process.pid) return null;
-    const other = readStat(pid);
-    return other?.pid === pid ? other.start : null;
-  },
-};
+/** What the system this runs on answers (architecture §5.6). */
+export const systemProbe: HostProbe = platform().processes;
 
 /** A pid of 0 or below names a process group, never one process. */
 const Pid = z.number().int().min(1).max(4_194_304);
@@ -152,88 +88,10 @@ export type PipeIdentity = { readonly dev: number; readonly ino: number };
 
 const NO_PIPE: PipeProbe = () => null;
 
-/** The pipe's file, judged without following a link: a named pipe owned by the journal folder's owner, else null. */
-function pipeFile(root: string): PipeIdentity | null {
-  try {
-    const pipe = lstatSync(join(root, LIVENESS_PIPE));
-    return pipe.isFIFO() && pipe.uid === statSync(root).uid ? { dev: pipe.dev, ino: pipe.ino } : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether any process holds the journal's liveness pipe open for reading (D-270). Opening a named pipe for writing
- * without waiting fails with ENXIO exactly when no process has it open for reading; the kernel counts readers in every
- * PID namespace, and a process's end is closed when it dies. Anything else (no pipe, not a named pipe of the journal
- * folder's owner, not the very pipe `recorded` names, a file swapped in between, any other error) is null: JUNO
- * cannot tell.
- */
-export function pipeHasReader(root: string, recorded: PipeIdentity): boolean | null {
-  const before = pipeFile(root);
-  if (before === null || before.dev !== recorded.dev || before.ino !== recorded.ino) return null;
-  let fd: number;
-  try {
-    fd = openSync(join(root, LIVENESS_PIPE), constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-  } catch (error: unknown) {
-    if (!isCode(error, "ENXIO")) return null;
-    // ENXIO is also what a socket gives: the file must still be the very pipe judged.
-    const after = pipeFile(root);
-    return after !== null && after.dev === before.dev && after.ino === before.ino ? false : null;
-  }
-  try {
-    const opened = fstatSync(fd);
-    return opened.isFIFO() && opened.dev === before.dev && opened.ino === before.ino ? true : null;
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/**
- * Opens the journal's liveness pipe for reading and keeps it open (D-270); null when there is none to hold. The file is
- * opened close-on-exec (as Node opens every file), so no program a holder starts holds it after the holder dies.
- */
-function holdPipe(root: string): { readonly fd: number; readonly pipe: PipeIdentity } | null {
-  const before = pipeFile(root);
-  if (before === null) return null;
-  let fd: number;
-  try {
-    fd = openSync(join(root, LIVENESS_PIPE), constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-  } catch {
-    return null;
-  }
-  try {
-    const opened = fstatSync(fd);
-    if (opened.isFIFO() && opened.dev === before.dev && opened.ino === before.ino) return { fd, pipe: before };
-  } catch {
-    // Not held: closed below.
-  }
-  closeSync(fd);
-  return null;
-}
-
-/** The program that makes the liveness pipe, by absolute path (no shell; CLAUDE.md §2 rule 8). */
-export const MKFIFO = "/usr/bin/mkfifo";
-
-/**
- * Makes the journal's liveness pipe when the journal folder has none (D-270): `mkfifo -m 600` on the journal's path as
- * given (`shown`), since a program JUNO starts cannot use the folder handle this process holds (`root`). It is then
- * judged through `root` like any other: a pipe made anywhere else is not held, and a lock with no pipe held says so.
- * Answers why it could not be made, or null.
- */
-export function ensureLivenessPipe(root: string, shown: string, program = MKFIFO): Promise<string | null> {
-  try {
-    lstatSync(join(root, LIVENESS_PIPE));
-    return Promise.resolve(pipeFile(root) === null ? `${livenessPipeOf(shown)} is there but is not a named pipe of the journal folder's owner` : null);
-  } catch (error: unknown) {
-    if (!isCode(error, "ENOENT")) return Promise.resolve(`${livenessPipeOf(shown)} cannot be read: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  return new Promise((resolve) => {
-    execFile(program, ["-m", "600", "--", join(shown, LIVENESS_PIPE)], { shell: false, timeout: 10_000 }, (error) => {
-      resolve(error === null ? (pipeFile(root) === null ? `${livenessPipeOf(shown)} was made but is not a named pipe of the journal folder's owner` : null) : `${program} could not make ${livenessPipeOf(shown)}: ${error.message}`);
-    });
-  });
-}
+const pipeHasReader = (root: string, recorded: PipeIdentity): boolean | null => platform().liveness.held(root, LIVENESS_PIPE, recorded);
+/** Makes the journal's liveness pipe when it has none (D-270); why it could not, or null. `shown`: the journal's own path. */
+export const ensureLivenessPipe = (root: string, shown: string): Promise<string | null> => platform().liveness.make(root, shown, LIVENESS_PIPE);
+export { pipeHasReader };
 export type Judgement = { readonly dead: true; readonly reason: StaleReason } | { readonly dead: false; readonly reason: string };
 
 /**
@@ -271,6 +129,9 @@ export function judgeLock(content: string, probe: HostProbe, pipe: PipeProbe = N
   if (lock.boot === null || boot === null) return { dead: false, reason: "boot_unknown" };
   if (lock.boot !== boot) return unlessHeld({ dead: true, reason: "host_rebooted" });
   const namespace = probe.pidNamespace();
+  // D-690: where every process of the machine is numbered in one row and none of its programs records a namespace, a PID
+  // nobody has is proof. A PID somebody has is none: the system may have given it out again, so there the lock stays.
+  if (probe.oneNumbering === true && lock.pid_ns === null && namespace === null && held === undefined && probe.isRunning(lock.pid) === false) return { dead: true, reason: "owner_not_running" };
   if (lock.pid_ns === null || namespace === null) return byPipe("pid_namespace_unknown");
   if (lock.pid_ns !== namespace) return byPipe("pid_namespace_differs");
   return unlessHeld(byProcess(lock, probe));
@@ -354,11 +215,15 @@ export class RunnerLockRefused extends RunnerLockError {
   ) {
     super(message);
   }
+  /** Whether the lock was seen to be held by a JUNO process that runs now: by its number, or by its sign of life (D-270). */
+  get inUse(): boolean {
+    return this.reason === "owner_running" || this.reason === "owner_holds_pipe";
+  }
 }
 
 const isCode = (error: unknown, code: string): boolean => error instanceof Error && "code" in error && error.code === code;
 
-export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => new Date(), probe: HostProbe = systemProbe, options: LockOptions = {}): RunnerLock {
+export function acquireRunnerLock(root: HostPath, clock: () => Date = () => new Date(), probe: HostProbe = systemProbe, options: LockOptions = {}): RunnerLock {
   const path = join(root, LOCK_FILE);
   // Every name a message gives is built by the one shared helper from the journal folder the code opened: as given, and
   // never the handle this process holds it by (D-243, D-247).
@@ -379,7 +244,7 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
   // that names it is never there without its reader, and closed when the lock is released (or the process dies).
   let pipeFd: number | null = null;
   const create = (): boolean => {
-    const holding = holdPipe(root);
+    const holding = platform().liveness.hold(root, LIVENESS_PIPE);
     token = JSON.stringify(holding === null ? record : { ...record, pipe: { dev: holding.pipe.dev, ino: holding.pipe.ino } });
     try {
       writeFileSync(path, token, { flag: "wx", mode: 0o600 });
@@ -456,7 +321,7 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
  * left by a crash refuses every runner until the operator removes it.
  */
 function clearStale(
-  root: AbsolutePath,
+  root: HostPath,
   path: string,
   holder: string,
   reason: StaleReason,

@@ -14,13 +14,14 @@ export function witnessed(kernel: EngineHostContext["kernel"], ran: (what: Accep
     stopping: kernel.stopping.bind(kernel),
     callsGone: kernel.callsGone.bind(kernel),
     withdraw: kernel.withdraw.bind(kernel),
-    postToolUse: (raw: unknown) => {
+    commandEnded: kernel.commandEnded.bind(kernel),
+    postToolUse: (raw: unknown, how?: Parameters<EngineHostContext["kernel"]["postToolUse"]>[1]) => {
       const { tool_name: name, tool_input: input } = raw as { tool_name: string; tool_input: Record<string, unknown> };
       if (name === "Read") ran({ kind: "read", detail: String(input["file_path"]) });
       if (name === "Grep") ran({ kind: "search", detail: String(input["pattern"]) });
       if (name === "Edit") ran({ kind: "edit", detail: String(input["file_path"]) });
       if (name === "Bash") ran({ kind: "command", detail: String(input["command"]) });
-      return kernel.postToolUse(raw);
+      return kernel.postToolUse(raw, how);
     },
   });
 }

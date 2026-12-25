@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GrantStore, HostPathResolver, HostReadView, type SessionLayer, replaySession } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, openTestLayer, signed } from "../../enforcement/test/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import { ASKER_GONE, type HookDecision, hookEngineEvents } from "../src/index.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 import { HookService } from "../src/hook-service.js";
@@ -61,7 +61,7 @@ beforeEach(async () => {
   const work = join(dir, "work");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the hook socket", path: join(dir, "run", "hook.sock"), kind: "socket" }], clock: () => T0 });
   sessions = new MediatedSessions({
-    layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0,
+    layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0,
     restrict: () => {
       asked();
       return answer;
@@ -91,7 +91,7 @@ describe("D-700: a call whose asker has gone", () => {
   it("is never allowed when the asker goes while JUNO judges it", async () => {
     const plugin = held();
     const asker = new AbortController();
-    const judged = sessions.preToolUse(input(), asker.signal);
+    const judged = sessions.preToolUse(input(), { asker: asker.signal });
     await plugin.reached;
     asker.abort();
     plugin.release();
@@ -126,13 +126,13 @@ describe("D-700: a call whose asker has gone", () => {
     let answered: Promise<HookDecision> | null = null;
     const gone = new Promise<void>((resolve) => {
       const judge = sessions.preToolUse.bind(sessions);
-      sessions.preToolUse = (raw, asker) => {
-        asker?.addEventListener("abort", () => resolve());
-        return (answered = judge(raw, asker));
+      sessions.preToolUse = (raw, options) => {
+        options?.asker?.addEventListener("abort", () => resolve());
+        return (answered = judge(raw, options));
       };
     });
     const plugin = held();
-    const client = connect(socket);
+    const client = platform().channels.connect(socket);
     client.write(`${JSON.stringify({ event: "PreToolUse", input: input() })}\n`);
     await plugin.reached;
     client.destroy();
@@ -142,7 +142,7 @@ describe("D-700: a call whose asker has gone", () => {
     // A client that sends more than its request is answered for its request alone.
     answer = Promise.resolve(null);
     const said = await new Promise<string>((resolve) => {
-      const other = connect(socket);
+      const other = platform().channels.connect(socket);
       let text = "";
       other.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
       other.on("close", () => resolve(text));

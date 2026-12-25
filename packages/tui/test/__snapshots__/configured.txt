@@ -1,4 +1,5 @@
 [1mJUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.[0m
+[2mProtection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.[0m
 [2mSession s1 started: engine script, model script-model, profile none.[0m
 [2mThe engine started a run (created).[0m
 [1m> edit /work/app/settings.txt[0m
@@ -18,7 +19,7 @@ Done: the colour is blue.
 [33m  JUNO: parked (awaiting_grant)[0m
 [33mParked: awaiting_grant[0m
 [2m[parked: awaiting_grant][0m
-[33m  What would allow it: cc.write is allowed from trust level "edit". It is allowed at this project's own level, "edit", so its grant needs renewing: in the JUNO app, on project app, type /renew[0m
+[33m  What would allow it: cc.write is allowed from trust level "edit". It is allowed at this project's own level, "edit", so its grant needs renewing: in JUNO, on project app, type /renew[0m
 [33mGo on? y / n[0m
 [2mYou decided: stop[0m
 [2m[stopped: stopped][0m

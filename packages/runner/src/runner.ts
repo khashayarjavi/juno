@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import {
@@ -418,7 +419,7 @@ const NO_COST = { tokens_in: 0, tokens_out: 0, tokens_cached: 0, currency: 0, du
  */
 export const PREAMBLE_FILE = new URL("../prompts/own-loop-preamble.json", import.meta.url);
 const Preamble = z.strictObject({ runner: z.string().min(1), arguments: z.string().min(1), references: z.string().min(1), done: z.string().min(1) });
-const PREAMBLE = parseAtBoundary(`the own loop's preamble ${PREAMBLE_FILE.pathname}`, Preamble, JSON.parse(readFileSync(PREAMBLE_FILE, "utf8")));
+const PREAMBLE = parseAtBoundary(`the own loop's preamble ${fileURLToPath(PREAMBLE_FILE)}`, Preamble, JSON.parse(readFileSync(PREAMBLE_FILE, "utf8")));
 
 /**
  * Slots admission fixed from the criterion, for the verifier (D-061). Operator slot names cannot contain a dot

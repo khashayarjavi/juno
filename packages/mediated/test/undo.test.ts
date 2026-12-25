@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, checkpointLimits, enforcementDefaults, replaySession } from "../../enforcement/src/index.js";
-import type { SessionLayer } from "../../enforcement/src/index.js";
+import type { SealedLauncher, SessionLayer } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, openTestLayer, signed, unsealedLauncher } from "../../enforcement/test/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
@@ -90,7 +90,7 @@ const notes = (session = RUN): Record<string, unknown>[] =>
 const ofType = (type: string, session = RUN) => notes(session).filter((note) => note["type"] === type);
 const file = (name: string): string => readFileSync(join(project, name), "utf8");
 
-function open(): MediatedSessions {
+function open(launcher: SealedLauncher = unsealedLauncher): MediatedSessions {
   return new MediatedSessions({
     layer,
     grants: (() => {
@@ -98,12 +98,12 @@ function open(): MediatedSessions {
       grants.add(grant("grant-all"));
       return grants;
     })(),
-    paths: new PathMap([work]),
+    paths: new PathMap(work),
     resolver: new HostPathResolver(work),
     view: new HostReadView(work),
     filesystem: systemFilesystemIo(),
     clock: () => T0,
-    checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store },
+    checkpoints: { workspace: new SealedWorkspace(work, launcher), store },
   });
 }
 
@@ -237,6 +237,93 @@ describe("Increment 1.7: undo (D-547)", () => {
     expect(readFileSync(outside, "utf8")).toBe("outside\n");
   });
 
+  // proves P3A-R4 (D-685): a file the operator changed after JUNO did is never put back unasked: the undo is refused,
+  // names the file and the lines that differ, and changes nothing; his own yes undoes it, and what he wrote is kept
+  it("never takes away what the operator changed since, unasked", async () => {
+    await threeChanges();
+    writeFileSync(join(project, "notes.txt"), "two\nmine\nbeta\n");
+    const asked = await sessions.undo([RUN], { count: 3, file: null }, "operator");
+    expect(asked).toMatchObject({ outcome: "refused", restored: [], reason: expect.stringContaining("somebody changed /work/project/notes.txt after JUNO did"), since: [{ path: "/work/project/notes.txt", known: true, removed: false, lines: { from: 2, left: [], now: ["mine"] } }] });
+    expect(file("notes.txt")).toBe("two\nmine\nbeta\n");
+    expect(existsSync(join(project, "src", "new.ts"))).toBe(true);
+    // A change to a file he did not touch is undone as before.
+    expect(await sessions.undo([RUN], { count: 1, file: "/work/project/src/new.ts" }, "operator")).toMatchObject({ outcome: "undone" });
+    expect(await sessions.undo([RUN], { count: 1, file: null, anyway: true }, "operator")).toMatchObject({ outcome: "undone" });
+    expect(file("notes.txt")).toBe("one\nbeta\n");
+    expect(store.get(sha("two\nmine\nbeta\n")).toString()).toBe("two\nmine\nbeta\n");
+    expect(ofType("change_undo").at(-1)).toMatchObject({ asked: { anyway: true }, outcome: "undone" });
+  });
+
+  // proves B-594: his yes to undo a file he changed never costs him his bytes. A file JUNO cannot keep (here over the
+  // bound), or a store that takes nothing (a full disk), refuses the undo, and every file stays as it is
+  it("changes nothing when it cannot keep what the operator's files hold", async () => {
+    await threeChanges();
+    const his = Buffer.alloc(checkpointLimits(enforcementDefaults()).bytes + 1, "x");
+    writeFileSync(join(project, "notes.txt"), his);
+    const all = { count: 3, file: null, anyway: true } as const;
+    expect(await sessions.undo([RUN], all, "operator")).toMatchObject({ outcome: "refused", restored: [], reason: expect.stringContaining("changed nothing") });
+    expect(readFileSync(join(project, "notes.txt")).equals(his)).toBe(true);
+    expect(file("src/new.ts")).toBe("export {};\n");
+
+    writeFileSync(join(project, "notes.txt"), "mine alone\n");
+    vi.spyOn(store, "put").mockImplementation(() => {
+      throw new Error("ENOSPC: no space left on device");
+    });
+    expect(await sessions.undo([RUN], all, "operator")).toMatchObject({ outcome: "refused", restored: [], reason: expect.stringContaining("no space left") });
+    expect(file("notes.txt")).toBe("mine alone\n");
+    expect(file("src/new.ts")).toBe("export {};\n");
+  });
+
+  // proves B-594: his bytes are in the store before the first file changes, so an undo whose program changes the files and
+  // whose answer never arrives loses nothing; and what he writes after JUNO kept them is not taken away
+  it("keeps the operator's bytes before anything is changed", async () => {
+    await threeChanges();
+    writeFileSync(join(project, "notes.txt"), "mine\n");
+    sessions.close();
+    expect(await layer.close()).toEqual([]);
+    layer = await openLayer();
+    let before: () => void = () => undefined;
+    let answers = false;
+    const launcher = async (request: Parameters<SealedLauncher>[0]): ReturnType<SealedLauncher> => {
+      if (request.op === "put") before();
+      const answer = await unsealedLauncher(request);
+      return request.op === "put" && !answers ? { exitCode: null, stdout: "", stderr: "the program was lost" } : answer;
+    };
+    sessions = open(Object.assign(launcher, unsealedLauncher.refusals === undefined ? {} : { refusals: unsealedLauncher.refusals }));
+    await sessions.confirmReversible();
+    // What he writes in the moment between JUNO's keeping and the change: the undo leaves it, and says so.
+    before = () => writeFileSync(join(project, "notes.txt"), "mine, later\n");
+    answers = true;
+    expect(await sessions.undo([RUN], { count: 1, file: null, anyway: true }, "operator")).toMatchObject({ outcome: "refused", restored: [], reason: expect.stringContaining("changed since JUNO's change") });
+    expect(file("notes.txt")).toBe("mine, later\n");
+    // The program changes the file, and its answer is lost.
+    before = () => undefined;
+    answers = false;
+    expect(await sessions.undo([RUN], { count: 1, file: null, anyway: true }, "operator")).toMatchObject({ outcome: "failed", reason: expect.stringContaining(sha("mine, later\n")) });
+    expect(file("notes.txt")).toBe("one\nbeta\n");
+    expect(store.get(sha("mine, later\n")).toString()).toBe("mine, later\n");
+  });
+
+  // proves D-685: what he changed between two of JUNO's changes is not taken away either when both are undone at once
+  it("asks when the operator changed the file between two changes", async () => {
+    await call("Edit", { file_path: join(project, "notes.txt"), old_string: "alpha", new_string: "one" }, () => writeFileSync(join(project, "notes.txt"), "one\nbeta\n"));
+    writeFileSync(join(project, "notes.txt"), "one\nmine\n");
+    await call("Edit", { file_path: join(project, "notes.txt"), old_string: "one", new_string: "two" }, () => writeFileSync(join(project, "notes.txt"), "two\nmine\n"));
+    expect(await sessions.undo([RUN], { count: 2, file: null }, "operator")).toMatchObject({ outcome: "refused", since: [{ path: "/work/project/notes.txt" }] });
+    expect(await sessions.undo([RUN], { count: 1, file: null }, "operator")).toMatchObject({ outcome: "undone" });
+    expect(file("notes.txt")).toBe("one\nmine\n");
+    expect(await sessions.undo([RUN], { count: 1, file: null }, "operator")).toMatchObject({ outcome: "refused" });
+    expect(file("notes.txt")).toBe("one\nmine\n");
+  });
+
+  // proves D-685: a file he deleted is shown as gone, never made again unasked
+  it("asks before it makes again a file the operator deleted", async () => {
+    await threeChanges();
+    rmSync(join(project, "notes.txt"));
+    expect(await sessions.undo([RUN], { count: 1, file: null }, "operator")).toMatchObject({ outcome: "refused", since: [{ removed: true }] });
+    expect(existsSync(join(project, "notes.txt"))).toBe(false);
+  });
+
   // proves D-547 across runs: a service session's runs are undone newest first, and each undo is journalled in the run
   // whose change it undid
   it("undoes across a session's runs, newest run first", async () => {
@@ -273,7 +360,7 @@ describe("Increment 1.7: THE undo plan (D-413, D-547)", () => {
   // proves D-547: newest first; a file several chosen changes touched goes back to the oldest one's `before`
   it("chooses the newest changes, and the oldest before of each file", () => {
     const plan = undoPlan([{ session: "a", changes: [change(1, "/work/p/x"), change(2, "/work/p/y")] }, { session: "b", changes: [change(3, "/work/p/x")] }], { count: 2, file: null });
-    expect(plan).toEqual({ ok: true, parts: [{ session: "b", call_seq: 3, root: "/work/p", path: "/work/p/x" }, { session: "a", call_seq: 2, root: "/work/p", path: "/work/p/y" }], files: [{ root: "/work/p", path: "/work/p/x", to: sha("30") }, { root: "/work/p", path: "/work/p/y", to: sha("20") }] });
+    expect(plan).toMatchObject({ ok: true, parts: [{ session: "b", call_seq: 3, root: "/work/p", path: "/work/p/x" }, { session: "a", call_seq: 2, root: "/work/p", path: "/work/p/y" }], files: [{ root: "/work/p", path: "/work/p/x", to: sha("30") }, { root: "/work/p", path: "/work/p/y", to: sha("20") }] });
     const all = undoPlan([{ session: "a", changes: [change(1, "/work/p/x"), change(2, "/work/p/y")] }, { session: "b", changes: [change(3, "/work/p/x")] }], { count: 9, file: null });
     expect(all.ok && all.files.find((entry) => entry.path === "/work/p/x")?.to).toBe(sha("10"));
   });

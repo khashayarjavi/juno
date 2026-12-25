@@ -1,7 +1,9 @@
+import { platform } from "../../platform/src/index.js";
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
-import { type Server, type Socket, createServer } from "node:net";
+import { createServer } from "node:net";
 import { join } from "node:path";
+import { type Duplex, duplexPair } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { DOOR_TOOL_PREFIX, type DoorTools, type OpenDoor, TOOL_DOOR, type ToolDoors } from "../../service/src/index.js";
@@ -26,8 +28,6 @@ export type ToolDoorOptions = {
 
 /** The versions of the protocol an engine's MCP client may speak with the door, newest first. */
 const VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-/** A Unix socket's path is cut at the system's limit: refused here instead (as D-549). */
-const SOCKET_PATH_LIMIT = 107;
 
 type Message = { readonly id?: unknown; readonly method?: unknown; readonly params?: { readonly protocolVersion?: unknown; readonly name?: unknown; readonly arguments?: unknown } };
 
@@ -43,33 +43,40 @@ export class ToolDoorService implements ToolDoors {
   async open(run: string, tools: DoorTools): Promise<OpenDoor> {
     const folder = join(this.#options.exchange, `tools-${randomBytes(12).toString("hex")}`);
     const path = join(folder, "tools.sock");
-    if (Buffer.byteLength(path) > SOCKET_PATH_LIMIT) throw new Error(`the exchange folder ${this.#options.exchange} is too deep for the tools' socket`);
+    // A Unix socket's path is cut at the system's limit: refused here instead (as D-549).
+    const { longest } = platform().channels;
+    if (longest !== null && Buffer.byteLength(path) > longest) throw new Error(`the exchange folder ${this.#options.exchange} is too deep for the tools' socket`);
     mkdirSync(folder, { mode: 0o750 });
     chmodSync(folder, 0o750);
-    const sockets = new Set<Socket>();
-    const server = createServer((socket) => {
+    const sockets = new Set<Duplex>();
+    const serve = (socket: Duplex): void => {
       sockets.add(socket);
       socket.on("error", () => undefined);
       socket.on("close", () => sockets.delete(socket));
       lines(socket, (line) => void this.#answer(run, tools, line).then((answer) => {
         if (answer !== null && !socket.destroyed) socket.write(`${JSON.stringify(answer)}\n`);
       }), () => socket.end());
-    });
+    };
+    const server = createServer(serve);
+    const connect = (): Duplex => {
+      const [engine, juno] = duplexPair();
+      serve(juno);
+      return engine;
+    };
     const close = (): void => {
       for (const socket of sockets) socket.destroy();
       server.close();
       rmSync(folder, { recursive: true, force: true });
     };
     try {
-      await listening(server, path);
       // Whoever can enter the folder (the service, and the agent account through the folder's group) may connect.
-      chmodSync(path, 0o666);
+      await platform().channels.listen(server, path, 0o666);
     } catch (error: unknown) {
       close();
       throw error;
     }
     const shim = this.#options.shim ?? { command: process.execPath, file: fileURLToPath(new URL("./juno-mcp.js", import.meta.url)) };
-    return { command: shim.command, args: [shim.file, "--socket", path], close };
+    return { command: shim.command, args: [shim.file, "--socket", path], connect, close };
   }
 
   async #answer(run: string, tools: DoorTools, line: string): Promise<Record<string, unknown> | null> {
@@ -116,14 +123,4 @@ export class ToolDoorService implements ToolDoors {
 
 function refused(text: string): { readonly content: readonly unknown[]; readonly isError: boolean; readonly resultType: string } {
   return { resultType: "complete", content: [{ type: "text", text }], isError: true };
-}
-
-function listening(server: Server, path: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(path, () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
 }

@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import {
-  type AbsolutePath,
+  type HostPath,
   type ContentHash,
   TrajectoryEntry,
   parseAtBoundary,
@@ -8,7 +8,7 @@ import {
 import { putBlob } from "./blobs.js";
 import { contentAddress } from "./canonical.js";
 import { type ChainFailure, type ChainHead, encodeEntry, encodeHead, entryHash, verifyChain } from "./chain.js";
-import { appendDurably, ensureDir, isNotFound, readOptional, replaceDurably } from "./files.js";
+import { appendDurably, ensureDir, ensureWithin, isNotFound, readOptional, replaceDurably } from "./files.js";
 import { blobsDir, entriesFile, headFile, journalRoot, taskDir, tasksDir } from "./layout.js";
 
 /**
@@ -62,12 +62,12 @@ function fileSize(path: string): number {
 }
 
 export class JournalWriter {
-  readonly root: AbsolutePath;
+  readonly root: HostPath;
   private readonly clock: () => Date;
   private readonly tasks = new Map<string, TaskState>();
   private readonly observers = new Set<(entry: TrajectoryEntry, payload: Uint8Array) => void>();
 
-  private constructor(root: AbsolutePath, clock: () => Date) {
+  private constructor(root: HostPath, clock: () => Date) {
     this.root = root;
     this.clock = clock;
   }
@@ -96,7 +96,7 @@ export class JournalWriter {
 
     // The blob first, so no entry ever names a payload that was not stored.
     putBlob(this.root, payload);
-    ensureDir(taskDir(this.root, taskId));
+    ensureWithin(taskDir(this.root, taskId));
     const line = encodeEntry(entry);
     appendDurably(entriesFile(this.root, taskId), line);
     const head: ChainHead = { task_id: taskId, seq: entry.seq, hash: entryHash(entry) };

@@ -1,4 +1,5 @@
-import { closeSync, constants, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
+import { closeSync, fsyncSync, mkdirSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 /**
@@ -8,12 +9,12 @@ import { dirname } from "node:path";
 
 /**
  * Reads a journal file, or null when there is none. The file itself is never reached through a symbolic link
- * (`O_NOFOLLOW`; D-213): a link where a journal file should be is an error, not a file.
+ * (D-213): a link where a journal file should be is an error, not a file.
  */
 export function readOptional(path: string): Buffer | null {
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    fd = platform().files.open(path, "read");
   } catch (error: unknown) {
     if (isNotFound(error)) {
       return null;
@@ -31,17 +32,36 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
+/**
+ * Makes `path` and the folders above it that are missing, one at a time. Node's own way of making them all (`recursive`)
+ * never returns for a path below a held folder that was deleted meanwhile, so JUNO froze for good (B-693): here it fails.
+ */
 export function ensureDir(path: string): void {
-  mkdirSync(path, { recursive: true, mode: 0o700 });
+  if (made(path)) return;
+  const above = dirname(path);
+  if (above !== path) ensureDir(above);
+  ensureWithin(path);
+}
+
+/** Makes `path` in the folder it belongs in, and never that one: a journal that was taken away is not begun anew (D-751). */
+export function ensureWithin(path: string): void {
+  if (!made(path)) throw Object.assign(new Error(`ENOENT: the folder ${path} cannot be made: the folder it belongs in is gone`), { code: "ENOENT" });
+}
+
+/** Makes one folder, or finds it there; false when the folder above it is missing. */
+function made(path: string): boolean {
+  try {
+    mkdirSync(path, { mode: 0o700 });
+    return true;
+  } catch (error: unknown) {
+    if (isNotFound(error)) return false;
+    if (statSync(path, { throwIfNoEntry: false })?.isDirectory() === true) return true;
+    throw error;
+  }
 }
 
 export function fsyncDir(path: string): void {
-  const fd = openSync(path, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
+  platform().files.syncFolder(path);
 }
 
 function writeAll(fd: number, data: Uint8Array): void {
@@ -53,7 +73,7 @@ function writeAll(fd: number, data: Uint8Array): void {
 
 /** Appends to the end of a file (O_APPEND) and flushes it to disk. */
 export function appendDurably(path: string, data: string): void {
-  const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+  const fd = platform().files.open(path, "add", 0o600);
   try {
     writeAll(fd, Buffer.from(data, "utf8"));
     fsyncSync(fd);
@@ -65,14 +85,14 @@ export function appendDurably(path: string, data: string): void {
 /** Replaces a file in one step: write a temporary file, flush it, rename it over the target, flush the directory. */
 export function replaceDurably(path: string, data: Uint8Array | string): void {
   const temporary = `${path}.${String(process.pid)}.tmp`;
-  const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+  const fd = platform().files.open(temporary, "replace", 0o600);
   try {
     writeAll(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
-  renameSync(temporary, path);
+  platform().files.replace(temporary, path);
   fsyncDir(dirname(path));
 }
 

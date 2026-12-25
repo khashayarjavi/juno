@@ -1,9 +1,151 @@
 # STATE
 
-**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`). Time box 5 weeks (D-698). It is built on the branch `phase-3a`, whose STATE.md holds its state.
+**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
-**Current work on main:** the director's Part 1 of 2026-12-23 (D-698 to D-703), one pull request. **After its merge main is frozen again** (D-671).
-**Next:** main is merged into `phase-3a`; then the rulings of D-698 on #139, #140 and #141; then 3A.5 and 3A.6. STOP before 3A.7, with the report for the director.
+**Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
+**Main** took the director's Part 1 (PR #147, merge commit 40bc5f6) and stays frozen until step 3 below.
+**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
+**Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
+
+## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal merged, #174)
+
+**NOT PROVEN:** a real provider on the internet: none is asked in the tests. Gemini's and Anthropic's own forms, for paid keys, are tested on scripted answers only.
+
+**Done:** every model but Claude on the operator's plan runs on JUNO's own loop, inside JUNO's own process; only commands run in the box. All tools pass the one kernel door. The whole acceptance of engine `open` passes on it in Linux' real sandbox: skills, agents, tool servers, plugins, systems, undo, a restart, a stop, and the attacks from a command. The app shows an answer as it is written and the model's steps, and takes his words while the model works.
+
+**OpenCode is removed** (D-758), and nothing of JUNO needs it. On the same 24 tasks with a real small model JUNO's own engine had done 24, OpenCode 22, in less than half the time and tokens (`docs/evidence/phase-3a-9-engine.md`).
+
+**Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
+
+## Step 3: into `main`, and the public download (D-761, D-762; the publishing merged into `phase-3a`, #178)
+
+**NOT PROVEN:** the publishing itself, until `phase-3a` is merged into `main`: it runs nowhere else.
+
+**Done:** the workflow, its rules held by a test, and the licence text of every part in each download.
+
+**For the owner:** JUNO itself has no licence (D-761 item 7).
+
+## Phase 3A, Increment 3A.12: a level on every machine (D-760; merged, #177)
+
+**NOT PROVEN:** Windows 10, and any Windows on a person's own computer: no free machine has them. On CI, Basic is a machine with its sandbox taken away.
+
+**Done:** Windows without Microsoft's sandbox holds an AI's program in JUNO's own container, at level Strong by its attacks. Basic works on every system: engines run, and every command waits for his yes. A clean machine is set up, used and cleaned at each level.
+
+**For the director:** the approval key on Linux and macOS at Basic (D-760 item 8); `git commit` in JUNO's own container (D-760 item 10).
+
+## Phase 3A, Increment 3A.11: Setup on a bad network (D-755; merged, #176)
+
+Done: resumed downloads for Setup, updates and Claude's programs; the system's proxy; Claude's programs as a part of their own, fetched later by themselves; the whole JUNO in one file per system; the tries on a bad network and the clean machines without one. Open: B-717 to B-719.
+
+## Phase 3A, Increment 3A.10: the dependency list (D-759; merged, #175)
+
+**NOT PROVEN:** the check reads the code, so a program whose name is put together while JUNO runs would escape it.
+
+**Done:** `docs/outside.json` names every outside thing, and CI fails on one that is missing. Packages come from a git address without git, on every system; tried by hand on GitHub and GitLab. Each clean machine sets JUNO up without Claude first, and works in it to the uninstall.
+
+**For the director:** npm, in the download since 3A.7, is under Artistic-2.0, which rule 13 does not name (D-759 item 5).
+
+## Phase 3A, after 3A.8: the fixes (D-747 to D-753)
+
+**NOT PROVEN:** Claude's shared sign-in. Every project's box still reads and may change that one file, since Claude Code itself renews it there, so a program could spoil the sign-in for the others, or send it through Claude's own address (B-617). The variable that keeps the sign-in apart from the rest is not in Claude Code's documents; the pinned version honours it, and the real program is tested with it on every change.
+
+**Done:** kernel specification 0.7.1 is in, and the doctor says whether anchors are kept only on this computer or also off it. JUNO no longer freezes when its journal's folder is deleted (B-693). An undo keeps the operator's bytes on the disk before it changes the first file, or refuses (B-594). Each project's box has a home of its own (B-691), attacked through both real engines. Setup and updates check the room on the drive first and say how much is needed and where, and JUNO warns before its journal's drive is full.
+
+**Parameters added:** `service.room.warn_mb`, `service.room.stop_mb`.
+
+## Phase 3B, the desktop app (D-1000 to D-1021; plan: `docs/plans/phase-3b-desktop-app.md`)
+
+**NOT PROVEN:** the operator has not used the app; his week with it (3B.7) is the exit gate. No real model has answered in it. His key's own prompt opened from the app is proven in parts only. Words come a message at a time (B-1003). The service's own sentences are English under a Farsi one (B-1002), and no Farsi reader has judged the words. A Linux without WebKitGTK 4.1 opens JUNO in the terminal (B-1037). While an update is put in place nothing is on the screen (B-1037).
+
+**Done:** the app on Windows, macOS and Linux: one click opens it; projects, conversations side by side, changes with undo, approvals in a window of their own, models and keys, the library, the control room, the first start; English and Farsi, light and dark. Setup brings it. JUNO's own Persian font comes with it (D-756). Accepted by the director (D-747).
+
+| PR | Merge commit | Pinned head | CI on the head | CI on phase-3b | Verdict |
+|---|---|---|---|---|---|
+| 150 (3B.0) | `d8ba76b` | `6733f22` | green, 8 jobs | run 51516904496 | MERGE, round 1 |
+| 151 (Service API 1.16) | `a589ef4` | `99d2f39` | green, 8 jobs | run 51516927183 | MERGE, round 1 |
+| 152 (3B.1) | `aa22b22` | `30b6ea6` | green (run 51494171746) | run 51520040201, green | MERGE, round 1 |
+| 153 (Service API 1.17) | `106553a` | `e873a21` | green (run 51520112376) | run 51529108134, green | MERGE, round 2 |
+| 154 (3B.2) | `56f8ad9` | `68b96cc` | green, 8 jobs | run 51526550785, green | MERGE, round 1 |
+| 155 (3B.3) | `b831a14` | `de8dc9b` | green (run 51521617100) | run 51565086756, green but for macOS, which no machine took | MERGE, round 1 |
+| 156 (3B.4) | `4ccff94` | `54a0ebd` | green (run 51525000249, its macOS app job on one re-run) | run 51567232999: the Windows app job failed on a race in a test, mended in 157; no machine took macOS | MERGE, round 2 |
+| 157 (Service API 1.18) | `4e34532` | `4f4ec0a` | green (run 51565152501, its macOS app job on one re-run) | run 51578118038, green but for macOS, which no machine took | MERGE |
+| 161 (3B.5) | `7db6e2a` | `3133525` | green (run 51568580748, its macOS app job after several re-runs: one failed on a race in a test, mended in 164; the others found no machine) | run 51631641839, green but for macOS, which no machine took | MERGE, round 4 |
+| 163 (phase-3a taken in) | `aae249e` | `c4abdb7` | green (run 51589531739) | run 51631741738: the Linux app job failed on a race in a test, mended in 164; no machine took macOS | MERGE, round 3 |
+| 164 (3B.6, the window) | `b8332e0` | `e1a9f7f` | green (run 51607416937, its macOS app job on a re-run) | run 51631776179, green | MERGE, round 3 |
+| 165 (3B.6, last mends) | `82ef0a6` | `cda7c93` | green (run 51632870355, its macOS app job on a re-run) | run 51644233384, green but for macOS, which no machine took | MERGE, round 2 |
+| 167 (phase-3a taken in: 3A.7, 3A.8) | `c571344` | `38bcdeb` | green (run 51656193479) | run 51662399105, green | MERGE, round 1 |
+| 168 (3B.6, approval, `juno app`, first start) | `1ae3ebe` | `b92c17f` | green (run 51664130154, its macOS app job on a re-run) | run 51675150150: the Linux app job failed on a race in a new test, mended in 169; no machine took macOS | MERGE, round 2 |
+| 169 (3B.6, the app in the setup) | `67aacb1` | `aca64ca` | green (run 51676276805) | run 51682481177, green on its second attempt | MERGE, round 3 |
+
+## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
+
+**NOT PROVEN:** Windows 11 on x64; OpenCode inside the sandbox on Windows; JUNO's own kernel judging there (a stand-in rule answered). The whole list, and every attack with its result on each system, is in `docs/evidence/phase-3a-0-runs-anywhere.md`.
+
+**Done:** the real Claude Code works inside Windows' own sandbox on Windows 11 ARM64; it and the real OpenCode do on macOS and Ubuntu. An ordinary Next.js project builds inside on all three. No administrator is needed on Windows or macOS. macOS has two holes that 3A.4 must close.
+
+## Phase 3A, Increment 3A.1: the platform contract (D-680, D-681)
+
+**NOT PROVEN:** Windows and macOS have no driver yet (3A.2), so JUNO does not start there. 24 files still name Linux, WSL or Docker; each is listed with the increment that ends it.
+
+**Done:** `packages/platform`: the contract, its conformance suite, and the Linux driver, which holds today's code. Every other package asks it. `test/lint/platform-names.test.ts` fails on a new name elsewhere. Nothing the operator sees changes; no parameter was added.
+
+## Phase 3A, Increment 3A.2: the core on every system (D-682, D-683, D-686, D-687)
+
+**NOT PROVEN:** Windows 11 on x64 (GitHub's Windows 11 is ARM64). JUNO as a whole does not start on Windows or macOS yet: engines, tool servers and setup are 3A.5 to 3A.7. The sessions' own suite (`packages/mediated`) needs undo without a container, so it runs there from 3A.3 on. Eight test files are about means Windows does not have; `test/support/unix-only.ts` names each with why. Anchors do not go over SSH from Windows (B-525).
+
+**Done:** drivers for Windows and macOS. The kernel, journal, settings, stores, locks, service, model router, packages and terminal app pass their suites on Windows 11, macOS and Linux (`verify-native`). A journal written on one system verifies on another. Names that differ only in letter case, long paths, reserved names, links and junctions, and Persian names each have a test. No parameter was added.
+
+## Phase 3A, Increment 3A.3: undo without containers (D-684, D-685, D-690)
+
+**NOT PROVEN:** Windows 11 on x64. On macOS and Linux the undo's program is held by Node's permission rules, which are weaker than the container (D-684). Between the last look at a file and its replacement an instant is left in which the operator's own save could be lost (D-685). A project of another account, as in today's installation, still uses the container.
+
+**Done:** checkpoints and undo work in the operator's own folder, for edits, writes and commands, with no Docker. An undo never takes away a change the operator made since: it shows the lines and asks. The sessions' own suite (`packages/mediated`) now runs on Windows 11 and macOS too. Three faults of Windows were found that way and fixed: an undo could not put back a file JUNO itself held open; two parts of one JUNO had two names in the lock table; and `..` after a link leads elsewhere there, so JUNO refuses it. The list of every place that still assumes Linux, for 3A.5 to 3A.7, is `docs/evidence/phase-3a-linux-assumptions.md`. New parameter: `checkpoint.runs_in`.
+
+## Phase 3A, Increment 3A.4: confinement and protection levels (D-688, D-689)
+
+The director has read the proof and accepts D-673 to D-676 (D-698).
+
+**NOT PROVEN:** Windows 11 on x64, as on the operator's PC. The engines do not start through the sandbox yet: that is 3A.5, so nothing an AI does today is held by it. The sandbox on macOS stops no program from using the machine's time or memory. Linux stays at Medium.
+
+**Done:** what a program leaves running in the macOS sandbox is now ended, and JUNO is told once none is left (D-704, B-567). Two reviews found four things open to a held program on macOS: the person's Terminal windows, Homebrew's data, the words and environment other programs were started with, and the disk by its other name. All are closed, each with an attack on a real Mac (D-710, D-711). JUNO finds at every start how strongly it can hold an AI's program, by trying: it starts a small program of its own in the system's sandbox and lets it attack decoys. Windows and macOS give Strong; a machine whose sandbox does not hold gives Basic, with the reason. The level is shown in the app, when a project is added and in what the operator approves; an approval given at one level does not cover a lower one. At Basic only commands approved word for word run by themselves. 3A.0's attacks are permanent tests (`verify-confinement`), red below Strong.
+
+## Phase 3A, Increment 3A.5: the engines (D-706 to D-709, D-712 to D-716, D-720 to D-728)
+
+**NOT PROVEN:** Windows 11 on x64. A real sign-in of Claude in the box, and a real model: in CI the model is scripted. The public anchor repository over SSH from Windows (B-525). At level Basic no engine starts until 3A.7 can ask an administrator (D-682). Linux without JUNO's own account has no sandbox yet.
+
+**Done:** the real Claude Code and the real OpenCode work through JUNO inside the system's own sandbox. Each has one way out, to JUNO, which opens its provider's address and nothing else. A program an allowed command starts gets at no file outside the project, no secret file, git's settings, another program, another port or another host (`attack-acceptance.ts`, through each engine). `/server` runs a project's own web server closed in, and the browser reaches it (D-709). Claude signs in inside the box (D-712). A held program reads only the packages that are on in its project (D-713).
+
+**Review:** round 1 on 5e31c15 said DO NOT MERGE on two findings, both mended: a command could have OpenCode load a plugin of its own (D-722), and a closed folder in a project stopped all work there (D-724). An attack #141's third review asked for found that macOS copies a folder whole with the secret file in it; closed (D-723). Round 2 on f44df6c said DO NOT MERGE on one: OpenCode reads its plugins anew after an hour of rest, before JUNO looked; mended (D-722). On 0b590ef 23 of 25 jobs were green; the two with the real AI programs on Windows failed in tests' own clean-up and in one check of Unix file modes (B-642), mended. Round 3 said MERGE on 09afab2; its Windows job with the real OpenCode then found a fault of JUNO's own: after a real task the clean-up of its scratch folder could end the service on Windows. Mended (`folderRemoved`). Round 4 said MERGE on 1f527f7; merged.
+
+**Parameters added:** `engine.claude_sdk.hosts`, `project.kept_paths`, `project.server.script`, `project.server.hosts`, `project.server.start_seconds`, `project.server.lines`.
+
+## Phase 3A, Increment 3A.6: tool servers and plugins (D-717 to D-719)
+
+**NOT PROVEN:** Windows 11 on x64. A real tool server of somebody else's: the ones tried are JUNO's own test packages. Python servers in the sandbox (B-624). In WSL and on Linux all of them still share one account, and JUNO says so.
+
+**Done:** on Windows and macOS each tool server's and each plugin's program runs in a sandbox of its own, with its own folder and key and only the internet addresses its package names and he accepted; each is attacked from inside (`own-box.test.ts`). Where nothing can hold a program JUNO starts none and says why. Going back a version counts for each project. No parameter was added.
+
+**Review:** round 1 on 75ac2ef said DO NOT MERGE on one finding: a package that names no internet address could end JUNO's service by trying the box's own bridge. Mended, with a test; so are a frame no bridge sends and the folder MXC's program starts in. The rest are B-648 to B-650. Round 2 said MERGE on 8c07446; its notes are B-658 to B-660.
+
+## Phase 3A, Increment 3A.7: setup, update, uninstall, and the move from WSL (D-729 to D-736)
+
+**NOT PROVEN:** Windows 11 on x64, as on the operator's PC: GitHub's x64 Windows is a Server without the sandbox, so it is tried there at level Basic only. A real download from the internet: nothing is published before the merge into main (D-735). Windows Hello's own window in a new installation. The move from a real WSL on a real Windows: the old installation is read and removed on a real Ubuntu, the Windows half is tried with stand-ins.
+
+**Done:** one pasted line and one question set JUNO up for one person, with no administrator but on a Linux that needs a profile for its sandbox (D-733). It updates itself (D-734), and uninstalls whole. Projects are worked on where they lie (D-729). Linux holds an AI's program at Strong with bubblewrap (D-730). `juno move` brings an old JUNO's projects, settings, keys, packages and journal over (D-736). CI packs the downloads (`pack`) and uses them on clean machines of each system (`verify-clean-machine`, 3A.8 item 1).
+
+**Review:** round 1 on fe6da6e said DO NOT MERGE on three findings, each mended: the earlier installer read the wrong places from `/opt/juno.next`; a program that used up the watches Linux gives the person could end JUNO's service; a folder the operator keeps from change was writable beside a secret file in it. Round 2 on de289d8 said DO NOT MERGE on two more ways a held program on Linux could use the rights of its own folder: to end the service, and to have a secret file forgotten by the next box. Both are mended, with an attack for each. Round 3 on 3195450 said DO NOT MERGE on three: a link that an AI's program put in the place of a kept path opened what it leads to, outside the project, to the next AI's program (Linux; Windows is closed against the same); and a pipe put in a file's place, in two readings of JUNO's, could freeze its service. All are mended: a kept path is never taken where a link leads, the box's own first program looks whether each place is the one JUNO meant, and JUNO opens a project's file without waiting. The attacks are tests. Round 4 on 78fd242 confirmed them (2,493 starts beside two attacking programs, no leak) and said DO NOT MERGE on two more, about links the operator made himself: a program could take away a link with a secret's name, and the next one could read what it had led to; and a kept path that led to nothing yet, or through a second link, let a program choose what his git runs. Both are closed on the three systems, with the attacks (D-741); so are a program's own folder that it spoiled, and a planted link to the whole project. That test showed that Windows points each held program at a folder for temporary files that nobody made; the box now gives it JUNO's, and Windows PowerShell a place for its own files, which it had put into the project, where an undo took them for the AI's work (D-743, D-744). Round 5 on b6f8b2d, the last the rules allow, said DO NOT MERGE on two, both in what was new since round 4: a program that closed the folder above a secret made JUNO forget it (D-741), and JUNO's clearing away of earlier boxes' folders on Windows could be led through a link (D-744). Both are mended, each with its test; the first fails without the mend, and both ran on a real Windows 11. CI then met a journal write that a scanner of Windows' own stood in the way of; JUNO tries again now (D-745). The operator allowed a sixth review (a tap on 2026-12-24): on 654a29e it confirmed the first mend with 12 attacks and said DO NOT MERGE on the second, because another JUNO process does not see that a program is alive in Claude's folder; tried on a real Windows 11 and mended (D-746). He then allowed up to three more; the seventh said MERGE on 4e90be0. After it only the name of a variable in a test changed, which a structural check took for a walk of the source tree. The rest are B-663 to B-673 and B-682 to B-691.
+
+**Parameters added:** `service.stop_seconds`, `service.log_lines`, `update.automatic`, `update.check_hours`.
+
+## Phase 3A, Increment 3A.8: acceptance (D-737 to D-740, D-742)
+
+**NOT PROVEN:** what 3A.7 names. In the clean-machine try the models are scripted, and Windows' own question about the key is answered only in the real-window check, where no AI runs.
+
+**Done:** item 1, CI sets the packed JUNO up on clean Windows, macOS and Linux machines and uses it there: a project, a real edit on each engine, a denied call, undo, a skill, the invented system, a restart, the uninstall (`verify-clean-machine`). Item 2, the scripts that installed JUNO into WSL are gone (D-737). Item 3, one page for all three systems (D-739).
+
+**Parameters removed:** `install.service_start_seconds`, `project.import.max_bytes`, `project.import.git_seconds`, `app.windows_link_seconds`, `app.windows_link_poll_ms` (D-738). None was added.
+
+**Review:** round 1 on e26b58e said DO NOT MERGE on one finding: the Setup of the JUNO on his PC brings its folder to GitHub's `main` first, so once this is there it would have broken the JUNO he has without a word. Mended (D-742): it is put back and says how the new one is set up; the real old Setup is run against it in CI. The rest is B-674. Round 2 on e704aac said MERGE; its notes are B-675 to B-679. The clean Windows 11 then showed an undo that gave back nothing, mended in 3A.7 (D-743, D-744). Round 3 looked at what changed since and said MERGE on 384f09f; its notes are B-692. After it only what 3A.7 brought and these records changed.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -42,11 +184,17 @@ Round 4 DO NOT MERGE on e676399: a full disk was then taken for a contradiction,
 
 Round 5 DO NOT MERGE on 637245f: for a second or two after a start, or as long as a failed copy lasted, the clone's files were not written out yet, and `juno doctor` then said that the journal does not verify. The fetched repository now takes the clone's place only once its files are written out. Fixed, with a test.
 
-**STOP (CLAUDE.md §6):** five rounds are used. The pull request stays open; merging it needs the director's word, for example one more round on what changed since 637245f.
+Five rounds were used, so the pull request stopped there. The operator then allowed one more round (2026-12-23, 20:38 UTC, on a card in the build's thread).
+
+Round 6, MERGE on 106c0be. It also ran a real upgrade from 87be211, a rollback, starts on a full disk and 1,568 malformed gateway requests. Its notes are B-599 to B-603.
 
 **For the director:** kernel spec §3.4.1 needs your patch, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
 
-On `claude/anchor-on-this-machine`, PR #147, open.
+Merged as PR #147:
+
+- **PR:** [khashayarjavi/juno#147](https://github.com/khashayarjavi/juno/pull/147), merged 2026-12-23 as `40bc5f632a334f599c9030cf71e1a472ec78bf1f`, pinned to head `106c0be36861080fb44feb1bcace10898da64a27`, from main 87be211.
+- **CI on the head 106c0be:** verify run 51431390026, all nine jobs green on the first attempt (verify 158925237027, verify-rootless 158925236929, verify-rootless-operator 158925236561, verify-slow 158925237046, verify-slow-disk 158925236989, verify-removal 158925237129, verify-windows 158925236817, verify-windows-app 158925237182, verify-real-programs 158925237347); north-star 158924974808, and after the description's edit 158951251567, green.
+- **CI on main for 40bc5f6:** verify run 51439145970, read in the next increment's record. Main's tree equals the green head.
 
 ## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
 
@@ -67,7 +215,7 @@ Round 3 DO NOT MERGE on 46ac8f3: the same fault once more, with thousands of pro
 
 **CI on superseded heads:** 3982dfd and 6e639db: verify and verify-removal failed in `claude-login.test.ts`, whose cleanup waited for a launcher that was still looking for what is left; the test now ends its launcher's connections, as the others do.
 
-In progress on `claude/project-thread-ignqeu`: review and merge.
+Merged as PR #136. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.9: real work on his PC (D-656 on)
 
@@ -309,11 +457,131 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - DPBDS never enters this repository, and its files are not asked for (P2-R6, D-605).
 - The merge gate reads nine verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal, verify-windows, verify-windows-app, verify-real-programs) and the `north-star` job.
 - Engine `claude-sdk` loads the SDK from the operator's path (R1: never a dependency); its proof runs only on his machine (`packages/claude-sdk/test/proof/`, docs/evidence/phase-0-claude-sdk.md).
-- Engine `open` starts the operator's `opencode` program (2.5.1, pinned; never a dependency); `packages/open/test/proof/open.proof.ts` proves it against the real program with no key (re-run on any OpenCode upgrade).
 - Engines run as the agent account through its launcher (D-511): the real-program proofs need the launcher's variables (docs/evidence/phase-1-isolation.md).
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, step 3: the publishing, PR #178
+
+- **PR:** [khashayarjavi/juno#178](https://github.com/khashayarjavi/juno/pull/178), merged into `phase-3a` 2026-12-25 as `3821db9626ab52f1c5f77f363882ded80ca04e03`, pinned to head `9762727a31cf97d3b4363f68e2e5128aa6d7d1a5`, branch `claude/publish-179818364815000`.
+- **CI on the head:** `verify` 51792475246, all 49 checks green (two Mac jobs GitHub had not started were run again).
+- **Review:** three rounds and two later looks; MERGE on `9762727a`. The rest is B-735, B-736, B-742, B-743 and B-745.
+
+### Phase 3A, 3A.12: a level on every machine, PR #177
+
+- **PR:** [khashayarjavi/juno#177](https://github.com/khashayarjavi/juno/pull/177), merged into `phase-3a` 2026-12-25 as `547c0bad15757bff5d73a547c3bbf149420a4fa4`, pinned to head `261db8297ca39066670c646f856b3b1d70b57ec1`, branch `claude/ladder-179817436427924`.
+- **CI on the head:** `verify` 51792471239, all 49 checks green (Mac jobs GitHub had not started were run again; `verify` once failed in two tests whose guards depend on the machine's speed, B-641).
+- **Review:** MERGE, and a look at each later change; the last on `261db829`. The rest is B-741 and B-744.
+
+### Phase 3A, 3A.11: Setup on a bad network, PR #176
+
+- **PR:** [khashayarjavi/juno#176](https://github.com/khashayarjavi/juno/pull/176), merged into `phase-3a` 2026-12-25 as `651b0964234d946d1293b3b12f8d130466bbdf2a`, pinned to head `9636120473c629c9f0519ae24e0797d8bf1cc70a`, branch `claude/setup-network-179817152212422`.
+- **CI on the head:** `verify` 51792342264, all 39 checks green (two Mac jobs GitHub had not started were run again). On `phase-3a`: 51805582371, nothing red, four Mac jobs got no machine; its files are those of the head.
+- **Review:** two rounds and two later looks; MERGE on `96361204`. The rest is B-717 to B-719, B-740 and B-742.
+
+### Phase 3A, 3A.10: the dependency list, PR #175
+
+- **PR:** [khashayarjavi/juno#175](https://github.com/khashayarjavi/juno/pull/175), merged into `phase-3a` 2026-12-25 as `ae2927f432065bc0fc5692e97b53b5f88091039c`, pinned to head `f736a8b4e72395cfaa5b52a7cd947ff8e5c68419`, branch `claude/outside-list-179817016732687`.
+- **CI on the head:** `verify` 51774186030, all 39 jobs green at the first try, the Macs too.
+- **Review:** four rounds and a last look at the list's one new line; MERGE on `f736a8b4`. The rest is B-715, B-716, B-738 and B-739.
+
+### Phase 3A, 3A.9: OpenCode is removed, PR #174
+
+- **PR:** [khashayarjavi/juno#174](https://github.com/khashayarjavi/juno/pull/174), merged into `phase-3a` 2026-12-25 as `b85a059a19c9de5c4242af7e9732a53645ed8760`, pinned to head `d4a057e1eb312d102cb5d03e83811feb3cb7e590`, branch `claude/opencode-out-179816921210088`.
+- **CI on the head:** `verify` 51763025814, all 39 jobs green (Mac jobs GitHub had not started were run again).
+- **Review:** two rounds; MERGE on `d4a057e1`.
+
+### Phase 3A, 3A.9: JUNO's own engine, PR #173
+
+- **PR:** [khashayarjavi/juno#173](https://github.com/khashayarjavi/juno/pull/173), merged into `phase-3a` 2026-12-25 as `7622e7c33b0414e2bfd23713d23d8fa1f95c83a8`, pinned to head `fc8f3dcea0f54d285e32c60792be6f9b270013ad`, branch `claude/engine-juno-17981643285664`.
+- **CI on the head:** `verify` 51746252579 and `proof` 51746252570, every job green (macOS jobs GitHub had not started were run again, and one test over the runner's 5 s once: its guard is sized since). On `phase-3a`: `verify` 51760232094. For `5a373f13` (#172): 51739472068, green.
+- **Review:** five rounds; the fifth said MERGE on `fc8f3dce`. Its closest call, an answer with a sign that is never closed, which could hold the service, is mended in the next pull request (D-757 item 14); the rest is B-737.
+
+### Phase 3A, step 2: `phase-3b` into `phase-3a`, PR #172
+- **PR:** [khashayarjavi/juno#172](https://github.com/khashayarjavi/juno/pull/172), merged into `phase-3a` 2026-12-25 as `5a373f13655013d09f0c95a1a6d428b4890e73f1`, pinned to head `be75b962066234c9f508a13e77cce5376f0c9bb3`, branch `claude/phase-3b-into-3a-1798162568320`.
+- Reviewer: MERGE on be75b962, nothing blocking (B-724 to B-727).
+- CI on the head: verify run 51721702415 (second attempt: a race in a test on Linux, and no free Mac before), proof 51721702386, all green. On `phase-3a` for the merge commit: verify run 51739472068.
+
+### Phase 3A, the charter (NS-10), PR #171
+- **PR:** [khashayarjavi/juno#171](https://github.com/khashayarjavi/juno/pull/171), merged into `phase-3a` 2026-12-25 as `1d63123cdf11cf4ec90c19fbbfaff5dbe8a18a72`, pinned to head `ae3507bc0dd82bfbabcd18fb54fdde18d2044e03`, branch `claude/charter-ns10-17981625184838`.
+- Reviewer: MERGE on ae3507bc, nothing blocking.
+- CI on the head: verify run 51715928566, proof 51715928737 (its Mac job on the fifth attempt: no free Mac before), north-star 51715924888, all green. On `phase-3a` for the merge commit: verify run 51739386185.
+
+### Phase 3A, step 1: the fixes after 3A.8, PR #170
+- **PR:** [khashayarjavi/juno#170](https://github.com/khashayarjavi/juno/pull/170), merged into `phase-3a` 2026-12-25 as `328a6e19990695d4f95bb30abbb8831189b581fe`, pinned to head `1075514b1df4afd839c923eaa78b2ecc8287e508`, branch `claude/project-thread-2tq36c`. It takes in #166, which is closed.
+- Reviewer: MERGE on 1075514b (round 2), nothing blocking.
+- CI on the head: verify run 51706074291 (two Mac jobs on a second attempt: GitHub had no free Mac before), proof 51706074345, north-star 51706074347, all 34 checks green. On `phase-3a` for the merge commit: verify run 51715876053, green (third attempt: no free Mac before).
+
+### Phase 3A, Increment 3A.8: acceptance, PR #162
+- **PR:** [khashayarjavi/juno#162](https://github.com/khashayarjavi/juno/pull/162), merged into `phase-3a` 2026-12-24 as `f02681209c2b772425d28ea731761b72ffeba4a2`, pinned to head `1dacc23014f6b18954bd50e18787d518adbd35c5`, branch `claude/phase-3a-8-acceptance`.
+- Reviewer: MERGE on 384f09f (round 3), confirmed on 1dacc23, nothing blocking.
+- CI on the head: verify run 51626889491, proof 51626889543 (a Mac job of each on a later attempt: GitHub had no free Mac before), north-star 51626889490 and 51627037400, all 34 checks green. On `phase-3a` for the merge commit: verify run 51647939234.
+
+### Phase 3A, Increment 3A.7: setup, PR #160
+- **PR:** [khashayarjavi/juno#160](https://github.com/khashayarjavi/juno/pull/160), merged into `phase-3a` 2026-12-24 as `8ef5a7f79cf8ade0fce148a3f298e86fefc2df68`, pinned to head `4f5643ccefee50af76e223ca6831df5c77d452ce`, branch `claude/phase-3a-7-setup`.
+- Reviewer: MERGE on 4e90be0 (round 7; the operator allowed the rounds after the fifth), confirmed on 4f5643c, nothing blocking.
+- CI on the head: verify run 51626873081 (two Mac jobs on later attempts), proof 51626873163, north-star 51626873018 and 51627036590, all 34 checks green. On `phase-3a` for the merge commit: verify run 51647932225, not green: one Linux job hung twice, from a fault that is older than this increment (B-693); the job was green on the next merge commit by chance: 3A.8's split of a test did not keep the fault away. It is fixed in D-751.
+
+### Phase 3A, Increment 3A.6: tool servers and plugins, PR #159
+- **PR:** [khashayarjavi/juno#159](https://github.com/khashayarjavi/juno/pull/159), merged into `phase-3a` 2026-12-24 as `93670218549633d5ab793f2015f86922b45d4697`, pinned to head `8c0744682afa0cfcbfcc4681c9e95a5c6eb11f6b`, branch `claude/phase-3a-6-servers`.
+- Reviewer: MERGE on 8c07446 (round 2), nothing blocking.
+- CI on the head: verify run 51567607942 (two Mac jobs on a later attempt: GitHub had no free Mac before), proof 51567608017, north-star 51567147304, all 25 checks green. On `phase-3a` for the merge commit: verify run 51585129821.
+
+### Phase 3A, Increment 3A.5: the engines, PR #149
+- **PR:** [khashayarjavi/juno#149](https://github.com/khashayarjavi/juno/pull/149), merged into `phase-3a` 2026-12-24 as `9c16bc4bb78f2d31c80a2f0ae8856a616706e253`, pinned to head `1f527f78f2bb0d285e32209a8f36a136cf418cc3`, branch `claude/phase-3a-5-engines`.
+- Reviewer: MERGE on 1f527f7 (round 4), nothing blocking.
+- CI on the head: verify run 51520621353, proof 51520621366 (its Mac job on a later attempt: GitHub had no free Mac before), north-star 51520621336 and 51521390558, all 26 checks green. On `phase-3a` for the merge commit: verify run 51567065693.
+
+### Phase 3A, Increment 3A.4: confinement and protection levels, PR #141
+- **PR:** [khashayarjavi/juno#141](https://github.com/khashayarjavi/juno/pull/141), merged into `phase-3a` 2026-12-24 as `52b10345d22b6caf0f5eab27f028a0c999eea3ca`, pinned to head `cc4b09fd7aa4ef04fb7c0757258074b366664200`, branch `claude/phase-3a-4-confinement`.
+- Reviewer: MERGE on cc4b09f (round 3), nothing blocking.
+- CI on the head: runs 51452778958, 51452778998, 51452779029 and north-star 51484142682, all 21 checks green. On `phase-3a` for the merge commit: verify run 51484284835, not green: the Windows ARM64 box (`verify-confinement`) kept a file open a moment after it ended, which 3A.5 mends (D-720), and one lock test met a real program with the number it takes for nobody's, mended in 3A.5 too.
+
+### Phase 3A: main's Part 1 into `phase-3a`, PR #148
+- **PR:** [khashayarjavi/juno#148](https://github.com/khashayarjavi/juno/pull/148), merged into `phase-3a` 2026-12-23 as `e0835be6a58b80c6750e9df379c0addf7bd80410`, pinned to head `774c520255883d345d20d212f147f334c4ad1de7`, branch `claude/phase-3a-takes-main`.
+- Reviewer: MERGE on 774c520, nothing blocking; its notes are B-608 to B-610.
+- CI on the head: verify run 51439697436 (its Mac jobs on a later attempt: GitHub had no free Mac before), proof 51439697413, north-star 51439697500 and its reruns, all green. On `phase-3a` for the merge commit: verify run 51452531569.
+
+### The director's Part 1, PR #147 (into `main`)
+- **PR:** [khashayarjavi/juno#147](https://github.com/khashayarjavi/juno/pull/147), merged into `main` 2026-12-23 as `40bc5f632a334f599c9030cf71e1a472ec78bf1f`, pinned to head `106c0be36861080fb44feb1bcace10898da64a27`.
+- Reviewer: MERGE on 106c0be in round 6, the one more round the operator allowed on 2026-12-23; its notes are B-599 to B-603.
+- CI on `main` for the merge commit: verify run 51439145970, green. Main is frozen again.
+
+### Phase 3A, Increment 3A.3: undo without containers, PR #140
+- **PR:** [khashayarjavi/juno#140](https://github.com/khashayarjavi/juno/pull/140), merged into `phase-3a` 2026-12-23 as `fc25c9eecc48cf79727a7e49bfad3dd1815e6878`, pinned to head `0b57156d6af7c6a06bca46fce69abe286a98fb34`, branch `claude/phase-3a-3-undo`.
+- Reviewer: MERGE on 0b57156 (round 5), nothing blocking; its notes are B-594 to B-598.
+- CI on the head: verify run 51360953330 (second attempt), proof 51360953207, north-star 51388194909, all green. On `phase-3a` for the merge commit: verify run 51431202330.
+
+### Phase 3A, Increment 3A.2: the core on every system, PR #139
+- **PR:** [khashayarjavi/juno#139](https://github.com/khashayarjavi/juno/pull/139), merged into `phase-3a` 2026-12-23 as `76659d8190cb87de9409aeebd7034b9801bac7a7`, pinned to head `49d0efe3adc158053570656599db74a780e95899`, branch `claude/phase-3a-2-core`.
+- Reviewer: MERGE on 49d0efe, one more round allowed by the director for what came after 50455ea (D-698), nothing blocking; its notes are B-590 to B-593.
+- CI on the head: verify run 51356023853, proof 51356023855 (sixth attempt: GitHub had no free Mac before), north-star 51388191504, all green. On `phase-3a` for the merge commit: verify run 51429535214.
+
+### Phase 3A, Increment 3A.1: the platform contract, PR #137
+- **PR:** [khashayarjavi/juno#137](https://github.com/khashayarjavi/juno/pull/137), merged into `phase-3a` 2026-12-23 as `24a3022146bada3c68073d6ad60bf156bed1b26a`, pinned to head `3a06e7395642f701e4f97d30f723ac0c440ef250`, branch `claude/phase-3a-1-platform`.
+- Reviewer: MERGE on 3a06e73, nothing blocking.
+- CI on the head: verify run 51299471611, all nine jobs green; north-star 51299471651 green; proof 51299471790 green on its second attempt (GitHub never started its macOS job the first time). On `phase-3a` for the merge commit: verify run 51311500452.
+
+### Phase 3A, Increment 3A.0: the proof, PR #138
+- **PR:** [khashayarjavi/juno#138](https://github.com/khashayarjavi/juno/pull/138), merged into `phase-3a` 2026-12-23 as `0cc65a540a75fffa0e926271c270989184ddfac7`, pinned to head `e9632f03a3dbea30d811f867d662e05360f2b133`, branch `claude/phase-3a-0-proof`.
+- Reviewer: MERGE on e9632f0, nothing blocking.
+- CI on the head: verify run 51297508579, proof 51297508599 and north-star 51297508539, all green. On `phase-3a` for the merge commit: verify run 51306034134, all green on the first attempt.
+
+### Phase 3A, the overnight list: B-392, PR #144
+- **PR:** [khashayarjavi/juno#144](https://github.com/khashayarjavi/juno/pull/144), merged into `phase-3a` 2026-12-23 as `314dc921d4d74267ec168c67d78cabfff9238211`, pinned to head `1be4813cd07b5435c906f9d434978c0339617b1b`.
+- Reviewer: round 3 MERGE on 1be4813, nothing blocking; its note is B-556.
+- CI on the head: verify run 51322527707, proof 51322527703 and north-star 51322527685, all green on the first attempt. On `phase-3a` for the merge commit: verify run 51329744809.
+
+### Phase 3A, the overnight list: B-480, PR #145
+- **PR:** [khashayarjavi/juno#145](https://github.com/khashayarjavi/juno/pull/145), merged into `phase-3a` 2026-12-23 as `7815b46a37f9fcaff55195228ff5e5296aca9038`, pinned to head `7f781485afb52603745f0ddd12aed12420c0ed99`.
+- Reviewer: round 4 MERGE on 7f78148, nothing blocking; earlier notes are B-554 and B-555.
+- CI on the head: verify run 51326699964, proof 51326699977 and north-star 51326700012, all green on the first attempt. On `phase-3a` for the merge commit: verify run 51336333102.
+
+### Phase 2, the director's Part 1: a stopped session's lock, PR #136
+- **PR:** [khashayarjavi/juno#136](https://github.com/khashayarjavi/juno/pull/136), merged 2026-12-23 as `87be21159956a85c69842bf7fa9d9552096fc9b8`, pinned to head `cfb91f63f2a3f68f19a5991562c5390a4fb5d28b`, branch `claude/project-thread-ignqeu`. **Main is frozen here** (D-671); the branch `phase-3a` was made from this commit.
+- Reviewer: rounds 1 to 3 DO NOT MERGE, each on one way the lock could go too early, each fixed with a test; round 4 MERGE on cfb91f6, nothing blocking. Its notes: B-509 to B-511, and that this file's "Next" stopped at 3A.3 while D-672 goes on.
+- CI on the head: verify run 51269976934, all nine jobs green; north-star green. On main for the merge commit: verify run 51277176582, all nine green on the first attempt.
 
 ### Phase 2, Increment 2.9: real work on the operator's PC, PR #135
 - **PR:** [khashayarjavi/juno#135](https://github.com/khashayarjavi/juno/pull/135), merged 2026-12-23 at 03:32 UTC as `1bc6845ac6c31966978d4953f34f09d6ff847d53`, pinned to head `6cf3bd01d9addddf4969b262002e85b5db2090e5`, branch `claude/project-thread-bf1vp5`. Main's tree equals the head (`git diff --stat` empty).

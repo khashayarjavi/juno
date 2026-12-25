@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
@@ -40,7 +41,7 @@ const SERVER = { name: "notes", title: "Notes", description: "", kind: "mcp-serv
 const launches: AgentLaunch[] = [];
 const connect = (program: Program): ReturnType<typeof connectServer> =>
   connectServer(SERVER, {
-    local: { launcher: { account: 1, launch: (spec: AgentLaunch) => (launches.push(spec), program as unknown as AgentProcess) } as never, programs: { node: "/opt/node" } },
+    local: { hold: "shared", programs: { node: "/opt/node" }, start: (_own, spec) => (launches.push(spec), program as unknown as AgentProcess) },
     remote: () => Promise.reject(new Error("no address is asked")),
     keys: new ServerKeys("/nowhere"),
     limits: () => ({ startMs: 60_000, callMs: 60_000, bytes: 1_000, tools: 10 }),
@@ -67,7 +68,7 @@ describe("Increment 2.4 item 1: a local server over its standard input and outpu
     const connection = connect(program);
     const { tools } = await connection.tools();
     expect(await connection.call(tools[0] as never, {})).toEqual({ content: [{ type: "text", text: "milk" }], isError: false });
-    expect(launches.at(-1)).toMatchObject({ program: "/opt/node", args: ["/store/notes/server.mjs", "--quiet"], env: {}, home: "private" });
+    expect(launches.at(-1)).toMatchObject({ program: "/opt/node", args: [join("/store/notes", "server.mjs"), "--quiet"], env: {}, home: "private" });
     expect(program.sent.at(-1)).toMatchObject({ id: "s1", error: { code: -32601 } });
     connection.close();
     expect(program.killed).toBe(true);

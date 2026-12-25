@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { connect } from "node:net";
+import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -100,7 +100,7 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
   // proves item 4: an unauthenticated connection is refused, and nothing it sends is read or answered
   it("refuses a connection that does not answer the challenge, and answers nothing it sent", async () => {
     const lines = await new Promise<string[]>((resolve) => {
-      const raw = connect(socket);
+      const raw = platform().channels.connect(socket);
       let text = "";
       raw.on("data", (chunk: Buffer) => {
         text += chunk.toString("utf8");
@@ -117,8 +117,8 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
 
   // proves item 1: the greeting names the version and every operation; another major is refused; so is an unknown op
   it("greets with its version and operations, and refuses another major version and an unknown operation", async () => {
-    expect(client?.api).toEqual({ version: "1.13.0", operations: SERVICE_OPERATIONS });
-    expect(SERVICE_OPERATIONS).toEqual(["agents.list", "engines.check", "engines.list", "extensions.back", "extensions.decide", "extensions.disable", "extensions.enable", "extensions.install", "extensions.list", "extensions.remove", "extensions.show", "grants.draft", "grants.held", "grants.levels", "grants.sign", "models.list", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.find", "projects.list", "projects.show", "providers.add", "providers.list", "providers.offer", "providers.remove", "providers.test", "queue.decide", "queue.list", "sessions.changes", "sessions.create", "sessions.history", "sessions.list", "sessions.next", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.switch", "sessions.undo", "sessions.unwatch", "sessions.watch", "skills.found", "skills.list", "tools.draft", "tools.draft_call", "tools.key", "tools.list", "tools.look"]);
+    expect(client?.api).toEqual({ version: "1.22.0", operations: SERVICE_OPERATIONS });
+    expect(SERVICE_OPERATIONS).toEqual(["agents.list", "engines.check", "engines.list", "extensions.back", "extensions.decide", "extensions.disable", "extensions.enable", "extensions.install", "extensions.list", "extensions.remove", "extensions.show", "grants.draft", "grants.held", "grants.levels", "grants.sign", "models.list", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.closed", "projects.find", "projects.list", "projects.serve", "projects.served", "projects.show", "projects.unserve", "providers.add", "providers.list", "providers.offer", "providers.remove", "providers.test", "queue.decide", "queue.list", "service.stop", "sessions.changes", "sessions.create", "sessions.history", "sessions.list", "sessions.next", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.switch", "sessions.undo", "sessions.unwatch", "sessions.watch", "skills.found", "skills.list", "tools.draft", "tools.draft_call", "tools.key", "tools.list", "tools.look"]);
     const other = await client?.request("projects.list", {}, 2);
     expect(other).toMatchObject({ ok: false, error: { code: "bad_request", message: expect.stringMatching(/speaks Service API 1/) } });
     expect((await refusal("sessions.delete")).message).toMatch(/no operation sessions\.delete/);
@@ -139,7 +139,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
 
   // proves item 1 (engines and models: list, with their parameters)
   it("lists the registered engines with their models and parameters", async () => {
-    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.5.0", models: ["script-model"], parameters: [] }]);
+    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.6.0", models: ["script-model"], parameters: [] }]);
   });
 
   // proves item 1 (parameters: the schema, the effective values) and architecture §5.2's descriptor fields
@@ -172,7 +172,7 @@ describe("Increment 1.2 item 1: sessions over the API", () => {
   // proves item 1 (sessions: create, list, send, history) and architecture §5.2 (a session journals its parameters)
   it("creates a session with a profile, sends input, lists it and answers its history", async () => {
     const id = await session("careful");
-    expect(engine.started).toEqual([{ id: `${id}-r1`, model: "script-model", settings: { cwd: join(work, "app"), engine: "script" }, parameters: expect.anything() }]);
+    expect(engine.started).toEqual([{ id: `${id}-r1`, conversation: id, model: "script-model", settings: { cwd: join(work, "app"), engine: "script" }, parameters: expect.anything() }]);
     // Contract 1.2 (D-541): the run is given the session's own effective parameters, its profile's value among them.
     expect(engine.started[0]?.parameters?.read(FREE)).toBe(0.2);
     const sent = (await ok("sessions.send", { session: id, text: "hello" })) as { state: string };

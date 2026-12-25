@@ -1,4 +1,4 @@
-import { dirname, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -6,6 +6,7 @@ import {
   type DataClass,
   Ref,
   FlagSurface,
+  ProgramPath,
   SIDE_EFFECTS,
   Sensitivity as SensitivitySchema,
   type Sensitivity,
@@ -14,7 +15,9 @@ import {
   WorkPath,
   maxSensitivity,
   pathWithin,
+  WorkFolders,
 } from "../../contracts/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import {
   type CanonicalPaths,
   type CheckpointStore,
@@ -39,22 +42,28 @@ import {
   readFixedCommand,
   stoppedCallText,
   checkpointIgnore,
+  changesKept,
   enforcementDefaults,
+  nameRules,
+  nameVerdict,
 } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { RunTool, type SkillReading } from "../../service/src/index.js";
-import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
-import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
+import { FIXED_COMMAND_CAPABILITY, LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
+import { JournalIntegrityError, canonicalJson, operatorPath, operatorText } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
-import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
+import { type Shell, rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
-import { type Change, type ChangeFile, ChangeNote, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
-import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
+import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
+import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange, trueChange } from "./captures.js";
+
+/** The files of an undo as they stand before it: each path's hash (null: not there), and every content by its hash. */
+type Standing = { readonly held: ReadonlyMap<string, string | null>; readonly contents: ReadonlyMap<string, Buffer> };
 
 /**
  * Mediated mode C: a Claude Code session governed through its hooks (spec §4.3, §2.3.2, §2.2.2, §7.8; build plan Slice
@@ -120,18 +129,13 @@ export const BARRED_PROGRAMS: ReadonlySet<string> = new Set(["ssh-keygen", "ssh-
  */
 export const FIXED_BARRED_PROGRAMS: ReadonlySet<string> = new Set(["ssh-keygen", "ssh-add", "ssh", "ssh-agent", "wsl", "wsl.exe", "powershell", "pwsh", "cmd", "cmd.exe"]);
 
-/**
- * The capability of an operator-fixed command (D-521): the command's whole text and its cwd are its two target fields,
- * and it is `irreversible`, so by §2.2.2 it proceeds only on the exact texts and cwd the operator's signed grant
- * enumerates. The model chooses which enumerated command runs, never what it says.
- */
-export const FIXED_COMMAND_CAPABILITY = "cc.bash.fixed";
+export { FIXED_COMMAND_CAPABILITY };
 
 /**
  * A program the operator's fixed commands may run (spec §2.3, §4.3; D-521): the name a command's first word gives, and
  * the absolute program it runs. A Bash command starting with that name maps to `cc.bash.fixed`.
  */
-export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: z.string().startsWith("/").max(4096) });
+export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: ProgramPath });
 
 /** One Bash name the operator maps to a program in the workload's program enum, with its declared effect (§2.3.2 V6-10). */
 export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) });
@@ -140,7 +144,7 @@ export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a
 const EFFECT_RANK: Readonly<Record<SideEffect, number>> = { read: 0, write: 1, external: 2, irreversible: 3 };
 
 const ProgramsFile = z.object({
-  programs: z.array(z.strictObject({ program: z.string(), minimum_effect: z.enum(SIDE_EFFECTS), surface: z.union([z.literal("shell.run"), FlagSurface]) })),
+  programs: z.array(z.strictObject({ program: z.string(), /** It is the one that prints a file, whatever a system calls its own. */ prints: z.boolean().default(false), minimum_effect: z.enum(SIDE_EFFECTS), surface: z.union([z.literal("shell.run"), FlagSurface]) })),
 });
 
 /** What the operator declares to admit a session (§4.3 V6-6). */
@@ -200,10 +204,19 @@ function passOf(tool: string, input: Readonly<Record<string, unknown>>): string 
   return `${tool} ${canonicalJson(input)}`;
 }
 
+/** Who makes a guest's change (D-692): the Claude Code that ran the hook, by its process, and its agent, "" for the conversation itself. */
+const changerOf = (program: number, input: HookInput): string => `${String(program)}/${input.agent_id ?? ""}`;
+
 /** THE rule whether a session's own list of tools lets a call through (D-413); a patch is both a write and an edit. */
-function withinTools(tools: readonly string[] | undefined, tool: string): boolean {
-  return tools === undefined || tools.includes(tool) || (tool === "Patch" && tools.includes("Write") && tools.includes("Edit"));
+export function withinTools(tools: readonly string[] | undefined, tool: string): boolean {
+  return tools === undefined || tools.includes(tool) || (tool === "Patch" && tools.includes("Write") && tools.includes("Edit")) || (COMMAND_TOOLS.includes(tool) && tools.includes("Bash"));
 }
+
+/** D-757: the calls that look at, or end, a command of the session's own that runs on. */
+export const COMMAND_TOOLS: readonly string[] = Object.freeze(["BashOutput", "KillBash"]);
+
+/** What a call that was allowed holds until it ends (§3.3): `holder` is its own, or that of the running command it rides on (D-757). */
+type HeldCall = { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; readonly holder: string; after_result?: true; readonly changer?: string };
 
 /** Claude Code's hook input, the fields JUNO reads (hooks reference, read 2026-11-05, D-139). */
 export const HookInput = z.object({
@@ -243,36 +256,23 @@ const BashFields = z.strictObject({
 });
 
 /**
- * Maps the operator's workspace root onto the capability namespace (D-141). Linux absolute paths only (D-173): a root in
- * any other form is refused when the map is built, and a Windows-form path never maps (the session refuses it first).
+ * Maps the operator's workspace root onto the capability namespace (D-141), and beside it each project that stays in a
+ * folder of its own (WorkFolders). Absolute paths of this system only (D-173): a root in any other form is refused when
+ * the map is built, and a path in another form never maps (the session refuses it first).
  */
 export class PathMap {
-  readonly #roots: readonly string[];
+  readonly folders: WorkFolders;
 
-  constructor(roots: readonly string[]) {
-    for (const root of roots) {
-      const windows = windowsFormReason(root);
-      if (windows !== null || !root.startsWith("/")) throw new MediatedError(`workspace root ${JSON.stringify(root)} is not a Linux absolute path; JUNO accepts only Linux paths (D-173)`);
-    }
-    this.#roots = roots.map((root) => (root === "/" ? root : root.replace(/\/+$/, "")));
+  constructor(root: string | WorkFolders) {
+    const base = typeof root === "string" ? root : root.base;
+    const why = platform().files.refusal(base);
+    if (why !== null) throw new MediatedError(`workspace root ${why}; JUNO accepts only an absolute path in ${platform().system}'s own form (D-173)`);
+    this.folders = WorkFolders.of(typeof root === "string" && root !== "/" ? root.replace(/\/+$/, "") : root);
   }
 
-  /** The host workspace roots, as configured. */
-  get roots(): readonly string[] {
-    return this.#roots;
-  }
-
-  /** The path under `/work`, or null when it lies under no configured root or is not a Linux absolute path (then it is outside every scope). */
+  /** The path under `/work`, or null when it lies in no folder of the map or is not an absolute path (then it is outside every scope). */
   toWork(path: string): string | null {
-    if (windowsFormReason(path) !== null || !path.startsWith("/")) return null;
-    for (const root of this.#roots) {
-      if (!path.startsWith(root)) continue;
-      const rest = path.slice(root.length);
-      if (rest !== "" && !rest.startsWith("/")) continue;
-      const mapped = "/work" + rest;
-      return mapped === "/work/" ? "/work" : mapped;
-    }
-    return null;
+    return this.folders.toWork(path);
   }
 }
 
@@ -296,6 +296,11 @@ type Session = {
   readonly files: Map<string, FilesRoot>;
   /** D-558: each shell command handed out and not yet reported, by its tool_use_id: what each workspace held before it ran. */
   readonly shells: Map<string, { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }>;
+  /**
+   * D-757: the commands that run on after their result, whose end the engine tells (`commandEnded`), by the id the model
+   * has for them. `since`: how many changes the session had made when it started.
+   */
+  readonly commands: Map<string, { readonly call_seq: number; readonly tool_use_id: string | null; readonly reads: Sensitivity; readonly since: number; running: boolean }>;
 };
 
 /**
@@ -306,13 +311,24 @@ type Session = {
  */
 export const KEPT_TOOLS: ReadonlySet<string> = new Set(["Write", "Edit", "Patch"]);
 
-/** What an undo answers (D-547): the outcome, its reason, and each file put back with what it now holds. */
+/**
+ * What an undo answers (D-547): the outcome, its reason, and each file put back with what it now holds. `since`: the files
+ * somebody else changed after JUNO did, which stopped it (D-685): the operator is shown them and asked.
+ */
 export type UndoAnswer = {
   readonly outcome: UndoNote["outcome"];
   readonly reason: string | null;
   readonly parts: readonly { readonly session: string; readonly call_seq: number; readonly path: string }[];
   readonly restored: UndoNote["restored"];
+  readonly since?: readonly SinceView[];
 };
+
+/** Why an undo waits for the operator's word (D-685). */
+function sinceText(since: readonly SinceView[]): string {
+  const known = since.filter((file) => file.known).map((file) => operatorPath(file.path));
+  const unknown = since.filter((file) => !file.known).map((file) => operatorPath(file.path));
+  return [...(known.length === 0 ? [] : [`somebody changed ${known.join(", ")} after JUNO did, and an undo would take that change away too`]), ...(unknown.length === 0 ? [] : [`JUNO has no record of what its change left in ${unknown.join(", ")}, so it cannot tell whether somebody changed it since`])].join("; ");
+}
 
 /** One change of a session as `changes` lists it: the run it was made in, its call, its tool and its files. */
 export type KeptChange = { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
@@ -348,6 +364,8 @@ export type MediatedOptions = {
    * configuration can leave the check out.
    */
   readonly filesystem: FilesystemIo;
+  /** The shell a judged command is written for (D-706): this system's own when left out. */
+  readonly commandShell?: Shell;
   /**
    * JUNO's gateway relay, by its managed MCP server name (D-190). Only then does the hook let an MCP call through, and
    * only one whose hook input says it is that server's, defined in the managed MCP file (`source: "enterprise"`): the
@@ -479,7 +497,7 @@ export const SUPPORTED_TOOLS: readonly string[] = Object.keys(TOOLS);
 
 /**
  * The table's tools that are Claude Code's own built-in tools (D-525): every entry but `Patch`, which only engine `open`
- * offers (OpenCode's `patch`). Engine `claude-sdk` gives Claude Code exactly these.
+ * writes (several edits at once, D-757). Engine `claude-sdk` gives Claude Code exactly these.
  */
 export const CLAUDE_CODE_TOOLS: readonly string[] = Object.freeze(SUPPORTED_TOOLS.filter((tool) => tool !== "Patch"));
 
@@ -502,6 +520,7 @@ export class MediatedSessions {
   readonly #kept: SealedChanges | undefined;
   readonly #view: Workspace;
   readonly #filesystem: FilesystemIo;
+  readonly #commandShell: Shell | undefined;
   /** The conversations JUNO's own engine is running, for the guest hook (D-659). */
   readonly hosted: HostedCalls;
   readonly #sessions = new Map<string, Session>();
@@ -525,7 +544,7 @@ export class MediatedSessions {
    * arrives keeps them until its session ends (§6.4: TTL expiry, or a stop for good, releases all locks), never past it.
    * A write run in the background, whose end JUNO can never see, is denied.
    */
-  readonly #held = new Map<string, Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>>();
+  readonly #held = new Map<string, Map<number, HeldCall>>();
   readonly #registries = new Map<string, { registry: CapabilityRegistry; boundary: EnforcementBoundary }>();
   /** Sessions whose admission was refused and journalled: task id → the refused request's name map (D-152). */
   readonly #refused = new Map<string, ReadonlyMap<string, string>>();
@@ -542,7 +561,7 @@ export class MediatedSessions {
     this.hosted = options.hosted ?? new HostedCalls();
     // D-194: only through the shared session layer; what this service touches must be what its start-up check judged.
     this.#layer = SessionLayer.require(options.layer, "hook");
-    for (const root of options.paths.roots) this.#layer.requireWorkspace("the workspace root", root);
+    for (const root of options.paths.folders.roots) this.#layer.requireWorkspace("the workspace root", root.host);
     this.#layer.requireWorkspace("the read view's root", options.view.viewRoot);
     if (options.checkpoints !== undefined) {
       this.#layer.requireWorkspace("the checkpointed workspace", options.checkpoints.workspace.workspace);
@@ -558,6 +577,7 @@ export class MediatedSessions {
     this.#kept = options.checkpoints === undefined ? undefined : new SealedChanges(options.checkpoints.workspace);
     this.#view = options.view;
     this.#filesystem = options.filesystem;
+    this.#commandShell = options.commandShell;
     // D-445: a shared lock folder is JUNO's state, judged by the start-up check like the rest (outside every workspace).
     if (options.locks instanceof LockStore) this.#layer.requireState("the lock folder", options.locks.folder);
     this.#locks = options.locks ?? new MemoryLockTable("hook");
@@ -648,7 +668,7 @@ export class MediatedSessions {
     for (const root of session.reversible) {
       // D-240 (review round 14 on PR #62): the very check the restore refuses with (D-237), on the folder holding the
       // session's folder: its file system and its case-folding attribute (read with lsattr), never inferred from a name.
-      const holding = this.#view.viewRoot + dirname(root).slice("/work".length);
+      const holding = dirname(this.#paths.folders.toHost(root) ?? this.#view.viewRoot);
       const folding = await caseFoldingRefusals([{ what: "the folder holding the session's folder", path: holding }], this.#filesystem, { tree: false });
       if (folding.length > 0) {
         found[root] = folding.join("; ");
@@ -718,7 +738,7 @@ export class MediatedSessions {
         if (note.success) filesNotes.push(note.data);
       }
       // D-546, D-547: the session's changes and undos, by THE fold.
-      else if (entry.kind === "note" && (type === "change" || type === "change_undo")) foldChange(changes, body.data);
+      else if (entry.kind === "note" && (type === "change" || type === "change_after" || type === "change_undo")) foldChange(changes, body.data);
     }
     // D-224 (review round 2 of PR #60, F1): §2.2.2 counts a workspace reversible only while its checkpoint can be
     // restored. A rebuilt session keeps a workspace reversible only when its journal holds that workspace's checkpoint,
@@ -729,7 +749,7 @@ export class MediatedSessions {
     const candidates: { root: string; manifest: readonly ManifestEntry[] }[] = [];
     for (const root of request.reversible_workspaces) {
       const note = z.object({ root: z.string(), workspace: z.string(), manifest: z.array(ManifestEntry), taken_by: z.literal("sealed") }).safeParse(checkpointed.findLast((item) => item["root"] === root));
-      if (note.success && note.data.workspace === this.#view.viewRoot) candidates.push({ root, manifest: note.data.manifest });
+      if (note.success && note.data.workspace === this.#paths.folders.rootOf(root).host) candidates.push({ root, manifest: note.data.manifest });
     }
     if (candidates.length > 0) this.#unconfirmed.set(record.id, candidates);
     // D-558: a files-mode workspace is reversible again when its journal holds its admission's listing, taken in this
@@ -738,14 +758,14 @@ export class MediatedSessions {
     if (request.checkpoint === "files") {
       for (const root of request.reversible_workspaces) {
         const note = filesNotes.findLast((item) => item.root === root);
-        if (note !== undefined && note.workspace === this.#view.viewRoot) files.set(root, filesRoot(note.rules));
+        if (note !== undefined && note.workspace === this.#paths.folders.rootOf(root).host) files.set(root, filesRoot(note.rules));
       }
     }
     const reversible: string[] = [...files.keys()];
     const resumed = this.#layer.resume(record.id, hookLimits(request, task.budget), { now: () => this.#clock().getTime() });
     if (resumed === null) throw new MediatedError(`the journal holds no admission of ${record.id}`);
     this.#registries.set(record.id, built);
-    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, passes: new Map(), reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map() });
+    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, passes: new Map(), reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map(), commands: new Map() });
   }
 
   /**
@@ -842,20 +862,21 @@ export class MediatedSessions {
     }
     // D-178: the workspace and every registered path source must be on a case-sensitive Linux file system with no
     // case-folding folder; a Windows folder mounted into WSL (drvfs, 9p) is refused, fail-closed.
-    // Judged where JUNO reads the workspace: the view's directory (D-182 item 8), and every configured root that exists
-    // on this machine; each source under the view's directory.
+    // Judged where JUNO reads the workspace: the view's directory (D-182 item 8); each source, and each reversible
+    // workspace, in the folder it has its place in.
     const viewRoot = this.#view.viewRoot;
+    const { folders } = this.#paths;
     const located = [
       { what: "the workspace", path: viewRoot },
-      ...this.#paths.roots.filter((root) => root !== viewRoot && this.#filesystem.realpath(root) !== null).map((root) => ({ what: "the workspace", path: root })),
-      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: viewRoot + source.selector.prefix.slice("/work".length) }] : [])),
+      ...request.reversible_workspaces.flatMap((root) => (folders.rootOf(root).host === viewRoot ? [] : [{ what: "the workspace", path: folders.rootOf(root).host }])),
+      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: folders.toHost(source.selector.prefix) ?? viewRoot }] : [])),
     ];
     failures.push(...(await caseFoldingRefusals(located, this.#filesystem)));
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) failures.push("no checkpoint store is configured, so no workspace can be reversible (D-136)");
     for (const entry of request.name_map) {
-      if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(entry.program.split("/").pop() ?? "")) failures.push(`the name map may not name ${entry.name} (D-131)`);
+      if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(programName(entry.program))) failures.push(`the name map may not name ${entry.name} (D-131)`);
     }
-    failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map));
+    failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map, this.#commandShell));
     let built: { registry: CapabilityRegistry; boundary: EnforcementBoundary } | null = null;
     try {
       built = this.#registryFor(request);
@@ -906,7 +927,7 @@ export class MediatedSessions {
       const ignore = checkpointIgnore(this.#parameters());
       const listed = await this.#kept.scan(root, { ignore: ignore.patterns, gitignore: ignore.gitignore, known: {}, content: false });
       if (!listed.ok) return { admitted: false, failures: [`reversible workspace ${root} could not be listed, so its changes could not be kept: ${listed.reason}`] };
-      listings.push({ type: "files_checkpoint", root, workspace: this.#view.viewRoot, rules: [...listed.rules], entries: listed.files.length, uncaptured: listed.uncaptured.map((item) => ({ path: item.path, why: item.why })), taken_by: "sealed" });
+      listings.push({ type: "files_checkpoint", root, workspace: folders.rootOf(root).host, rules: [...listed.rules], entries: listed.files.length, uncaptured: listed.uncaptured.map((item) => ({ path: item.path, why: item.why })), taken_by: "sealed" });
       files.set(root, filesRoot(listed.rules));
       reversible.push(root);
     }
@@ -921,7 +942,7 @@ export class MediatedSessions {
       for (const bytes of taken.snapshot.contents.values()) this.#checkpoints?.store.put(bytes);
       // `workspace`: the host folder the checkpoint was taken in, which `juno checkpoint restore --workspace` must match
       // (D-221); `taken_by`: the sealed context took it (D-228).
-      checkpoints.push({ root, checkpoint: checkpointId(root, taken.snapshot.manifest), manifest: taken.snapshot.manifest, workspace: this.#view.viewRoot, taken_by: "sealed" });
+      checkpoints.push({ root, checkpoint: checkpointId(root, taken.snapshot.manifest), manifest: taken.snapshot.manifest, workspace: folders.rootOf(root).host, taken_by: "sealed" });
       reversible.push(root);
     }
     this.#registries.set(id, built);
@@ -942,7 +963,7 @@ export class MediatedSessions {
         ...(origin.grantFiles === undefined ? {} : { grant_files: [...origin.grantFiles] }),
       },
     });
-    const session: Session = { task, request, governed, floor: "public", pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map() };
+    const session: Session = { task, request, governed, floor: "public", pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map(), commands: new Map() };
     this.#sessions.set(id, session);
     for (const checkpoint of checkpoints) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, { type: "checkpoint", ...checkpoint });
     for (const listing of listings) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, listing);
@@ -968,7 +989,7 @@ export class MediatedSessions {
   }
 
   /** Judges one PreToolUse (D-141). Never throws on bad input: anything it cannot judge is denied. */
-  async preToolUse(raw: unknown, asker?: AbortSignal): Promise<HookDecision> {
+  async preToolUse(raw: unknown, { guest = null, asker, watched = false }: { readonly guest?: number | null; readonly asker?: AbortSignal | undefined; /** D-757: whoever asks sees a command that runs on to its end, and says so (`commandEnded`). */ readonly watched?: boolean } = {}): Promise<HookDecision> {
     const gone = (): boolean => asker?.aborted === true;
     // §2.7.1 D5 (D-151, D-152): a Bash command string is the call's one instruction value, so it is judged first, from
     // the least of the input that names it, before the rest of the input is read and before the session's state, the
@@ -1008,6 +1029,7 @@ export class MediatedSessions {
       this.#releaseAll(id, session, "ttl_expired");
       return deny("the session's time to live has expired (§6.4)");
     }
+    if (guest !== null) this.#letChangesGo(session, input, guest);
     // A call whose result never arrived is recorded, and this call is denied, so a missing result is never silent (plan item 8).
     if (session.pending.size > 0) {
       const missing = [...session.pending.entries()].map(([toolUseId, call]) => ({ tool_use_id: toolUseId, call_seq: call.call_seq }));
@@ -1040,6 +1062,7 @@ export class MediatedSessions {
     if (unclear !== null) return this.#reject(session, unclear, input.tool_name, undefined, input.tool_use_id);
     const skill = await this.#skillCall(session, input);
     if (skill !== null) return skill;
+    if (COMMAND_TOOLS.includes(input.tool_name)) return this.#commandCall(session, input);
 
     const mapped = served === undefined ? await this.#map(session, input) : await this.#serverCall(session, served, input);
     if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name, undefined, input.tool_use_id);
@@ -1062,6 +1085,9 @@ export class MediatedSessions {
     if (gone()) return this.#withdraw(session, { call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null });
     const verdict: Verdict = built.boundary.authorize({ ...base, canonical, ...(Object.keys(ignored).length === 0 ? {} : { ignored }), ...(restriction === null ? {} : { restriction }) }, mapped.proposal);
     if (verdict.outcome === "proceed") {
+      // P3A-R3, B-123: what the boundary would let run is still no AI's to have.
+      const closed = served === undefined ? this.#closedFile(session, input.tool_name, canonical) : null;
+      if (closed !== null) return this.#reject(session, closed, input.tool_name, undefined, input.tool_use_id);
       session.governed.clearRejections();
       // §3.3, D-289 (D-445): the call's resources are locked from its allow until its result; one another task holds
       // denies it at once, with its reason, journalled. It is not held, and it never runs.
@@ -1069,18 +1095,18 @@ export class MediatedSessions {
       // §3.3 (D-445, review round 3 F2): a command Claude Code runs in the background has a result when it has started,
       // never when it has ended, so JUNO could not hold its locks for exactly as long as it runs: one that changes
       // anything is denied, with that reason.
-      if (resources.length > 0 && input.tool_name === "Bash" && input.tool_input["run_in_background"] === true) {
+      if (!watched && resources.length > 0 && input.tool_name === "Bash" && input.tool_input["run_in_background"] === true) {
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: input.tool_name, resources, held_by: [], why: "runs_in_background" });
         return deny("JUNO denied this command: it would change files while running in the background, and JUNO cannot see when a background command ends, so it cannot hold its locks for as long as it runs (§3.3, D-445). Run it in the foreground");
       }
-      const locked = lockForCall(this.#locks, this.#callHolder(id, verdict.call_seq), resources);
+      const { holder, locked } = this.#lock(session, verdict.call_seq, resources);
       if (!locked.ok) {
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: input.tool_name, resources, held_by: locked.blockers });
         return deny(lockDeniedText(locked.blockers, { prefix: this.#locks.holder(""), ends: this.#ownLockEnds(locked.blockers) }));
       }
       if (resources.length > 0) {
-        const calls = this.#held.get(id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>();
-        calls.set(verdict.call_seq, { resources, tool_use_id: input.tool_use_id ?? null });
+        const calls = this.#held.get(id) ?? new Map<number, HeldCall>();
+        calls.set(verdict.call_seq, { resources, tool_use_id: input.tool_use_id ?? null, holder, ...(guest !== null && KEPT_TOOLS.has(input.tool_name) ? { changer: changerOf(guest, input) } : {}) });
         this.#held.set(id, calls);
         this.#sweepWhileHeld();
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
@@ -1155,6 +1181,24 @@ export class MediatedSessions {
   }
 
   /**
+   * Why no AI has a file a call names, whatever its grant says (P3A-R3, B-123): it is named like a secret, or the call
+   * changes what the operator's own programs run. Both are read from the path in the project (the session's workspace).
+   * A session the operator cleared for secrets, which no project's grant does, may have the first.
+   */
+  #closedFile(session: Session, tool: string, canonical: CanonicalPaths): string | null {
+    const parameters = this.#parameters();
+    const rules = nameRules(parameters);
+    for (const answer of canonical.values()) {
+      if (!answer.ok) continue;
+      const root = session.request.reversible_workspaces.find((each) => answer.canonical === each || answer.canonical.startsWith(`${each}/`)) ?? "/work";
+      const path = answer.canonical.slice(root.length + 1);
+      if (session.request.provider_clearance !== "secret" && nameVerdict(path, rules) === "secret") return `${path} is named like a file that holds secrets, and JUNO gives no AI such a file`;
+      if (KEPT_TOOLS.has(tool) && changesKept(path, parameters)) return `${path} names programs the operator's own tools run, so no AI may change it`;
+    }
+    return null;
+  }
+
+  /**
    * D-558: the paths among `canonical` that a files-mode workspace's checkpoint leaves out, each with why, for the
    * boundary to judge a write there irreversible.
    */
@@ -1203,10 +1247,10 @@ export class MediatedSessions {
   }
 
   /**
-   * D-558: after a shell command's result, each workspace captured before it is listed again (no byte read), and THE
-   * change (`shellChange`) is journalled as the command's `change`, undoable file by file like an edit's.
+   * D-558: after a shell command's result, each workspace captured before it is listed again, the files that moved are read, and THE
+   * change (`shellChange`, `trueChange`) is journalled as the command's `change`, undoable file by file like an edit's.
    */
-  async #captureAfter(session: Session, shell: { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }): Promise<void> {
+  async #captureAfter(session: Session, shell: { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }, others: ReadonlySet<string> = new Set()): Promise<void> {
     const changed: ChangeFile[] = [];
     const failed: { path: string; why: string }[] = [];
     for (const [root, before] of shell.before) {
@@ -1216,7 +1260,10 @@ export class MediatedSessions {
         failed.push({ path: root, why: `JUNO could not list this folder after the command, so its changes there are not undoable: ${listed === null ? "this service keeps no change" : listed.reason}` });
         continue;
       }
-      const change = shellChange(root, before, listed.files);
+      const moved = shellChange(root, before, listed.files);
+      const there = new Set(listed.files.map(({ path }) => path));
+      const read = await this.#kept?.files(root, moved.map(({ path }) => path.slice(root.length + 1)).filter((path) => before.files.has(path) && there.has(path)));
+      const change = trueChange(root, moved, read?.ok === true ? read.files : []).filter((file) => !others.has(file.path));
       // A file the command changed is kept again at the next capture: its fingerprint is no longer the one kept.
       for (const file of change) files?.known.delete(file.path.slice(root.length + 1));
       changed.push(...change);
@@ -1253,18 +1300,18 @@ export class MediatedSessions {
       return session === undefined ? [] : [{ run, session }];
     });
     const newest = held.at(-1);
-    const asked = { count: ask.count, file: ask.file };
-    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"]): UndoAnswer => {
+    const asked = { count: ask.count, file: ask.file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) };
+    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"], since: readonly SinceView[] = []): UndoAnswer => {
       const journalIn = parts.length === 0 ? (newest === undefined ? [] : [newest]) : held.filter(({ run }) => parts.some((part) => part.session === run));
       for (const { session } of journalIn) {
         const own = parts.filter((part) => `session-${part.session}` === session.task.id).map(({ call_seq, path }) => ({ call_seq, path }));
         this.#noteChange(session, { type: "change_undo", by, asked, outcome, reason, parts: own, restored });
       }
-      return { outcome, reason, parts, restored };
+      return { outcome, reason, parts, restored, ...(since.length === 0 ? {} : { since }) };
     };
     if (newest === undefined) return { outcome: "refused", reason: "this session has made no change JUNO kept", parts: [], restored: [] };
     if (this.#kept === undefined || this.#checkpoints === undefined) return settle("refused", "this service has no checkpoint store, so it kept no change", [], []);
-    const busy = held.find(({ session }) => session.pending.size > 0);
+    const busy = held.find(({ session }) => session.pending.size > 0 || [...session.commands.values()].some(({ running }) => running));
     if (busy !== undefined) return settle("refused", "a call of this session has not reported its result yet, so a change may still be running; undo once the turn has ended", [], []);
     const plan = undoPlan(held.map(({ run, session }) => ({ session: run, changes: session.changes })), asked);
     if (!plan.ok) return settle("refused", plan.reason, [], []);
@@ -1278,12 +1325,23 @@ export class MediatedSessions {
     const restored: UndoNote["restored"][number][] = [];
     const done: { session: string; call_seq: number; path: string }[] = [];
     try {
+      // D-685: a file somebody else changed since is never overwritten unasked. What JUNO left there is the record's; the
+      // program that puts the files back compares it once more, in the step that changes them.
+      const standing = await this.#standing(plan.files);
+      if (typeof standing === "string") return settle("refused", `JUNO could not read the files as they are now, so it can keep nothing of what they hold, and changed nothing: ${standing}`, [], []);
+      const since = ask.anyway === true ? [] : this.#since(plan.files, standing);
+      if (since.length > 0) return settle("refused", sinceText(since), [], [], since);
+      // B-594: what every file holds is on the disk, in JUNO's store, before the first one is changed; and the program that
+      // changes them takes exactly those bytes away and no others.
+      try {
+        for (const bytes of standing.contents.values()) store.put(bytes, { flushed: true });
+      } catch (error: unknown) {
+        return settle("refused", `JUNO could not keep what the files hold now, so it changed nothing: ${operatorText(error instanceof Error ? error.message : String(error))}`, [], []);
+      }
       const roots = [...new Set(plan.files.map((file) => file.root))];
       for (const root of roots) {
         const files = plan.files.filter((file) => file.root === root);
-        const answer = await this.#kept.put(root, files.map((file) => ({ path: file.path.slice(root.length + 1), sha256: file.to })), (hash) => store.get(hash));
-        // Every file's replaced bytes are kept, a part-way failure's too, so an undo loses nothing it moved (D-547).
-        for (const bytes of (answer.contents ?? new Map<string, Buffer>()).values()) store.put(bytes);
+        const answer = await this.#kept.put(root, files.map((file) => ({ path: file.path.slice(root.length + 1), sha256: file.to, now: standing.held.get(file.path) ?? null })), (hash) => store.get(hash));
         const putBack = new Set<string>();
         for (const entry of answer.put ?? []) {
           const file = files.find((candidate) => candidate.path === `${root}/${entry.path}`);
@@ -1294,8 +1352,9 @@ export class MediatedSessions {
         done.push(...plan.parts.filter((part) => part.root === root && putBack.has(part.path)).map(({ session, call_seq, path }) => ({ session, call_seq, path })));
         if (!answer.ok) {
           const outcome = answer.changed || done.length > 0 ? "failed" : "refused";
-          const moved = [...(answer.contents ?? new Map<string, Buffer>()).keys()].filter((hash) => !restored.some((entry) => entry.replaced === hash));
-          return settle(outcome, moved.length === 0 ? answer.reason : `${answer.reason}; the bytes of a file moved out of the way and not put back are kept as ${moved.join(", ")}`, done, restored);
+          // What a file moved out of the way and not put back held is in the store: the name it has there is said.
+          const moved = answer.changed ? files.flatMap((file) => (putBack.has(file.path) ? [] : (standing.held.get(file.path) ?? []))) : [];
+          return settle(outcome, moved.length === 0 ? answer.reason : `${answer.reason}; what each file not put back held is kept as ${[...new Set(moved)].join(", ")}`, done, restored);
         }
       }
       return settle("undone", null, done, restored);
@@ -1329,8 +1388,56 @@ export class MediatedSessions {
     return deny(ASKER_GONE);
   }
 
+  /** An undo's files as they stand: each one's hash (null: not there) and every content; or why one cannot be read. */
+  async #standing(files: readonly PlannedFile[]): Promise<Standing | string> {
+    const held = new Map<string, string | null>();
+    const contents = new Map<string, Buffer>();
+    for (const root of new Set(files.map((file) => file.root))) {
+      const read = await this.#kept?.files(root, files.filter((file) => file.root === root).map((file) => file.path.slice(root.length + 1)));
+      if (read === undefined || !read.ok) return read?.reason ?? "this service keeps no change";
+      for (const file of read.files) held.set(`${root}/${file.path}`, file.sha256);
+      for (const [hash, bytes] of read.contents) contents.set(hash, bytes);
+    }
+    return { held, contents };
+  }
+
+  /**
+   * D-685: which of an undo's files somebody else changed after JUNO did, or between two of its changes, with the lines
+   * that differ. Empty: each holds what JUNO's own record says.
+   */
+  #since(files: readonly PlannedFile[], standing: Standing): readonly SinceView[] {
+    const store = this.#checkpoints?.store;
+    return files.flatMap((file): SinceView[] => {
+      const held = standing.held.get(file.path) ?? null;
+      if (file.now !== undefined && held === file.now && !file.between) return [];
+      const bytes = (hash: string | null): Buffer | null => (hash === null ? Buffer.alloc(0) : (standing.contents.get(hash) ?? (store?.has(hash) === true ? store.get(hash) : null)));
+      const [left, now] = [file.now === undefined ? null : bytes(file.now), bytes(held)];
+      return [{ path: file.path, known: file.now !== undefined, removed: held === null, lines: left === null || now === null || held === file.now ? null : changedLines(left, now) }];
+    });
+  }
+
+  /** D-685: what a change left in its files, kept and journalled once its call has answered, before an undo can start. */
+  async #keepAfter(session: Session, callSeq: number): Promise<void> {
+    const change = session.changes.find((candidate) => candidate.call_seq === callSeq);
+    if (change === undefined || this.#kept === undefined) return;
+    const left: { path: string; after: string | null }[] = [];
+    for (const root of new Set(change.files.map((file) => file.root))) {
+      const read = await this.#kept.files(root, change.files.filter((file) => file.root === root).map((file) => file.path.slice(root.length + 1)));
+      // Not known, so an undo asks first: said there.
+      if (!read.ok) continue;
+      try {
+        for (const bytes of read.contents.values()) this.#checkpoints?.store.put(bytes);
+      } catch {
+        // Not kept (a full disk, say), so not known either: the call's result is still journalled and its files let go.
+        continue;
+      }
+      for (const file of read.files) left.push({ path: `${root}/${file.path}`, after: file.sha256 });
+    }
+    if (left.length > 0) this.#noteChange(session, { type: "change_after", call_seq: callSeq, files: left });
+  }
+
   /** Journals a PostToolUse or PostToolUseFailure result against the call JUNO authorized (plan item 8). */
-  async postToolUse(raw: unknown): Promise<{ readonly recorded: boolean }> {
+  async postToolUse(raw: unknown, { runs = null, ended = false }: { /** D-757: the command runs on, under this id; `commandEnded` says when it is over. */ readonly runs?: string | null; /** D-757: whoever ran the command has seen its end, whatever its words are. */ readonly ended?: boolean } = {}): Promise<{ readonly recorded: boolean }> {
     const parsed = HookInput.safeParse(raw);
     if (!parsed.success || parsed.data.hook_event_name === "PreToolUse") return { recorded: false };
     const input = parsed.data;
@@ -1340,10 +1447,15 @@ export class MediatedSessions {
     const key = input.tool_use_id ?? "";
     // D-558: a shell command's change is listed before its call stops counting as running, so no undo slips between.
     const shell = session.shells.get(key);
-    if (shell !== undefined) {
+    const started = session.pending.get(key);
+    const goesOn = runs !== null && input.tool_name === "Bash" && started?.call_seq != null;
+    if (goesOn) session.commands.set(runs, { call_seq: started.call_seq ?? 0, tool_use_id: input.tool_use_id ?? null, reads: started.reads, since: session.changes.length, running: true });
+    if (shell !== undefined && !goesOn) {
       session.shells.delete(key);
       await this.#captureAfter(session, shell);
     }
+    const answered = session.pending.get(key);
+    if (answered?.call_seq != null) await this.#keepAfter(session, answered.call_seq);
     const call = session.pending.get(key);
     session.pending.delete(key);
     session.passes.delete(key);
@@ -1371,7 +1483,8 @@ export class MediatedSessions {
     // missing before is matched by its tool_use_id. U1 (review round 4, restrictive): a shell command's result that
     // mentions the background anywhere may be one moved to the background while it ran, whose end JUNO cannot see; its
     // locks are kept until its session ends.
-    if (!(input.tool_name === "Bash" && mentionsBackground(input.tool_response ?? input.error ?? null))) this.#unlock(session, call?.call_seq ?? null, input.tool_use_id ?? null);
+    if (goesOn) return { recorded: true };
+    if (ended || !(input.tool_name === "Bash" && mentionsBackground(input.tool_response ?? input.error ?? null))) this.#unlock(session, call?.call_seq ?? null, input.tool_use_id ?? null);
     else {
       // Its result has arrived: only its session's end releases it now, and a denial it causes says so (review rounds 5
       // and 6: found as every release finds it, a late result included).
@@ -1379,6 +1492,55 @@ export class MediatedSessions {
       if (kept !== undefined) kept[1].after_result = true;
     }
     return { recorded: true };
+  }
+
+  /**
+   * D-757: nothing of the command `command` of this session is alive any more: what it changed is journalled, so it can be
+   * undone, and it lets go of what it held. A file another call of the session changed meanwhile is that call's.
+   */
+  async commandEnded(sessionId: string, command: string): Promise<void> {
+    const session = this.#sessions.get(`session-${sessionId}`);
+    const ran = session?.commands.get(command);
+    if (session === undefined || ran?.running !== true) return;
+    try {
+      const key = ran.tool_use_id ?? `call-${String(ran.call_seq)}`;
+      const shell = session.shells.get(key);
+      session.shells.delete(key);
+      if (shell !== undefined && !this.#closed && this.#layer.writable) {
+        await this.#captureAfter(session, shell, new Set(session.changes.slice(ran.since).flatMap((change) => change.files.map((file) => file.path))));
+        await this.#keepAfter(session, ran.call_seq);
+      }
+    } finally {
+      ran.running = false;
+      this.#unlock(session, ran.call_seq, ran.tool_use_id);
+    }
+  }
+
+  /**
+   * §3.3: one call's locks. Where only a running command of the same session is in the way (D-757), the call rides on that
+   * command's lock: the session's own work goes on beside its own command, and to every other session the project stays
+   * locked until both have ended.
+   */
+  #lock(session: Session, callSeq: number, resources: readonly Resource[]): { readonly holder: string; readonly locked: ReturnType<typeof lockForCall> } {
+    const own = this.#callHolder(session.task.id, callSeq);
+    const locked = lockForCall(this.#locks, own, resources);
+    if (locked.ok || locked.blockers.length !== 1) return { holder: own, locked };
+    const running = new Set([...session.commands.values()].flatMap((command) => (command.running ? [command.call_seq] : [])));
+    const under = [...(this.#held.get(session.task.id) ?? [])].find(([seq, held]) => running.has(seq) && held.holder === locked.blockers[0])?.[1].holder;
+    return under === undefined ? { holder: own, locked } : { holder: under, locked: lockForCall(this.#locks, under, resources) };
+  }
+
+  /** D-757: a look at a command of the session's own that runs on, or its end: nothing else is read or changed by it. */
+  #commandCall(session: Session, input: HookInput): HookDecision {
+    const refuse = (reason: string): HookDecision => this.#reject(session, reason, input.tool_name, undefined, input.tool_use_id);
+    const { bash_id: id, ...rest } = input.tool_input;
+    if (typeof id !== "string" || Object.keys(rest).length > 0) return refuse(`malformed_call: ${input.tool_name} takes bash_id alone`);
+    const command = session.commands.get(id);
+    if (command === undefined) return refuse("this session has no such command");
+    session.governed.clearRejections();
+    const seq = this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "command_look", call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null, command: command.call_seq, reads: command.reads });
+    session.pending.set(input.tool_use_id ?? `command-${String(seq)}`, { call_seq: null, reads: command.reads });
+    return { decision: "none" };
   }
 
   /**
@@ -1417,17 +1579,17 @@ export class MediatedSessions {
         this.#noteUnlessBroken(session, { type: "locks_not_retaken", call_seq: seq, resources: call.resources, held_by: locked.blockers });
         continue;
       }
-      const calls = this.#held.get(record.id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>();
+      const calls = this.#held.get(record.id) ?? new Map<number, HeldCall>();
       const toolUseId = toolUse.get(seq) ?? null;
       const resulted = resultSeqs.has(seq) || (toolUseId !== null && resultIds.has(toolUseId));
-      calls.set(seq, { resources: call.resources, tool_use_id: toolUseId, ...(resulted ? { after_result: true as const } : {}) });
+      calls.set(seq, { resources: call.resources, tool_use_id: toolUseId, holder: this.#callHolder(record.id, seq), ...(resulted ? { after_result: true as const } : {}) });
       this.#held.set(record.id, calls);
       this.#sweepWhileHeld();
     }
   }
 
   /** D-445 (review round 6, D-413): THE way a call's held locks are found: by its call_seq, else by its tool_use_id. */
-  #heldCall(sessionId: string, callSeq: number | null, toolUseId: string | null): [number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }] | undefined {
+  #heldCall(sessionId: string, callSeq: number | null, toolUseId: string | null): [number, HeldCall] | undefined {
     const calls = this.#held.get(sessionId);
     if (calls === undefined) return undefined;
     return [...calls.entries()].find(([seq, held]) => (callSeq !== null ? seq === callSeq : toolUseId !== null && held.tool_use_id === toolUseId));
@@ -1540,11 +1702,21 @@ export class MediatedSessions {
       try {
         if (session !== undefined) this.#noteUnlessBroken(session, { type: "locks_released", call_seq: seq, resources: held.resources, session_ended: why });
       } finally {
-        unlockCall(this.#locks, this.#callHolder(id, seq));
+        unlockCall(this.#locks, held.holder);
       }
     }
   }
 
+
+  /**
+   * D-692: a guest's question about another call ends the changes of files the same agent of the same Claude Code was
+   * allowed before it: Claude Code makes one agent's changes one at a time, and says nothing of
+   * one it found invalid or its user refused. A question that names no call ends none.
+   */
+  #letChangesGo(session: Session, input: HookInput, guest: number): void {
+    if (input.tool_use_id === undefined) return;
+    for (const [seq, { changer, tool_use_id: made }] of [...(this.#held.get(session.task.id) ?? [])]) if (changer === changerOf(guest, input) && made !== input.tool_use_id) this.#unlock(session, seq, made);
+  }
 
   /**
    * §3.3 (D-445): at a call's result, releases its locks, journalling the release: the call named by `callSeq`, else the
@@ -1563,7 +1735,8 @@ export class MediatedSessions {
     try {
       this.#noteUnlessBroken(session, { type: "locks_released", call_seq: seq, resources: held.resources });
     } finally {
-      unlockCall(this.#locks, this.#callHolder(id, seq));
+      // The last of those under one lock lets go of it (D-757).
+      if (![...calls.values()].some(({ holder }) => holder === held.holder)) unlockCall(this.#locks, held.holder);
     }
   }
 
@@ -1578,8 +1751,10 @@ export class MediatedSessions {
     const known = ProgramsFile.parse(JSON.parse(readFileSync(fileURLToPath(new URL("../definitions/programs.json", import.meta.url)), "utf8"))).programs;
     const shellRun = JSON.parse(readFileSync(fileURLToPath(new URL("../../registry/definitions/shell.run.json", import.meta.url)), "utf8")) as { program_surfaces: { program: string }[] };
     const byEffect = new Map<SideEffect, Set<string>>();
+    // One entry is for the program that prints a file, which each system's driver names (3A.5).
+    const listed = (program: string) => known.find((candidate) => candidate.program === program) ?? (program === platform().programs.print ? known.find((candidate) => candidate.prints) : undefined);
     for (const entry of request.name_map) {
-      const program = known.find((candidate) => candidate.program === entry.program);
+      const program = listed(entry.program);
       if (program === undefined) throw new Error(`registration review: ${entry.program} is not on the operator's list of programs and their effects (D-146)`);
       if (EFFECT_RANK[entry.side_effect] < EFFECT_RANK[program.minimum_effect]) {
         throw new Error(`registration review: ${entry.name} is declared ${entry.side_effect}, lower than what ${entry.program} can do (${program.minimum_effect}) (§2.3.2 V6-10)`);
@@ -1589,8 +1764,9 @@ export class MediatedSessions {
     for (const [effect, members] of byEffect) {
       const programs = [...members].sort();
       const surfaces = programs.map((program) => {
-        const declared = known.find((candidate) => candidate.program === program)?.surface;
-        return declared === "shell.run" ? shellRun.program_surfaces.find((surface) => surface.program === program) : declared;
+        const its = listed(program);
+        const surface = its?.surface === "shell.run" ? shellRun.program_surfaces.find((each) => each.program === its.program) : its?.surface;
+        return surface === undefined ? undefined : { ...surface, program };
       });
       // §2.3.2: in hook mode only, a program enum that passes the interpreter test for every member takes floor `untrusted`.
       // One capability per declared effect, so a call takes the effect of the member it runs (V6-10).
@@ -1679,8 +1855,8 @@ export class MediatedSessions {
     // D-173: Claude Code is governed only inside WSL2; a Windows-form path anywhere a path is named is refused, fail-closed,
     // before it is mapped, with a reason that says so. Never overridable: no remedy makes a Windows path a Linux one.
     const windows = (key: string, given: unknown): Mapped | null => {
-      const why = typeof given === "string" ? windowsFormReason(given) : null;
-      return why === null ? null : { kind: "park", reason: "scope_violation", detail: { tool: input.tool_name, field: key, windows_path: true, why: windowsFormRefusal(key, why) }, overridable: false };
+      const why = typeof given === "string" ? platform().files.formRefusal(given) : null;
+      return why === null ? null : { kind: "park", reason: "scope_violation", detail: { tool: input.tool_name, field: key, windows_path: true, why: `${key}: ${why}, so ${platform().files.formRule}` }, overridable: false };
     };
     for (const key of ["file_path", "path", "pattern", "glob"]) {
       const refused = windows(key, value(key));
@@ -1754,7 +1930,7 @@ export class MediatedSessions {
           const refused = windows("patch_text", named);
           if (refused !== null) return refused;
           if (named.split("/").includes("..")) return { kind: "reject", reason: "malformed_call: a path in a patch may not hold .." };
-          const absolute = named.startsWith("/") ? named : resolvePath(cwd, named);
+          const absolute = isAbsolute(named) ? named : resolvePath(cwd, named);
           const work = this.#paths.toWork(absolute);
           if (work === null) return outside("patch_text");
           host.set(named, absolute);
@@ -1803,7 +1979,7 @@ export class MediatedSessions {
           if (!reading.ok) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
           const fields = BashFields.safeParse(input.tool_input);
           if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
-          const rebuilt = rebuildFixedCommand(reading.program, reading.argv);
+          const rebuilt = rebuildFixedCommand(reading.program, reading.argv, this.#commandShell);
           if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
           const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
           if (cwd === null) return outside("cwd");
@@ -1816,7 +1992,7 @@ export class MediatedSessions {
         const fields = BashFields.safeParse(input.tool_input);
         if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
         // D-152: the command that will run is rebuilt from the judged program and argv; one that cannot be is never allowed.
-        const rebuilt = rebuildBashCommand(reading.program, reading.argv);
+        const rebuilt = rebuildBashCommand(reading.program, reading.argv, this.#commandShell);
         if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
         const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
         if (cwd === null) return outside("cwd");
@@ -1827,7 +2003,8 @@ export class MediatedSessions {
           // D-173: every operand, absolute or not (`C:x`, `C:/x`, a single-quoted `'a\\b'`).
           const refusedOperand = windows("argv", element);
           if (refusedOperand !== null) return refusedOperand;
-          if (!element.startsWith("/")) {
+          // Absolute in any form, one JUNO takes or not: what maps nowhere is outside.
+          if (!isAbsolute(element)) {
             argv.push(element);
             continue;
           }
@@ -2095,18 +2272,24 @@ function commandName(command: string): string | null {
  * THE admission check of the operator's fixed programs (D-521): each name once, its program absolute and plain, never a
  * signing or Windows-launching program (D-131), and never a name the name map also maps.
  */
-export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram>[], nameMap: readonly { readonly name: string }[] = []): string[] {
+export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram>[], nameMap: readonly { readonly name: string }[] = [], shell?: Shell): string[] {
   const failures: string[] = [];
   const names = new Set<string>();
   for (const entry of fixed) {
-    const base = entry.program.split("/").pop() ?? "";
+    const base = programName(entry.program);
     if (FIXED_BARRED_PROGRAMS.has(entry.name) || FIXED_BARRED_PROGRAMS.has(base)) failures.push(`a fixed command may not run ${entry.name} (${entry.program}) (D-131, D-521)`);
     if (names.has(entry.name)) failures.push(`the fixed programs name ${entry.name} twice`);
     names.add(entry.name);
     if (nameMap.some((member) => member.name === entry.name)) failures.push(`${entry.name} is both a fixed program and in the name map; it is one or the other`);
-    if (rebuildFixedCommand(entry.program, []) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
+    if (rebuildFixedCommand(entry.program, [], shell) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
   }
   return failures;
+}
+
+/** What a program is called, wherever it lies and however its system writes it: `C:\\a\\PowerShell.EXE` is `powershell`. */
+function programName(path: string): string {
+  const last = path.split("/").pop() ?? "";
+  return platform().files.folds ? (last.split("\\").pop() ?? "").toLowerCase().replace(/\.(?:exe|com|cmd|bat)$/, "") : last;
 }
 
 /**

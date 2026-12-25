@@ -110,6 +110,20 @@ export const SERVICE_VIEW_DIFF_LINES = defineParameter({
   doc: "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown.",
 });
 
+/** The longest title a list shows for a session (D-1003). */
+export const SERVICE_VIEW_TITLE_CHARACTERS = defineParameter({
+  id: "service.view.title_characters",
+  type: "integer",
+  range: { min: 10, max: 1_000 },
+  default: 80,
+  unit: "characters",
+  scope: ["operator"],
+  governance: "free",
+  hot: true,
+  owner: "service",
+  doc: "The longest title JUNO gives a conversation in a list; the title is the start of the first message.",
+});
+
 /**
  * The most bytes of a session's transcript summary handed to the session that continues it on another engine (Phase 1
  * Increment 1.6 item 2; D-544): the newest lines are kept, the oldest left out first.
@@ -177,18 +191,19 @@ export const SERVICE_INTERNET_SENSITIVITY = defineParameter({
 
 /**
  * How the operator approves (the director's ruling of 2026-12-22; D-584): JUNO Setup reads it (through `juno approval`)
- * and sets up that method. `auto` is Windows Hello when the PC has it set up, else the device method.
+ * and sets up that method. `auto` is Windows Hello when the PC has it set up, else the device method; outside Windows, and
+ * where Windows gives neither, the kept one (D-732).
  */
 export const APPROVAL_METHOD = defineParameter({
   id: "approval.method",
   type: "enum",
-  values: ["auto", "hello", "device"],
+  values: ["auto", "hello", "device", "kept"],
   default: "auto",
   scope: ["operator"],
   governance: "operator",
   hot: false,
   owner: "service",
-  doc: "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs.",
+  doc: "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), kept (your yes in JUNO's own window, with a key JUNO keeps in your account), or auto (Windows Hello when this PC has it set up, else device; kept on macOS and Linux). JUNO Setup applies it each time it runs.",
 });
 
 /** The bound of the list of skills a model starts with (Phase 2 Increment 2.2 item 2). */
@@ -300,5 +315,103 @@ export const SERVICE_DOCUMENTS_WORKING_TOKENS = defineParameter({
   doc: "How many tokens JUNO keeps free for the work itself when it checks that a reference document fits the model.",
 });
 
+/** A project's own web server (Phase 3A Increment 3A.5): the script that runs it, when he names none. */
+export const PROJECT_SERVER_SCRIPT = defineParameter({
+  id: "project.server.script",
+  type: "string",
+  pattern: "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+  max_length: 128,
+  default: "dev",
+  scope: ["operator", "project"],
+  governance: "free",
+  hot: false,
+  owner: "service",
+  doc: "Which script of a project's package.json runs its web server when you type /server without a name.",
+});
+
+/** The hosts a project's own web server may reach from the sandbox, over TLS alone. */
+export const PROJECT_SERVER_HOSTS = defineParameter({
+  id: "project.server.hosts",
+  type: "string",
+  pattern: "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+  max_length: 4096,
+  default: "",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "service",
+  doc: "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all.",
+});
+
+/** How long `/server` waits for the server to say where it listens. */
+export const PROJECT_SERVER_START_SECONDS = defineParameter({
+  id: "project.server.start_seconds",
+  type: "integer",
+  range: { min: 1, max: 600 },
+  default: 60,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "service",
+  doc: "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting.",
+});
+
+/** How many of the server's last lines JUNO keeps to show. */
+export const PROJECT_SERVER_LINES = defineParameter({
+  id: "project.server.lines",
+  type: "integer",
+  range: { min: 1, max: 1_000 },
+  default: 20,
+  unit: "count",
+  scope: ["operator"],
+  governance: "free",
+  hot: false,
+  owner: "service",
+  doc: "How many of the last lines a project's web server printed JUNO shows.",
+});
+
+/** From how much free space on the journal's drive JUNO warns (D-750): without room for its journal, JUNO does nothing. */
+export const SERVICE_ROOM_WARN_MB = defineParameter({
+  id: "service.room.warn_mb",
+  type: "integer",
+  range: { min: 0, max: 1_048_576 },
+  default: 2_048,
+  unit: "MB",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "JUNO warns you when less than this is free on the drive that holds its journal.",
+});
+
+/** Below this JUNO starts no new work, so that what is under way can still be recorded to its end. */
+export const SERVICE_ROOM_STOP_MB = defineParameter({
+  id: "service.room.stop_mb",
+  type: "integer",
+  range: { min: 0, max: 1_048_576 },
+  default: 256,
+  unit: "MB",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way.",
+});
+
+/** How often the words of an answer that is still being written reach a screen (Phase 3A Increment 3A.9; D-757). */
+export const SERVICE_VIEW_PARTIAL_MS = defineParameter({
+  id: "service.view.partial_ms",
+  type: "integer",
+  range: { min: 20, max: 10_000 },
+  default: 80,
+  unit: "milliseconds",
+  scope: ["operator"],
+  governance: "free",
+  hot: true,
+  owner: "service",
+  doc: "How often the words of an answer that is still being written reach the screens that follow it.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_HOSTS, PROJECT_SERVER_START_SECONDS, PROJECT_SERVER_LINES, SERVICE_ROOM_WARN_MB, SERVICE_ROOM_STOP_MB, SERVICE_VIEW_TITLE_CHARACTERS, SERVICE_VIEW_PARTIAL_MS]);

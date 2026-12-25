@@ -18,6 +18,8 @@ import { TOKEN_SHAPE } from "../telegram-token.js";
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 /** The one file that may name the Bot API's host. */
 export const RELAY_FILE = "packages/mediated/src/telegram-relay.ts";
+/** The list of every outside thing JUNO uses names each address, and reaches none (D-759). */
+const OUTSIDE = "docs/outside.json";
 const HOST = new RegExp(["telegram", "org"].join("\\.") + "|t\\.me/", "i");
 const CODE = /\.(?:[cm]?[jt]sx?|json|sh|ya?ml|mjs|cjs)$|(?:^|\/)(?:Dockerfile[^/]*|Makefile)$/;
 /** A bot token's shape: the one both scans use (D-438). */
@@ -25,7 +27,7 @@ const TOKEN = TOKEN_SHAPE;
 
 /** Why `text` (the content of `name`) breaks the guard, or null. */
 function telegramFinding(name: string, text: string): string | null {
-  if (name !== RELAY_FILE && CODE.test(name) && HOST.test(text)) return "names the Bot API's host outside the relay's file";
+  if (name !== RELAY_FILE && name !== OUTSIDE && CODE.test(name) && HOST.test(text)) return "names the Bot API's host outside the relay's file";
   if (TOKEN.test(text)) return "holds a Telegram bot token's shape";
   return null;
 }

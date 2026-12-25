@@ -1,7 +1,7 @@
-import { chmodSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
-import { type Server, type Socket, connect, createServer } from "node:net";
+import { type Server, type Socket, createServer } from "node:net";
 import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
 import { type DecisionQueue, JournalRead, NO_PARK, type ParkPresentation, type OverrideHolder, QueueError, SessionLayer, SurfaceError, Surfaces, acceptOverride } from "../../enforcement/src/index.js";
@@ -103,7 +103,7 @@ export class ConsoleService {
     this.#layer = SessionLayer.require(layer, "hook");
     this.#surfaces = new Surfaces(this.#layer);
     this.#read = new JournalRead(this.#layer, this.#surfaces);
-    this.#uid = options.uid ?? process.getuid?.() ?? -1;
+    this.#uid = options.uid ?? platform().accounts.self.started;
     this.#queue = options.queue ?? null;
     this.#sideEffect = options.sideEffect ?? (() => null);
     this.#ownLoop = options.ownLoop ?? null;
@@ -131,22 +131,13 @@ export class ConsoleService {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
     this.#path = path;
-    return this.#layer.clearStaleSocket(path, nothingAnswers).then(() => new Promise<void>((resolve, reject) => {
-      const failed = (error: Error): void => reject(listenError(error, path));
-      this.#server.once("error", failed);
-      this.#server.listen(path, () => {
-        this.#server.off("error", failed);
-        try {
-          // The socket gets 0600 once it listens: the runner alone (D-276).
-          chmodSync(path, 0o600);
-        } catch (error: unknown) {
-          this.#server.close();
-          reject(error instanceof Error ? error : new Error(String(error)));
-          return;
-        }
-        resolve();
+    return this.#layer.clearStaleSocket(path, nothingAnswers).then(async () => {
+      // D-276: the runner alone may connect.
+      // D-247: a socket already in use is named by its real path, with a remedy that works.
+      await platform().channels.listen(this.#server, path, 0o600).catch((error: unknown) => {
+        throw listenError(error instanceof Error ? error : new Error(String(error)), path);
       });
-    }));
+    });
   }
 
   /** Stops: every surface closes, journalled (D-278), and every connection ends. */
@@ -352,7 +343,7 @@ export function readChallenge(socketPath: string, challenge: string): string {
  */
 export function connectConsole(socketPath: string): Promise<{ readonly surface: Surface; readonly ask: (request: unknown) => Promise<Record<string, unknown>>; readonly close: () => void }> {
   return new Promise((resolve, reject) => {
-    const socket = connect(socketPath);
+    const socket = platform().channels.connect(socketPath);
     let buffered = "";
     let opened = false;
     const waiting: ((answer: Record<string, unknown>) => void)[] = [];

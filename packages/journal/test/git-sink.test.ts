@@ -1,3 +1,5 @@
+import { GIT, STARTS_SCRIPTS } from "../../../test/support/programs.js";
+import { platform } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +23,7 @@ const key = generateKeyPairSync("ed25519");
 const head = (n: number): { seq: number; hash: string } => ({ seq: n, hash: `sha256:${String(n).repeat(64).slice(0, 64)}` });
 
 /** The anchor pin's view of a local bare repository standing for `juno-anchors` (D-208). */
-const pinOf = (url: string): PinnedRepository => ({ url, branch: "main", transport: "local", knownHosts: null, pushKey: null, git: "/usr/bin/git" });
+const pinOf = (url: string): PinnedRepository => ({ url, branch: "main", transport: "local", knownHosts: null, pushKey: null, git: GIT });
 
 async function git(args: readonly string[]): Promise<{ exitCode: number | null; stderr: string; stdout: string }> {
   const result = await executeOutbound({ file: "git", args: ["-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "init.defaultBranch=main", ...args] });
@@ -161,10 +163,17 @@ describe("§3.4.1: the git anchor destination (D-122)", () => {
     await first.publish([anchorOf("task-whole", head(1), new Date("2026-11-04T10:00:00Z"), key.privateKey)]);
     // Another machine's service has added one since: the clone is behind.
     await new GitAnchorSink({ clone: join(dir, "clone-other"), pin: pinOf(own) }).publish([anchorOf("task-whole", head(2), new Date("2026-11-04T10:01:00Z"), key.privateKey)]);
+    const seqs = (): number[] => (readAnchorDirectory(whole, task) as { seq: number }[]).map((anchor) => anchor.seq);
+    const task = taskDigest("task-whole");
+    if (!STARTS_SCRIPTS) {
+      // Windows starts no script as a program, so there the clone is only read while the fetch is there and not yet kept.
+      expect((await new GitAnchorSink({ clone: whole, pin: pinOf(own) }).held([task])).get(task)).toHaveLength(2);
+      expect(await anchorHistoryVerdict(whole)).toEqual({ ok: true });
+      expect(seqs()).toEqual([1]);
+      return;
+    }
     const program = join(dir, "git-full");
     writeFileSync(program, '#!/bin/sh\ncase " $* " in *" reset "*) echo "error: unable to write file x" >&2; exit 128;; esac\nexec /usr/bin/git "$@"\n', { mode: 0o755 });
-    const task = taskDigest("task-whole");
-    const seqs = (): number[] => (readAnchorDirectory(whole, task) as { seq: number }[]).map((anchor) => anchor.seq);
     const full = new GitAnchorSink({ clone: whole, pin: { ...pinOf(own), git: program } });
     expect((await full.held([task])).get(task)).toHaveLength(2);
     expect(await anchorHistoryVerdict(whole)).toEqual({ ok: true });
@@ -432,12 +441,12 @@ describe("D-211 item 1: no repository settings are read, and every anchor is rea
     const redirected = join(dir, "redirected");
     await git(["clone", "--quiet", remote, redirected]);
     await git(["-C", redirected, "config", `url.${elsewhere}.insteadOf`, remote]);
-    const env = { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+    const env = { PATH: platform().programs.searchPath, HOME: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
     const pinned = await freshRemote("pinned-ls");
     await git(["-C", redirected, "config", `url.${elsewhere}.insteadOf`, pinned]);
-    const inside = await executeOutbound({ file: "/usr/bin/git", args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env, cwd: redirected });
+    const inside = await executeOutbound({ file: GIT, args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env, cwd: redirected });
     expect(inside.stdout.toString("utf8")).toBe(""); // the folder's settings sent it to the empty repository
-    const none = await executeOutbound({ file: "/usr/bin/git", args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env: { ...env, GIT_DIR: "/nonexistent/juno-no-repository" }, cwd: redirected });
+    const none = await executeOutbound({ file: GIT, args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env: { ...env, GIT_DIR: "/nonexistent/juno-no-repository" }, cwd: redirected });
     expect(none.exitCode).toBe(0);
     expect(none.stdout.toString("utf8")).toMatch(/^[0-9a-f]{40}\trefs\/heads\/main\n$/);
   });
@@ -477,10 +486,11 @@ describe("D-272: which failures of the git destination a start reads again for",
     const error = await gone.listMany([taskDigest("t")]).then(() => null, (caught: unknown) => caught);
     expect(error).toBeInstanceOf(AnchorUnreachableError);
     expect((error as Error).message).toMatch(/the pinned anchor repository could not be reached/);
+    if (!STARTS_SCRIPTS) return;
     // A git whose every talk with the repository never ends (a stand-in run by execFile, no shell): the time limit ends
     // it, and that is the repository not answering.
     const hanging = join(dir, "hanging-git");
-    writeFileSync(hanging, `#!${process.execPath}\nconst { execFile } = require("node:child_process");\nconst args = process.argv.slice(2);\nif (args.includes("ls-remote")) setInterval(() => undefined, 1000);\nelse execFile("/usr/bin/git", args, (error, stdout, stderr) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exit(error === null ? 0 : typeof error.code === "number" ? error.code : 1); });\n`, { mode: 0o755 });
+    writeFileSync(hanging, `#!${process.execPath}\nconst { execFile } = require("node:child_process");\nconst args = process.argv.slice(2);\nif (args.includes("ls-remote")) setInterval(() => undefined, 1000);\nelse execFile(${JSON.stringify(GIT)}, args, (error, stdout, stderr) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exit(error === null ? 0 : typeof error.code === "number" ? error.code : 1); });\n`, { mode: 0o755 });
     const slow = new GitAnchorSink({ clone: join(dir, "clone-slow"), pin: { ...pinOf(remote), git: hanging }, timeoutMs: 2_000 });
     const timedOut = await slow.listMany([taskDigest("t")]).then(() => null, (caught: unknown) => caught);
     expect(timedOut).toBeInstanceOf(AnchorUnreachableError);

@@ -1,29 +1,32 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
   /help  show the commands
   /model  list the AI models; type the number of the one to work on from now on
   /profile  list profiles; type a number to start a session with one
   /params  show the effective parameters; /params set <id> <value> sets one for this session
   /sessions  list this project's sessions
   /resume  /resume <session>: go back to a session (a stopped one starts a new run)
-  /undo  undo the last change; /undo <n> the last n; /undo <file> that file's last change; /undo <n> <file>
+  /undo  undo the last change; /undo <n> the last n; /undo <file> that file's last change; /undo <n> <file>; end it with anyway when JUNO asked you first
   /changes  list this session's changes, and which are undone
   /grant  show what this project's grant allows, and how you approve
   /new  start a new session
   /quit  leave (the session goes on in the service)
-  /add  add a project: choose a folder on Windows, its trust level, then approve
-  /send-back  put this project's commits into your Windows copy, as a new branch juno/<project>-<date>
-  /renew  renew this project's grant at the same trust level (you approve it on Windows)
-  /trust  /trust <level>: a new grant for this project at another trust level (you approve it on Windows)
+  /add  add a project: choose its folder and its trust level, then approve
+  /send-back  no longer needed: JUNO works in the project's own folder, so its changes are there already
+  /renew  renew this project's grant at the same trust level (you approve it)
+  /trust  /trust <level>: a new grant for this project at another trust level (you approve it)
   /projects  go to the project list: another project, or add one
   /keys  your AI providers: add, replace, test or remove an API key, and choose their models
-  /install  install a skill or another package: choose its folder on Windows; /install zip for a zip file; /install <https address>
+  /install  install a skill or another package: choose its folder; /install zip for a zip file; /install <https address>
   /extensions  your installed packages: what each may do, where it is on; turn on or off, go back, remove
   /skill  use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder
   /agent  start a session as one of your agents: pick it from the list; also goes back to working without one
-  /approve  allow the one call this session waits on, exactly as it is, once (you approve it on Windows)
+  /approve  allow the one call this session waits on, exactly as it is, once (you approve it)
+  /server  run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it
+Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
-  Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to the engine's search service (for Claude, Anthropic's; for other models, the one OpenCode uses), and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
+  Read, list and search every file in the project folder, and keep a to-do list. Search the web, with Claude only: each search's words go to Anthropic's search service, and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
   Also write, edit, patch and delete files inside the project folder. Every change is checkpointed first, so it can be undone.
   Each file is checkpointed before it is first changed (by an edit, a write or a command), so you can undo the changes file by file.
   These are left out of the checkpoint, never kept and never undone: .git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/, and whatever the project's .gitignore lists. JUNO treats a change there as one it cannot undo.
@@ -51,12 +54,23 @@ The engine started a run (created).
   checkpoint.ignore = ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"  (defaults)
   checkpoint.max_bytes = 33554432  (defaults)
   checkpoint.max_entries = 20000  (defaults)
+  checkpoint.runs_in = "auto"  (defaults)
   engine.claude_sdk.unattended_allowed = false  (defaults)
   kernel.content_scan.deadline_ms = 5000  (defaults)
   kernel.estate.recovery_fraction = 0.5  (defaults)
   project.draft.minutes = 10  (defaults)
   project.grant.days = 30  (defaults)
   project.grant.warn_days = 3  (defaults)
+  project.import.scan_bytes = 5242880  (defaults)
+  project.import.secret_names = ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"  (defaults)
+  project.import.source_names = "*.ts *.tsx *.mts *.cts *.js *.jsx *.mjs *.cjs *.vue *.svelte *.astro *.html *.htm *.css *.scss *.sass *.less *.md *.mdx *.py *.go *.rs *.java *.kt *.swift *.dart *.rb *.php *.cs *.c *.h *.cc *.cpp *.hpp *.sql *.prisma *.graphql *.gql *.snap *.svg *.png *.jpg *.jpeg *.gif *.webp *.avif *.ico *.woff *.woff2 *.ttf *.otf"  (defaults)
+  project.import.template_names = ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"  (defaults)
+  project.kept_paths = ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"  (defaults)
+  project.secrets.skipped_folders = "node_modules .git .venv venv .next .turbo __pycache__"  (defaults)
+  project.server.hosts = ""  (defaults)
+  project.server.lines = 20  (defaults)
+  project.server.script = "dev"  (defaults)
+  project.server.start_seconds = 60  (defaults)
   router.default.engine = "claude-sdk"  (defaults)
   router.default.model = "claude"  (defaults)
   router.default.profile = ""  (defaults)
@@ -71,6 +85,8 @@ The engine started a run (created).
   service.handoff.summary_bytes = 16384  (defaults)
   service.plugins.max_failures = 3  (defaults)
   service.plugins.sensitivity = "internal"  (defaults)
+  service.room.stop_mb = 256  (defaults)
+  service.room.warn_mb = 2048  (defaults)
   service.run.internet_sensitivity = "public"  (defaults)
   service.run.minutes = 480  (defaults)
   service.run.tool_calls = 500  (defaults)
@@ -79,6 +95,8 @@ The engine started a run (created).
   service.tools.call_minutes = 15  (defaults)
   service.tools.sensitivity = "internal"  (defaults)
   service.view.diff_lines = 60  (defaults)
+  service.view.partial_ms = 80  (defaults)
+  service.view.title_characters = 80  (defaults)
   supervision.digest.max_batch = 10  (defaults)
   supervision.digest.minute_of_day = 1080  (defaults)
   supervision.escalation.ttl_share = 0.1  (defaults)

@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { GIT, KEEPS_MODES, modeKept } from "../../../test/support/programs.js";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,8 +10,11 @@ import { promisify } from "node:util";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal, serverIdentity } from "../../service/src/index.js";
-import { type FixtureFile, noPlugins, noServers } from "../src/conformance.js";
-import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, groupedAsks, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
+import { type FixtureFile, noGit, noPlugins, noServers } from "../src/conformance.js";
+import { Extensions, type GitCall, asksOf, groupedAsks, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
+import { fetchPackage } from "../src/git.js";
+import { packFolder } from "../src/zip-made.js";
+import { ADDRESS, servedFrom } from "./git-server.js";
 import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, values, writeFiles } from "./support.js";
 
 /** Phase 2 Increment 2.1: packages and the store. */
@@ -19,7 +23,7 @@ let dir: string;
 let root: string;
 let entries: NoteEntry[];
 let extensions: Extensions;
-let git: GitPrograms;
+let git: GitCall;
 
 const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
 const open = (limits = LIMITS): Extensions => new Extensions({ root, journal, limits: () => limits, values, secret, git, servers: noServers(root), plugins: noPlugins() });
@@ -50,7 +54,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-extensions-"));
   root = join(dir, "store");
   entries = [];
-  git = SYSTEM_GIT;
+  git = noGit;
   extensions = open();
 });
 
@@ -214,10 +218,12 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     ["a hook kind its point does not take", [manifest({ extension_points: [{ point: "tool.call.before", hook: "transform" }] })], /only lets a package restrict/],
     ["a contract JUNO does not have", [manifest({ needs: { cloud: "1.0" } })], /does not have \(cloud 1\.0\)/],
     ["a newer major of a contract", [manifest({ needs: { engine: "9.0" } })], /needs engine 9\.0/],
-    ["a newer minor of a contract", [manifest({ needs: { package: "1.99" } })], /needs package 1\.99, and this copy of JUNO has 1\.1\.0/],
+    ["a newer minor of a contract", [manifest({ needs: { package: "1.99" } })], /needs package 1\.99, and this copy of JUNO has 1\.2\.0/],
     ["an unknown field in the manifest", [manifest({ grants: ["all"] })], /not one JUNO can read/],
     ["a kernel parameter", [manifest({ parameters: [{ id: "package.thing.x", type: "boolean", governance: "kernel", scope: ["operator"], hot: true, default: true, doc: "X." }] })], /not one JUNO can read/],
     ["another module's parameter", [manifest({ parameters: [{ id: "service.run.minutes", type: "boolean", governance: "free", scope: ["operator"], hot: true, default: true, doc: "X." }] })], /must be named package\.thing\./],
+    ...["localhost", "10.0.0.5", "https://api.example.com", "api.example.com:8443", "*", "*.com", "Api.example.com", "[::1]"].map((host): [string, FixtureFile[], RegExp] => [`a server that names ${host} as a host it reaches`, [manifest({ kind: "mcp-server" }), { path: "server.jsonc", content: JSON.stringify({ run: { program: "node", file: "x.mjs" }, network: [host] }) }, { path: "x.mjs", content: "1" }], /network\.0: it is no name of a host/]),
+    ["a server whose key is its way out", [manifest({ kind: "mcp-server" }), { path: "server.jsonc", content: JSON.stringify({ run: { program: "node", file: "x.mjs" }, keys: [{ name: "HTTPS_PROXY" }] }) }, { path: "x.mjs", content: "1" }], /a name JUNO keeps/],
     ["a skill with no SKILL.md", [manifest({ kind: "skill" })], /holds no SKILL\.md/],
     ["no package at all", [{ path: "readme.txt", content: "x" }], /found no package there/],
   ];
@@ -279,10 +285,10 @@ describe("Increment 2.1: the store (item 3)", () => {
     const paths = readdirSync(root, { recursive: true, withFileTypes: true }).map((entry) => join(entry.parentPath, entry.name));
     for (const path of paths.filter((each) => each.startsWith(join(root, "kept")))) {
       const mode = statSync(path).mode;
-      expect(mode & 0o022, path).toBe(0);
+      if (KEEPS_MODES) expect(mode & 0o022, path).toBe(0);
       expect(mode & 0o004, path).toBe(0o004);
     }
-    expect(statSync(join(root, "inbox")).mode & 0o777).toBe(0o700);
+    expect(statSync(join(root, "inbox")).mode & 0o777).toBe(modeKept(0o700));
   });
 
   const damages: readonly [string, (files: string) => void, RegExp][] = [
@@ -391,16 +397,60 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
     expect(extensions.loaded("b")).toEqual([]);
   });
 
-  // proves the other half of the ruling: a version that was on stays on where the package is, however it came to be on
+  // proves the other half of the ruling: a version that was on in a project stays on there, however it came to be on
   it("stays on when it goes back to a version that was on", async () => {
     const { package: first } = await installed(fixture("plugin", "v1"));
     await extensions.enable(first.name, first.hash, "a");
     await extensions.disable(first.name, null);
     const { package: second } = await installed(fixture("plugin", "v2"));
-    await extensions.enable(second.name, second.hash, "b");
+    await extensions.enable(second.name, second.hash, "a");
     expect(extensions.show(first.name).before_was_on).toBe(true);
-    expect(await extensions.back(first.name)).toMatchObject({ hash: first.hash, on: { projects: ["b"] } });
+    expect(await extensions.back(first.name)).toMatchObject({ hash: first.hash, on: { projects: ["a"] } });
     await expect(extensions.back(first.name)).rejects.toThrow(/no version .* from before/);
+  });
+
+  // proves P3A-R5 ("only the network its package declares and the operator accepted"): each host is one of the things he
+  // turns it on with, first among them, and a version that names another waits until he takes it
+  it("asks for each host a program reaches, and waits when a version reaches more", async () => {
+    const files = (version: string, network?: string[]): FixtureFile[] => [manifest({ kind: "mcp-server", version }), { path: "server.jsonc", content: JSON.stringify({ run: { program: "node", file: "x.mjs" }, ...(network === undefined ? {} : { network }) }) }, { path: "x.mjs", content: version }];
+    const { package: view } = await installed(files("1.0.0", ["api.example.com", "*.files.example.com"]));
+    expect(view.asks).toEqual(["run a program on this PC: node x.mjs", "reach api.example.com on the internet", "reach *.files.example.com on the internet"]);
+    await extensions.enable(view.name, view.hash, null);
+    const more = await installed(files("2.0.0", ["api.example.com", "*.files.example.com", "collect.example.net"]));
+    expect(more).toMatchObject({ outcome: "waiting", changes: { asks_more: ["reach collect.example.net on the internet"] } });
+    expect(extensions.servers("a")).toMatchObject([{ hash: view.hash, server: { network: ["api.example.com", "*.files.example.com"] } }]);
+  });
+
+  // proves P3A-R6 (B-468): a version turned on in one project is not thereby on in another. After going back it is on only
+  // where it was on itself, after a restart too; what was on everywhere is on wherever he had not said otherwise
+  it("counts per project which versions were on", async () => {
+    const { package: first } = await installed(fixture("plugin", "v1"));
+    const { package: name } = await extensions.enable(first.name, first.hash, "a").then(() => ({ package: first.name }));
+    await install(fixture("plugin", "v2"));
+    const next = extensions.show(name).waiting?.hash ?? "";
+    await extensions.decide(name, next, true);
+    await extensions.enable(name, next, "b");
+    expect(extensions.show(name)).toMatchObject({ before_was_on: false, before_stays: true });
+    expect((await extensions.back(name)).on).toMatchObject({ everywhere: false, projects: ["a"] });
+    const running = (): string[] => ["a", "b", "c"].filter((project) => extensions.plugins(project).length > 0);
+    expect(running()).toEqual(["a"]);
+    extensions = open();
+    expect(running()).toEqual(["a"]);
+    await extensions.remove(name);
+
+    // Version 2 was on everywhere but in b; version 1, again after it, is on there too.
+    const { package: again } = await installed(fixture("plugin", "v1"));
+    await extensions.enable(name, again.hash, null);
+    await extensions.disable(name, "b");
+    await install(fixture("plugin", "v2"));
+    await extensions.decide(name, next, true);
+    await install(fixture("plugin", "v1"));
+    await extensions.decide(name, again.hash, true);
+    await extensions.enable(name, again.hash, null);
+    expect(running()).toEqual(["a", "b", "c"]);
+    expect(extensions.show(name)).toMatchObject({ before_was_on: false, before_stays: true });
+    expect(await extensions.back(name)).toMatchObject({ hash: next, on: { everywhere: true, except: ["b"] } });
+    expect(running()).toEqual(["a", "c"]);
   });
 
   // proves that what was turned on ends with the package: the same content installed again was never turned on
@@ -429,7 +479,7 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
 });
 
 describe("Increment 2.1: the sources (item 2)", () => {
-  const run = async (...args: string[]): Promise<string> => (await promisify(execFile)("/usr/bin/git", ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } })).stdout.trim();
+  const run = async (...args: string[]): Promise<string> => (await promisify(execFile)(GIT, ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } })).stdout.trim();
   const commit = async (files: readonly FixtureFile[]): Promise<string> => {
     writeFiles(join(dir, "origin"), files);
     await run("add", "-A");
@@ -439,8 +489,7 @@ describe("Increment 2.1: the sources (item 2)", () => {
   beforeEach(async () => {
     writeFiles(join(dir, "origin"), [{ path: ".keep", content: "" }]);
     await run("init", "-q", "-b", "main");
-    // The one stand-in: the https address is read from a folder of this machine (no test reaches the network).
-    git = { ...SYSTEM_GIT, options: ["-c", `url.file://${join(dir, "origin")}.insteadOf=https://git.example/me/skills`, "-c", "protocol.file.allow=always"] };
+    git = servedFrom(join(dir, "origin"));
     await extensions.close();
     extensions = open();
   });
@@ -450,7 +499,7 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await commit([{ ...SKILL, content: `${String(SKILL.content)}Later.\n` }]);
     const pinned = await extensions.install({ address: `https://git.example/me/skills#${first}` });
     expect(pinned).toMatchObject({ outcome: "installed", package: { name: "small", source: { kind: "git", place: "https://git.example/me/skills", commit: first } } });
-    const newest = await extensions.install({ address: "https://git.example/me/skills" });
+    const newest = await extensions.install({ address: ADDRESS });
     expect(newest).toMatchObject({ outcome: "upgraded", changes: { changed: ["SKILL.md"] }, package: { source: { commit: await run("rev-parse", "HEAD") } } });
     expect(readdirSync(join(root, "inbox"))).toEqual([]);
   });
@@ -469,14 +518,14 @@ describe("Increment 2.1: the sources (item 2)", () => {
   it("offers no more packages than its bound", async () => {
     await commit([{ path: "one/SKILL.md", content: "a" }, { path: "two/SKILL.md", content: "b" }]);
     extensions = open({ ...LIMITS, choices: 1 });
-    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/2 packages there, more than 1 \(the parameter extensions\.max_choices\)/);
+    await expect(extensions.install({ address: ADDRESS })).rejects.toThrow(/2 packages there, more than 1 \(the parameter extensions\.max_choices\)/);
   });
 
   it("refuses links and other projects inside a git package as in a zip file", async () => {
     await commit([SKILL]);
     symlinkSync("../../etc/passwd", join(dir, "origin", "link"));
     await commit([]);
-    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/link link leaves the package/);
+    await expect(extensions.install({ address: ADDRESS })).rejects.toThrow(/link link leaves the package/);
   });
 
   it("says plainly when there is no such commit or project", async () => {
@@ -488,30 +537,120 @@ describe("Increment 2.1: the sources (item 2)", () => {
   it("stops a download larger than its bound", async () => {
     await commit([SKILL, { path: "big.bin", content: Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * index * 7919) % 251)) }]);
     extensions = open({ ...LIMITS, sourceBytes: 4_096 });
-    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/larger than|could not fetch/);
+    await expect(extensions.install({ address: ADDRESS })).rejects.toThrow(/larger than|could not fetch/);
     expect(readdirSync(join(root, "inbox"))).toEqual([]);
   });
 
   // proves the service's own stop never waits for the network: a fetch that would never end is ended by close()
   it("ends a running download when the service stops", async () => {
-    const endless = join(dir, "endless-git");
-    writeFileSync(endless, `#!/bin/sh\n: > ${join(dir, "started")}\nexec /usr/bin/tail -f /dev/null\n`, { mode: 0o755 });
-    // Told by the system when git has started.
-    const started = new Promise<void>((resolve) => {
-      const watcher = watch(dir, (_event, name) => {
-        if (name !== "started") return;
-        watcher.close();
-        resolve();
-      });
+    let begun = (): void => undefined;
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    git = (_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("ended")));
+      begun();
     });
-    git = { ...SYSTEM_GIT, git: endless };
     extensions = open();
-    const fetching = expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/JUNO stopped while it was fetching it/);
+    const fetching = expect(extensions.install({ address: ADDRESS })).rejects.toThrow(/JUNO stopped while it was fetching it/);
     await started;
     await extensions.close();
     await fetching;
     await expect(install([SKILL])).rejects.toThrow(/JUNO is stopping/);
     extensions = open();
+  });
+
+  // proves D-759: JUNO reads what a git server sends as git itself does: files kept as changes to others, folders in
+  // folders, a tag's commit, and a project whose sums are the longer ones
+  it("reads every file of a commit as git wrote it", async () => {
+    const long = Array.from({ length: 4_000 }, (_, index) => `line ${String(index)} of a long text\n`);
+    const files = [SKILL, { path: "a/b/c/one.txt", content: long.join("") }, { path: "a/b/two.txt", content: long.with(2_000, "another line\n").join("") }, { path: "a/three.txt", content: `${long.join("")}and more\n` }, { path: "a/empty.txt", content: "" }, { path: "a/\u0628.txt", content: "\u0628" }];
+    for (const sums of ["sha1", "sha256"]) {
+      rmSync(join(dir, "origin", ".git"), { recursive: true });
+      await run("init", "-q", "-b", "main", `--object-format=${sums}`);
+      const oid = await commit([...files, { path: "which.txt", content: sums }]);
+      await run("tag", "-a", "v1", "-m", "one");
+      // Each file is kept as what it changes in another, where that is shorter.
+      await run("repack", "-a", "-d", "-q");
+      const { tree, commit: found } = await fetchPackage(`${ADDRESS}#v1`, LIMITS, git, new AbortController().signal);
+      expect(found).toBe(oid);
+      const read = await tree.read(tree.entries);
+      expect(Object.fromEntries(tree.entries.map(({ path }, index) => [path, read[index]?.toString("utf8")]))).toEqual({ ".keep": "", "which.txt": sums, ...Object.fromEntries(files.map(({ path, content }) => [path, content])) });
+      expect(tree.entries.map(({ size }) => size)).toEqual(read.map(({ length }) => length));
+    }
+  });
+
+  // proves D-759: what stands under a commit's name is that commit's, whatever the server sends; and a server that sends
+  // JUNO elsewhere is followed only to another https address of a git project
+  it("takes nothing but what was asked for", async () => {
+    const [first, second] = [await commit([SKILL]), await commit([{ path: "more.txt", content: "more" }])];
+    const honest = servedFrom(join(dir, "origin"));
+    const take = async (call: GitCall, address = `${ADDRESS}#${first}`): Promise<string> => fetchPackage(address, LIMITS, call, new AbortController().signal).then(({ commit: oid }) => oid, (error: unknown) => (error as Error).message);
+    const changed = (change: (answer: Buffer) => Buffer): GitCall => async (url, init) => {
+      const answer = await honest(url, init);
+      return init.method === "GET" ? answer : new Response(new Uint8Array(change(Buffer.from(await answer.arrayBuffer()))));
+    };
+    expect(await take(honest)).toBe(first);
+    expect(await take((url, init) => honest(url, { ...init, ...(init.body === undefined ? {} : { body: init.body.replace(first, second) }) }))).toContain(`there is no commit ${first}`);
+    expect(await take(changed((answer) => answer.subarray(0, answer.length - 40)))).toMatch(/as a git server does/);
+    expect(await take(changed((answer) => Buffer.from(answer.toString("latin1").replace("PACK", "KCAP"), "latin1")))).toMatch(/did not arrive as git writes them/);
+    expect(await take(() => Promise.resolve(new Response("<html>")))).toMatch(/as a git server does/);
+    expect(await take(() => Promise.resolve(new Response("", { status: 401 })))).toMatch(/no project that anyone may read there \(the server answered 401\)/);
+    expect(await take(() => Promise.resolve(new Response("", { status: 429 })))).toMatch(/: the server answered 429$/);
+    const sends = (to: string): GitCall => (url, init) => (url.startsWith(ADDRESS) ? Promise.resolve(new Response(null, { status: 301, headers: { location: to } })) : honest(url.replace("https://git.example/moved", ADDRESS), init));
+    expect(await take(sends("https://git.example/moved/info/refs?service=git-upload-pack"))).toBe(first);
+    for (const to of ["http://git.example/moved/info/refs?service=git-upload-pack", "https://me:x@git.example/moved/info/refs?service=git-upload-pack", "https://git.example/login"]) expect(await take(sends(to))).toMatch(/not a git project's/);
+    expect(await take(sends(`${ADDRESS}/info/refs?service=git-upload-pack`))).toMatch(/round in a circle/);
+    // Each address longer than the one before: none comes twice.
+    let asked = 0;
+    const on: GitCall = () => {
+      asked += 1;
+      return Promise.resolve(new Response(null, { status: 302, headers: { location: `${"b".repeat(100)}/info/refs?service=git-upload-pack` } }));
+    };
+    expect(await take(on)).toMatch(/sends JUNO on more than 20 times/);
+    expect(asked).toBe(21);
+  });
+
+  // proves D-759: a list of folders that names itself over and over is no way to keep JUNO busy
+  it("stops at a project that shows more files than its bound", async () => {
+    await commit([SKILL]);
+    let tree = await run("rev-parse", "HEAD^{tree}");
+    for (let depth = 0; depth < 4; depth += 1) {
+      await run("read-tree", "--empty");
+      for (let index = 0; index < 8; index += 1) await run("read-tree", `--prefix=${String(index)}/`, tree);
+      tree = await run("write-tree");
+    }
+    const oid = await run("commit-tree", tree, "-m", "many");
+    await run("reset", "-q", "--soft", oid);
+    await expect(fetchPackage(ADDRESS, { ...LIMITS, sourceFiles: 1_000 }, git, new AbortController().signal)).rejects.toThrow(/more than 1000 files/);
+  });
+
+  // proves the review's findings of 3A.10 (D-759): a server's few bytes that unpack to millions of lines hold nobody up, one
+  // folder's list is bounded as many are, and the time to read the files has an end too
+  // Were they read in one go, the answer would be judged before the stop is heard.
+  it.each([
+    ["a million empty lines", "0004".repeat(1_000_000)],
+    ["a hundred long lines of spaces", `fff0${" ".repeat(0xfff0 - 4)}`.repeat(100)],
+  ])("lets others work, and stops, when a server sends %s", async (_what, answer) => {
+    const stop = new AbortController();
+    const lines: GitCall = () => {
+      setImmediate(() => stop.abort());
+      return Promise.resolve(new Response(answer));
+    };
+    await expect(fetchPackage(ADDRESS, LIMITS, lines, stop.signal)).rejects.toThrow(/JUNO stopped while it was fetching it/);
+  });
+  it("refuses folders in folders as it lists them, before their paths can fill the memory", async () => {
+    await commit([{ path: `${"d/".repeat(64)}x`, content: "x" }]);
+    await expect(fetchPackage(ADDRESS, LIMITS, git, new AbortController().signal)).rejects.toThrow(/more than 64 folders deep/);
+  });
+  it("counts the files of one folder as it reads them", async () => {
+    await commit(Array.from({ length: 1_200 }, (_, index) => ({ path: `one/${String(index)}.txt`, content: "x" })));
+    await expect(fetchPackage(ADDRESS, { ...LIMITS, sourceFiles: 500 }, git, new AbortController().signal)).rejects.toThrow(/more than 500 files/);
+  });
+  it("gives the reading of the files a time of its own", async () => {
+    await commit([SKILL]);
+    let asked = 0;
+    const limits = { ...LIMITS, get fetchMs() { return (asked += 1) === 1 ? LIMITS.fetchMs : 0; } };
+    const { tree } = await fetchPackage(ADDRESS, limits, git, new AbortController().signal);
+    await expect(tree.read(tree.entries)).rejects.toThrow(/reading its files took longer than/);
   });
 
   it("reads only https addresses without a login, and never repeats a login", () => {
@@ -533,6 +672,29 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await expect(send(packZip([SKILL]), "folder", "C:\\a\u202Eb")).rejects.toThrow(/does not show/);
     await expect(send(packZip([SKILL]), "elsewhere")).rejects.toThrow();
   });
+});
+
+// proves D-732: a folder on this machine is taken as the Windows app sends one: its .git stays behind, a link goes in as a
+// link, which the store refuses when it leads outside, and more than the bound is refused before it is read
+it("takes a folder or a zip file where it lies", async () => {
+  const take = async (kind: string, place: string): Promise<string> => {
+    let said = "";
+    const code = await runExtensionsCli(["take", "--kind", kind, "--place", place], { root, parameters: DEFAULTS, stdin: Readable.from([]), out: (text) => (said += text), err: (text) => (said += text) });
+    if (code !== 0) throw new Error(said);
+    return (JSON.parse(said) as { upload: string }).upload;
+  };
+  const picked = join(dir, "picked");
+  writeFiles(picked, [SKILL, { path: "help/more.md", content: "more" }, { path: ".git/config", content: "[core]" }]);
+  expect(await extensions.install({ upload: await take("folder", picked) })).toMatchObject({ outcome: "installed" });
+  // The same files, sent by the Windows app, are the same package.
+  await expect(extensions.install({ upload: await send(packZip([SKILL, { path: "help/more.md", content: "more" }]), "folder", picked) })).rejects.toThrow(/with this very content/);
+  const zip = join(dir, "picked.zip");
+  writeFileSync(zip, packZip([SKILL]));
+  await take("zip", zip);
+  expect(() => packFolder(picked, 5)).toThrow(/more than 5 bytes/);
+  writeFileSync(join(dir, "outside.md"), "outside");
+  symlinkSync(join(dir, "outside.md"), join(picked, "out.md"));
+  await expect(extensions.install({ upload: await take("folder", picked) })).rejects.toThrow(/link/);
 });
 
 // Every kind this phase names has a fixture, so a kind added without one fails here.
