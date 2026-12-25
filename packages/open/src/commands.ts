@@ -61,6 +61,9 @@ class Said {
 /** What each command is told beside its words: no colours, no program that waits for a key. */
 const PLAIN = Object.freeze({ NO_COLOR: "1", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", npm_config_update_notifier: "false" });
 
+/** The box's one way out, which opens no address: a program that asks for the internet is told so at once. */
+const WAY_OUT = Object.freeze({ HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "127.0.0.1,localhost,::1" });
+
 export class Commands {
   readonly #launcher: AgentLauncher;
   readonly #boxes: EngineBoxes | undefined;
@@ -98,7 +101,7 @@ export class Commands {
     if (through !== undefined && words.program.includes("=")) throw new CallFailed(ofCall("failed", { why: "the program's path holds an equals sign" }));
     const start = through === undefined ? { program: words.program, args: words.argv } : { program: through, args: [words.program, ...words.argv] };
     const door = new Door({});
-    const process = this.#launcher.launch({ ...start, cwd: this.#cwd, env: { ...PLAIN }, home: "private", ...(box === null ? {} : { confines: box.confines({ read: [], keep: [], address: (): Duplex => door.open() }) }) });
+    const process = this.#launcher.launch({ ...start, cwd: this.#cwd, env: { ...PLAIN, ...(box === null ? {} : WAY_OUT) }, home: "private", ...(box === null ? {} : { confines: box.confines({ read: [], keep: [], address: (): Duplex => door.open() }) }) });
     const said = new Said(chars);
     const hear = (from: Readable): Promise<void> => {
       const letters = new TextDecoder();
