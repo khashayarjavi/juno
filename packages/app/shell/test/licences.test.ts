@@ -51,7 +51,8 @@ describe("the parts of JUNO's own programs (D-1015, D-760)", () => {
 
   // proves the director's order of D-747: the download carries the text of every one of them, by its name and version
   it.each(PROGRAMS)("$name: the text of each is there to be passed on", async ({ folder, systems, list }) => {
-    const met = new Set<string>();
+    // The one that is only the building machine's tool goes into nothing that is shipped.
+    const met = new Set<string>(Object.keys(ON_WINDOWS_ONLY));
     for (const system of systems) {
       const parts = await cratesOf(fileURLToPath(folder), system);
       // Microsoft's own loader of the web view is linked into the window on Windows, and has terms of its own.
