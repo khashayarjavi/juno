@@ -97,7 +97,8 @@ async function after(made) {
   const sdk = dirname(engines.engines["claude-sdk"].sdk);
   copyFileSync(join(here, "scripted-claude-sdk.mjs"), join(sdk, "scripted-claude-sdk.mjs"));
   // Claude Code reads the certificate in its sandbox: from its own folder.
-  const authority = at("engines", "home", "authority.pem");
+  // The one folder every box of Claude reads.
+  const authority = at("engines", "home", "sign-in", "authority.pem");
   copyFileSync(join(made, "authority.pem"), authority);
   writeFileSync(join(sdk, "scripted.json"), JSON.stringify({ port: claude.port, authority }));
   engines.engines["claude-sdk"].sdk = join(sdk, "scripted-claude-sdk.mjs");

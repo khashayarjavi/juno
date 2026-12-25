@@ -1,7 +1,7 @@
 import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { type AbsolutePath, WorkPath, parseAtBoundary } from "../../contracts/src/index.js";
@@ -251,6 +251,8 @@ export class CheckpointStore {
     const beside = `${path}.${randomBytes(8).toString("hex")}`;
     try {
       writeFileSync(beside, bytes, { flag: "wx", mode: 0o400, flush: flushed });
+      // Windows puts nothing in a read-only file's place.
+      if (there?.isFile() === true) chmodSync(path, 0o600);
       platform().files.replace(beside, path);
       if (flushed) platform().files.syncFolder(this.#dir);
     } catch (error: unknown) {
