@@ -6,7 +6,7 @@
 //   node tools/publish.mjs <folder made by `make pack`> <commit> <owner/repository>
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -45,6 +45,14 @@ export function wanted(names, list, commit, sum) {
  */
 export const old = (there, needed) => there.filter((name) => ARCHIVE.test(name) && !needed.includes(name));
 
+/**
+ * Whether an archive is at the address in full: its name says what it holds, but not that an upload came to its end.
+ * @param {{ size: number, state: string } | undefined} asset
+ * @param {number} size
+ * @returns {boolean}
+ */
+export const arrived = (asset, size) => asset !== undefined && asset.state === "uploaded" && asset.size === size;
+
 async function main(/** @type {string} */ folder, /** @type {string} */ commit, /** @type {string} */ repository) {
   const gh = async (/** @type {string[]} */ ...words) => (await run("gh", words, { maxBuffer: 64 * 1024 * 1024 })).stdout;
   // A push that came after this one publishes its own; an older JUNO never takes a newer one's place.
@@ -60,15 +68,14 @@ async function main(/** @type {string} */ folder, /** @type {string} */ commit, 
   const releases = JSON.parse(await gh("api", `repos/${repository}/releases?per_page=100`));
   const words = ["--title", "JUNO", "--notes", `JUNO, made and tested from commit ${commit}. How to set it up: docs/using-juno.md. The sum of each file is in SHA256SUMS.`];
   if (!releases.some(({ tag_name: tag }) => tag === TAG)) await gh("release", "create", TAG, "--repo", repository, "--target", commit, ...words);
-  /** @type {{ assets: { name: string }[] }} */
+  /** @type {{ assets: { name: string, size: number, state: string }[] }} */
   const { assets } = JSON.parse(await gh("release", "view", TAG, "--repo", repository, "--json", "assets"));
   const there = assets.map(({ name }) => name);
   /** @type {string[]} */
   let before = [];
   if (there.includes("juno.json")) before = Object.values(/** @type {{ targets: Record<string, { file: string }> }} */ (JSON.parse(await gh("release", "download", TAG, "--repo", repository, "--pattern", "juno.json", "--output", "-"))).targets).map(({ file }) => file);
   for (const name of [...files.filter((each) => !LAST.includes(each)), "SHA256SUMS", ...LAST]) {
-    // An archive is named by what it holds: one that is there already is the same.
-    if (ARCHIVE.test(name) && there.includes(name)) continue;
+    if (ARCHIVE.test(name) && arrived(assets.find((asset) => asset.name === name), statSync(join(folder, name)).size)) continue;
     await gh("release", "upload", TAG, join(folder, name), "--clobber", "--repo", repository);
     process.stdout.write(`${name} is at its address\n`);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { old, wanted } from "../../../tools/publish.mjs";
+import { arrived, old, wanted } from "../../../tools/publish.mjs";
 
 /** The publishing of JUNO's downloads (the director's order of 2026-12-25, D-747; D-761): what is put at the address, and what never is. */
 
@@ -32,5 +32,10 @@ describe("what is published (D-761)", () => {
   it("keeps the archives of the JUNO before, and takes older ones away", () => {
     const [now, before, older] = [archive("linux-x64"), archive("linux-x64", "1".repeat(16)), archive("linux-x64", "2".repeat(16))];
     expect(old([now, before, older, "juno.json", "SHA256SUMS", "his-own.txt"], [now, before])).toEqual([older]);
+  });
+
+  // proves that an upload cut off in the middle is put up again, though a file of that name is there
+  it("puts an archive up again that did not arrive in full", () => {
+    expect([undefined, { state: "starter", size: 0 }, { state: "uploaded", size: 7 }, { state: "uploaded", size: 8 }].map((asset) => arrived(asset, 8))).toEqual([false, false, false, true]);
   });
 });

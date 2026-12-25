@@ -16,6 +16,16 @@ const run = promisify(execFile);
 const OWN_FILE = /^(?:licen[cs]e|copying|copyright|notice|unlicen[cs]e|ofl)/i;
 const STANDARD = fileURLToPath(new URL("licences/", import.meta.url));
 
+/** What a compiler makes, and a linker takes in: in a crate it is somebody's program without its source. */
+const COMPILED = /\.(?:lib|a|o|obj|dll|so|dylib|exe)$/i;
+/** These crates' compiled files only name what Windows itself brings; nothing of them gets into a program. */
+const NAMES_ONLY = /^(?:windows_|winapi-)[a-z0-9_-]+$/;
+/** Another maker's compiled part that a crate brings and a linker puts into JUNO's program, with its own terms, by the crate it is in. */
+const BROUGHT = new Map([
+  // Compared byte for byte with Microsoft's own package of that version (nuget.org, Microsoft.Web.WebView2), where the two texts come from.
+  ["webview2-com-sys 0.39.1", { name: "Microsoft's WebView2 loader", version: "1.0.3800.47", licence: "BSD-3-Clause", by: "Microsoft Corporation", texts: "webview2-loader" }],
+]);
+
 /** @typedef {{ name: string, version: string, licence: string, by: string }} Part */
 /** @typedef {{ name: string, version: string, licence: string, text: string }} Licenced */
 
@@ -53,6 +63,20 @@ export function packagesIn(folder) {
 }
 
 /**
+ * What a crate brings compiled, by its own terms. A crate that brings some and is not known here stops the making of the downloads.
+ * @param {string} name
+ * @param {string} version
+ * @param {string} folder
+ * @returns {Licenced[]}
+ */
+export function broughtBy(name, version, folder) {
+  if (NAMES_ONLY.test(name) || !readdirSync(folder, { recursive: true }).some((file) => COMPILED.test(String(file)))) return [];
+  const part = BROUGHT.get(`${name} ${version}`);
+  if (part === undefined) throw new Error(`${name} ${version} brings a compiled part of somebody's: find whose it is and its terms, and name it in tools/licences.mjs`);
+  return [textOf(part, join(STANDARD, part.texts))];
+}
+
+/**
  * Everything one of JUNO's own programs is compiled from, on one kind of machine; Rust's own library is in each.
  * @param {string} folder
  * @param {string} target
@@ -71,7 +95,7 @@ export async function cratesOf(folder, target) {
   const parts = packages.filter(({ name, version, source }) => source !== null && inIt.has(`${name} ${version}`));
   return [
     textOf({ name: "Rust's standard library", version: rust.stdout.split(" ")[1] ?? "", licence: "MIT OR Apache-2.0", by: "The Rust Project contributors" }, ""),
-    ...parts.map(({ name, version, license, authors, manifest_path: at }) => textOf({ name, version, licence: license ?? "", by: authors.join(", ") }, dirname(at))),
+    ...parts.flatMap(({ name, version, license, authors, manifest_path: at }) => [textOf({ name, version, licence: license ?? "", by: authors.join(", ") }, dirname(at)), ...broughtBy(name, version, dirname(at))]),
   ];
 }
 

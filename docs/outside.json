@@ -112,6 +112,17 @@
       "found_as": ["/usr/bin/sandbox-exec", "/usr/bin/perl", "/bin/ps"]
     },
     {
+      "name": "Microsoft's WebView2 loader",
+      "how": "built in",
+      "systems": "Windows",
+      "version": "1.0.3800.47",
+      "licence": "BSD-3-Clause",
+      "used_for": "finds Windows' web view for JUNO's window; it is linked into it by the Rust part webview2-com-sys",
+      "without_it": "JUNO opens in the terminal, and says so",
+      "replace": "goes with the web view, below",
+      "found_as": []
+    },
+    {
       "name": "The web view",
       "how": "given by the system",
       "systems": "all",

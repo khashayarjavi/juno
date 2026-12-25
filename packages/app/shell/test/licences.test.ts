@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { cratesOf, packagesIn, page, textOf } from "../../../../tools/licences.mjs";
+import { broughtBy, cratesOf, packagesIn, page, textOf } from "../../../../tools/licences.mjs";
 
 /** Phase 3B Increment 3B.6, Phase 3A Increment 3A.12: what JUNO's own programs are compiled from, against the licences JUNO takes (CLAUDE.md §2 rule 13). */
 
@@ -51,6 +51,10 @@ describe("the parts of JUNO's own programs (D-1015, D-760)", () => {
     const met = new Set<string>();
     for (const system of systems) {
       const parts = await cratesOf(fileURLToPath(folder), system);
+      // Microsoft's own loader of the web view is linked into the window on Windows, and has terms of its own.
+      const loader = parts.filter(({ name }) => name === "Microsoft's WebView2 loader");
+      expect(loader, system).toHaveLength(list === "window_parts" && WINDOWS.includes(system) ? 1 : 0);
+      for (const { text } of loader) expect(text).toMatch(/^Copyright \(C\) Microsoft Corporation[^]*Redistributions in binary form must reproduce[^]*Antlr3\.Runtime/);
       expect(parts.filter(({ text }) => text.length < 200)).toEqual([]);
       const whole = page(parts);
       for (const { name, version } of parts) {
@@ -76,6 +80,10 @@ describe("the parts of JUNO's own programs (D-1015, D-760)", () => {
     expect(() => packagesIn(folder)).toThrow(/@b\/c 2\.0\.0 brings no text/);
     writeFileSync(join(folder, "a", "node_modules", "@b", "c", "LICENCE.md"), "Do as you like.");
     expect(packagesIn(folder).map(({ name, text }) => [name, /Copyright \(c\) A Maker\n\nPermission is hereby granted/.test(text) || text])).toEqual([["a", true], ["@b/c", "Do as you like."]]);
+    // A crate that brings somebody's compiled part whose terms nobody looked up stops it too.
+    writeFileSync(join(folder, "a", "loader.LIB"), "");
+    expect(() => broughtBy("a", "1.0.0", folder)).toThrow(/a 1\.0\.0 brings a compiled part/);
+    expect(broughtBy("windows_x86_64_msvc", "0.42.2", folder)).toEqual([]);
     rmSync(folder, { recursive: true });
   });
 });
