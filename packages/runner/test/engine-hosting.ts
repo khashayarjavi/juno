@@ -95,13 +95,18 @@ export class HostingWorld {
     writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { readFileSync } from "node:fs";\nimport { connect } from "node:net";\n// On Windows the file at the path names the pipe.\nconst socket = connect(process.platform === "win32" ? readFileSync(process.argv[3], "utf8") : process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
   }
 
+  /** Why the first drive of a service here failed. */
+  failed: Error | undefined;
+
   async close(): Promise<void> {
     chmodSync(join(this.dir, "anchor"), 0o755);
     // A test that failed before it removed its packages: the store's folders are read-only, and would hide its own error.
     const kept = join(this.dir, "store", "kept");
     if (lstatSync(kept, { throwIfNoEntry: false })?.isDirectory() === true) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
-    // Windows lets go of an ended program's files a moment after it.
-    await folderRemoved(this.dir);
+    // Windows lets go of an ended program's files a moment after it. A test that failed says its own reason, never this one.
+    await folderRemoved(this.dir).catch((held: unknown) => {
+      throw this.failed ?? held;
+    });
   }
 
   /** The operator's engines file, with `engines` as its engines' sections. */
@@ -154,6 +159,7 @@ export class HostingWorld {
           try {
             await drive(client);
           } catch (error: unknown) {
+            if (error instanceof Error) this.failed ??= error;
             if (error instanceof Error) error.message += `\nThe service said:\n${this.said.join("")}`;
             throw error;
           } finally {
