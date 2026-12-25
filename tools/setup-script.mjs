@@ -42,9 +42,10 @@ export function setupScript(name, { from, size, room, targets, taken, whole = "0
  * @param {string} archive
  */
 export function wholeSh(values, archive) {
-  // As long as the number that takes its place, so that the script's length does not change.
+  // As long as what takes its place, so that the script's length does not change. No zero stands before the number: macOS'
+  // tail reads such a one as octal.
   /** @param {string} whole */
   const at = (whole) => Buffer.from(setupScript("juno-setup.sh", { ...values, whole }));
   const { length } = at("0000000000");
-  return Buffer.concat([at(String(length + 1).padStart(10, "0")), readFileSync(archive)]);
+  return Buffer.concat([at(String(length + 1).padEnd(10)), readFileSync(archive)]);
 }

@@ -155,7 +155,12 @@ describe("D-755: JUNO Setup on a bad network", { timeout: 120_000 }, () => {
     if (windows) {
       published("http://juno.invalid");
       writeFileSync(beside, body);
-    } else writeFileSync(script, wholeSh(values("http://juno.invalid"), archive));
+    } else {
+      const text = wholeSh(values("http://juno.invalid"), archive);
+      // macOS' tail takes a number that begins with a zero for an octal one.
+      expect(text.toString("latin1")).toMatch(/tail -c \+[1-9]\d* +"\$0"/);
+      writeFileSync(script, text);
+    }
     const { code, said } = await setup(script);
     expect([code, said.includes("JUNO was started: setup"), said.includes("Fetching")], said).toEqual([0, true, false]);
     writeFileSync(windows ? beside : script, readFileSync(windows ? beside : script).subarray(0, -1_000));
