@@ -78,8 +78,9 @@ export class ToolServer {
     return this.#names.get(told);
   }
 
-  async call(name: string, input: Readonly<Record<string, unknown>>): Promise<{ readonly text: string; readonly failed: boolean }> {
-    const result = Result.parse(await this.#ask("tools/call", { name: name.split("__").slice(2).join("__"), arguments: input }));
+  /** `signal`: the operator stopped; the server is told, and its answer is waited for no longer. */
+  async call(name: string, input: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<{ readonly text: string; readonly failed: boolean }> {
+    const result = Result.parse(await this.#ask("tools/call", { name: name.split("__").slice(2).join("__"), arguments: input }, signal));
     const said = result.content.map((part) => part.text ?? `(${part.type})`).join("\n");
     return { text: said === "" && result.structuredContent !== undefined ? JSON.stringify(result.structuredContent) : said, failed: result.isError };
   }
@@ -115,13 +116,24 @@ export class ToolServer {
     if (!this.#ended) this.#line.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
   }
 
-  #ask(method: string, params: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>>> {
+  #ask(method: string, params: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<Readonly<Record<string, unknown>>> {
     if (this.#ended) return Promise.reject(new Error("the tool server ended"));
     this.#next += 1;
     const id = this.#next;
-    return new Promise((resolve, reject) => {
-      this.#waiting.set(id, { resolve, reject });
+    return new Promise<Readonly<Record<string, unknown>>>((resolve, reject) => {
+      const stopped = (): void => {
+        if (!this.#waiting.delete(id)) return;
+        this.#say({ method: "notifications/cancelled", params: { requestId: id } });
+        reject(new Error("stopped"));
+      };
+      const over = <T,>(then: (value: T) => void) => (value: T): void => {
+        signal?.removeEventListener("abort", stopped);
+        then(value);
+      };
+      this.#waiting.set(id, { resolve: over(resolve), reject: over(reject) });
       this.#say({ id, method, params });
+      if (signal?.aborted === true) stopped();
+      else signal?.addEventListener("abort", stopped, { once: true });
     });
   }
 }

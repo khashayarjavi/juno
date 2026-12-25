@@ -175,7 +175,7 @@ export class Tools {
       default: {
         const server = await this.#options.server();
         if (server === null || !tool.startsWith("mcp__")) throw new CallFailed(ofCall("failed", { why: `JUNO has no hand for ${tool}` }));
-        const answer = await server.call(tool, input);
+        const answer = await server.call(tool, input, signal);
         return { text: this.#cut(answer.text === "" ? ofCall("nothing_said") : answer.text), failed: answer.failed };
       }
     }

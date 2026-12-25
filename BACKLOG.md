@@ -723,6 +723,9 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-717 | 2026-12-25 | 3A.11 (D-755) | L0 | A proxy that asks for a name and a password, and on macOS and GNOME one that an automatic script names, are not followed: Setup says so and the one-file JUNO works. |
 | B-718 | 2026-12-25 | 3A.11 (D-755) | L4 | The providers of JUNO's own engine and web pages do not go through the system's proxy yet; only downloads do. |
 | B-719 | 2026-12-25 | 3A.11 (D-755) | L0 | The window has no word for Claude's programs that are still coming; the terminal and Setup say it. |
+| B-720 | 2026-12-25 | 3A.9's review | L3 | JUNO's own engine: `Grep` runs its pattern in JUNO's own thread, so a slow one can hold the service for `engine.open.search_seconds`; a file that a running command and an edit both change is journalled as the edit's alone; his words sent in the moment a turn settles wait for the next one. |
+| B-721 | 2026-12-25 | 3A.9's review | L3 | Repairs: two names of one field, or two JSON objects in one call, resolve to one of them without a word to the model (the kernel judges the one that is used); a call quoted inside prose counts as a call. |
+| B-722 | 2026-12-25 | 3A.9's review | L3 | Some small numbers of the loop (three shortenings, shares of 0.8 and 0.9) and many sentences a model is told stand in code; they belong in the registry and in `words`. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 

@@ -1,5 +1,6 @@
 import { request } from "node:https";
-import type { BlockList } from "node:net";
+import { type BlockList, connect, isIP } from "node:net";
+import { connect as secured } from "node:tls";
 import { OWN_NETWORKS } from "../../engine/src/index.js";
 import { CallFailed } from "./files.js";
 import { ofCall } from "./words.js";
@@ -7,34 +8,27 @@ import { ofCall } from "./words.js";
 /**
  * Reading a page of the internet from JUNO's own process (Phase 3A Increment 3A.9), once the kernel has allowed its
  * address. Over TLS alone, never an address of this machine or its own network whatever name leads there, and never on
- * to another host than the one that was judged.
+ * to another address than the one that was judged: where a page leads on, the model is told, and asks for that one.
  */
-export type Page = { readonly status: number; readonly type: string; readonly bytes: Buffer; /** The other host it leads on to. */ readonly moved: string | null };
+export type Page = { readonly status: number; readonly type: string; readonly bytes: Buffer; /** The address it leads on to. */ readonly moved: string | null };
 export type FetchPage = (url: string, limits: { readonly bytes: number; readonly seconds: number; readonly signal: AbortSignal }) => Promise<Page>;
-
-const MOST_STEPS = 5;
 
 /** `own`: the networks nothing is read from; `ca`: tests only, who signed the server. */
 export const pageFetcher = (own: BlockList = OWN_NETWORKS, ca?: string): FetchPage => async (given, { bytes, seconds, signal }) => {
-  const first = URL.parse(given);
-  if (first?.protocol !== "https:") throw new CallFailed(ofCall("failed", { why: "the address must start with https://" }));
-  const over = AbortSignal.any([signal, AbortSignal.timeout(seconds * 1000)]);
-  let url = first;
-  for (let step = 0; ; step += 1) {
-    const page = await once(url, own, bytes, over, ca);
-    if (page.moved === null) return page;
-    const next = URL.parse(page.moved, url.href);
-    if (next === null) return { ...page, moved: null };
-    if (next.protocol !== "https:" || next.host !== first.host) return { ...page, moved: next.href };
-    if (step === MOST_STEPS) throw new CallFailed(ofCall("failed", { why: "the address leads round and round" }));
-    url = next;
-  }
+  const url = URL.parse(given);
+  if (url?.protocol !== "https:") throw new CallFailed(ofCall("failed", { why: "the address must start with https://" }));
+  const page = await once(url, own, bytes, AbortSignal.any([signal, AbortSignal.timeout(seconds * 1000)]), ca);
+  return page.moved === null ? page : { ...page, moved: URL.parse(page.moved, url.href)?.href ?? null };
 };
 
 const once = (url: URL, own: BlockList, most: number, signal: AbortSignal, ca?: string): Promise<Page> =>
   new Promise((resolve, reject) => {
-    // `blockList` is read by the socket below (node:net), after the name was looked up.
-    const options = { method: "GET", signal, agent: false, headers: { accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.1", "accept-encoding": "identity", "user-agent": "JUNO" }, blockList: own, ...(ca === undefined ? {} : { ca }) };
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    const refused = (error: NodeJS.ErrnoException): Error => (error.code === "ERR_IP_BLOCKED" || (error instanceof AggregateError && error.errors.some((each: NodeJS.ErrnoException) => each.code === "ERR_IP_BLOCKED")) ? new CallFailed(ofCall("failed", { why: "that name leads to an address of this computer or its own network, which JUNO does not read for an AI" })) : error);
+    // Only a plain socket reads `blockList`, once the name was looked up, for each address it tries: TLS goes over that one.
+    const line = connect({ host, port: Number(url.port === "" ? 443 : url.port), blockList: own });
+    line.on("error", (error) => reject(refused(error)));
+    const options = { method: "GET", signal, headers: { accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.1", "accept-encoding": "identity", "user-agent": "JUNO" }, createConnection: () => secured({ socket: line, host, ...(isIP(host) === 0 ? { servername: host } : {}), ...(ca === undefined ? {} : { ca }) }) };
     const call = request(url, options, (answer) => {
       const status = answer.statusCode ?? 0;
       const to = status >= 300 && status < 400 ? (answer.headers.location ?? null) : null;
@@ -51,7 +45,10 @@ const once = (url: URL, own: BlockList, most: number, signal: AbortSignal, ca?: 
       answer.on("end", done);
       answer.on("error", reject);
     });
-    call.on("error", (error: NodeJS.ErrnoException) => reject(error.code === "ERR_IP_BLOCKED" ? new CallFailed(ofCall("failed", { why: "that name leads to an address of this computer or its own network, which JUNO does not read for an AI" })) : error));
+    call.on("error", (error) => {
+      line.destroy();
+      reject(refused(error));
+    });
     call.end();
   });
 

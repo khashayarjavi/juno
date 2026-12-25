@@ -462,9 +462,9 @@ class LoopSession implements EngineSession {
   async #ask(tools: readonly Offered[], mayCall: boolean): Promise<{ readonly answer: Answer; readonly by: string; readonly form: Form }> {
     const model = this.#engine.model(this.#model);
     if (model === null) throw new EngineError(this.#engine.noModel(this.#model));
-    const { form, base, headers } = providerWay(model.provider, model.configured, this.#options.key);
+    const { form, base, headers, secrets } = providerWay(model.provider, model.configured, this.#options.key);
     const by = this.#model;
-    const to: To = { form, base, headers, model: model.id };
+    const to: To = { form, base, headers, model: model.id, secrets };
     const system = this.#system();
     const beside = tokensOf(system) + tokensOf(JSON.stringify(tools));
     const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock);
