@@ -133,6 +133,12 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-confinement", "run: |\n          sudo bash scripts/native/linux-sandbox.sh\n          echo \"JUNO_TEST_ACCOUNTS=0\" >> \"$GITHUB_ENV\"\n"],
       // D-755: Setup's own scripts and downloads on a bad network, on each system.
       ["verify-confinement", "run: npx vitest run packages/runner/test/own-download.test.ts packages/runner/test/setup-script.test.ts packages/runner/test/own-setup.test.ts --reporter=verbose\n"],
+      // D-760: the same held by JUNO's own program on Windows, and each engine's real work where nothing holds it.
+      ["verify-own-container", "os: [windows-2022, windows-2025, windows-11-arm]\n"],
+      ["verify-own-container", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/platform --reporter=verbose\n"],
+      ["verify-own-container", 'run: node scripts/native/real-programs.mjs "$USERPROFILE/programs" "$USERPROFILE/parts" packages/claude-sdk packages/open --reporter=verbose\n'],
+      ["verify-basic", "os: [ubuntu-24.04, windows-2025, macos-latest]\n"],
+      ["verify-basic", 'run=(node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/claude-sdk packages/open --reporter=verbose -t "nothing holds")\n'],
       // D-698: the engines' suites there, and the real Claude Code and the commands of JUNO's own engine held by the system's own sandbox.
       ["verify-engines-native", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n        engine: [claude-sdk, open]\n"],
       ["verify-engines-native", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose\n"],
@@ -152,9 +158,10 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["window-linux", "        run: cargo build --release --locked && ./target/release/juno-window --check\n"],
       ["pack", "    needs: [verify-app, window-linux]\n"],
       ["verify-clean-machine", "    needs: pack\n"],
-      ["verify-clean-machine", "os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]\n"],
-      ["verify-clean-machine", 'run: bash scripts/clean-machine/run.sh "$PWD/juno-download"\n'],
-      ["verify-clean-machine", "run: scripts\\clean-machine\\run.cmd \"%CD%\\juno-download\" ${{ matrix.os == 'windows-latest' && 'basic' || '' }}\n"],
+      // D-760: with the best sandbox each has, with JUNO's own on Windows, and with none.
+      ["verify-clean-machine", "        include: ${{ fromJSON(format('[{0}{1}]', '{\"os\":\"ubuntu-24.04\",\"way\":\"\"},{\"os\":\"ubuntu-24.04\",\"way\":\"basic\"},{\"os\":\"ubuntu-24.04-arm\",\"way\":\"\"},{\"os\":\"windows-2022\",\"way\":\"\"},{\"os\":\"windows-2025\",\"way\":\"basic\"},{\"os\":\"windows-11-arm\",\"way\":\"\"},{\"os\":\"windows-11-arm\",\"way\":\"own\"}', !github.event.pull_request.draft && ',{\"os\":\"macos-latest\",\"way\":\"\"},{\"os\":\"macos-latest\",\"way\":\"basic\"}' || '')) }}\n"],
+      ["verify-clean-machine", 'run: bash scripts/clean-machine/run.sh "$PWD/juno-download" ${{ matrix.way }}\n'],
+      ["verify-clean-machine", "run: scripts\\clean-machine\\run.cmd \"%CD%\\juno-download\" ${{ matrix.way }}\n"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);

@@ -15,6 +15,15 @@ const PLAIN_FOR_CMD = /^[A-Za-z0-9_@.:=+/\\-]+$/;
 
 const quoted = (word: string): string => `'${word.replace(SINGLE_QUOTES, (sign) => sign + sign)}'`;
 
+/**
+ * In JUNO's own container (D-760) PowerShell may look at no folder above the project, so it stands nowhere and starts no
+ * program at all. A drive of its own, which begins at the folder it was started in, puts it there again. Elsewhere
+ * PowerShell already stands where it was started, and this does nothing.
+ */
+const STANDS =
+  "if ([IO.Directory]::GetCurrentDirectory() -ne $PWD.ProviderPath -and $PWD.Path -match '^[A-Za-z]:\\\\$') { $s = $ExecutionContext.SessionState; " +
+  "[void]$s.Drive.New([Management.Automation.PSDriveInfo]::new('juno', $s.Provider.GetOne('FileSystem'), [IO.Directory]::GetCurrentDirectory(), '', $null), 'global'); [void]$s.Path.SetLocation('juno:\\') }; ";
+
 /** The text for PowerShell that runs `program` with exactly `argv`, or null when none is sure to. */
 export function powershellCommand(program: string, argv: readonly string[]): string | null {
   const [, kind] = PROGRAM.exec(program) ?? [];

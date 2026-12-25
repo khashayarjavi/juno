@@ -314,6 +314,17 @@ jobs:
             cp "target/${each%%:*}/release/$file" "../../../build/windows/${each##*:}/"
           done
 
+      # And JUNO's own program for Windows' container (D-760), for both kinds of machine too.
+      - name: JUNO's own sandbox program for Windows, for its downloads
+        if: runner.os == 'Windows'
+        working-directory: packages/platform/windows-box
+        run: |
+          cargo test --release --locked
+          for each in x86_64-pc-windows-msvc:windows-x64 aarch64-pc-windows-msvc:windows-arm64; do
+            cargo build --release --locked --target "${each%%:*}"
+            cp "target/${each%%:*}/release/juno-box.exe" "../../../build/windows/${each##*:}/"
+          done
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: runner.os != 'Linux'
         with:
@@ -542,6 +553,102 @@ jobs:
       - name: JUNO Setup itself, and its downloads, on a bad network
         run: npx vitest run packages/runner/test/own-download.test.ts packages/runner/test/setup-script.test.ts packages/runner/test/own-setup.test.ts --reporter=verbose
 
+  # Phase 3A Increment 3A.12 (D-760): Windows without Microsoft's sandbox program, on two servers and on Windows 11 with it
+  # taken away. The same attacks, engines and real Claude Code as above, held by JUNO's own program in Windows' container.
+  # Measured: 9 min of tests on Windows 11 ARM64; the hang guard is over five times that.
+  verify-own-container:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: JUNO's own program, and the real Claude Code at an exact version
+        run: |
+          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts" "$USERPROFILE/programs"
+          (cd packages/platform/windows-box && cargo build --release --locked && cp target/release/juno-box.exe "$USERPROFILE/parts/")
+          cp packages/claude-sdk/program/package.json packages/claude-sdk/program/package-lock.json "$USERPROFILE/programs/"
+          npm ci --prefix "$USERPROFILE/programs" --ignore-scripts --no-audit --no-fund
+          for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
+
+      - name: The attacks, at level Strong
+        env:
+          JUNO_TEST_LEVEL: strong
+        run: npx vitest run packages/platform --reporter=verbose
+
+      - name: The engines' own suites
+        env:
+          JUNO_TEST_LEVEL: strong
+        run: npx vitest run packages/claude-sdk packages/open packages/runner/test/boxes.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose
+
+      - name: The real programs, held and driven through JUNO
+        run: node scripts/native/real-programs.mjs "$USERPROFILE/programs" "$USERPROFILE/parts" packages/claude-sdk packages/open --reporter=verbose
+
+  # Phase 3A Increment 3A.12 (D-760): level Basic, where nothing holds a program an AI starts, on each system. Its sandbox is
+  # out of reach here: not installed on Linux and Windows, and on macOS the whole test already runs inside one, for macOS
+  # starts none within another. Each engine does real work all the same, and every command waits for the person's yes.
+  verify-basic:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-latest]
+        # Not on a draft (D-726), as above.
+        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{"os":"macos-latest"}]' || '[]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      JUNO_TEST_LEVEL: basic
+      JUNO_TEST_ACCOUNTS: "0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: The real Claude Code at an exact version, and no sandbox
+        run: |
+          mkdir -p "$HOME/parts" "$HOME/programs"
+          mkdir "$HOME/t"
+          if [ "$RUNNER_OS" != Windows ]; then chmod 700 "$HOME/t"; fi
+          if [ -e /usr/bin/bwrap ]; then sudo mv /usr/bin/bwrap /usr/bin/bwrap.away; fi
+          cp packages/claude-sdk/program/package.json packages/claude-sdk/program/package-lock.json "$HOME/programs/"
+          npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
+          if [ "$RUNNER_OS" = Windows ]; then
+            for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t"; do echo "$each" >> "$GITHUB_ENV"; done
+          else
+            echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
+          fi
+
+      - name: Each engine's real program works at level Basic
+        run: |
+          run=(node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/claude-sdk packages/open --reporter=verbose -t "nothing holds")
+          if [ "$RUNNER_OS" = macOS ]; then run=(/usr/bin/sandbox-exec -p "(version 1)(allow default)" "${run[@]}"); fi
+          "${run[@]}"
+
   # Phase 3A Increment 3A.5 (D-698): the engines on a real Windows 11 and a real macOS. First their own suites; then the real
   # Claude Code and the commands of JUNO's own engine, each held by the system's sandbox and driven through JUNO's own service, with the
   # attacks through each. Only the model is scripted (D-002). The programs come from npm, at the versions
@@ -724,7 +831,7 @@ jobs:
       # A draft runs no macOS (D-726), so its downloads for one have no window.
       - name: A window for every kind of machine
         if: ${{ !github.event.pull_request.draft }}
-        run: ls build/windows/linux-x64/juno-window build/windows/linux-arm64/juno-window build/windows/macos-x64/juno-window build/windows/macos-arm64/juno-window build/windows/windows-x64/juno-window.exe build/windows/windows-arm64/juno-window.exe
+        run: ls build/windows/linux-x64/juno-window build/windows/linux-arm64/juno-window build/windows/macos-x64/juno-window build/windows/macos-arm64/juno-window build/windows/windows-{x64,arm64}/{juno-window,juno-box}.exe
 
       - run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"
 
@@ -755,9 +862,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
-        # Not on a draft (D-726), as above.
-        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{"os":"macos-latest"}]' || '[]') }}
+        # `way`: what holds an AI's program there. Nothing said: the best the machine has, which on a Windows Server is JUNO's
+        # own container; `own`: JUNO's own, with Microsoft's program taken away; `basic`: nothing (D-760). No macOS on a draft (D-726).
+        include: ${{ fromJSON(format('[{0}{1}]', '{"os":"ubuntu-24.04","way":""},{"os":"ubuntu-24.04","way":"basic"},{"os":"ubuntu-24.04-arm","way":""},{"os":"windows-2022","way":""},{"os":"windows-2025","way":"basic"},{"os":"windows-11-arm","way":""},{"os":"windows-11-arm","way":"own"}', !github.event.pull_request.draft && ',{"os":"macos-latest","way":""},{"os":"macos-latest","way":"basic"}' || '')) }}
     runs-on: ${{ matrix.os }}
     # Measured on Linux: 2 min in all. The hang guard is ten times that, for the slowest disk (D-471).
     timeout-minutes: 20
@@ -774,10 +881,9 @@ jobs:
 
       - name: On Linux and macOS
         if: runner.os != 'Windows'
-        run: bash scripts/clean-machine/run.sh "$PWD/juno-download"
+        run: bash scripts/clean-machine/run.sh "$PWD/juno-download" ${{ matrix.way }}
 
       - name: On Windows
         if: runner.os == 'Windows'
         shell: cmd
-        # Windows Server has no sandbox for an AI's program (level Basic); Windows 11 has.
-        run: scripts\clean-machine\run.cmd "%CD%\juno-download" ${{ matrix.os == 'windows-latest' && 'basic' || '' }}
+        run: scripts\clean-machine\run.cmd "%CD%\juno-download" ${{ matrix.way }}

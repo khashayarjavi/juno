@@ -79,6 +79,10 @@ async function pack(target) {
     // Only this kind of machine's own programs of Windows' sandbox.
     const bins = join(await installed(join("packages", "platform", "parts"), wanted.npm, join(app, "parts")), "@microsoft", "mxc-sdk", "bin");
     for (const each of readdirSync(bins)) if (each !== wanted.npm[1]) rmSync(join(bins, each), { recursive: true });
+    // And JUNO's own, for a Windows where Microsoft's does not run (D-760).
+    const own = join("build", "windows", target, "juno-box.exe");
+    if (existsSync(own)) cpSync(own, join(app, "parts", "juno-box.exe"));
+    else process.stdout.write(`${target}: juno-box.exe was not compiled for it, so this download holds an AI's program only where Microsoft's does\n`);
   }
   await run("chmod", ["-R", "go-w", root]);
   const unpacked = readdirSync(root, { recursive: true, withFileTypes: true }).reduce((all, each) => all + (each.isFile() ? statSync(join(each.parentPath, each.name)).size : 0), 0);
