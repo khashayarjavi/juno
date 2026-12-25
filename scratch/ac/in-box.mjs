@@ -1,9 +1,10 @@
-"use strict";
-const fs = require("node:fs");
+import fs from "node:fs";
+import { dirname } from "node:path";
+import { registerHooks } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 const binding = process.binding("fs");
 const plain = (path) => String(path).replace(/^\\\\\?\\/, "").replace(/\\+$/, "").toLowerCase();
 const above = new Set();
-const { dirname } = require("node:path");
 const roots = (process.env.JUNO_BOX_ROOTS ?? "").split(";").filter((each) => each !== "");
 for (const root of roots) for (let at = dirname(root); ; at = dirname(at)) { above.add(plain(at)); if (at === dirname(at)) break; }
 const stand = roots[0];
@@ -22,3 +23,6 @@ binding.realpath = function (path, encoding, req) {
   }
   return realpath.call(this, path, encoding, req).catch((error) => { if (error.code !== "EPERM") throw error; return realpathSync(path); });
 };
+
+// The program's own first file was taken by its name (--preserve-symlinks-main), before this was here: it is what the name leads to.
+registerHooks({ resolve: (named, context, next) => { const found = next(named, context); return context.parentURL === undefined && found.url.startsWith("file:") ? { ...found, url: pathToFileURL(fs.realpathSync(fileURLToPath(found.url))).href } : found; } });

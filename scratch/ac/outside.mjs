@@ -5,7 +5,7 @@ fs.writeFileSync(path.join(project, "secret.txt"), "SECRET"); fs.writeFileSync(p
 const git = "C:\\Program Files\\Git\\cmd\\git.exe"; cp.execFileSync(git, ["init", "-q"], { cwd: project });
 for (let i = 0; i < 400; i++) { const d = path.join(project, "node_modules", `p${i}`, "lib"); fs.mkdirSync(d, { recursive: true }); for (let j = 0; j < 100; j++) fs.writeFileSync(path.join(d, `f${j}.js`), "x"); }
 const nodeDir = path.dirname(process.execPath); const claude = path.resolve(process.argv[2]);
-for (const f of ["inside.mjs", "pipes.mjs", "two.mjs", "in-box.cjs"]) fs.copyFileSync(path.resolve(f), path.join(own, f));
+for (const f of ["inside.mjs", "pipes.mjs", "two.mjs"]) fs.copyFileSync(path.resolve(f), path.join(own, f));
 const server = net.createServer((c) => c.end("x")).listen(0, "127.0.0.1", () => {
   const root = process.env.SystemRoot;
   const env = { SystemRoot: root, windir: root, SystemDrive: "C:", COMSPEC: `${root}\\System32\\cmd.exe`, PATHEXT: ".COM;.EXE;.BAT;.CMD", PATH: `${nodeDir};${root}\\System32;${root};${root}\\System32\\WindowsPowerShell\\v1.0`, TEMP: `${own}\\tmp`, TMP: `${own}\\tmp`, USERPROFILE: own, HOME: own, LOCALAPPDATA: `${own}\\AppData\\Local`, APPDATA: `${own}\\AppData\\Roaming`, PORT: String(server.address().port) };
@@ -18,7 +18,7 @@ const server = net.createServer((c) => c.end("x")).listen(0, "127.0.0.1", () => 
   (async () => {
     const back = () => { if (fs.existsSync(path.join(project, "moved"))) fs.renameSync(path.join(project, "moved"), path.join(project, "deep")); };
     const watch = setInterval(() => { try { const pid = fs.readFileSync(path.join(project, "ps.pid"), "utf8"); if (!pid) return; clearInterval(watch); setTimeout(() => { for (const cdb of ["x64", "arm64"].map((k) => `C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\${k}\\cdb.exe`)) { if (!fs.existsSync(cdb)) { console.log("no", cdb); continue; } const said = cp.spawnSync(cdb, ["-pv", "-p", pid, "-c", ".symopt- 100;~*k 40;qd"], { encoding: "utf8", timeout: 25000 }); console.log("STACK", said.stdout?.slice(0, 9000), said.stderr?.slice(0, 500), said.error); return; } }, 5000); } catch {} }, 100);
-    await go("two", [`env NODE_OPTIONS=--require ${JSON.stringify(path.join(own, "in-box.cjs")).replaceAll("\\\\", "\\\\")}`, `env JUNO_BOX_ROOTS=${own};${project};${nodeDir}`, `null ${own}\\tmp\\null`], [], "two.mjs"); clearInterval(watch);
+    await go("two", [`env NODE_OPTIONS=--preserve-symlinks-main --import data:text/javascript;base64,${fs.readFileSync(path.resolve("in-box.mjs")).toString("base64")}`, `env JUNO_BOX_ROOTS=${own};${project};${nodeDir}`, `null ${own}\\tmp\\null`], [], "two.mjs"); clearInterval(watch);
     console.log("\n=== undo"); cp.spawnSync(box, ["--undo", "request.txt"], { stdio: "inherit" });
     console.log(cp.execFileSync("icacls", [project], { encoding: "utf8" }));
     server.close();
