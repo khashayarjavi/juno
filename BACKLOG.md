@@ -726,6 +726,7 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-725 | 2026-12-25 | #172's review | L0 | `own-setup.ts` asks the window's program whether it opens (`--check`) with no limit of time: a program that hangs would hold the setup. |
 | B-726 | 2026-12-25 | #172's review | L8 | The 60 s guard of `packages/app/browser/vitest.config.ts` stands without its arithmetic (D-471). |
 | B-727 | 2026-12-25 | #172's review | L0 | `scripts/check-removal.sh` fails in a git worktree. |
+| B-728 | 2026-12-25 | 3A.9's third review | L3 | `loop.ts` `#judged`: for a tool name nobody knows, a park is let go of whatever its reason: clear only the park for the unknown tool. Nothing is allowed by it. A test that changes a key in the middle of a turn and reads the reason the turn ends with is wanted too. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 
