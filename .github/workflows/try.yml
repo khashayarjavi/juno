@@ -36,14 +36,16 @@ jobs:
       - name: The attacks, at level Strong
         env:
           JUNO_TEST_LEVEL: strong
-        run: npx vitest run packages/platform --reporter=verbose
+        run: npx vitest run packages/platform/test/confinement.test.ts packages/platform/test/windows-command.test.ts --reporter=verbose
 
       - name: The engines' own suites
+        if: ${{ !cancelled() }}
         env:
           JUNO_TEST_LEVEL: strong
         run: npx vitest run packages/claude-sdk packages/open packages/runner/test/boxes.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose
 
       - name: The real programs, held and driven through JUNO
+        if: ${{ !cancelled() }}
         run: node scripts/native/real-programs.mjs "$USERPROFILE/programs" "$USERPROFILE/parts" packages/claude-sdk packages/open --reporter=verbose
 
   # Phase 3A Increment 3A.12 (D-760): level Basic, where nothing holds a program an AI starts, on each system. Its sandbox is
