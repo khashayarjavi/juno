@@ -14,4 +14,5 @@ export { type Repository, REPOSITORIES, runAnchorAcceptance } from "./anchor-acc
 export { runAttackAcceptance } from "./attack-acceptance.js";
 export { runSteeringAcceptance } from "./steering-acceptance.js";
 export { type SkillEngine, runSkillAcceptance } from "./skill-acceptance.js";
+export { claudePackages } from "../src/own-claude.js";
 export { witnessed } from "./witness.js";
