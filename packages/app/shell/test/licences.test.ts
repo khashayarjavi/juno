@@ -20,6 +20,9 @@ const PROGRAMS = [
 /** Whether one of the licences offered is taken, for each part that has one of its own. */
 const taken = (licence: string): boolean => licence.split(" AND ").every((part) => part.replace(/[()]/g, "").split(/ OR |\//).some((each) => TAKEN.includes(each.trim())));
 
+/** Puts the mark into the window's file: cargo names it only where the building machine runs Windows itself. */
+const ON_WINDOWS_ONLY = { "winresource 0.1.34": "MIT" };
+
 const crates = (folder: URL, system: string): Promise<string[]> =>
   new Promise((resolve, reject) => {
     execFile("cargo", ["tree", "--locked", "--target", system, "--edges", "normal,build", "--prefix", "none", "--format", "{p}|{l}"], { shell: false, cwd: fileURLToPath(folder), encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => (error === null ? resolve(stdout.split(/\r?\n/).filter((line) => line !== "")) : reject(error)));
@@ -43,7 +46,7 @@ describe("the parts of JUNO's own programs (D-1015, D-760)", () => {
     }
     // D-759: each is on JUNO's one list of outside things, as it is.
     const listed = JSON.parse(readFileSync(new URL("../../../../docs/outside.json", import.meta.url), "utf8")) as Readonly<Record<typeof list, Readonly<Record<string, string>>>>;
-    expect(met).toEqual(listed[list]);
+    expect(list === "window_parts" ? { ...ON_WINDOWS_ONLY, ...met } : met).toEqual(listed[list]);
   });
 
   // proves the director's order of D-747: the download carries the text of every one of them, by its name and version
