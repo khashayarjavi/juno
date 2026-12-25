@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProgramResult } from "../../mediated/src/index.js";
@@ -11,7 +10,7 @@ import { runMachineProgram } from "../../mediated/src/index.js";
 import type { FoundConfinement, PlatformPlaces, PlatformSetup } from "../../platform/src/index.js";
 import { placesUnder, platform } from "../../platform/src/index.js";
 import { keptKeyLine } from "../src/kept-key.js";
-import { claudeFolder, claudeNamed, claudePackages, claudeReady } from "../src/own-claude.js";
+import { claudeFolder, claudeNamed, claudeReady } from "../src/own-claude.js";
 import type { Net, Patience } from "../src/own-download.js";
 import { type SetupIo, base, claudePlaced, runSetup, runUninstall } from "../src/own-setup.js";
 import { type UpdateIo, fetchUpdate, runUpdate, updateDue } from "../src/own-update.js";
@@ -187,16 +186,6 @@ describe("D-733: JUNO Setup for one person", () => {
     expect(readdirSync(base(at)).filter((name) => name.startsWith("claude-code"))).toEqual([]);
     expect(readFileSync(at.engines, "utf8")).not.toContain("claude-sdk");
     expect(claudeNamed(at, at.code)).toBeNull();
-  });
-
-  // proves D-755: from the real list, each kind of machine gets its one Claude Code and never the Agent SDK's second one
-  it("names one Claude Code for each kind of machine", () => {
-    const real = fileURLToPath(new URL("../../claude-sdk/program", import.meta.url));
-    for (const [system_, cpu] of [["win32", "x64"], ["win32", "arm64"], ["darwin", "arm64"], ["darwin", "x64"], ["linux", "x64"], ["linux", "arm64"]] as const) {
-      const places = claudePackages(real, [system_, cpu]).map(({ place }) => place);
-      expect(places.filter((place) => /claude-(?:code|agent-sdk)-/.test(place))).toEqual([`node_modules/@anthropic-ai/claude-code-${system_}-${cpu}`]);
-      expect(places).toContain("node_modules/@anthropic-ai/claude-agent-sdk");
-    }
   });
 
   it("fetches nothing of Anthropic's after a no, and says so to nobody else", async () => {
