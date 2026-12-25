@@ -47,7 +47,7 @@ const juno = (): string => (windows ? join(home, "JUNO") : process.platform === 
 
 /** Runs `script` as a person does; what it says. */
 function setup(script: string, more: Record<string, string> = {}): Promise<{ code: number; said: string }> {
-  const env = { ...systems.platform().processes.bareEnvironment(), PATH: process.env["PATH"] ?? "", JUNO_SETUP_ONLY: "1", HOME: home, LOCALAPPDATA: home, NO_PROXY: "", ...more };
+  const env = { ...systems.platform().processes.bareEnvironment(), PATH: process.env["PATH"] ?? "", ...(windows ? { PROCESSOR_ARCHITECTURE: process.arch === "x64" ? "AMD64" : "ARM64" } : {}), JUNO_SETUP_ONLY: "1", HOME: home, LOCALAPPDATA: home, NO_PROXY: "", ...more };
   const argv = windows ? [join(process.env["SystemRoot"] ?? "", "System32", "cmd.exe"), "/d", "/c", script] : ["/bin/sh", script];
   return new Promise((resolve) => {
     const child = execFile(argv[0] ?? "", argv.slice(1), { env, cwd: dir }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : -1, said: `${stdout}${stderr}` }));
