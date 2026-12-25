@@ -128,8 +128,7 @@ export function containerBoxer(program: string, ledgers: string): Boxer {
         for (const path of kept) undo.push(stand(path));
         const node = win32.dirname(process.execPath);
         const nothing = win32.join(plain(home)["TEMP"] ?? home, "juno-nothing");
-        // PowerShell looks for its own commands in the person's folders first, and gives up where it may not.
-        const settings = { ...plain(home), NODE_OPTIONS: started([...roots, node, ...read]), PSModulePath: win32.join(plain(home)["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "Modules"), ...given };
+        const settings = { ...plain(home), NODE_OPTIONS: started([...roots, node, ...read]), ...given };
         const asked = request(home, {
           name, ledger: win32.join(ledger, `${name}.jsonl`), cwd, words, nothing,
           env: Object.entries(settings).map(([variable, value]) => `${variable}=${value}`),
