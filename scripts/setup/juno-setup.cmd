@@ -41,8 +41,9 @@ if exist "%~dp0%FILE%" goto broken
 rem The proxy this Windows is set to, where nothing else names one (the same words as JUNO's own, DECISIONS.md D-755).
 if defined HTTPS_PROXY goto fetch
 if defined ALL_PROXY goto fetch
+set "BY=none"
 for /f "delims=" %%P in ('%TOOLS%\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -Command "@PROXY@" "%FROM%" 2^>nul') do set "BY=%%P"
-if defined BY if /i "%BY:~0,4%"=="http" set "HTTPS_PROXY=%BY%"
+if /i "%BY:~0,4%"=="http" set "HTTPS_PROXY=%BY%"
 if defined HTTPS_PROXY set "http_proxy=%HTTPS_PROXY%"
 :fetch
 echo Fetching JUNO, about @SIZE@ MB...
@@ -54,7 +55,7 @@ call :size
 set "BEFORE=%HAS%"
 rem It goes on from what has come. A connection that brings nothing for @STALL@ s is dead. What came is judged by its sum
 rem alone, so a company's or a country's wall before the lists of withdrawn certificates does not stop it.
-set "ANSWER="
+set "ANSWER=000"
 "%TOOLS%\curl.exe" -fL --ssl-no-revoke --progress-bar -C - --connect-timeout @STALL@ --speed-limit 1 --speed-time @STALL@ -w "%%{http_code}" -o "%PART%" "%FROM%/%FILE%" >"%FETCHING%\answer"
 set "ENDED=%ERRORLEVEL%"
 set /p ANSWER=<"%FETCHING%\answer"
