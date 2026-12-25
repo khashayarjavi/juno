@@ -8859,9 +8859,14 @@ The home, with Claude Code's settings and conversations, is `projects/<sixteen l
 
 Applied word for word in `spec/north-star.md` (§3 P8, §5, §8), by the operator's own message. Brought into line on the director's order: architecture §2, §4, §4.2 and §5.6 (now 1.2), the roadmap's Phase 3A, and the plan of Phase 3A, which holds the work as increments 3A.9 (the engine), 3A.10 (the dependency list), 3A.11 (part A of D-749) and 3A.12 (its parts B and C). The new engine keeps the name `open` (autopilot ruling): his keys, models, settings, profiles and conversations carry it, and go on with nothing to move. `native` stays as it is until it has taken what is good in it; whether it then still has a use is asked when 3A.9 ends.
 
-## D-755 — Kept for part A of D-749: how a download goes on over a bad network
+## D-755 — Setup survives a bad network (part A of D-749; autopilot rulings)
 
-Written on the branch `claude/setup-bad-network-179816247324950` with its code; it comes in with increment 3A.11.
+1. **One way to fetch a file** (`own-download.ts`), for a newer JUNO and for Claude's programs. What has come stays on the disk; a connection that breaks, or brings nothing for `download.stall_seconds`, is opened again after a pause that grows from 2 s to `download.pause_seconds`, and goes on from there. What came is used only when its sum is the one JUNO's list names; spoiled bytes begin anew once. It says how far it is at every break and every 10 s.
+2. **JUNO Setup itself** runs before there is a JUNO, so its two scripts hold the same rules in their system's own words, with the numbers put in from the registry when JUNO is packed. What was fetched goes only once JUNO is set up: a Setup that is run again never begins from zero.
+3. **The system's proxy:** the environment's word first, then what the system is set to (Windows answers itself, automatic settings and a company's script among them; macOS and GNOME give a named proxy only). Windows' curl does not ask for lists of withdrawn certificates, which many networks shut off: what came is judged by its sum alone.
+4. **Claude's programs are a part of their own.** JUNO is installed and started without them first. While Setup is open they are tried `download.claude_tries` times; after that JUNO fetches them by itself while it is open, and puts them in place when no AI is at work. JUNO takes them from npm's registry itself, by the sums of its own list; npm is not used for it.
+5. **The whole JUNO in one file** for each kind of machine: `juno-whole-<system>`, a script with JUNO behind it on macOS and Linux, a zip with the script and JUNO on Windows, whose `tar` unpacks it. It asks no network. A Linux without bubblewrap still needs its distribution for that one program (D-759 item 4).
+6. **Proof:** the real scripts of each system and JUNO's own downloads against a server that is slow, drops, stalls, is not found for a while, spoils bytes or stands behind a proxy (`verify-confinement`); and each clean machine sets JUNO up from its one file with every address closed (`verify-clean-machine`).
 
 ## D-756 — JUNO ships Vazirmatn, and Phase 3B goes into Phase 3A (the director's rulings in D-747; autopilot rulings for the rest)
 

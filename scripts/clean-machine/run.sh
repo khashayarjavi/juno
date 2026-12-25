@@ -58,8 +58,14 @@ gone() {
   echo "JUNO is gone, and left nothing."
 }
 
-# First without any program of Claude's (NS-10): JUNO is whole with its own engine alone.
-echo no | sh "$pack/juno-setup.sh"
+# First without any program of Claude's (NS-10): JUNO is whole with its own engine alone. It comes from the
+# one file that holds the whole of it, with every address closed (D-755).
+closed=http://127.0.0.1:9
+echo no | JUNO_SETUP_FROM=$closed http_proxy=$closed https_proxy=$closed sh "$pack/juno-whole-$target.sh" 2>&1 | tee "$scratch/whole.txt"
+if grep -q "Fetching" "$scratch/whole.txt"; then
+  echo "the whole JUNO in one file fetched something" >&2
+  exit 1
+fi
 "$scratch/node/node" "$here/drive.mjs" after "$pack/certificate" alone
 gone
 

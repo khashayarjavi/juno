@@ -34,7 +34,7 @@ const BASIC: FoundConfinement = { level: "basic", how: "nothing", why: "no sandb
 const JUNO = join("app", "dist", "runner", "src", "juno.js");
 
 const system = (overrides: Partial<PlatformSetup> = {}): PlatformSetup => ({
-  target: "test-x64", refusal: () => null, before: ["What the sandbox tells its maker."], administrator: () => null,
+  target: "test-x64", npm: platform().setup.npm, refusal: () => null, before: ["What the sandbox tells its maker."], administrator: () => null,
   files: (places) => [{ path: places.command, text: "the juno command\n", mode: 0o755 }, { path: join(dir, "menu", "juno"), text: "opens JUNO\n", mode: 0o755 }],
   window: (code) => join(code, "dist", "app", "window", "juno-window"), outside: () => [join(dir, "menu", "juno")],
   menu: () => null, approver: () => null, earlier: () => null, unpack: platform().setup.unpack, proxy: platform().setup.proxy, opens: { window: "open its window", terminal: "open it" }, ...overrides,
@@ -177,7 +177,7 @@ describe("D-733: JUNO Setup for one person", () => {
   it("names one Claude Code for each kind of machine", () => {
     const real = fileURLToPath(new URL("../../claude-sdk/program", import.meta.url));
     for (const [system_, cpu] of [["win32", "x64"], ["win32", "arm64"], ["darwin", "arm64"], ["darwin", "x64"], ["linux", "x64"], ["linux", "arm64"]] as const) {
-      const places = claudePackages(real, system_, cpu).map(({ place }) => place);
+      const places = claudePackages(real, [system_, cpu]).map(({ place }) => place);
       expect(places.filter((place) => /claude-(?:code|agent-sdk)-/.test(place))).toEqual([`node_modules/@anthropic-ai/claude-code-${system_}-${cpu}`]);
       expect(places).toContain("node_modules/@anthropic-ai/claude-agent-sdk");
     }

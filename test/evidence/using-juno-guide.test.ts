@@ -22,6 +22,10 @@ describe("Increment 3A.8 item 3: one page, Using JUNO, for all three systems (D-
     expect([...GUIDE.matchAll(/`([^`]*)`/g)].map((match) => match[1])).toEqual([
       'cmd /c "curl -fsSLo %TEMP%\\juno.cmd https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.cmd && %TEMP%\\juno.cmd"',
       "curl -fsSL https://github.com/khashayarjavi/juno/releases/download/next/juno-setup.sh | sh",
+      // D-755: the whole JUNO in one file, for a computer that cannot fetch it by the line.
+      'cmd /c "tar -xf %USERPROFILE%\\Downloads\\juno-whole-windows-x64.zip -C %TEMP% && %TEMP%\\juno-setup.cmd"',
+      "sh ~/Downloads/juno-whole-macos-arm64.sh",
+      "sh ~/Downloads/juno-whole-linux-x64.sh",
       // Only for someone who wants JUNO in a terminal: its window is opened by a click (DECISIONS.md D-1021).
       "juno",
       ".env",

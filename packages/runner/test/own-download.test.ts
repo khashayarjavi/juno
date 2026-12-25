@@ -35,7 +35,7 @@ const whole = (request: IncomingMessage, response: ServerResponse): void => void
 /** Sends `bytes` more, then cuts the connection. */
 const drops = (bytes: number) => (request: IncomingMessage, response: ServerResponse): void => {
   const start = head(request, response);
-  response.write(FILE.subarray(start, start + bytes), () => setTimeout(() => response.destroy(), 20));
+  response.write(FILE.subarray(start, start + bytes), () => response.destroy());
 };
 /** Sends `bytes` more, and then nothing, with the connection open. */
 const stalls = (bytes: number) => (request: IncomingMessage, response: ServerResponse): void => {

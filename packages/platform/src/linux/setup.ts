@@ -38,6 +38,7 @@ const menuFile = (): string => join(process.env["XDG_DATA_HOME"] ?? join(homedir
 
 export const linuxSetup: PlatformSetup = {
   target: targetOf("linux"),
+  npm: ["linux", process.arch],
   // Node.js itself asks for the C library of 2018 (2.28), and the kernel of that year.
   refusal: () => {
     const [major = 0, minor = 0] = release().split(".").map(Number);
@@ -73,7 +74,7 @@ export const linuxSetup: PlatformSetup = {
     read: (stdout) => {
       const said = (schema: string, key: string): string => new RegExp(`^org\\.gnome\\.system\\.proxy${schema} ${key} '?([^'\\s]*)'?$`, "m").exec(stdout)?.[1] ?? "";
       const [host, port] = [said("\\.https", "host"), said("\\.https", "port")];
-      return said("", "mode") === "manual" && host !== "" && port !== "0" ? `http://${host}:${port}` : null;
+      return /^org\.gnome\.system\.proxy mode 'manual'$/m.test(stdout) && host !== "" && port !== "0" ? `http://${host}:${port}` : null;
     },
   }),
   earlier: () => null,

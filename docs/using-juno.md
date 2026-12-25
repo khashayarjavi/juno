@@ -11,6 +11,13 @@ Open the window your computer has for typed lines (Windows: **Command Prompt** o
 
 Setup says what it will put where, and asks one question: **yes** for JUNO with Claude on your own Claude plan (your browser opens, and you sign in to Claude there), **no** for JUNO without it. If your computer then shows a window about a key, allow it, and leave "Require a password with this key" empty: that key is how you approve. If this computer needs one thing more to hold your AIs in, Setup says so and asks an administrator once.
 
+If the connection breaks, Setup goes on by itself, and says how far it is. If it ends all the same, paste the line again: it goes on from what has come. JUNO is set up without waiting for Claude's programs, and fetches them while you work.
+
+If this computer cannot fetch JUNO that way, fetch it whole with a browser, here or on another computer: for [Windows](https://github.com/khashayarjavi/juno/releases/download/next/juno-whole-windows-x64.zip) (with an ARM processor [this one](https://github.com/khashayarjavi/juno/releases/download/next/juno-whole-windows-arm64.zip)), a [Mac](https://github.com/khashayarjavi/juno/releases/download/next/juno-whole-macos-arm64.sh) (with an Intel processor [this one](https://github.com/khashayarjavi/juno/releases/download/next/juno-whole-macos-x64.sh)) or [Linux](https://github.com/khashayarjavi/juno/releases/download/next/juno-whole-linux-x64.sh) ([ARM](https://github.com/khashayarjavi/juno/releases/download/next/juno-whole-linux-arm64.sh)). Put it in your Downloads folder, paste the line for your computer, and Setup asks no network but for Claude's programs:
+
+- **Windows 11:** `cmd /c "tar -xf %USERPROFILE%\Downloads\juno-whole-windows-x64.zip -C %TEMP% && %TEMP%\juno-setup.cmd"`
+- **Mac:** `sh ~/Downloads/juno-whole-macos-arm64.sh`, and **Linux:** `sh ~/Downloads/juno-whole-linux-x64.sh`
+
 At the end it says how strongly this computer holds your AIs. At level **Basic** nothing holds them, so JUNO starts none.
 
 If there is a JUNO inside WSL on this PC, Setup offers to bring its projects, settings, keys and packages over. You approve each project once more. The old JUNO stays as it is until the new one works; then you may have it taken away.

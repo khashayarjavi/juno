@@ -274,6 +274,8 @@ export type OpensIn = "window" | "terminal";
 export interface PlatformSetup {
   /** What the download for this machine is called. */
   readonly target: string;
+  /** This kind of machine as npm names it: its system and its processor. */
+  readonly npm: readonly [string, string];
   /** Why JUNO does not run on this version of the system, in one sentence (P3A-R1); null when it does. */
   refusal(): string | null;
   /** What the person must know before anything is installed, one paragraph each. */
@@ -297,7 +299,7 @@ export interface PlatformSetup {
   unpack(archive: string, folder: string): readonly string[];
   /**
    * The program that says which proxy this system is set to for `url`, and how its words are read: an address such as
-   * `http://proxy.example:8080`, or null for none. A machine without the program has no such setting.
+   * `http://<host>:<port>`, or null for none. A machine without the program has no such setting.
    */
   proxy(url: string): { readonly argv: readonly string[]; read(stdout: string): string | null };
   /** The JUNO this one takes the place of, installed another way on this computer (3A.7 item 5; D-736); null when there never was one. */

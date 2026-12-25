@@ -1,3 +1,4 @@
+import process from "node:process";
 import { existsSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,6 +22,7 @@ const copies = (): readonly string[] => [APP, "JUNO Mothership.app"].map(applica
 
 export const macosSetup: PlatformSetup = {
   target: targetOf("macos"),
+  npm: ["darwin", process.arch],
   refusal: () => (Number(release().split(".")[0]) >= OLDEST ? null : "JUNO needs macOS 13 or later"),
   before: [],
   // macOS has its sandbox: nothing an administrator could add.

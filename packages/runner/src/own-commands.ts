@@ -15,7 +15,7 @@ import { inBackground, runOwnService, systemOwnServiceIo } from "./own-service.j
 import { type MoveIo, runMove } from "./own-move.js";
 import { type SetupIo, claudePlaced, runSetup, signedInNow, runUninstall, started, tried } from "./own-setup.js";
 import { claudeFolder, claudeNamed, claudeReady, claudeIn } from "./own-claude.js";
-import { DOWNLOAD_PARAMETERS, type Patience, patienceOf, systemNet, systemProxy } from "./own-download.js";
+import { DOWNLOAD_PARAMETERS, type Patience, type Waiting, patienceOf, systemNet, systemProxy } from "./own-download.js";
 import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, releaseOf, runUpdate, updateDue } from "./own-update.js";
 import { operatorSettings } from "./settings.js";
 
@@ -79,13 +79,13 @@ async function sessions(): Promise<readonly SessionView[]> {
 }
 
 /** The operator's settings; before there are any, or while JUNO refuses them, the defaults: JUNO must come all the same. */
-async function patience(background: boolean): Promise<Patience> {
+async function patience(waiting: Waiting): Promise<Patience> {
   const parameters = await operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines }).catch(() => EffectiveParameters.defaults(new ParameterRegistry(DOWNLOAD_PARAMETERS)));
-  return patienceOf(parameters, background);
+  return patienceOf(parameters, waiting);
 }
 
 /** Anthropic's programs and JUNO's own releases come through the same proxy: the one this system is set to for the first of them. */
-const net = async (background: boolean): ReturnType<UpdateIo["net"]> => systemNet(await systemProxy(releaseOf(INSTALL_LAYOUT.code)?.from ?? "https://registry.npmjs.org/", runMachineProgram), (await patience(background)).stallMs);
+const net = async (waiting: Waiting): ReturnType<UpdateIo["net"]> => systemNet(await systemProxy(releaseOf(INSTALL_LAYOUT.code)?.from ?? "https://registry.npmjs.org/", runMachineProgram), (await patience(waiting)).stallMs);
 
 const service = (): ReturnType<typeof systemOwnServiceIo> => systemOwnServiceIo(() => Promise.resolve(1));
 
@@ -97,8 +97,8 @@ function systemSetupIo(talk: Talk): SetupIo {
     from: dirname(ownCode()),
     talk,
     run: runMachineProgram,
-    net: () => net(false),
-    patience: () => patience(false),
+    net: () => net("claude"),
+    patience: () => patience("claude"),
     confinement: (parts) => platform().confinement.find(parts, temporaryFolder()),
     stop: async () => (await runOwnService(["stop"], service())) === 0,
     busy: async () => (await sessions()).some(({ state }) => state === "running"),
@@ -156,8 +156,8 @@ export const runMoveCommand = (args: readonly string[]): Promise<number> => own(
   }
 });
 
-const systemUpdateIo = (background: boolean): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, net: () => net(background), patience: () => patience(background), run: runMachineProgram, now: () => Date.now() });
-export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(args.length > 0), say));
+const systemUpdateIo = (waiting: Waiting): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, net: () => net(waiting), patience: () => patience(waiting), run: runMachineProgram, now: () => Date.now() });
+export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(args.length > 0 ? "nobody" : "person"), say));
 
 /** Claude's programs that did not come with Setup (D-755): put in place once they are here and no AI is at work, or fetched on. */
 export async function claudeLater(): Promise<void> {

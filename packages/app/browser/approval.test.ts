@@ -37,6 +37,11 @@ async function asked(settings: Readonly<Record<string, unknown>> = {}): Promise<
 const press = (above: Page, key: string): Promise<void> => above.keyboard.press(key).catch(() => undefined);
 const projects = (): Promise<readonly unknown[]> => stage.as((ask) => ask<readonly unknown[]>("projects.list"));
 
+/** The window closes on his no, at times before the click has ended. */
+const saidNo = (above: Page): Promise<void> => above.getByRole("button", { name: "Don't approve" }).click().catch((error: unknown) => {
+  if (!above.isClosed()) throw error;
+});
+
 describe("the approval's window (R4; D-1018)", () => {
   // proves R4: he reads all that he approves, and his yes there, and nothing else, has the platform sign
   it("shows the whole of what he approves, and signs after his yes", async () => {
@@ -57,7 +62,7 @@ describe("the approval's window (R4; D-1018)", () => {
 
   // proves R4: the safe answer has the keyboard; no, Escape and a closed window are all a no
   it.each([
-    ["his no", (above: Page) => above.getByRole("button", { name: "Don't approve" }).click()],
+    ["his no", (above: Page) => saidNo(above)],
     ["Enter as the window comes", (above: Page) => press(above, "Enter")],
     ["Escape", (above: Page) => press(above, "Escape")],
     ["closing the window", (above: Page) => above.context().close()],
@@ -94,7 +99,7 @@ describe("the approval's window (R4; D-1018)", () => {
       for (const [index, op] of ["grants.sign", "app.approve", "app.sign"].entries()) juno.send(JSON.stringify({ bridge: 1, id: 9000 + index, op, args: { draft: id, signature: "x", approved: true } }));
     }, draft?.draft ?? "");
     expect(await app.page.evaluate(() => [window.opener, window.parent === window, window.length])).toEqual([null, true, 0]);
-    await above.getByRole("button", { name: "Don't approve" }).click();
+    await saidNo(above);
     await app.page.getByText("Nothing was added, because it was not approved.").waitFor();
     expect([signs, await projects()]).toEqual([0, []]);
   });

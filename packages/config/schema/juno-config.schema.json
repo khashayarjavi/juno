@@ -360,6 +360,13 @@
               "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
               "default": 240
             },
+            "claude_tries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself. Governance: operator. Layers: operator. Unit: count.",
+              "default": 3
+            },
             "pause_seconds": {
               "type": "integer",
               "minimum": 1,
@@ -389,6 +396,13 @@
           "maximum": 100000,
           "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
           "default": 240
+        },
+        "download.claude_tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself. Governance: operator. Layers: operator. Unit: count.",
+          "default": 3
         },
         "download.pause_seconds": {
           "type": "integer",
@@ -3085,6 +3099,13 @@
                 "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
                 "default": 240
               },
+              "claude_tries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "description": "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself. Governance: operator. Layers: operator. Unit: count.",
+                "default": 3
+              },
               "pause_seconds": {
                 "type": "integer",
                 "minimum": 1,
@@ -3114,6 +3135,13 @@
             "maximum": 100000,
             "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
             "default": 240
+          },
+          "download.claude_tries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself. Governance: operator. Layers: operator. Unit: count.",
+            "default": 3
           },
           "download.pause_seconds": {
             "type": "integer",

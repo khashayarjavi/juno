@@ -53,6 +53,19 @@ export const DOWNLOAD_TRIES = defineParameter({
   owner: "runner",
   doc: "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there.",
 });
+/** Setup is done but for them, and what is left comes by itself later: he does not sit before it for minutes without a network. */
+export const DOWNLOAD_CLAUDE_TRIES = defineParameter({
+  id: "download.claude_tries",
+  type: "integer",
+  range: { min: 1, max: 1_000 },
+  default: 3,
+  unit: "count",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "runner",
+  doc: "The same as download.tries, for Claude's programs while JUNO Setup is open. After that JUNO goes on fetching them by itself.",
+});
 /** In the background nobody waits for it: four hours of an absent network, at the longest pause. */
 export const DOWNLOAD_BACKGROUND_TRIES = defineParameter({
   id: "download.background_tries",
@@ -66,7 +79,7 @@ export const DOWNLOAD_BACKGROUND_TRIES = defineParameter({
   owner: "runner",
   doc: "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once.",
 });
-export const DOWNLOAD_PARAMETERS = Object.freeze([DOWNLOAD_STALL_SECONDS, DOWNLOAD_PAUSE_SECONDS, DOWNLOAD_TRIES, DOWNLOAD_BACKGROUND_TRIES]);
+export const DOWNLOAD_PARAMETERS = Object.freeze([DOWNLOAD_STALL_SECONDS, DOWNLOAD_PAUSE_SECONDS, DOWNLOAD_TRIES, DOWNLOAD_CLAUDE_TRIES, DOWNLOAD_BACKGROUND_TRIES]);
 
 /** An answer: what of the file it brings begins at byte `from`; `total`: how long the whole file is, when it says so. */
 export type NetAnswer = { readonly status: number; readonly from: number; readonly total: number | null; readonly body: Readable };
@@ -77,7 +90,9 @@ export type Net = {
   pause(milliseconds: number): Promise<void>;
 };
 export type Patience = { readonly stallMs: number; readonly longestPauseMs: number; readonly tries: number };
-export const patienceOf = (parameters: EffectiveParameters, background = false): Patience => ({ stallMs: parameters.read(DOWNLOAD_STALL_SECONDS) * 1_000, longestPauseMs: parameters.read(DOWNLOAD_PAUSE_SECONDS) * 1_000, tries: background ? parameters.read(DOWNLOAD_BACKGROUND_TRIES) : parameters.read(DOWNLOAD_TRIES) });
+/** What waits for a download: the person, for JUNO itself or, with JUNO set up, for Claude's programs; or nobody. */
+export type Waiting = "person" | "claude" | "nobody";
+export const patienceOf = (parameters: EffectiveParameters, waiting: Waiting): Patience => ({ stallMs: parameters.read(DOWNLOAD_STALL_SECONDS) * 1_000, longestPauseMs: parameters.read(DOWNLOAD_PAUSE_SECONDS) * 1_000, tries: waiting === "nobody" ? parameters.read(DOWNLOAD_BACKGROUND_TRIES) : waiting === "claude" ? parameters.read(DOWNLOAD_CLAUDE_TRIES) : parameters.read(DOWNLOAD_TRIES) });
 
 /** It did not come now; what has come is kept. */
 export class NotFetched extends Error {

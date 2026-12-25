@@ -4,7 +4,7 @@
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
 **Main** took the director's Part 1 (PR #147, merge commit 40bc5f6) and stays frozen until step 3 below.
-**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; half built on the branch `claude/setup-bad-network-179816247324950`, no pull request); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
+**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; built, D-755); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
 ## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; in work)
@@ -18,6 +18,10 @@
 **Left:** the numbers against OpenCode and the real small model's runs on Windows, Linux and macOS, both in `docs/evidence/phase-3a-9-engine.md`.
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
+
+## Phase 3A, Increment 3A.11: Setup on a bad network (D-755; built, its pull request follows 3A.10's)
+
+Done: resumed downloads for Setup, updates and Claude's programs; the system's proxy; Claude's programs as a part of their own, fetched later by themselves; the whole JUNO in one file per system; the tries on a bad network and the clean machines without one. Open: B-717 to B-719.
 
 ## Phase 3A, Increment 3A.10: the dependency list (D-759; in work)
 

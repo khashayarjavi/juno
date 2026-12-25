@@ -44,6 +44,7 @@ const COMMAND = lines(
 
 export const windowsSetup: PlatformSetup = {
   target: `windows-${process.arch}`,
+  npm: ["win32", process.arch],
   refusal: () => (Number(release().split(".")[2]) >= OLDEST ? null : "JUNO needs Windows 11, or Windows 10 of version 1809 or later"),
   before: [
     // https://github.com/microsoft/mxc/blob/main/docs/telemetry.md, read 2026-12-24; the director's ruling (D-725 item 2).

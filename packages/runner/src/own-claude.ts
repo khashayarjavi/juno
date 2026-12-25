@@ -43,7 +43,7 @@ const Lock = z.object({ packages: z.record(z.string(), z.object({ resolved: z.ur
 export type ClaudePackage = { readonly place: string; readonly url: string; readonly sha512: string };
 
 /** The packages of `named`'s list that this machine needs. The Agent SDK's second Claude Code, which JUNO never starts, is none. */
-export function claudePackages(named: string, system: string = process.platform, cpu: string = process.arch): readonly ClaudePackage[] {
+export function claudePackages(named: string, [system, cpu]: PlatformSetup["npm"]): readonly ClaudePackage[] {
   const { packages } = Lock.parse(JSON.parse(readFileSync(join(named, LOCK), "utf8")));
   return Object.entries(packages).flatMap(([place, each]) => {
     if (place === "" || each.dev === true || each.os?.includes(system) === false || each.cpu?.includes(cpu) === false || place.endsWith("-musl")) return [];
@@ -74,7 +74,7 @@ export async function fetchClaude(io: ClaudeIo, named: string): Promise<string |
   const fetching = `${claudeFolder(at)}.fetching`;
   try {
     const came = await alone(fetching, async (alive) => {
-      const packages = claudePackages(named);
+      const packages = claudePackages(named, setup.npm);
       const file = ({ sha512 }: ClaudePackage): string => `${Buffer.from(sha512, "base64").toString("hex").slice(0, 32)}.tgz`;
       forgetOthers(fetching, packages.map(file));
       const [net, patience] = [await io.net(), await io.patience()];

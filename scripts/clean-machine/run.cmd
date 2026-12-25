@@ -37,8 +37,20 @@ for %%P in ("%JUNO%\app" "%JUNO%\next") do if exist %%P (
   exit /b 1
 )
 
-rem First without any program of Claude's (NS-10): JUNO is whole with its own engine alone.
-(echo no)| cmd /d /c "%PACK%\juno-setup.cmd" || exit /b 1
+rem First without any program of Claude's (NS-10): JUNO is whole with its own engine alone. It comes from the
+rem one file that holds the whole of it, with every address closed (D-755).
+mkdir "%TEMP%\juno-whole" || exit /b 1
+tar.exe -xf "%PACK%\juno-whole-%TARGET%.zip" -C "%TEMP%\juno-whole" || exit /b 1
+set "PUBLISHED=%JUNO_SETUP_FROM%"
+set "JUNO_SETUP_FROM=http://127.0.0.1:9"
+set "HTTPS_PROXY=http://127.0.0.1:9"
+(echo no)| cmd /d /c "%TEMP%\juno-whole\juno-setup.cmd" > "%TEMP%\juno-whole.txt" 2>&1
+set "ENDED=%ERRORLEVEL%"
+type "%TEMP%\juno-whole.txt"
+if not "%ENDED%"=="0" exit /b 1
+findstr.exe /c:"Fetching" "%TEMP%\juno-whole.txt" >nul && exit /b 1
+set "JUNO_SETUP_FROM=%PUBLISHED%"
+set "HTTPS_PROXY="
 "%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" %~2 alone || exit /b 1
 call :gone || exit /b 1
 
