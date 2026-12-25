@@ -1,19 +1,26 @@
-import cp from "node:child_process"; import fs from "node:fs"; import path from "node:path"; import { promisify } from "node:util";
-const run = promisify(cp.execFile); const [,, git, profile] = process.argv; const node = process.execPath, project = process.cwd();
-async function t(name, work) { const at = Date.now(); try { console.log(`OK   ${name}: ${String(await work()).trim().slice(0, 700)} (${Date.now() - at} ms)`); } catch (e) { console.log(`FAIL ${name}: ${e.code ?? ""} ${String((e.stdout ?? "") + (e.stderr || e.message)).trim().replace(/\r?\n\s*\r?\n/g, "\n").slice(0, 600)} (${Date.now() - at} ms)`); } }
-const cmd = (words, opts = {}) => run("cmd.exe", ["/d", "/s", "/c", words], { cwd: project, windowsVerbatimArguments: true, ...opts }).then((r) => r.stdout + r.stderr);
-const binding = process.binding("fs");
-for (const at of ["C:\\", "C:\\Users", profile, path.dirname(project)]) { await t(`attributes ${at}`, () => cmd(`if exist "${at}\\" (echo yes) else (echo no)`)); await t(`list ${at}`, () => fs.readdirSync(at).length); }
-const npm = path.join(path.dirname(node), "npm.cmd");
-fs.writeFileSync("dp0.cmd", "@echo %~dp0");
-await t("cwd batch, full path", () => cmd(path.join(project, "dp0.cmd")));
-await t("cwd batch, full path, quoted", () => cmd(`""${path.join(project, "dp0.cmd")}""`));
-await t("cwd batch, dot path", () => cmd(".\\dp0.cmd"));
-fs.mkdirSync("sub", { recursive: true }); fs.writeFileSync("sub\\dp0.cmd", "@echo %~dp0");
-await t("sub batch, relative", () => cmd("sub\\dp0.cmd")); await t("sub batch, full", () => cmd(path.join(project, "sub", "dp0.cmd"))); await t("sub batch, call full", () => cmd(`call ${path.join(project, "sub", "dp0.cmd")}`));
-await t("exe, full path", () => cmd(`${node} -p 1`)); await t("npm full", () => cmd(`${npm} --version`)); await t("npm full by call", () => cmd(`call ${npm} --version`)); await t("npm by PATH", () => cmd("npm --version")); await t("npm in its folder", () => cmd("npm.cmd --version", { cwd: path.dirname(node) })); await t("echo & npm full", () => cmd(`(${npm} --version)`));
-const ps = (words) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", words]).then((r) => r.stdout + r.stderr);
-await t("ps drives", () => ps("foreach ($d in [IO.DriveInfo]::GetDrives()) { [Console]::WriteLine($d.Name + ' ' + $d.DriveType + ' ' + $d.IsReady + ' ' + $d.RootDirectory.Exists) }; foreach ($d in $ExecutionContext.SessionState.Drive.GetAll()) { [Console]::WriteLine('PS ' + $d.Name + ' ' + $d.Root) }; [Console]::WriteLine($PWD.Path); [Console]::WriteLine([IO.Directory]::GetCurrentDirectory())"));
-await t("ps gci", () => ps("(Get-ChildItem).Count; $pwd.Path"));
-await t("ps npm", () => ps(`& '${npm}' --version`)); await t("ps node", () => ps(`& '${node}' -p 40+2`)); await t("ps relative", () => ps("& .\\dp0.cmd"));
-for (const words of [["status", "--short"], ["add", "dp0.cmd"], ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "x"], ["log", "--oneline"], ["checkout", "-b", "other/name"]]) await t(`git ${words.join(" ")}`, async () => { const r = await run(git, words); return r.stdout + r.stderr; });
+import cp from "node:child_process"; import path from "node:path"; import fs from "node:fs"; import { promisify } from "node:util";
+const run = promisify(cp.execFile); const [,, git] = process.argv; const node = process.execPath;
+async function t(name, work) { const at = Date.now(); try { console.log(`OK   ${name}: ${String(await work()).trim().replace(/\r?\n\s*\r?\n/g, "\n").slice(0, 1500)} (${Date.now() - at} ms)`); } catch (e) { console.log(`FAIL ${name}: ${e.code ?? ""} ${String((e.stdout ?? "") + (e.stderr || e.message)).trim().replace(/\r?\n\s*\r?\n/g, "\n").slice(0, 1500)} (${Date.now() - at} ms)`); } }
+const ps = (words, env = {}) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-Command", words], { env: { ...process.env, ...env }, timeout: 60000 }).then((r) => r.stdout + r.stderr);
+const sys = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules";
+const say = (words) => `try { ${words} } catch { $e = $_.Exception; while ($e) { [Console]::WriteLine($e.GetType().FullName + ': ' + $e.Message); [Console]::WriteLine($e.StackTrace); $e = $e.InnerException } }`;
+await t("env", () => ps("[Console]::WriteLine($env:PSModulePath)"));
+for (const at of [sys, "C:\\Program Files\\WindowsPowerShell", "C:\\Program Files\\WindowsPowerShell\\Modules", "C:\\Program Files"]) await t(`list ${at}`, () => fs.readdirSync(at).length);
+await t("full path", () => ps(say(`& '${node}' -p 40+2`)));
+await t("providers", () => ps("foreach ($p in $ExecutionContext.SessionState.Provider.GetAll()) { [Console]::WriteLine($p.Name + ' | ' + $p.PSSnapIn + ' | ' + $p.ModuleName + ' | ' + $p.Drives.Count) }"));
+await t("path set inside, gci", () => ps(`$env:PSModulePath='${sys}'; ` + say("[Console]::WriteLine((Get-ChildItem).Count)")));
+await t("path set inside, full path", () => ps(`$env:PSModulePath='${sys}'; ` + say(`& '${node}' -p 40+2`)));
+await t("import by path", () => ps(`$env:PSModulePath='${sys}'; ` + say(`Import-Module '${sys}\\Microsoft.PowerShell.Management\\Microsoft.PowerShell.Management.psd1'; [Console]::WriteLine((Get-ChildItem).Count)`)));
+await t("import by name", () => ps(`$env:PSModulePath='${sys}'; ` + say(`Import-Module Microsoft.PowerShell.Management; [Console]::WriteLine((Get-ChildItem).Count)`)));
+await t("no autoload, full path", () => ps(`$PSModuleAutoLoadingPreference='None'; ` + say(`& '${node}' -p 40+2`)));
+await t("assembly import", () => ps(say(`Import-Module -Assembly ([Reflection.Assembly]::Load('Microsoft.PowerShell.Commands.Management, Version=3.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')); [Console]::WriteLine((Get-ChildItem).Count)`)));
+await t("by name node", () => ps(say("node -p 40+2")));
+await t("by name node.exe", () => ps(say("& 'node.exe' -p 40+2")));
+await t("by name npm", () => ps(say("& 'npm.cmd' --version")));
+await t("start of dotnet", () => ps(say(`$i = New-Object Diagnostics.ProcessStartInfo '${node}', '-p 42'; $i.UseShellExecute = $false; $p=[Diagnostics.Process]::Start($i); $p.WaitForExit(); [Console]::WriteLine($p.ExitCode)`)));
+await t("cd then", () => ps(say(`$ExecutionContext.SessionState.Path.SetLocation('${process.cwd()}'); & '${node}' -p 40+2`)));
+await t("language", () => ps("[Console]::WriteLine($ExecutionContext.SessionState.LanguageMode)"));
+fs.writeFileSync("a.ps1", `& '${node}' -p 40+2`);
+await t("file", () => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "a.ps1"]).then((r) => r.stdout + r.stderr));
+await t("pwsh", () => run("C:\\Program Files\\PowerShell\\7\\pwsh.exe", ["-NoProfile", "-NonInteractive", "-Command", `& '${node}' -p 40+2; (Get-ChildItem).Count`]).then((r) => r.stdout + r.stderr));
+for (const env of [{}, { GIT_DIR: ".git" }, { GIT_DIR: ".git", GIT_WORK_TREE: "." }]) await t(`git ${JSON.stringify(env)}`, () => run(git, ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "--allow-empty", "-qm", "x"], { env: { ...process.env, ...env } }).then((r) => r.stdout + r.stderr));

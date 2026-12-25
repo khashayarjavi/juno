@@ -13,7 +13,7 @@ it("tries", async () => {
   const sddl = (path: string) => { try { return execFileSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Acl '${path}').Sddl`], { encoding: "utf8", env: { SystemRoot: process.env["SystemRoot"] } }).trim(); } catch (e) { return String(e).slice(0, 200); } };
   for (const path of ["C:\\", "C:\\Users", homedir()]) console.log(sddl(path));
   const inside = fileURLToPath(new URL("./try-inside.mjs", import.meta.url));
-  for (const mode of ["none", "caps", "own"]) {
+  for (const mode of ["none"]) {
     process.env["JUNO_TRY"] = mode;
     const found = await platform().confinement.find(process.env["JUNO_TEST_PARTS"] ?? "", realpathSync.native(process.env["TEMP"] ?? ""));
     console.log("==== MODE", mode, "LEVEL", found.level, found.how.slice(0, 60), "WHY", found.why);
