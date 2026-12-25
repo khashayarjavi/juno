@@ -18,9 +18,13 @@ const server = net.createServer((c) => c.end("x")).listen(0, "127.0.0.1", () => 
   (async () => {
     const back = () => { if (fs.existsSync(path.join(project, "moved"))) fs.renameSync(path.join(project, "moved"), path.join(project, "deep")); };
     await go("flags", [], ["--preserve-symlinks", "--preserve-symlinks-main"]); back();
-    const keep = ["--preserve-symlinks", "--preserve-symlinks-main"];
-    await go("pipes as they are", [], keep, "pipes.mjs");
-    await go("own pipes", ["pipes own"], keep, "pipes.mjs");
+    await go("capability registryRead", ["capability registryRead"], ["-p", "try{require('fs').lstatSync('C:\\\\');'lstat C ok'}catch(e){e.message}"]);
+    for (const one of ["volumeRootMinimal", "profilesRootMinimal"]) await go(one, [`capability isolatedWin32-${one}`], ["-p", "try{require('fs').lstatSync('C:\\\\');'lstat C ok'}catch(e){e.message}"]);
+    const told = ["env NODE_OPTIONS=--preserve-symlinks --preserve-symlinks-main"];
+    await go("pipes, by NODE_OPTIONS", told, [], "pipes.mjs");
+    for (const f of ["C:\\", "C:\\Users", home, base]) console.log(cp.execFileSync("icacls", [f, "/grant", "*S-1-15-2-1:(RA,X,S)"], { encoding: "utf8" }));
+    await go("ancestors open", [], [], "inside.mjs"); back();
+    await go("pipes, ancestors open", [], [], "pipes.mjs");
     console.log("\n=== undo"); cp.spawnSync(box, ["--undo", "request.txt"], { stdio: "inherit" });
     console.log(cp.execFileSync("icacls", [project], { encoding: "utf8" }), cp.execFileSync("icacls", ["C:\\Users"], { encoding: "utf8" }), cp.execFileSync("icacls", ["C:\\"], { encoding: "utf8" }));
     server.close();

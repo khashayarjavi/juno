@@ -22,6 +22,7 @@ mod imp {
     use windows_sys::Win32::Storage::FileSystem::*;
     use windows_sys::Win32::System::Console::*;
     use windows_sys::Win32::System::JobObjects::*;
+    use windows_sys::Win32::System::IO::*;
     use windows_sys::Win32::System::Threading::*;
 
     fn wide(text: &str) -> Vec<u16> {
@@ -70,8 +71,8 @@ mod imp {
         fn NtSetInformationProcess(process: HANDLE, class: i32, value: *const c_void, length: u32) -> i32;
     }
 
-    /// `\\\\.\\pipe\\` of `process` leads to the pipes a container may make: its own.
-    unsafe fn own_pipes(process: HANDLE) {
+    /// A folder of names where `\\.\pipe\` leads to the pipes a container may make: its own.
+    unsafe fn own_pipes() -> HANDLE {
         unsafe {
             let mut sd: PSECURITY_DESCRIPTOR = null_mut();
             ConvertStringSecurityDescriptorToSecurityDescriptorW(wide("D:(A;;GA;;;OW)(A;;GRGX;;;WD)(A;;GRGX;;;AC)").as_ptr(), 1, &mut sd, null_mut());
@@ -84,8 +85,45 @@ mod imp {
             let mut link: HANDLE = null_mut();
             let object = Object { length: size_of::<Object>() as u32, root: folder, name: &name_words, attributes: 0x40, security: sd, quality: null() };
             let b = NtCreateSymbolicLinkObject(&mut link, 0xF0001, &object, &to_words);
-            let c = NtSetInformationProcess(process, 23, &folder as *const _ as _, size_of::<HANDLE>() as u32);
-            eprintln!("juno-box: own pipes {a:#x} {b:#x} {c:#x}");
+            if a < 0 || b < 0 {
+                eprintln!("juno-box: own pipes {a:#x} {b:#x}");
+            }
+            folder
+        }
+    }
+    unsafe fn give(process: HANDLE, folder: HANDLE) -> i32 {
+        unsafe { NtSetInformationProcess(process, 23, &folder as *const _ as _, size_of::<HANDLE>() as u32) }
+    }
+
+    /// Takes `path` out of what it inherits, less `sid`'s part, and gives `sid` `rights` of it (0: none).
+    unsafe fn alone(path: &str, sid: PSID, rights: u32) -> u32 {
+        let name = wide(path);
+        unsafe {
+            let (mut old, mut held): (*mut ACL, PSECURITY_DESCRIPTOR) = (null_mut(), null_mut());
+            let said = GetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), &mut old, null_mut(), &mut held);
+            if said != 0 {
+                return said;
+            }
+            let room = (*old).AclSize as usize + 256;
+            let mut bytes = vec![0u32; room / 4 + 1];
+            let new = bytes.as_mut_ptr() as *mut ACL;
+            InitializeAcl(new, room as u32, ACL_REVISION);
+            for index in 0..(*old).AceCount as u32 {
+                let mut ace: *mut c_void = null_mut();
+                GetAce(old, index, &mut ace);
+                let head = &mut *(ace as *mut ACCESS_ALLOWED_ACE);
+                if head.Header.AceType <= 1 && EqualSid(&mut head.SidStart as *mut u32 as PSID, sid) != 0 {
+                    continue;
+                }
+                head.Header.AceFlags &= !(INHERITED_ACE as u8);
+                AddAce(new, ACL_REVISION, u32::MAX, ace, head.Header.AceSize as u32);
+            }
+            if rights != 0 {
+                AddAccessAllowedAceEx(new, ACL_REVISION, SUB_CONTAINERS_AND_OBJECTS_INHERIT, rights, sid);
+            }
+            let said = SetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, null_mut(), null_mut(), new, null());
+            LocalFree(held as _);
+            said
         }
     }
 
@@ -130,12 +168,19 @@ mod imp {
             let started = Instant::now();
             let change = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
             let look = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
-            let write_only = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | DELETE | FILE_DELETE_CHILD;
-            for (key, mode, rights) in [("write", GRANT_ACCESS, change), ("read", GRANT_ACCESS, look), ("look", GRANT_ACCESS, FILE_READ_ATTRIBUTES | FILE_TRAVERSE | FILE_LIST_DIRECTORY | SYNCHRONIZE), ("keep", DENY_ACCESS, write_only), ("refuse", DENY_ACCESS, FILE_ALL_ACCESS)] {
+            for (key, mode, rights) in [("write", GRANT_ACCESS, change), ("read", GRANT_ACCESS, look), ("look", GRANT_ACCESS, FILE_READ_ATTRIBUTES | FILE_TRAVERSE | FILE_LIST_DIRECTORY | SYNCHRONIZE)]  {
                 for path in all(key) {
                     let at = Instant::now();
                     let said = set(&path, sid, if undo { REVOKE_ACCESS } else { mode }, rights, key != "look");
                     eprintln!("  {key} {path}: {said} in {} ms", at.elapsed().as_millis());
+                }
+            }
+            for (key, rights) in [("keep", look), ("refuse", 0)] {
+                for path in all(key) {
+                    let said = if undo { 0 } else { alone(&path, sid, rights) };
+                    if said != 0 {
+                        eprintln!("juno-box: {key} {path}: {said}");
+                    }
                 }
             }
             eprintln!("  rights in {} ms", started.elapsed().as_millis());
@@ -147,6 +192,11 @@ mod imp {
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits as *const _ as _, size_of_val(&limits) as u32);
+
+            let port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, null_mut(), 0, 1);
+            let tell = JOBOBJECT_ASSOCIATE_COMPLETION_PORT { CompletionKey: null_mut(), CompletionPort: port };
+            SetInformationJobObject(job, JobObjectAssociateCompletionPortInformation, &tell as *const _ as _, size_of_val(&tell) as u32);
+            let pipes = own_pipes();
 
             let mut held: Vec<SID_AND_ATTRIBUTES> = vec![];
             for each in all("capability") {
@@ -207,7 +257,28 @@ mod imp {
             if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 1, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, block.as_ptr() as _, cwd.as_ptr(), &start.StartupInfo, &mut process) == 0 {
                 fail("the program did not start", GetLastError());
             }
-            if !all("pipes").is_empty() { own_pipes(process.hProcess); }
+            eprintln!("juno-box: pipes {:#x}", give(process.hProcess, pipes));
+            let (port, pipes) = (port as usize, pipes as usize);
+            std::thread::spawn(move || loop {
+                let (mut what, mut key, mut which) = (0u32, 0usize, null_mut());
+                if GetQueuedCompletionStatus(port as HANDLE, &mut what, &mut key, &mut which, INFINITE) == 0 {
+                    return;
+                }
+                // JOB_OBJECT_MSG_NEW_PROCESS
+                if what != 6 {
+                    continue;
+                }
+                let one = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION, 0, which as usize as u32);
+                if one.is_null() {
+                    eprintln!("juno-box: open {}: {}", which as usize, GetLastError());
+                    continue;
+                }
+                let said = give(one, pipes as HANDLE);
+                if said < 0 {
+                    eprintln!("juno-box: give {}: {said:#x}", which as usize);
+                }
+                CloseHandle(one);
+            });
             ResumeThread(process.hThread);
             WaitForSingleObject(process.hProcess, INFINITE);
             let mut code = 0u32;
