@@ -67,4 +67,23 @@ describe("engine open's local connections (D-503)", () => {
     expect(gateway).toContain("const upstream = new URL(route.upstream.href);");
     for (const url of gateway.match(/https?:\/\/[^\s"`'\\]*/g) ?? []) expect(url).toMatch(/^http:\/\/(127\.0\.0\.1:\$\{String\(bound\.port\)\}|gateway\.invalid)$/);
   });
+
+  // proves D-073 with D-757: the loop's request to a provider goes to the address it is given, once, and follows no redirect
+  it("sends to the one address it is given", () => {
+    const source = sharedSources().get("packages/open/src/send.ts") ?? "";
+    expect(source.match(/\bhttps?Request\b\)?\([^,]*/g)).toEqual(["httpRequest)(target"]);
+    expect(source).toContain("const target = new URL(url);");
+    expect(source).not.toMatch(/\bfetch\(|https?:\/\/|node:net\b|node:tls\b|node:dgram\b|WebSocket|\bimport\(|\.listen\(|location/);
+  });
+
+  // proves D-073 with D-757: a page is read over TLS alone, never from this machine or its own network, whatever name leads there
+  it("reads a page of the internet and nothing nearer", () => {
+    const source = sharedSources().get("packages/open/src/web.ts") ?? "";
+    expect(source.match(/\brequest\([^)]*/g)).toEqual(["request(url, options, (answer"]);
+    expect(source).toContain('if (first?.protocol !== "https:") throw');
+    expect(source).toContain('if (next.protocol !== "https:" || next.host !== first.host) return');
+    expect(source).toContain("(own: BlockList = OWN_NETWORKS, ca?: string)");
+    expect(source).toContain("blockList: own,");
+    expect(source).not.toMatch(/\bfetch\(|node:http"|node:tls\b|node:dgram\b|WebSocket|\bimport\(|\.listen\(/);
+  });
 });
