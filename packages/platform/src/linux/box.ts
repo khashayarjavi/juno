@@ -200,6 +200,8 @@ export const linuxBoxer: Boxer = {
   sharesLoopback: false,
   box: (words, _port, cwd, given, { home, write, read, refuse, keep }) => {
     const bin = dirname(process.execPath);
+    // First of all, for it makes the program's own folder, and what is held is named by what lies there.
+    const env = plain(home);
     const writable = [home, ...write].map(real);
     const roots = [home, ...write];
     const inRoot = (path: string): boolean => writable.some((root) => path === root || path.startsWith(`${root}/`));
@@ -273,7 +275,7 @@ export const linuxBoxer: Boxer = {
           ...["--ro-bind", list, MEANT],
           ...["--chdir", real(cwd), "--", ...words],
         ],
-        env: { ...plain(home), ...given, JUNO_MEANT: MEANT },
+        env: { ...env, ...given, JUNO_MEANT: MEANT },
         keeper: keeperOf([...refused, ...inPlace]),
         release,
       };
