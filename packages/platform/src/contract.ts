@@ -298,8 +298,8 @@ export interface PlatformSetup {
   /** Takes a `.tar.gz` apart into a folder that is there, with the system's own program. */
   unpack(archive: string, folder: string): readonly string[];
   /**
-   * The program that says which proxy this system is set to for `url`, and how its words are read: an address such as
-   * `http://<host>:<port>`, or null for none. A machine without the program has no such setting.
+   * The program that says which proxy this system is set to for `url`, and how its words are read: its whole address,
+   * or null for none. A machine without the program has no such setting.
    */
   proxy(url: string): { readonly argv: readonly string[]; read(stdout: string): string | null };
   /** The JUNO this one takes the place of, installed another way on this computer (3A.7 item 5; D-736); null when there never was one. */
