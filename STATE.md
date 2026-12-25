@@ -13,7 +13,7 @@
 
 **Done:** every model but Claude on the operator's plan runs on JUNO's own loop, inside JUNO's own process; only commands run in the box. All tools pass the one kernel door. The whole acceptance of engine `open` passes on it in Linux' real sandbox: skills, agents, tool servers, plugins, systems, undo, a restart, a stop, and the attacks from a command. The app shows an answer as it is written and the model's steps, and takes his words while the model works.
 
-**Left:** the numbers against OpenCode; the real small model on Windows, Linux and macOS; then OpenCode's removal.
+**Against OpenCode, on the same 24 tasks with a real small model:** JUNO's own engine did 24, OpenCode 22, in less than half the time and tokens (`docs/evidence/phase-3a-9-engine.md`). **Left:** OpenCode's removal, in the next pull request.
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
 
