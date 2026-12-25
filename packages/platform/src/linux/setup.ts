@@ -3,7 +3,7 @@ import { homedir, release } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import type { PlatformPlaces, PlatformSetup } from "../contract.js";
-import { junoCommand, targetOf, unpack } from "../posix-setup.js";
+import { junoCommand, targetOf, unpack, windowIn } from "../posix-setup.js";
 import { quoteArgument } from "../text.js";
 import { BUBBLEWRAP } from "./box.js";
 
@@ -30,6 +30,9 @@ const asksForProfile = (): boolean => {
   }
 };
 
+/** One text of a `.desktop` file, as its rules have it quoted (https://specifications.freedesktop.org/desktop-entry-spec/latest/exec-variables.html). */
+const quotedForMenu = (text: string): string => `"${text.replace(/["\\`$]/g, "\\$&").replaceAll("\\", "\\\\").replaceAll("%", "%%")}"`;
+const commandFile = (): string => join(homedir(), ".local", "bin", "juno");
 const menuFile = (): string => join(process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"), "applications", "juno.desktop");
 
 export const linuxSetup: PlatformSetup = {
@@ -53,15 +56,17 @@ export const linuxSetup: PlatformSetup = {
     const root = process.getuid?.() === 0;
     return root || existsSync(SUDO) ? { says: `It ${says.join(", and ")}.`, steps: steps.map((step) => (root ? step : [SUDO, ...step])) } : null;
   },
-  files: (at) => [
+  window: (code) => windowIn(code, "juno-window"),
+  files: (at, opens) => [
     junoCommand(at, dirname(at.code)),
     // Where a person's own commands lie, which most distributions put on their path.
-    { path: join(homedir(), ".local", "bin", "juno"), mode: 0o755, text: `#!/bin/sh\n# JUNO. JUNO Setup writes this file.\nexec ${quoteArgument(at.command)} "$@"\n` },
-    { path: menuFile(), mode: 0o644, text: `[Desktop Entry]\nType=Application\nName=JUNO\nComment=Your AI mothership\nExec="${at.command.replace(/["\\`$]/g, "\\$&")}"\nTerminal=true\nCategories=Development;\n` },
+    { path: commandFile(), mode: 0o755, text: `#!/bin/sh\n# JUNO. JUNO Setup writes this file.\nexec ${quoteArgument(at.command)} "$@"\n` },
+    { path: menuFile(), mode: 0o644, text: `[Desktop Entry]\nType=Application\nName=JUNO\nComment=Your AI mothership\nExec=${quotedForMenu(opens === "window" ? linuxSetup.window(at.code) : at.command)}\nIcon=${windowIn(at.code, "juno.png")}\nTerminal=${String(opens === "terminal")}\nCategories=Development;\n` },
   ],
+  outside: () => [commandFile(), menuFile()],
   menu: () => null,
   approver: () => null,
   earlier: () => null,
   unpack,
-  opens: "open JUNO from your programs, or type `juno` in a terminal",
+  opens: { window: "open JUNO from your programs", terminal: "open JUNO from your programs, or type `juno` in a terminal" },
 };

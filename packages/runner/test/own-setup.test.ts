@@ -32,7 +32,8 @@ const JUNO = join("app", "dist", "runner", "src", "juno.js");
 const system = (overrides: Partial<PlatformSetup> = {}): PlatformSetup => ({
   target: "test-x64", refusal: () => null, before: ["What the sandbox tells its maker."], administrator: () => null,
   files: (places) => [{ path: places.command, text: "the juno command\n", mode: 0o755 }, { path: join(dir, "menu", "juno"), text: "opens JUNO\n", mode: 0o755 }],
-  menu: () => null, approver: () => null, earlier: () => null, unpack: platform().setup.unpack, opens: "open it", ...overrides,
+  window: (code) => join(code, "dist", "app", "window", "juno-window"), outside: () => [join(dir, "menu", "juno")],
+  menu: () => null, approver: () => null, earlier: () => null, unpack: platform().setup.unpack, opens: { window: "open its window", terminal: "open it" }, ...overrides,
 });
 
 /** A JUNO as the download brings it, in `folder`. */
@@ -95,6 +96,30 @@ describe("D-733: JUNO Setup for one person", () => {
     expect(readFileSync(at.operatorKey, "utf8")).toBe(`${keptKeyLine(at)}\n`);
     expect(started()).toBe(1);
     expect(readdirSync(dir).sort()).toEqual(["download", "juno", "menu"]);
+  });
+
+  // proves D-1021: JUNO opens in its window where the JUNO in place has one and this system can show it, and in a terminal
+  // where not; what opened it the other way is gone, a copied file is the one that was brought, and an uninstall finds all
+  it("opens JUNO in its window where that can be shown", async () => {
+    const [window, menu, terminal] = [join(at.code, "dist", "app", "window", "juno-window"), join(dir, "menu", "app"), join(dir, "menu", "juno")];
+    const setup = system({
+      files: (_places, opens) => (opens === "window" ? [{ path: join(menu, "deep", "juno-window"), from: window, mode: 0o755 }] : [{ path: terminal, text: "a terminal\n", mode: 0o755 }]),
+      outside: () => [menu, terminal],
+    });
+    const brings = join(dir, "download", "app", "dist", "app", "window");
+    mkdirSync(brings, { recursive: true });
+    writeFileSync(join(brings, "juno-window"), "the window");
+    answers["--check"] = () => ({ code: 1 });
+    expect(await runSetup([], io(["yes"], { setup })), words()).toBe(0);
+    expect([existsSync(terminal), existsSync(menu), words().includes("From now on, open it.")]).toEqual([true, false, true]);
+
+    [said, answers] = [[], {}];
+    expect(await runSetup([], io(["yes"], { setup })), words()).toBe(0);
+    expect([existsSync(terminal), readFileSync(join(menu, "deep", "juno-window"), "utf8"), words().includes("From now on, open its window.")]).toEqual([false, "the window", true]);
+    expect(ran).toContainEqual([window, "--check"]);
+
+    expect(await runUninstall([], io(["all"], { setup })), words()).toBe(0);
+    expect(readdirSync(join(dir, "menu"))).toEqual([]);
   });
 
   it("fetches nothing of Anthropic's after a no, and says so to nobody else", async () => {

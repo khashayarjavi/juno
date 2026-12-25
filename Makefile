@@ -14,6 +14,7 @@ verify:
 
 typecheck:
 	npx tsc -p tsconfig.json --noEmit
+	if [ -d packages/app ]; then npx tsc -p packages/app/tsconfig.json --noEmit; fi
 
 # The second step proves the no-shell rule is live through the real ESLint CLI:
 # a deliberately non-conforming file must be rejected (DECISIONS.md D-012).
@@ -49,6 +50,7 @@ test-watch:
 # go beside it, where `dist/<package>/src/*.js` finds them as the sources do (DECISIONS.md D-197).
 # The sealed workspace copy (`workspace-copy.mjs`, plain JavaScript so its text runs unchanged in the sealed container,
 # DECISIONS.md D-228) goes beside the code that reads it.
+# The desktop app's screens are compiled for a page, beside their markup, style, design and words (DECISIONS.md D-1004).
 # `box/bridge.mjs` and `box/relay.mjs` run inside a sandbox, beside the program they serve (DECISIONS.md D-688).
 # `<package>/program` names the engine's program at its exact version, which JUNO Setup fetches or brings (DECISIONS.md D-733).
 # `macos/warden.pl` is the first program of a macOS sandbox (DECISIONS.md D-704).
@@ -67,6 +69,7 @@ build:
 	cp -R packages/router/models dist/router/models
 	for prompts in packages/*/prompts; do cp -R "$$prompts" "dist/$${prompts#packages/}"; done
 	if [ -d packages/open ]; then cp -R packages/open/plugin dist/open/plugin; cp -R packages/open/providers dist/open/providers; fi
+	if [ -d packages/app ]; then npx tsc -p packages/app/tsconfig.json; cp packages/app/screens/*.html packages/app/screens/*.css dist/app/screens/; cp -R packages/app/design dist/app/design; cp -R packages/app/fonts dist/app/fonts; cp -R packages/app/words dist/app/words; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	cp packages/platform/src/linux/agent-launcher.mjs dist/platform/src/linux/agent-launcher.mjs
 	cp packages/platform/src/box/bridge.mjs packages/platform/src/box/relay.mjs dist/platform/src/box/

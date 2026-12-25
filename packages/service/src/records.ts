@@ -399,6 +399,19 @@ export function transcriptSummary(entries: readonly NoteEntry[], bytes: number):
 /** The states in which a session holds a live engine run (D-516: after a start of the service, none does). */
 export const LIVE_STATES: readonly SessionState[] = ["ready", "running", "parked", "ended"];
 
+/** What a session he did not end may want of him when it holds nothing for his decision: a look, for it stopped by itself. */
+const STOPPED_BY_ITSELF: readonly SessionState[] = ["failed", "interrupted", "refused", "damaged"];
+
+/**
+ * THE rule of what a session wants of the operator (D-413; D-1013): his answer to what it holds, a look at why it
+ * stopped, or nothing. One that goes on in another wants nothing: the other does.
+ */
+export function wants(view: SessionView): "answer" | "look" | null {
+  if (view.handoff.to !== null) return null;
+  if (continuation(view).resume === "park") return "answer";
+  return STOPPED_BY_ITSELF.includes(view.state) ? "look" : null;
+}
+
 /** THE rule whether a session holds a live engine run (D-413, D-516). */
 export function holdsRun(view: SessionView): boolean {
   return LIVE_STATES.includes(view.state) || (view.state === "failed" && view.goes_on);

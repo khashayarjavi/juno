@@ -73,6 +73,132 @@
           "description": "The longest JUNO's stop may take to copy its last journal anchors to your public repository. While the repository does not answer, a stop does not wait at all. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 10
         },
+        "app": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "approval_pause_seconds": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 0.7
+            },
+            "language": {
+              "type": "string",
+              "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+              "maxLength": 12,
+              "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+              "default": "system"
+            },
+            "opens_on": {
+              "enum": [
+                "last_conversation",
+                "new_conversation"
+              ],
+              "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+              "default": "last_conversation"
+            },
+            "project_trust": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "maxLength": 64,
+              "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+              "default": "edit"
+            },
+            "reconnect_seconds": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 60,
+              "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+              "default": 1
+            },
+            "text_scale": {
+              "type": "number",
+              "minimum": 0.8,
+              "maximum": 2,
+              "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+              "default": 1
+            },
+            "theme": {
+              "enum": [
+                "system",
+                "light",
+                "dark"
+              ],
+              "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+              "default": "system"
+            },
+            "view": {
+              "enum": [
+                "calm",
+                "control"
+              ],
+              "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+              "default": "calm"
+            }
+          }
+        },
+        "app.approval_pause_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 0.7
+        },
+        "app.language": {
+          "type": "string",
+          "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+          "maxLength": 12,
+          "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+          "default": "system"
+        },
+        "app.opens_on": {
+          "enum": [
+            "last_conversation",
+            "new_conversation"
+          ],
+          "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+          "default": "last_conversation"
+        },
+        "app.project_trust": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 64,
+          "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+          "default": "edit"
+        },
+        "app.reconnect_seconds": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 60,
+          "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+          "default": 1
+        },
+        "app.text_scale": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 2,
+          "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+          "default": 1
+        },
+        "app.theme": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+          "default": "system"
+        },
+        "app.view": {
+          "enum": [
+            "calm",
+            "control"
+          ],
+          "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+          "default": "calm"
+        },
         "approval": {
           "type": "object",
           "additionalProperties": false,
@@ -1355,6 +1481,13 @@
                   "maximum": 100000,
                   "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
                   "default": 60
+                },
+                "title_characters": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 1000,
+                  "description": "The longest title JUNO gives a conversation in a list; the title is the start of the first message. Governance: free. Layers: operator. Unit: characters.",
+                  "default": 80
                 }
               }
             }
@@ -1518,6 +1651,13 @@
           "maximum": 100000,
           "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
           "default": 60
+        },
+        "service.view.title_characters": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000,
+          "description": "The longest title JUNO gives a conversation in a list; the title is the start of the first message. Governance: free. Layers: operator. Unit: characters.",
+          "default": 80
         },
         "supervision": {
           "type": "object",
@@ -1779,6 +1919,132 @@
             "maximum": 60,
             "description": "The longest JUNO's stop may take to copy its last journal anchors to your public repository. While the repository does not answer, a stop does not wait at all. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 10
+          },
+          "app": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "approval_pause_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10,
+                "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 0.7
+              },
+              "language": {
+                "type": "string",
+                "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+                "maxLength": 12,
+                "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+                "default": "system"
+              },
+              "opens_on": {
+                "enum": [
+                  "last_conversation",
+                  "new_conversation"
+                ],
+                "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+                "default": "last_conversation"
+              },
+              "project_trust": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "maxLength": 64,
+                "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+                "default": "edit"
+              },
+              "reconnect_seconds": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 60,
+                "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+                "default": 1
+              },
+              "text_scale": {
+                "type": "number",
+                "minimum": 0.8,
+                "maximum": 2,
+                "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+                "default": 1
+              },
+              "theme": {
+                "enum": [
+                  "system",
+                  "light",
+                  "dark"
+                ],
+                "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+                "default": "system"
+              },
+              "view": {
+                "enum": [
+                  "calm",
+                  "control"
+                ],
+                "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+                "default": "calm"
+              }
+            }
+          },
+          "app.approval_pause_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "How long JUNO's approval window is there before you can press Approve, so that a click meant for something else approves nothing. Only you change it, in the app's settings file. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 0.7
+          },
+          "app.language": {
+            "type": "string",
+            "pattern": "^(?:system|[a-z]{2,3}(?:-[A-Za-z]{2,8})?)$",
+            "maxLength": 12,
+            "description": "The language of JUNO's app: your system's, or one the app has words for, such as en (English) or fa (Farsi). Governance: free. Layers: operator.",
+            "default": "system"
+          },
+          "app.opens_on": {
+            "enum": [
+              "last_conversation",
+              "new_conversation"
+            ],
+            "description": "Whether JUNO's app opens on your last conversation or on a new one. Governance: free. Layers: operator.",
+            "default": "last_conversation"
+          },
+          "app.project_trust": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 64,
+            "description": "What JUNO may do in a folder you add, before you change it: a trust level, such as read (look only) or edit (also change files). You approve it each time. Governance: free. Layers: operator.",
+            "default": "edit"
+          },
+          "app.reconnect_seconds": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 60,
+            "description": "How long the app waits before it tries again to reach JUNO's service after losing it. Governance: free. Layers: operator. Unit: seconds.",
+            "default": 1
+          },
+          "app.text_scale": {
+            "type": "number",
+            "minimum": 0.8,
+            "maximum": 2,
+            "description": "How large the text of JUNO's app is, as a multiple of its ordinary size. Governance: free. Layers: operator. Unit: times.",
+            "default": 1
+          },
+          "app.theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "description": "Whether JUNO's app is light, dark, or follows your system. Governance: free. Layers: operator.",
+            "default": "system"
+          },
+          "app.view": {
+            "enum": [
+              "calm",
+              "control"
+            ],
+            "description": "What JUNO's app shows first: one conversation (calm), or the control room with every running conversation. Governance: free. Layers: operator.",
+            "default": "calm"
           },
           "approval": {
             "type": "object",
@@ -3062,6 +3328,13 @@
                     "maximum": 100000,
                     "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
                     "default": 60
+                  },
+                  "title_characters": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 1000,
+                    "description": "The longest title JUNO gives a conversation in a list; the title is the start of the first message. Governance: free. Layers: operator. Unit: characters.",
+                    "default": 80
                   }
                 }
               }
@@ -3225,6 +3498,13 @@
             "maximum": 100000,
             "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
             "default": 60
+          },
+          "service.view.title_characters": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 1000,
+            "description": "The longest title JUNO gives a conversation in a list; the title is the start of the first message. Governance: free. Layers: operator. Unit: characters.",
+            "default": 80
           },
           "supervision": {
             "type": "object",

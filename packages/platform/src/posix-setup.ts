@@ -12,7 +12,7 @@ const JUNO = join("app", "dist", "runner", "src", "juno.js");
 export const targetOf = (system: string): string => `${system}-${process.arch}`;
 
 /**
- * The `juno` command. Opened alone, it first puts a downloaded update in place, with the update's own JUNO; and it takes
+ * The `juno` command. When it opens JUNO, in a terminal or in its window (`juno app`), it first puts a downloaded update in place, with the update's own JUNO; and it takes
  * away what an uninstall left, because no program can remove itself everywhere. A function, so that the shell has read all
  * of it before any of it replaces the file.
  */
@@ -24,10 +24,10 @@ export function junoCommand(at: PlatformPlaces, base: string): SetupFile {
     text: `#!/bin/sh
 # JUNO. JUNO Setup writes this file.
 juno() {
-  if [ $# -eq 0 ] && [ -e ${q("next", "ready")} ]; then
+  if { [ $# -eq 0 ] || [ "$1" = app ]; } && [ -e ${q("next", "ready")} ]; then
     ${q("next", "node", "node")} ${q("next", JUNO)} setup --update
     rm -rf ${q("next")}
-    exec ${q("bin", "juno")}
+    exec ${q("bin", "juno")} "$@"
   fi
   ${q("node", "node")} ${q(JUNO)} "$@"
   code=$?
@@ -41,5 +41,8 @@ juno "$@"
 `,
   };
 }
+
+/** Where a window's program lies in JUNO's code (Phase 3B Increment 3B.6; DECISIONS.md D-1021). */
+export const windowIn = (code: string, ...file: readonly string[]): string => join(code, "dist", "app", "window", ...file);
 
 export const unpack = (archive: string, folder: string): readonly string[] => [existsSync("/usr/bin/tar") ? "/usr/bin/tar" : "/bin/tar", "-xzf", archive, "-C", folder];
