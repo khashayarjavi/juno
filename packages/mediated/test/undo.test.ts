@@ -293,7 +293,7 @@ describe("Increment 1.7: undo (D-547)", () => {
     // What he writes in the moment between JUNO's keeping and the change: the undo leaves it, and says so.
     before = () => writeFileSync(join(project, "notes.txt"), "mine, later\n");
     answers = true;
-    expect(await sessions.undo([RUN], { count: 1, file: null, anyway: true }, "operator")).toMatchObject({ outcome: "refused", restored: [] });
+    expect(await sessions.undo([RUN], { count: 1, file: null, anyway: true }, "operator")).toMatchObject({ outcome: "refused", restored: [], reason: expect.stringContaining("changed since JUNO's change") });
     expect(file("notes.txt")).toBe("mine, later\n");
     // The program changes the file, and its answer is lost.
     before = () => undefined;
