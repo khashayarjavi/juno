@@ -4,7 +4,7 @@
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
 **Main** took the director's Part 1 (PR #147, merge commit 40bc5f6) and stays frozen until step 3 below.
-**Order of work** (D-747, changed by D-749): step 1, the fixes, one pull request into `phase-3a`; then A, Setup survives a bad network (1 build day); B, Windows' ladder of protection levels (4); C, the same promise on Linux and macOS (1); then step 2, `phase-3b` into `phase-3a`, with every job; step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
+**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; half built on the branch `claude/setup-bad-network-179816247324950`, no pull request); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
 ## Phase 3A, after 3A.8: the fixes (D-747 to D-753)
@@ -400,6 +400,11 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, step 1: the fixes after 3A.8, PR #170
+- **PR:** [khashayarjavi/juno#170](https://github.com/khashayarjavi/juno/pull/170), merged into `phase-3a` 2026-12-25 as `328a6e19990695d4f95bb30abbb8831189b581fe`, pinned to head `1075514b1df4afd839c923eaa78b2ecc8287e508`, branch `claude/project-thread-2tq36c`. It takes in #166, which is closed.
+- Reviewer: MERGE on 1075514b (round 2), nothing blocking.
+- CI on the head: verify run 51706074291 (two Mac jobs on a second attempt: GitHub had no free Mac before), proof 51706074345, north-star 51706074347, all 34 checks green. On `phase-3a` for the merge commit: verify run 51715876053.
 
 ### Phase 3A, Increment 3A.8: acceptance, PR #162
 - **PR:** [khashayarjavi/juno#162](https://github.com/khashayarjavi/juno/pull/162), merged into `phase-3a` 2026-12-24 as `f02681209c2b772425d28ea731761b72ffeba4a2`, pinned to head `1dacc23014f6b18954bd50e18787d518adbd35c5`, branch `claude/phase-3a-8-acceptance`.
