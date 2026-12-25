@@ -54,9 +54,59 @@ export function keptOnWindows(path: string, write: readonly string[], others: It
   return [...refused.map((each): Said => ({ how: "refuse", path: each })), ...(inRoot(end) && !refused.some((each) => within(end, each)) ? [itself(end)] : [])];
 }
 
+const root = env("SystemRoot") ?? "C:\\Windows";
+const shell = win32.join(root, "System32", "WindowsPowerShell", "v1.0");
+
+/** What every program JUNO starts on Windows is told, held or not, with the box's own folder as its home. */
+export function plain(home: string): Readonly<Record<string, string>> {
+  // JUNO makes only what lies right in the box's own folder: a program of another box could lead it elsewhere through a
+  // folder between (3A.7's sixth review). What lies deeper the bridge makes and takes away, with the program's rights.
+  const data = ownFolder(home, "AppData");
+  const folders = { TEMP: ownFolder(home, "tmp"), APPDATA: win32.join(data, "Roaming"), LOCALAPPDATA: win32.join(data, "Local") };
+  return {
+    ...{ SystemRoot: root, windir: root, SystemDrive: root.slice(0, 2), COMSPEC: win32.join(root, "System32", "cmd.exe"), PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+    ...{ PATH: [win32.dirname(process.execPath), win32.join(root, "System32"), root, shell].join(";"), PSModulePath: win32.join(shell, "Modules"), PSModuleAnalysisCachePath: win32.join(folders.LOCALAPPDATA, "ModuleAnalysisCache") },
+    ...{ ...folders, TMP: folders.TEMP, JUNO_TEMP: folders.TEMP, USERPROFILE: home, HOME: home },
+    ...{ PROCESSOR_ARCHITECTURE: env("PROCESSOR_ARCHITECTURE") ?? "", NUMBER_OF_PROCESSORS: String(cpus().length) },
+  };
+}
+
+/** The folders a box may change, as the system writes them; and what of the refused is closed there: all but a link to the whole of them. */
+export function closedIn(folders: readonly string[], refuse: readonly string[]): { readonly roots: readonly string[]; readonly refused: readonly string[] } {
+  const roots = folders.filter((each) => existsSync(each)).map((each) => realpathSync.native(each));
+  return { roots, refused: refuse.filter((path) => !existsSync(path) || !holdsRoot(realpathSync.native(path), roots)) };
+}
+
+/**
+ * Windows renames no folder while a file below it is open, so JUNO holds every closed and every kept file open for as long
+ * as the box lives (D-676). `refused`: what the person's own account may not open, a program held below it may not either.
+ */
+export function heldOpen(refused: readonly string[], kept: readonly string[]): readonly number[] {
+  return [...refused, ...kept].filter((path) => existsSync(path)).flatMap((path) => {
+    try {
+      return [openSync(path, "r")];
+    } catch (error: unknown) {
+      if (refused.includes(path) && ["EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return [];
+      throw error;
+    }
+  });
+}
+
+/** What the program that makes a box runs with itself: never the held program's own folder, for Windows looks for its parts there too. */
+export const maker = (): { readonly cwd: string; readonly env: Readonly<Record<string, string>> } => ({
+  cwd: win32.join(root, "System32"),
+  env: { SystemRoot: root, PATH: win32.join(root, "System32"), TEMP: env("TEMP") ?? "", TMP: env("TMP") ?? "", LOCALAPPDATA: env("LOCALAPPDATA") ?? "", USERPROFILE: env("USERPROFILE") ?? "" },
+});
+
+/** A file for that program alone, in a folder of its own where the box may not look; `gone` takes both away. */
+export function request(home: string, what: unknown): { readonly path: string; readonly gone: () => void } {
+  const asked = mkdtempSync(win32.join(env("TEMP") ?? win32.dirname(home), "juno-ask-"));
+  const path = win32.join(asked, "request.json");
+  writeFileSync(path, JSON.stringify(what), { mode: 0o600 });
+  return { path, gone: () => rmSync(asked, { recursive: true, force: true }) };
+}
+
 export function windowsBoxer(program: string): Boxer {
-  const root = env("SystemRoot") ?? "C:\\Windows";
-  const shell = win32.join(root, "System32", "WindowsPowerShell", "v1.0");
   // Windows PowerShell always looks in this folder too, and finds none of its own commands when it may not read it.
   const modules = win32.join(env("ProgramFiles") ?? "C:\\Program Files", "WindowsPowerShell");
   const alive = new Set<Reach>();
@@ -65,58 +115,28 @@ export function windowsBoxer(program: string): Boxer {
     endsWhole: true,
     sharesLoopback: false,
     box: (words, _port, cwd, given, { home, write, read, refuse: named, keep }) => {
-      const roots = [home, ...write].filter((each) => existsSync(each)).map((each) => realpathSync.native(each));
-      const refuse = named.filter((path) => !existsSync(path) || !holdsRoot(realpathSync.native(path), roots));
-      // JUNO makes only what lies right in the box's own folder: a program of another box could lead it elsewhere through a
-      // folder between (3A.7's sixth review). What lies deeper the bridge makes and takes away, with the program's rights.
-      const data = ownFolder(home, "AppData");
-      const folders = { TEMP: ownFolder(home, "tmp"), APPDATA: win32.join(data, "Roaming"), LOCALAPPDATA: win32.join(data, "Local") };
-      const variables = {
-        ...{ SystemRoot: root, windir: root, SystemDrive: root.slice(0, 2), COMSPEC: win32.join(root, "System32", "cmd.exe"), PATHEXT: ".COM;.EXE;.BAT;.CMD" },
-        ...{ PATH: [win32.dirname(process.execPath), win32.join(root, "System32"), root, shell].join(";"), PSModulePath: win32.join(shell, "Modules"), PSModuleAnalysisCachePath: win32.join(folders.LOCALAPPDATA, "ModuleAnalysisCache") },
-        ...{ ...folders, TMP: folders.TEMP, JUNO_TEMP: folders.TEMP, USERPROFILE: home, HOME: home },
-        ...{ PROCESSOR_ARCHITECTURE: env("PROCESSOR_ARCHITECTURE") ?? "", NUMBER_OF_PROCESSORS: String(cpus().length) },
-        ...given,
-      };
+      const { refused: refuse } = closedIn([home, ...write], named);
+      const variables = { ...plain(home), ...given };
       const said = keep.flatMap((path) => keptOnWindows(path, [home, ...write], alive));
       const [mayRead, mayNot] = (["read", "refuse"] as const).map((how) => said.filter((each) => each.how === how).map(({ path }) => path)) as [string[], string[]];
-      // The request says what the box may use, so it lies where the box may not look.
-      const asked = mkdtempSync(win32.join(env("TEMP") ?? win32.dirname(home), "juno-ask-"));
-      const request = win32.join(asked, "request.json");
-      writeFileSync(
-        request,
-        JSON.stringify({
-          version: "1.0.0",
-          containment: "processcontainer",
-          process: { cwd, env: Object.entries(variables).map(([name, value]) => `${name}=${value}`) },
-          filesystem: { readwritePaths: [home, ...write], readonlyPaths: [win32.dirname(process.execPath), ...(existsSync(modules) ? [modules] : []), ...read, ...mayRead], deniedPaths: [...refuse, ...mayNot] },
-          ui: { disable: false, clipboard: "none", injection: false },
-        }),
-        { mode: 0o600 },
-      );
-      // Windows refuses a file by its path, and would let a folder above it be renamed: it renames none while a file below
-      // is open, so JUNO holds every refused file open for as long as the box lives (D-676).
-      const held = [...refuse, ...keep].filter((path) => existsSync(path)).flatMap((path) => {
-        try {
-          return [openSync(path, "r")];
-        } catch (error: unknown) {
-          // What the person's own account may not open, a program held below it may not either.
-          if (refuse.includes(path) && ["EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return [];
-          throw error;
-        }
+      const asked = request(home, {
+        version: "1.0.0",
+        containment: "processcontainer",
+        process: { cwd, env: Object.entries(variables).map(([name, value]) => `${name}=${value}`) },
+        filesystem: { readwritePaths: [home, ...write], readonlyPaths: [win32.dirname(process.execPath), ...(existsSync(modules) ? [modules] : []), ...read, ...mayRead], deniedPaths: [...refuse, ...mayNot] },
+        ui: { disable: false, clipboard: "none", injection: false },
       });
+      const held = heldOpen(refuse, keep);
       const reach: Reach = { write: [home, ...write], closed: [...refuse, ...mayRead, ...mayNot] };
       alive.add(reach);
       return {
         program,
-        args: [request, "--", ...words],
-        // Never the held program's own folder: MXC's program is held by nothing, and Windows looks for its parts there too.
-        cwd: win32.join(root, "System32"),
-        env: { SystemRoot: root, PATH: win32.join(root, "System32"), TEMP: env("TEMP") ?? "", TMP: env("TMP") ?? "", LOCALAPPDATA: env("LOCALAPPDATA") ?? "", USERPROFILE: env("USERPROFILE") ?? "" },
+        args: [asked.path, "--", ...words],
+        ...maker(),
         release: () => {
           alive.delete(reach);
           for (const fd of held) closeSync(fd);
-          rmSync(asked, { recursive: true, force: true });
+          asked.gone();
         },
       };
     },

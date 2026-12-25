@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { platform } from "../src/index.js";
-import { powershellCommand } from "../src/windows/command.js";
+import { STANDS, powershellCommand } from "../src/windows/command.js";
 
 const NODE = "C:\\Program Files\\nodejs\\node.exe";
 const NPM = "C:\\Program Files\\nodejs\\npm.cmd";
@@ -16,8 +16,8 @@ const WORDS = ["plain", "a b", "it's", "it\u2019s \u2018so\u2019", "$env:PATH", 
 describe("a judged command, written for Windows' own shell (D-706)", () => {
   // proves D-706: the program and each word stand between single quotes, and a quote of any kind PowerShell knows is written twice
   it("writes the program and each word between single quotes", () => {
-    expect(powershellCommand(NODE, ["it's", "it\u2019s", "$(x)"])).toBe(`& '${NODE}' 'it''s' 'it\u2019\u2019s' '$(x)'`);
-    expect(powershellCommand(NPM, ["run", "dev", "--", "--port=3000"])).toBe(`& '${NPM}' 'run' 'dev' '--' '--port=3000'`);
+    expect(powershellCommand(NODE, ["it's", "it\u2019s", "$(x)"])).toBe(`${STANDS}& '${NODE}' 'it''s' 'it\u2019\u2019s' '$(x)'`);
+    expect(powershellCommand(NPM, ["run", "dev", "--", "--port=3000"])).toBe(`${STANDS}& '${NPM}' 'run' 'dev' '--' '--port=3000'`);
   });
 
   // proves D-706: what would reach the program as other words than were judged is never written, so the call is denied

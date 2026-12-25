@@ -2,9 +2,13 @@
 # JUNO Setup, and the installed JUNO in use, on a machine made clean (Phase 3A Increment 3A.8 item 1), on Linux and macOS.
 # Only for a machine that is thrown away: it takes git, Docker and Node.js away and closes Anthropic's addresses.
 #
-#   bash scripts/clean-machine/run.sh <folder made by tools/pack.mjs, with the certificate>
+#   bash scripts/clean-machine/run.sh <folder made by tools/pack.mjs, with the certificate> [basic]
+#
+# `basic`: a machine that holds nothing (Increment 3A.12): on Linux its person is no administrator and there is no bubblewrap;
+# on macOS all of it runs in a sandbox that allows everything, in which macOS makes no other.
 set -euo pipefail
 pack=$1
+level=${2:-}
 here=$(cd "$(dirname "$0")" && pwd)
 export JUNO_SETUP_ONLY=1 JUNO_SETUP_FROM="file://$pack"
 # As a login shell of a person has it, without what the machine's own tools added.
@@ -21,6 +25,10 @@ else
   juno="$HOME/Library/JUNO"
 fi
 echo "127.0.0.1 api.anthropic.com console.anthropic.com platform.claude.com claude.ai" | sudo tee -a /etc/hosts >/dev/null
+held=()
+if [ "$level" = basic ]; then
+  if [ "$(uname -s)" = Linux ]; then sudo mv /usr/bin/sudo /usr/bin/sudo.not-here; else held=(/usr/bin/sandbox-exec -f "$here/../native/basic.sb"); fi
+fi
 
 # The person's part: an own sign-in to Claude and settings, with scripted words, by the Node.js of the download.
 case "$(uname -s)-$(uname -m)" in
@@ -61,20 +69,20 @@ gone() {
 # First without any program of Claude's (NS-10): JUNO is whole with its own engine alone. It comes from the
 # one file that holds the whole of it, with every address closed (D-755).
 closed=http://127.0.0.1:9
-echo no | JUNO_SETUP_FROM=$closed http_proxy=$closed https_proxy=$closed sh "$pack/juno-whole-$target.sh" 2>&1 | tee "$scratch/whole.txt"
+echo no | JUNO_SETUP_FROM=$closed http_proxy=$closed https_proxy=$closed ${held[@]+"${held[@]}"} sh "$pack/juno-whole-$target.sh" 2>&1 | tee "$scratch/whole.txt"
 if grep -q "Fetching" "$scratch/whole.txt"; then
   echo "the whole JUNO in one file fetched something" >&2
   exit 1
 fi
-"$scratch/node/node" "$here/drive.mjs" after "$pack/certificate" alone
+${held[@]+"${held[@]}"} "$scratch/node/node" "$here/drive.mjs" after "$pack/certificate" $level alone
 gone
 
 "$scratch/node/node" "$here/drive.mjs" before
-echo yes | sh "$pack/juno-setup.sh"
+echo yes | ${held[@]+"${held[@]}"} sh "$pack/juno-setup.sh"
 
 # JUNO opens in its own window by a click on it, and a second click opens no second one (Phase 3B, D-1021). A machine
 # without a screen shows none, which is Linux here: the window's own tests are in verify-app.
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" = Darwin ] && [ "$level" != basic ]; then
   windows() { pgrep -f 'juno-window --page' || true; }
   open "$HOME/Applications/JUNO.app"
   for _ in $(seq 60); do
@@ -91,5 +99,5 @@ if [ "$(uname -s)" = Darwin ]; then
   echo "JUNO opened in its own window, once."
   kill "$one"
 fi
-"$scratch/node/node" "$here/drive.mjs" after "$pack/certificate"
+${held[@]+"${held[@]}"} "$scratch/node/node" "$here/drive.mjs" after "$pack/certificate" $level
 gone

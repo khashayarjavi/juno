@@ -20,7 +20,7 @@ import { type LocalHost, ServerKeys, connectPlugin, connectServer } from "../src
 
 const EXPECTED = process.env["JUNO_TEST_LEVEL"];
 const found = await platform().confinement.find(process.env["JUNO_TEST_PARTS"] ?? join(tmpdir(), "juno-no-parts"), realpathSync.native(tmpdir()));
-const held = found.start !== null || EXPECTED === "strong";
+const held = (found.level !== "basic" && found.start !== null) || EXPECTED === "strong";
 const LIMITS = { startMs: 60_000, callMs: 60_000, bytes: 1_048_576, tools: 10 };
 // Hang guard (D-471): a box starts in 3 s at most on the machines seen; three are started here, and ten times that is allowed.
 const GUARD = 90_000;

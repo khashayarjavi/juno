@@ -227,21 +227,21 @@ describe("D-733: JUNO Setup for one person", () => {
     let held = BASIC;
     answers = { two: () => ((held = STRONG), {}) };
     expect(await runSetup([], io(["no"], { setup, confinement: () => Promise.resolve(held) })), words()).toBe(0);
-    expect(words()).toMatch(/It installs the sandbox\.[\s\S]*Type yes[\s\S]*level Strong/);
+    expect(words()).toMatch(/It installs the sandbox\.[\s\S]*Type yes[\s\S]*Protection: Strong/);
     expect(ran.slice(0, 2)).toEqual([["sudo", "one"], ["sudo", "two"]]);
     ran = [];
     expect(await runSetup([], io(["yes"], { setup })), words()).toBe(0);
     expect(ran.some((argv) => argv.includes("sudo"))).toBe(false);
   });
 
-  // proves D-682: a refused step leaves JUNO installed, starting no AI, and says so
-  it("says that it starts no AI where nothing holds one", async () => {
+  // proves D-749 item B4: a refused step leaves JUNO installed and working at Basic, and says plainly what that means
+  it("sets up a working Basic where nothing holds an AI, and says what that means", async () => {
     const setup = system({ administrator: () => ({ says: "It installs the sandbox.", steps: [["sudo", "one"], ["sudo", "two"]] }) });
     answers = { one: () => ({ code: 1, stderr: "he said no" }) };
     expect(await runSetup([], io(["no"], { setup, confinement: () => Promise.resolve(BASIC) }))).toBe(0);
-    expect(words()).toMatch(/he said no[\s\S]*starts no AI on this computer/);
+    expect(words()).toMatch(/he said no[\s\S]*Protection: Basic\.[\s\S]*this computer does not hold a command you allow/);
     expect(ran.filter((argv) => argv.includes("two"))).toEqual([]);
-    expect(ran.filter((argv) => argv.includes("--tasks"))).toEqual([]);
+    expect(ran.filter((argv) => argv.includes("--tasks"))).toHaveLength(1);
   });
 
   // proves D-667: what the real task found is said for each AI that is set up, and nothing of it stops setup

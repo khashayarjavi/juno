@@ -27,6 +27,7 @@ type Point = keyof typeof HOOKS;
 class PlainLauncher implements AgentLauncher {
   readonly account = process.getuid?.() ?? 0;
   readonly boxed = false;
+  readonly holds = true;
   readonly launches: AgentLaunch[] = [];
   readonly processes: AgentProcess[] = [];
   /** Each program's end: Windows deletes no folder a program still works in. */

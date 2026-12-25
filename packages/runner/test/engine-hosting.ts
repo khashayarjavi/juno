@@ -27,15 +27,17 @@ export type RealAccounts = {
 
 /**
  * The machine the real programs run on, for every world of a test file: the accounts real-programs.sh makes, or, where
- * the operating system holds them itself (JUNO_TEST_LEVEL=strong; Phase 3A Increment 3A.5), its sandbox.
+ * JUNO_TEST_LEVEL says what the operating system itself gives, that: its sandbox (Phase 3A Increment 3A.5), or, at level
+ * Basic, nothing (Increment 3A.12).
  */
 export async function realMachine(env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  if (env["JUNO_TEST_LEVEL"] !== "strong") {
+  const level = env["JUNO_TEST_LEVEL"];
+  if (level === undefined) {
     HostingWorld.accounts = realAccounts(env);
     return;
   }
   const found = await platform().confinement.find(env["JUNO_TEST_PARTS"] ?? "", realpathSync.native(tmpdir()));
-  if (found.level !== "strong") throw new Error(`this machine is to hold a program itself, and does not: ${found.why ?? found.how}`);
+  if (found.level !== level) throw new Error(`this machine is to give level ${level}, and gives ${found.level}: ${found.why ?? found.how}`);
   HostingWorld.box = found;
 }
 
@@ -61,7 +63,7 @@ export function realAccounts(env: NodeJS.ProcessEnv = process.env): RealAccounts
 export class HostingWorld {
   /** The real accounts every world of this test file lies on; null: this test's own account, and stand-ins. */
   static accounts: RealAccounts | null = null;
-  /** The system's own sandbox every world of this test file is held by (level Strong; Phase 3A Increment 3A.5). */
+  /** What the system itself gives every world of this test file: its sandbox, or nothing (level Basic); null: accounts, or stand-ins. */
   static box: FoundConfinement | null = null;
   readonly dir: string;
   /** How tool servers are reached (Phase 2 Increment 2.4): a test's own launcher and call. */
@@ -93,13 +95,18 @@ export class HostingWorld {
     writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { readFileSync } from "node:fs";\nimport { connect } from "node:net";\n// On Windows the file at the path names the pipe.\nconst socket = connect(process.platform === "win32" ? readFileSync(process.argv[3], "utf8") : process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
   }
 
+  /** Why the first drive of a service here failed. */
+  failed: Error | undefined;
+
   async close(): Promise<void> {
     chmodSync(join(this.dir, "anchor"), 0o755);
     // A test that failed before it removed its packages: the store's folders are read-only, and would hide its own error.
     const kept = join(this.dir, "store", "kept");
     if (lstatSync(kept, { throwIfNoEntry: false })?.isDirectory() === true) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
-    // Windows lets go of an ended program's files a moment after it.
-    await folderRemoved(this.dir);
+    // Windows lets go of an ended program's files a moment after it. A test that failed says its own reason, never this one.
+    await folderRemoved(this.dir).catch((held: unknown) => {
+      throw this.failed ?? held;
+    });
   }
 
   /** The operator's engines file, with `engines` as its engines' sections. */
@@ -141,7 +148,8 @@ export class HostingWorld {
     const io: HookServeIo = {
       host: ordinaryHost(),
       filesystem: systemFilesystemIo(),
-      ...(HostingWorld.box === null ? {} : { confinement: () => Promise.resolve(HostingWorld.box as FoundConfinement) }),
+      // With stand-ins for every program, no test hangs on what the machine it runs on can hold.
+      ...(HostingWorld.box === null && accounts !== null ? {} : { confinement: () => Promise.resolve(HostingWorld.box ?? { level: "strong", how: "a test's stand-in holds it", why: null, start: null }) }),
       runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
       sealed: unsealedLauncher,
       anchoring: this.anchoring ?? testAnchoring({ sink: this.anchors, journalKey: this.journalKey }),
@@ -151,6 +159,7 @@ export class HostingWorld {
           try {
             await drive(client);
           } catch (error: unknown) {
+            if (error instanceof Error) this.failed ??= error;
             if (error instanceof Error) error.message += `\nThe service said:\n${this.said.join("")}`;
             throw error;
           } finally {

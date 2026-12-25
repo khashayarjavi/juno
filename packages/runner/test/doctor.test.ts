@@ -76,10 +76,18 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     expect((await report(io)).text).toMatch(/your setting asks for hello: `juno setup` switches/);
   });
 
+  // proves D-749 item B4: Basic is a level JUNO works at, said plainly, and no problem to fix
+  it("says what level Basic means, and calls it no problem", async () => {
+    const io = machine();
+    io.confinement = () => Promise.resolve({ level: "basic", how: "JUNO alone", why: "the sandbox did not start", start: null });
+    const { code, text } = await report(io);
+    expect(code).toBe(0);
+    expect(text).toMatch(/Protection: Basic\. Here JUNO alone\. It is not stronger because the sandbox did not start\. So every command waits for your yes/);
+  });
+
   // proves item 2 (each check prints the exact problem and the one command that fixes it): each piece broken in turn
   it("names the problem and its fix for each broken piece", async () => {
     const broken: [string, (io: Machine) => void, RegExp, RegExp][] = [
-      ["nothing holds the AIs", (io) => (io.confinement = () => Promise.resolve({ level: "basic", how: "JUNO alone", why: "the sandbox did not start", start: null })), /JUNO starts none \(level Basic: the sandbox did not start\)/, /juno setup/],
       ["the engines file", (io) => (io.enginesFile = () => { throw new Error("engines.jsonc: no such file"); }), /no such file/, /juno setup/],
       ["the service", (io) => (io.service = () => Promise.reject(new Error("connect ENOENT"))), /does not answer/, /restart/],
       ["the program that keeps files", (io) => (io.sealed = () => Promise.resolve("permission denied")), /did not run: permission denied/, /juno setup/],

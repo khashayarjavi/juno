@@ -243,7 +243,7 @@ export interface FoundConfinement {
   readonly how: string;
   /** Why it is no stronger, for the operator; null at the strongest. */
   readonly why: string | null;
-  /** Starts a program so held; null where no box does (Medium: the accounts' launchers start it; Basic: nothing holds it). */
+  /** Starts a program so held; at Basic it starts it held by nothing (D-760); null where the accounts' launchers start it (Medium). */
   readonly start: ((launch: AgentLaunch, confines: Confines) => AgentProcess) | null;
 }
 

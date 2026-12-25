@@ -1,0 +1,20 @@
+[package]
+name = "juno-box"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Starts an AI's program in Windows' own container for apps, or in a job alone (DECISIONS.md D-760)."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_SystemServices", "Win32_System_Threading"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

@@ -1,10 +1,14 @@
-import { type FSWatcher, chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, unlinkSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import type { BoxKeeper, Boxer } from "../box/boxed.js";
 import { holdsRoot, ledTo, linkNotKept } from "../box/links.js";
 import { ownFolder } from "../box/own-folder.js";
+import { STAND_INS } from "../box/stand-ins.js";
+import { unheldBoxer } from "../box/unheld.js";
+import { absent, identity, watched } from "../box/watched.js";
+import { markedProcesses } from "./agent-launcher.mjs";
 import { files } from "./files.js";
 
 /**
@@ -18,12 +22,6 @@ export const BUBBLEWRAP = "/usr/bin/bwrap";
 /** What every program of Linux reads to run at all: the system's own programs, and what they are told of this machine. */
 const SYSTEM = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"];
 const SETTINGS = ["alternatives", "ca-certificates", "ca-certificates.conf", "debian_version", "fonts", "group", "hosts", "ld.so.cache", "ld.so.conf", "ld.so.conf.d", "locale.alias", "localtime", "nsswitch.conf", "os-release", "passwd", "pki", "protocols", "services", "shells", "ssl", "terminfo", "timezone"].map((name) => `/etc/${name}`);
-
-/**
- * What stands in the place of a kept path that is not there: something of JUNO's that the program may not change, and that
- * git, the operator's own beside it too, reads as if nothing were there. Every other one is an empty folder.
- */
-const STAND_INS: Readonly<Record<string, string>> = { config: "", "config.worktree": "", commondir: ".\n" };
 
 /** Where the box's first program finds the places meant (bridge.mjs). */
 const MEANT = "/run/juno-meant.json";
@@ -52,8 +50,6 @@ function atPlace<Result>(path: string, work: (fd: number) => Result): Result {
     closeSync(fd);
   }
 }
-
-const absent = (error: unknown): boolean => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
 
 /** What lies at `path` itself; null when nothing does. */
 function placeAt(path: string): Place | null {
@@ -121,16 +117,6 @@ const above = (path: string, roots: readonly string[]): string[] => {
 
 /** A path as the system itself writes it; one that is not there yet, by its folder. */
 const real = (path: string): string => (existsSync(path) || dirname(path) === path ? realpathSync.native(path) : join(real(dirname(path)), basename(path)));
-
-/** What lies at `path`: which file, "nothing", or "closed" where a folder above it lets nobody look, as a held program can make its own. */
-const identity = (path: string): string => {
-  try {
-    const facts = lstatSync(path);
-    return `${String(facts.dev)}:${String(facts.ino)}`;
-  } catch (error) {
-    return absent(error) ? "nothing" : "closed";
-  }
-};
 
 /**
  * What is refused for `path`: itself; nothing where nothing lies there; what a link leads to; and where nobody can look, the
@@ -202,13 +188,20 @@ function keeperOf(paths: readonly string[]): BoxKeeper {
   };
 }
 
+/** What every program JUNO starts here is told, held or not. */
+const plain = (home: string): Readonly<Record<string, string>> => ({ PATH: [dirname(process.execPath), "/usr/local/bin", "/usr/bin", "/bin"].join(":"), HOME: home, TMPDIR: ownFolder(home, "tmp"), LANG: "C.UTF-8" });
+
+/** Level Basic (D-760). */
+export const linuxUnheld = unheldBoxer(plain, (mark) => Promise.resolve(markedProcesses(mark)));
+
 export const linuxBoxer: Boxer = {
   how: "Linux's own sandbox can hold a program an AI starts: of your files it reaches the project's folder and its own, and beside them only the system's and your installed programs",
   endsWhole: true,
   sharesLoopback: false,
   box: (words, _port, cwd, given, { home, write, read, refuse, keep }) => {
     const bin = dirname(process.execPath);
-    const temporary = ownFolder(home, "tmp");
+    // First of all, for it makes the program's own folder, and what is held is named by what lies there.
+    const env = plain(home);
     const writable = [home, ...write].map(real);
     const roots = [home, ...write];
     const inRoot = (path: string): boolean => writable.some((root) => path === root || path.startsWith(`${root}/`));
@@ -282,7 +275,7 @@ export const linuxBoxer: Boxer = {
           ...["--ro-bind", list, MEANT],
           ...["--chdir", real(cwd), "--", ...words],
         ],
-        env: { PATH: [bin, "/usr/local/bin", "/usr/bin", "/bin"].join(":"), HOME: home, TMPDIR: temporary, LANG: "C.UTF-8", ...given, JUNO_MEANT: MEANT },
+        env: { ...env, ...given, JUNO_MEANT: MEANT },
         keeper: keeperOf([...refused, ...inPlace]),
         release,
       };
@@ -292,33 +285,3 @@ export const linuxBoxer: Boxer = {
     }
   },
 };
-
-/**
- * Linux closes a file in the box, not its name: when a program outside puts another file in the place of one that is
- * closed there (an editor that saves a secret file), the new one would be open. So the box ends then, at once, and the next
- * is made as the project is by then. Lets go of its watches when called.
- */
-function watched(was: ReadonlyMap<string, string>, end: () => void): () => void {
-  const paths = [...was.keys()];
-  const watches: FSWatcher[] = [];
-  const close = (): void => {
-    for (const one of watches) one.close();
-  };
-  try {
-    for (const folder of new Set(paths.map((path) => dirname(path)))) {
-      const inIt = paths.filter((path) => dirname(path) === folder);
-      const look = (): void => {
-        if (inIt.some((path) => identity(path) !== was.get(path))) end();
-      };
-      const one = watch(folder, { persistent: false }, look);
-      one.on("error", end);
-      watches.push(one);
-      look();
-    }
-  } catch (error) {
-    // Linux gives a person so many watches, and programs in a box count too.
-    close();
-    throw error;
-  }
-  return close;
-}

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostModule } from "../../../mediated/src/index.js";
-import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runBasicAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, hostEngine } from "../../src/index.js";
 import { ChatServer, type ChatTurn, chatText } from "./chat-server.js";
 
@@ -139,6 +139,9 @@ describe("Increment 3A.9: JUNO's own engine on the real machine", () => {
   it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("holds what an allowed command starts", () => runAttackAcceptance(open), GUARD);
   // proves B-691: what one project's allowed command leaves is nowhere in another project's box
   it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("lets nothing one project writes reach another", () => runSteeringAcceptance(open), GUARD);
+
+  // proves D-749 item B4 and architecture §5.6, on a machine whose system holds nothing
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "basic")("works where nothing holds a program, and asks for each command, word for word", () => runBasicAcceptance(open), GUARD);
 
   // proves D-669: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(open), GUARD);

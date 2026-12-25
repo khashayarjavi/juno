@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
 import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, type WorkFolders, isHostPath } from "../../contracts/src/index.js";
-import type { CheckpointIgnore } from "../../enforcement/src/index.js";
+import { type CheckpointIgnore, FIXED_COMMAND_CAPABILITY } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
 import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, grantCommand } from "./records.js";
 import type { RunTool } from "./tools.js";
@@ -238,7 +238,7 @@ export function parkFix(view: SessionView, project: ProjectView, levels: readonl
   const at = (what: ParkFix["what"], value: string, level: TrustLevel | undefined, without: ParkFix["way"]): ParkFix => ({ what, value, way: level === undefined ? without : level.name === project.trust ? "renew" : "trust", level: level?.name ?? null });
   if (view.reason === "scope_violation") return { what: "outside", value: target?.value ?? null, way: "none", level: null };
   if (target?.field === "input") return { what: "call", value: target.value, way: "approve_call", level: null };
-  if (target?.field === "command") return at("command", target.value, levels.find((level) => level.commands.includes(target.value)), "list");
+  if (target?.field === "command") return at("command", target.value, levels.find((level) => level.commands.includes(target.value)), park.tool === FIXED_COMMAND_CAPABILITY ? "approve_call" : "list");
   if (target?.field === "url") return at("address", target.value, levels.find((level) => level.web.includes(target.value)), "list");
   if (target?.field === "cwd") return { what: "folder", value: target.value, way: "none", level: null };
   const capability = park.tool;
@@ -260,6 +260,7 @@ export function parkRemedy(view: SessionView, project: ProjectView, levels: read
       return "That tool's call cannot be undone, so each one waits for you. In the JUNO app, type /approve to look at this call and approve it once.";
     case "command":
       if (level !== null) return `The command \`${value ?? ""}\` is on the allowlist of trust level "${level}". ${at}`;
+      if (fix.way === "approve_call") return `No trust level lists the command \`${value ?? ""}\`. In the JUNO app, type /approve to look at it and allow it once. To allow it always, add it exactly to the "commands" allowlist of a level in your trust-levels file, then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
       return `No trust level lists the command \`${value ?? ""}\`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: ${grantCommand(`renew ${project.id}`)}`;
     case "address":
       if (level !== null) return `The address ${value ?? ""} is listed by trust level "${level}". ${at}`;
@@ -292,6 +293,9 @@ export function sessionAccess(project: ProjectView): { readonly grants: readonly
 export type RunValues = { readonly minutes: number; readonly toolCalls: number; readonly internet: Sensitivity };
 /** The kernel's own names of commands it lets run with any words: none where nothing outside JUNO holds a command (architecture §5.6, Basic). */
 const namesAt = (level: ProtectionLevel, names: ProjectAccess["names"]): ProjectAccess["names"] => (level === "basic" ? [] : names);
+/** At Basic those programs' commands are judged by their exact words, as every other: each waits for his yes (D-760). */
+const programsAt = (level: ProtectionLevel, { name_map: names, fixed_programs: fixed }: Pick<ReturnType<typeof sessionAccess>, "name_map" | "fixed_programs">): ProjectAccess["fixed_programs"] =>
+  level === "basic" ? [...fixed, ...names.filter(({ name }) => fixed.every((one) => one.name !== name)).map(({ name, program }) => ({ name, program }))] : fixed;
 
 /**
  * THE request one engine run of a session brings to the kernel (D-413; Phase 1 Increment 1.8, D-550; closes B-122 and
@@ -323,7 +327,7 @@ export function runRequest(level: ProtectionLevel, project: ProjectView, session
         { id: "internet", selector: { kind: "internet" }, data_class: { sensitivity: values.internet, integrity: "untrusted" } },
       ],
       name_map: [...namesAt(level, access.name_map)],
-      fixed_programs: [...access.fixed_programs],
+      fixed_programs: [...programsAt(level, access)],
       reversible_workspaces: [...access.reversible_workspaces],
       // Increment 1.10 (D-558): the project's files are kept as each is first changed, its ignored paths never.
       checkpoint: "files",

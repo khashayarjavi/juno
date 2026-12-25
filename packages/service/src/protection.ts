@@ -18,7 +18,7 @@ export function protectionWords({ level, how, why }: Protection): string[] {
   return [
     `Protection: ${NAMES[level]}. Here ${how}.`,
     ...(why === null ? [] : [`It is not stronger because ${why}.`]),
-    ...(level === "basic" ? ["So a command runs only when your grant names it exactly, and nothing runs while you are away."] : []),
+    ...(level === "basic" ? ["So every command waits for your yes, unless your grant names it exactly, and this computer does not hold a command you allow: it can reach whatever you can, JUNO's own files among it. No tool server or plugin of others runs, and nothing runs while you are away."] : []),
   ];
 }
 

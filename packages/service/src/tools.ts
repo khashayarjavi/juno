@@ -187,9 +187,9 @@ export function draftToolsGrant(made: Made & { readonly approval: ToolsApproval;
   return unsigned(made, `${made.project}.tools.${approval.package}.${stamp(made.now)}.${approvalHash(approval)}`, { capability_selector: { capabilities: approval.tools.map(({ capability }) => capability) }, enumerated_targets: null, max_invocations: null }, made.days * 86_400_000);
 }
 
-/** THE draft of a grant for one call of a tool that cannot be undone, with exactly the input he was shown. */
-export function draftCallGrant(made: Made & { readonly capability: string; readonly input: string; readonly minutes: number }): Omit<Grant, "signature"> {
-  return unsigned(made, `${made.project}.call.${stamp(made.now)}`, { capability_selector: { capabilities: [made.capability] }, enumerated_targets: [{ field: "input", value: made.input }], max_invocations: 1 }, made.minutes * 60_000);
+/** THE draft of a grant for one call that cannot be undone, with exactly what he was shown: a tool's input, or a command and the folder it runs in. */
+export function draftCallGrant(made: Made & { readonly capability: string; readonly exactly: Grant["enumerated_targets"]; readonly minutes: number }): Omit<Grant, "signature"> {
+  return unsigned(made, `${made.project}.call.${stamp(made.now)}`, { capability_selector: { capabilities: [made.capability] }, enumerated_targets: made.exactly, max_invocations: 1 }, made.minutes * 60_000);
 }
 
 /** What holds a package's program on this machine now: a box of its own, the one account they all share, or nothing, so none starts. */

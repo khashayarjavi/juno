@@ -7,7 +7,7 @@ import { z } from "zod";
 import { type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
-import { ContentScanner, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
+import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
@@ -584,14 +584,19 @@ export class SessionManager {
   draftToolCall(sessionId: string): DraftAnswer {
     const view = this.session(sessionId);
     const project = this.project(view.project);
-    const target = view.park?.target;
-    const held = target?.field === "input" ? (this.#tools?.approved(project.id) ?? []).find(({ tool }) => tool.capability === view.park?.tool || `${DOOR_TOOL_PREFIX}${tool.offered}` === view.park?.tool) : undefined;
+    const target = view.park?.target ?? null;
     const work = this.#folder(project.id, project.path);
-    if (target === null || target === undefined || held === undefined || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call of a tool server's tool`);
-    if (target.value.length > 4_096) throw new ServiceError("refused", "that call's input is longer than 4096 characters, which is more than one approval can hold");
+    const held = target?.field === "input" ? (this.#tools?.approved(project.id) ?? []).find(({ tool }) => tool.capability === view.park?.tool || `${DOOR_TOOL_PREFIX}${tool.offered}` === view.park?.tool) : undefined;
+    const command = target?.field === "command" && view.park?.tool === FIXED_COMMAND_CAPABILITY;
+    if (target === null || (held === undefined && !command) || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call he can approve by itself`);
+    if (target.value.length > 4_096) throw new ServiceError("refused", "what that call was given is longer than 4096 characters, which is more than one approval can hold");
     const parameters = this.#parameters();
-    const grant = draftCallGrant({ principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), sensitivity: this.#toolSensitivity(), capability: held.tool.capability, input: target.value, minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) });
-    return this.#keepToolDraft(project, grant, null, [`One call of the tool ${held.tool.name} of ${held.server}, which cannot be undone.`, `With exactly this input: ${shownInput(target.value)}`, `Once, until ${grant.expires_at}.`]);
+    const made = { principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) };
+    const grant = draftCallGrant(held === undefined ? { ...made, sensitivity: sessionSensitivity(project), capability: FIXED_COMMAND_CAPABILITY, exactly: [target, { field: "cwd", value: work }] } : { ...made, sensitivity: this.#toolSensitivity(), capability: held.tool.capability, exactly: [target] });
+    const says = held === undefined
+      ? ["One command, which cannot be undone as a whole.", `Exactly this one: ${shownInput(target.value)}`, `It runs in the project's folder: ${project.path}`, ...(this.protection.level === "basic" ? protectionWords(this.protection) : [])]
+      : [`One call of the tool ${held.tool.name} of ${held.server}, which cannot be undone.`, `With exactly this input: ${shownInput(target.value)}`];
+    return this.#keepToolDraft(project, grant, null, [...says, `Once, until ${grant.expires_at}.`]);
   }
 
   #keepToolDraft({ id, name, path }: ProjectView, grant: Omit<Grant, "signature">, approval: ToolsApproval | null, says: readonly string[]): DraftAnswer {

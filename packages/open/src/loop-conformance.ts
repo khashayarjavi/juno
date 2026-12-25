@@ -37,6 +37,7 @@ export type StandInCommand = { readonly prints: string; readonly code?: number; 
 export class StandInLauncher implements AgentLauncher {
   readonly account = 4242;
   readonly boxed: boolean;
+  readonly holds = true;
   readonly launches: AgentLaunch[] = [];
   readonly processes: StandInProcess[] = [];
   readonly #answers: (spec: AgentLaunch) => StandInCommand;

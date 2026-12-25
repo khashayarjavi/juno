@@ -29,6 +29,7 @@ const SIX = Object.values(networkInterfaces()).some((addresses) => addresses?.so
 const standIn: AgentLauncher = {
   account: 0,
   boxed: true,
+  holds: true,
   launch: ({ program, args, cwd, env }) => {
     const child = execFile("/usr/bin/setsid", [program, ...args], { cwd, env: { PATH: process.env["PATH"] ?? "", ...env, HTTPS_PROXY: "", HTTP_PROXY: "" } });
     const process_ = new EventEmitter();

@@ -8,11 +8,12 @@ import { holdPipe, makePipe, pipeHasReader } from "../linux/liveness.js";
 import { paths, socketChannels } from "../posix.js";
 import { placesUnder } from "../places.js";
 import { macosSetup } from "./setup.js";
-import { BASIC, foundBox } from "../box/boxed.js";
+import { foundBox } from "../box/boxed.js";
+import { UNHELD } from "../box/unheld.js";
 import { foundProgram, npmProgram } from "../programs-found.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
-import { macosBoxer } from "./box.js";
+import { macosBoxer, macosUnheld } from "./box.js";
 
 /**
  * The macOS driver (Phase 3A Increment 3A.2; D-682). A folder held open is named by its volume and number (`/.vol`),
@@ -134,9 +135,9 @@ export const macos: Platform = Object.freeze({
   },
   confinement: {
     level: "basic",
-    how: BASIC,
+    how: UNHELD,
     refusal: () => "macOS holds an AI's program by its sandbox, not by an account",
-    find: (_parts: string, scratch: string) => foundBox(here ? macosBoxer : "this is not macOS", process.getuid?.() ?? 0, scratch),
+    find: (_parts: string, scratch: string) => foundBox([{ level: "strong", boxer: here ? macosBoxer : "this is not macOS" }], macosUnheld, process.getuid?.() ?? 0, scratch),
   },
   secrets: {
     how: "a file only your account can read",

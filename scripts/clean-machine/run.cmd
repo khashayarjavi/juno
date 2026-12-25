@@ -2,7 +2,7 @@
 rem JUNO Setup, and the installed JUNO in use, on a machine made clean (Phase 3A Increment 3A.8 item 1), on Windows. Only for
 rem a machine that is thrown away: it closes Anthropic's addresses. What Windows itself does not bring is not on the path.
 rem
-rem   scripts\clean-machine\run.cmd ^<folder made by tools/pack.mjs, with the certificate^> [basic]
+rem   scripts\clean-machine\run.cmd ^<folder made by tools/pack.mjs, with the certificate^> [own^|basic]
 setlocal
 set "PACK=%~1"
 set "HERE=%~dp0"

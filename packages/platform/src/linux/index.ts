@@ -13,10 +13,11 @@ import { files } from "./files.js";
 import { holdPipe, makePipe, pipeHasReader } from "./liveness.js";
 import { HOOK_SERVICE_UNIT, INSTALL_LAYOUT } from "./places.js";
 import { processes } from "./processes.js";
-import { BASIC, foundBox } from "../box/boxed.js";
+import { foundBox } from "../box/boxed.js";
+import { UNHELD } from "../box/unheld.js";
 import { placesUnder } from "../places.js";
 import { linuxSetup } from "./setup.js";
-import { BUBBLEWRAP, linuxBoxer } from "./box.js";
+import { BUBBLEWRAP, linuxBoxer, linuxUnheld } from "./box.js";
 
 /**
  * The Linux driver (Phase 3A Increments 3A.1 and 3A.7; P3A-R8: inside WSL too). JUNO is installed for one person, and
@@ -88,9 +89,9 @@ const ownAccounts: PlatformAccounts = { ...accounts, separate: false };
 
 const ownConfinement: PlatformConfinement = {
   level: "basic",
-  how: BASIC,
+  how: UNHELD,
   refusal: () => "Linux holds an AI's program by its sandbox here, not by an account",
-  find: (_parts, scratch) => foundBox(existsSync(BUBBLEWRAP) ? linuxBoxer : `bubblewrap, the program that makes Linux's sandbox, is not installed (${BUBBLEWRAP})`, accounts.self.acting, scratch),
+  find: (_parts, scratch) => foundBox([{ level: "strong", boxer: existsSync(BUBBLEWRAP) ? linuxBoxer : `bubblewrap, the program that makes Linux's sandbox, is not installed (${BUBBLEWRAP})` }], linuxUnheld, accounts.self.acting, scratch),
 };
 
 const secrets: PlatformSecrets = {

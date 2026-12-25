@@ -9,9 +9,12 @@ import process from "node:process";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Boxer, endBoxes, foundBox, startBoxed } from "../src/box/boxed.js";
 import { platform } from "../src/index.js";
+import { unheldBoxer } from "../src/box/unheld.js";
+import { markedProcesses } from "../src/linux/agent-launcher.mjs";
 import type { AgentProcess } from "../src/linux/agent-account.js";
 import { WARDEN, profile } from "../src/macos/box.js";
 import { keptOnWindows } from "../src/windows/box.js";
+import { runs } from "../src/windows/container.js";
 import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
 
 let folder: string;
@@ -31,27 +34,37 @@ const found = await platform().confinement.find(PARTS, realpathSync.native(tmpdi
 /** A box that holds nothing: the bridge alone. */
 const open: Boxer = { how: "nothing", endsWhole: true, sharesLoopback: false, box: ([program = "", ...args], _port, _cwd, env) => ({ program, args, env: { PATH: process.env["PATH"] ?? "", ...env }, release: () => undefined }) };
 
+/** Level Basic, with this system's ways left to the drivers. */
+const unheld: Boxer = unheldBoxer(() => ({ PATH: process.env["PATH"] ?? "", SystemRoot: process.env["SystemRoot"] ?? "" }), (mark) => Promise.resolve(markedProcesses(mark)));
+
 describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
+  // proves architecture §5.6 "Basic must work" (D-760): a program Windows refuses to run is not counted on
+  it.runIf(platform().system === "Windows")("sees whether the system runs a program at all", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "juno-runs-"));
+    writeFileSync(join(folder, "juno-box.exe"), "no program");
+    expect([await runs(platform().programs.git), await runs(join(folder, "juno-box.exe")), await runs(join(folder, "none.exe"))]).toEqual([true, false, false]);
+    await folderRemoved(folder);
+  });
+
   // proves P9 (nothing is claimed that was not tried) and, in CI, that the machine's level is the one it is there for
   it("says the level, how and why, and no more than it tried", () => {
     if (EXPECTED !== undefined) expect(found).toMatchObject({ level: EXPECTED });
     expect(found.how).not.toBe("");
     expect(found.why === null).toBe(found.level === "strong");
-    expect(found.start === null).toBe(found.level !== "strong");
+    expect(found.start === null).toBe(found.level === "medium");
   });
 
   // proves §5.6 (tried, never assumed): a box that starts programs and holds none is found out, by its own decoys
   it("calls a box that holds nothing Basic, and says what got out", async () => {
-    expect(await foundBox(open, 0, folder)).toMatchObject({ level: "basic", why: "a program in it reached a file outside", start: null });
+    expect(await foundBox([{ level: "strong", boxer: open }], unheld, 0, folder)).toMatchObject({ level: "basic", why: "a program in it reached a file outside" });
   });
 
   // proves §5.6: a box that cannot be started is Basic too, with the system's own words
   it("calls a box that does not start Basic", async () => {
     const broken: Boxer = { ...open, box: () => ({ program: join(folder, "nothing-here"), args: [], env: {}, release: () => undefined }) };
-    const { level, why, start } = await foundBox(broken, 0, folder);
-    expect([level, start]).toEqual(["basic", null]);
-    expect(why).toMatch(/did not start/);
-    expect(await foundBox("no such program", 0, folder)).toMatchObject({ level: "basic", why: "no such program" });
+    const { level, why } = await foundBox([{ level: "strong", boxer: broken }, { level: "medium", boxer: "no such program" }], unheld, 0, folder);
+    expect(level).toBe("basic");
+    expect(why).toMatch(/did not start.*; and no such program$/);
   });
 });
 
@@ -403,6 +416,20 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     expect([readdirSync(other), readdirSync(join(other, "Packages")), readdirSync(shop)]).toEqual([["Packages"], ["own"], []]);
   });
 
+  // proves D-760 item 9: PowerShell, which may look at no folder above the project, starts a judged command there all the same
+  it.runIf(platform().system === "Windows")("runs a judged command in PowerShell, in the project", { timeout: 90_000 }, async () => {
+    const [project, home] = [join(folder, "project"), join(folder, "home")];
+    for (const each of [project, home]) mkdirSync(each);
+    const shell = platform().programs.commandShell;
+    const text = shell?.write(process.execPath, ["-p", "process.cwd()"]) ?? "";
+    const one = found.start?.({ program: shell?.program ?? "", args: [...(shell?.run(text) ?? [])], cwd: project, env: {}, home: "private" }, { home, write: [project], read: [], refuse: [], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    for (const stream of [one.stdout, one.stderr]) stream?.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said.trim()).toBe(project);
+  });
+
   // proves the same where nothing can hold the link in its place: no program is started
   it.runIf(platform().system !== "macOS")("starts nothing where the kept path at the top of the project is a link", () => {
     const [shop, outside] = [join(folder, "shop"), join(folder, "outside")];
@@ -443,7 +470,9 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     await one.gone;
     expect(said).toContain("its-own");
   });
+});
 
+describe.runIf(found.start !== null)("ending a program, at every level (D-760)", () => {
   // proves §5.6: when JUNO goes away without a word (its bridge hears its end close), and when JUNO ends a program, what it
   // started ends with it. The program holds its sign for as long as it lives, and never ends by itself.
   it.each(["SIGTERM", "SIGKILL"] as const)("leaves nothing alive when JUNO is gone or ends it (%s)", async (signal) => {

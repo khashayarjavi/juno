@@ -10,10 +10,12 @@ import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type
 import { placesUnder } from "../places.js";
 import { windowsSetup } from "./setup.js";
 import { foundProgram, npmProgram } from "../programs-found.js";
-import { BASIC, foundBox } from "../box/boxed.js";
+import { foundBox } from "../box/boxed.js";
+import { UNHELD } from "../box/unheld.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
 import { mxcProgram, windowsBoxer } from "./box.js";
+import { containerBoxer, containerProgram, rightsTakenBack, runs, windowsUnheld } from "./container.js";
 import { powershellCommand, powershellRun } from "./command.js";
 
 /**
@@ -236,6 +238,10 @@ function connected(path: string): Socket {
   }
 }
 
+const base = win32.join(env("LOCALAPPDATA") ?? win32.join(homedir(), "AppData", "Local"), "JUNO");
+/** What JUNO gave its containers, until it is taken back. */
+const ledgers = win32.join(base, "containers");
+
 export const windows: Platform = Object.freeze({
   contract: PLATFORM_CONTRACT,
   system: "Windows",
@@ -357,11 +363,15 @@ export const windows: Platform = Object.freeze({
   },
   confinement: {
     level: "basic",
-    how: BASIC,
+    how: UNHELD,
     refusal: () => "Windows holds an AI's program by its own process isolation, not by an account",
-    find: (parts: string, scratch: string) => {
-      const program = mxcProgram(parts);
-      return foundBox(here && existsSync(program) ? windowsBoxer(program) : "the program that asks Windows to hold others is not installed", 0, scratch);
+    find: async (parts: string, scratch: string) => {
+      const [program, own] = [mxcProgram(parts), containerProgram(parts)];
+      await rightsTakenBack(own, ledgers);
+      return foundBox([
+        { level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program) : "Microsoft's program that asks Windows to hold others is not installed" },
+        { level: "strong", boxer: here && existsSync(own) ? containerBoxer(own, ledgers) : "JUNO's own program that holds others is not installed" },
+      ], windowsUnheld(await runs(own) ? own : null), 0, scratch);
     },
   },
   secrets: {
@@ -378,5 +388,5 @@ export const windows: Platform = Object.freeze({
   },
   approval: { ways: APPROVAL_WAYS },
   setup: windowsSetup,
-  places: placesUnder(win32.join(env("LOCALAPPDATA") ?? win32.join(homedir(), "AppData", "Local"), "JUNO"), userInfo().username, win32.join, "node.exe"),
+  places: placesUnder(base, userInfo().username, win32.join, "node.exe"),
 } satisfies Platform);

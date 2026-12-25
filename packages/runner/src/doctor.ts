@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { defineParameter } from "../../config/src/index.js";
 import { JOURNAL_KEY_PUBLIC_FILE, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
-import { type TaskReport, approvalWords } from "../../service/src/index.js";
+import { type TaskReport, approvalWords, protectionWords } from "../../service/src/index.js";
 import type { FoundConfinement } from "../../platform/src/index.js";
 import type { ApprovalState } from "./approval-cli.js";
 import type { EnginesFile } from "./engines.js";
@@ -187,7 +187,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
   await check(HOLDS_CHECK, async () => {
     file = io.enginesFile();
     const held = await io.confinement();
-    return held.level === "strong" ? { ok: true, says: `level Strong: ${held.how}` } : { ok: false, problem: `nothing here holds an AI's program, so JUNO starts none (level Basic${held.why === null ? "" : `: ${held.why}`})`, fix: AGAIN };
+    return { ok: true, says: protectionWords(held).join(" ").replace(/\.$/, "") };
   });
 
   // 2. The service: it answers on its Service API socket, with the engines it registered.

@@ -18,7 +18,7 @@ If this computer cannot fetch JUNO that way, fetch it whole with a browser, here
 - **Windows 11:** `cmd /c "tar -xf %USERPROFILE%\Downloads\juno-whole-windows-x64.zip -C %TEMP% && %TEMP%\juno-setup.cmd"`
 - **Mac:** `sh ~/Downloads/juno-whole-macos-arm64.sh`, and **Linux:** `sh ~/Downloads/juno-whole-linux-x64.sh`
 
-At the end it says how strongly this computer holds your AIs. At level **Basic** nothing holds them, so JUNO starts none.
+At the end it says how strongly this computer holds your AIs. At level **Basic** nothing holds them: an AI still reads and edits your project, but every command waits for your yes, a command you allow can reach whatever you can (on Linux and macOS JUNO's approval key too), no tool server or plugin of others runs, and nothing runs while you are away.
 
 If there is a JUNO inside WSL on this PC, Setup offers to bring its projects, settings, keys and packages over. You approve each project once more. The old JUNO stays as it is until the new one works; then you may have it taken away.
 

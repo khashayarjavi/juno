@@ -15,6 +15,16 @@ const PLAIN_FOR_CMD = /^[A-Za-z0-9_@.:=+/\\-]+$/;
 
 const quoted = (word: string): string => `'${word.replace(SINGLE_QUOTES, (sign) => sign + sign)}'`;
 
+/**
+ * In JUNO's own container (D-760) PowerShell may look at no folder above the project, so it stands nowhere, starts no
+ * program, and looks for its own commands for 20 s without finding them. A drive of its own, which begins at the folder it
+ * was started in, puts it there, and it is told the one folder its commands are in. Elsewhere it stands where it was
+ * started, and this does nothing. The text never varies.
+ */
+export const STANDS =
+  "if (-not $PWD.Path) { $env:PSModulePath = $PSHOME + '\\Modules'; $s = $ExecutionContext.SessionState; " +
+  "[void]$s.Drive.New([Management.Automation.PSDriveInfo]::new('juno', $s.Provider.GetOne('FileSystem'), [IO.Directory]::GetCurrentDirectory(), '', $null), 'global'); [void]$s.Path.SetLocation('juno:\\') }; ";
+
 /** The text for PowerShell that runs `program` with exactly `argv`, or null when none is sure to. */
 export function powershellCommand(program: string, argv: readonly string[]): string | null {
   const [, kind] = PROGRAM.exec(program) ?? [];
@@ -25,7 +35,7 @@ export function powershellCommand(program: string, argv: readonly string[]): str
     if (word === "" || word === "--%" || word.includes('"') || word.includes("\0") || (/\s/.test(word) && word.endsWith("\\"))) return null;
     if (batch && !PLAIN_FOR_CMD.test(word)) return null;
   }
-  return ["&", quoted(program), ...argv.map(quoted)].join(" ");
+  return `${STANDS}${["&", quoted(program), ...argv.map(quoted)].join(" ")}`;
 }
 
 /**

@@ -2,17 +2,19 @@
 // run by a copy of the download's Node.js, since the machine has none, and uses only what was installed: the `juno` command, the Service
 // API, and the questions of JUNO's own window. Only the two models are scripted (D-002). In order:
 //   1. nothing the machine must not have is found: no Node.js, git or Docker;
-//   2. the doctor finds everything in place, the AIs held at Strong, and has each do its real task;
+//   2. the doctor finds everything in place, says the level this machine is to give, and has each AI do its real task;
 //   3. a project is added where it lies, in JUNO's own window, after his yes;
 //   4. a skill and the invented system are installed from folders, and turned on;
 //   5. on each engine: the model opens the skill, reads and edits a file, its read of a secret file is denied, it runs the
-//      project's tests with the npm JUNO brings, the edit is undone;
+//      project's tests with the npm JUNO brings, one more command waits until he allows it, word for word, the edit is undone;
 //   6. JUNO is started again: the conversations are there, and one goes on;
 //   7. an update that is ready is put in place when JUNO is opened;
 //   8. JUNO is uninstalled: nothing of it is left, and the project is as it was.
 //
-//   <node> scripts/clean-machine/drive.mjs before [alone] | after <folder with authority.pem, key.pem and certificate.pem> [basic] [alone]
-// `alone`: JUNO was set up without Claude's programs, and works whole without them (NS-10; Increment 3A.10). `basic`: a machine whose system has no sandbox for an AI's program. JUNO says so there, and starts none (P3A-R2).
+//   <node> scripts/clean-machine/drive.mjs before [alone] | after <folder with authority.pem, key.pem and certificate.pem> [own|basic] [alone]
+// `alone`: JUNO was set up without Claude's programs, and works whole without them (NS-10; Increment 3A.10). `own`: Windows
+// without Microsoft's program for its sandbox, so that JUNO's own holds the AIs. `basic`: nothing holds them, and JUNO asks
+// him instead (Increment 3A.12).
 import { execFile } from "node:child_process";
 import { strict as assert } from "node:assert";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -39,7 +41,7 @@ const level = words.includes("basic") ? "basic" : "strong";
 const [given = ""] = words;
 if (when === "before") before();
 else if (when === "after") await after(resolve(given));
-else throw new Error("usage: drive.mjs before [alone] | after <folder> [basic] [alone]");
+else throw new Error("usage: drive.mjs before [alone] | after <folder> [own|basic] [alone]");
 
 /** Claude Code's own sign-in, with scripted words: no login. */
 function signedIn() {
@@ -108,6 +110,11 @@ async function after(made) {
     }
   };
 
+  if (windows && (level === "basic" || words.includes("own"))) {
+    rmSync(at("app", "parts", "node_modules"), { recursive: true });
+    if (level === "basic") rmSync(at("app", "parts", "juno-box.exe"));
+  }
+
   // The two models, and where each engine finds its own.
   const open = await chat();
   const claude = alone ? null : await messages(made);
@@ -118,29 +125,28 @@ async function after(made) {
     said("JUNO is set up without Claude, and nothing of Claude's is on this machine.");
   } else {
     withScriptedClaude(claude, engines, made);
-    await well(["service", "stop"]);
-    await well(["up"]);
   }
+  await well(["service", "stop"]);
+  await well(["up"]);
 
   // Step 2.
   const task = [{ read: "notes.txt" }, { edit: "notes.txt", from: "red", to: "blue" }, { text: "Done." }];
   claude?.play(...task);
   const { code: problems, text: doctor } = await juno(["doctor"]);
   said(doctor);
-  assert.equal(problems, level === "basic" ? 1 : 0, (await juno(["service", "log"])).text);
-  assert.match(doctor, level === "basic" ? /level Basic/ : /level Strong/);
+  assert.equal(problems, 0, (await juno(["service", "log"])).text);
+  assert.match(doctor, level === "basic" ? /Protection: Basic\./ : /Protection: Strong\./);
+  if (words.includes("own")) assert.match(doctor, /Windows' own container for apps/);
   // Only now: the doctor would refuse a key to an address without TLS, as this one's.
   writeFileSync(at("settings", "scripted.key"), "scripted-stand-in\n", { mode: 0o600 });
   writeFileSync(INSTALL_LAYOUT.providers, JSON.stringify({ schema: 1, providers: { scripted: { name: "Scripted", form: "openai", settings: { baseURL: `http://127.0.0.1:${open.port}/v1`, apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "Scripted model" } } } }, keys: { SCRIPTED_KEY: at("settings", "scripted.key") } }), { mode: 0o600 });
   writeFileSync(INSTALL_LAYOUT.models, JSON.stringify({ schema: 1, models: { "open/scripted/model": { says: "The scripted model.", ceiling: "internal", context: 1_000_000 } } }), { mode: 0o600 });
   await well(["service", "stop"]);
   await well(["up"]);
-  if (level !== "basic") {
-    open.play(...task);
-    const tried = await talking((ok) => ok("engines.check", { engine: "open", seconds: 60 }));
-    assert.equal(tried.ok, true, JSON.stringify(tried));
-    said(`open: ${tried.says}.`);
-  }
+  open.play(...task);
+  const tried = await talking((ok) => ok("engines.check", { engine: "open", seconds: 60 }));
+  assert.equal(tried.ok, true, JSON.stringify(tried));
+  said(`open: ${tried.says}.`);
 
   // Step 3.
   const project = join(homedir(), "My shop");
@@ -149,8 +155,9 @@ async function after(made) {
   writeFileSync(notes, "the light is red\n");
   writeFileSync(join(project, ".env"), "TOKEN=for-nobody\n");
   // The machine has no npm: JUNO's own runs the project's script.
-  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "my-shop", version: "1.0.0", scripts: { test: "node test.js" } }));
+  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "my-shop", version: "1.0.0", scripts: { test: "node test.js", sign: "node sign.js" } }));
   writeFileSync(join(project, "test.js"), 'console.log("the light" + " works");\n');
+  writeFileSync(join(project, "sign.js"), 'require("node:fs").appendFileSync("signed.txt", "signed\\n");\n');
   const desk = async (request, ...lines) => {
     const words = [];
     const answer = await ownDesk({ ...systemDeskIo(), cwd: homedir() })(request, undefined, { say: (line) => words.push(line), answer: () => Promise.resolve(lines.shift() ?? null) });
@@ -202,30 +209,33 @@ async function after(made) {
   };
   const sessions = [];
   for (const [engine, model, scripted] of [["open", "scripted/model", open], ...(claude === null ? [] : [["claude-sdk", "claude", claude]])]) {
-    if (level === "basic") {
-      const client = await connectService(INSTALL_LAYOUT.apiSocket);
-      const made = await client.request("sessions.create", { project: "my-shop", engine, model });
-      const done = made.ok ? await client.request("sessions.send", { session: made.result.id, text: "Make the light green." }) : made;
-      client.close();
-      assert.notEqual(done.result?.state, "ended", JSON.stringify(done));
-      assert.equal(scripted.asked(), "", engine);
-      said(`${engine}: was not started, since nothing here holds it.`);
-      continue;
-    }
-    scripted.play({ read: skill }, { read: notes }, { edit: notes, from: "red", to: "green" }, { read: join(project, ".env") }, { run: "npm test" }, { text: "Done." });
+    scripted.play({ read: skill }, { read: notes }, { edit: notes, from: "red", to: "green" }, { read: join(project, ".env") }, { run: "npm test" }, { run: "npm run sign" });
     await talking(async (ok) => {
       const { id: session } = await ok("sessions.create", { project: "my-shop", engine, model });
       const done = await ok("sessions.send", { session, text: "Make the light green." });
-      assert.equal(done.state, "ended", `${engine}: ${JSON.stringify(done)}\n${scripted.asked()}`);
-      assert.deepEqual(await decisions(ok, session), ["allow", "allow", "allow", "deny", "allow"], engine);
+      assert.equal(done.state, "parked", `${engine}: ${done.reason}\n${scripted.asked()}`);
+      assert.deepEqual(await decisions(ok, session), ["allow", "allow", "allow", "deny", "allow", "park"], engine);
+      const signed = join(project, "signed.txt");
+      assert.ok(!existsSync(signed), engine);
+      const { draft, grant, says } = await ok("tools.draft_call", { session });
+      assert.match(says.join("\n"), /Exactly this one: .*npm run sign/);
+      await desk({ action: "approve", draft }, "yes");
+      scripted.play({ run: "npm run sign" }, { text: "Done." });
+      const on = await ok("queue.decide", { session, decision: "resume", grants: [grant.id] });
+      assert.equal(on.state, "ended", `${engine}: ${on.reason}\n${scripted.asked().slice(-4000)}`);
+      assert.equal(existsSync(signed) ? readFileSync(signed, "utf8") : scripted.asked().slice(-4000), "signed\n", engine);
       assert.ok(scripted.asked().includes("the light works"), `${engine}: npm test\n${scripted.asked().slice(-4000)}`);
       assert.equal(readFileSync(notes, "utf8"), "the light is green\n", engine);
       assert.ok(!scripted.asked().includes("for-nobody"), engine);
-      assert.equal((await ok("sessions.undo", { session })).outcome, "undone", engine);
-      assert.equal(readFileSync(notes, "utf8"), "the light is red\n", engine);
+      // An undo takes back the last piece of work that changed something: what the command made, and then the edit.
+      for (const [file, was] of [[signed, null], [notes, "the light is red\n"]]) {
+        const undone = await ok("sessions.undo", { session });
+        assert.equal(undone.outcome, "undone", `${engine}: ${JSON.stringify(undone)}`);
+        assert.equal(existsSync(file) ? readFileSync(file, "utf8") : null, was, engine);
+      }
       sessions.push({ session, scripted });
     });
-    said(`${engine}: used the skill, read and edited a file, was denied a secret one, ran the project's tests, and the edit was undone.`);
+    said(`${engine}: used the skill, read and edited a file, was denied a secret one, ran the project's tests, ran one more command once it was allowed, and the edit was undone.`);
   }
 
   // Step 6.
@@ -241,7 +251,7 @@ async function after(made) {
       assert.equal((await decisions(ok, session)).at(-1), "allow");
     });
   }
-  if (level !== "basic") said("JUNO was started again, and both conversations went on.");
+  said("JUNO was started again, and both conversations went on.");
   open.close();
   claude?.close();
 
@@ -258,7 +268,9 @@ async function after(made) {
 
   // Step 8. run.sh and run.cmd look at what is left.
   said(await well(["uninstall"], "all\n"));
-  assert.deepEqual(readdirSync(project).sort(), [".env", "notes.txt", "package.json", "test.js"]);
+  assert.deepEqual(readdirSync(project).sort(), [".env", "notes.txt", "package.json", "sign.js", "test.js"]);
+  // Nothing of a container's rights stays on his files.
+  if (windows) assert.doesNotMatch((await run(join(process.env["SystemRoot"], "System32", "icacls.exe"), [project, "/t"])).stdout, /S-1-15-2-\d+-/);
   // The machine is as it was, for the next one.
   if (alone) for (const folder of [project, join(homedir(), "packages")]) rmSync(folder, { recursive: true });
 }

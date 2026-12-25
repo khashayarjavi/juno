@@ -1,14 +1,14 @@
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
-import { basename, join } from "node:path";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import process from "node:process";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
 import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
 import { ASKER_GONE, CLAUDE_CODE_TOOLS, type EngineBox, type EngineBoxes, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
-import { RELAY, ownFolder, platform } from "../../platform/src/index.js";
+import { RELAY, ownFolder, platform, realPlace } from "../../platform/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_HOSTS, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
 import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
 
@@ -63,7 +63,7 @@ export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
 
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const CLAUDE_SDK_PROMPTS_FILE = new URL("../prompts/claude-sdk.json", import.meta.url);
-const Prompts = z.strictObject({ system_append: z.string().min(1), own_shell: z.string().min(1), resume: z.string().min(1) });
+const Prompts = z.strictObject({ system_append: z.string().min(1), own_shell: z.string().min(1), secret_file: z.string().min(1), secret_search: z.string().min(1), secret_search_clear: z.string().min(1), secret_search_more: z.string().min(1), secret_search_none: z.string().min(1), resume: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${fileURLToPath(CLAUDE_SDK_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
 
 /**
@@ -128,6 +128,28 @@ const DOOR_VARIABLE = "JUNO_DOOR";
 /** One Claude Code at work in a box: JUNO's one address of it, and what the box may use. */
 type Boxed = { readonly door: Door; readonly made: EngineBox; readonly signIn: string };
 
+/** How many clear places a refused search names to the model. */
+const NAMED = 40;
+
+/**
+ * Why a call of Claude Code's own file tools must not run where nothing holds them (level Basic; D-760): it would open one
+ * of `refused`, the project's files no AI may have, which a sandbox keeps from it everywhere else. Null: it may run. The
+ * kernel judged the name the call gives; what lies below a searched folder, and what is a secret by its content, is here.
+ */
+export function openedUnheld(tool: unknown, input: Readonly<Record<string, unknown>>, cwd: string, refused: readonly string[]): string | null {
+  const given = ["file_path", "path"].map((field) => input[field]).find((path) => typeof path === "string") ?? (tool === "Grep" ? cwd : null);
+  if (given === null) return null;
+  const { within } = platform().files;
+  const asked = resolve(cwd, given);
+  const real = realPlace(asked);
+  if (refused.some((path) => within(real, realPlace(path)) !== null)) return PROMPTS.secret_file.replace("{path}", () => asked);
+  const below = (folder: string): boolean => refused.some((path) => within(realPlace(path), folder) !== null);
+  if (tool !== "Grep" || !below(real)) return null;
+  const clear = readdirSync(real).filter((name) => !below(realPlace(join(real, name))));
+  const words = clear.length === 0 ? PROMPTS.secret_search_none : (clear.length > NAMED ? PROMPTS.secret_search_more : PROMPTS.secret_search_clear).replace("{names}", () => clear.slice(0, NAMED).join(", "));
+  return PROMPTS.secret_search.replace("{path}", () => asked).replace("{clear}", () => words);
+}
+
 /** The host a WebFetch asks; null when its address cannot be read, or is not TLS (then nothing is opened for it). */
 function hostOf(url: unknown): string | null {
   const read = typeof url === "string" ? URL.parse(url) : null;
@@ -186,7 +208,9 @@ export const claudeFolders = (home: string): readonly [string, string] => [join(
 
 /**
  * What Claude Code is told in a box, beside what it is told everywhere: its folders, where its sign-in is, JUNO's address as its web proxy, no
- * updates of itself and nothing sent that its work does not need. Where the system's shell is PowerShell, that tool is on.
+ * updates of itself and nothing sent that its work does not need. Where the system's shell is PowerShell, that tool is on, and none is started before
+ * it is needed: Claude Code leaves such a one behind when it ends. It hands a command over as it is: its own way
+ * around that begins with a command of PowerShell's that JUNO's container does not let it find (D-760).
  */
 export function claudeInBox(home: string, signIn: string): Readonly<Record<string, string>> {
   const [settings, temporary] = claudeFolders(home);
@@ -194,7 +218,7 @@ export function claudeInBox(home: string, signIn: string): Readonly<Record<strin
     ...{ CLAUDE_CONFIG_DIR: settings, CLAUDE_SECURESTORAGE_CONFIG_DIR: signIn, CLAUDE_CODE_TMPDIR: temporary },
     ...{ [DOOR_VARIABLE]: "JUNO_ADDRESS", HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "localhost,127.0.0.1,::1" },
     ...{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" },
-    ...(platform().programs.commandShell === null ? {} : { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1" }),
+    ...(platform().programs.commandShell === null ? {} : { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1", CLAUDE_CODE_DISABLE_SHELL_HEAD_START: "1", CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER: "1" }),
   };
 }
 
@@ -561,6 +585,12 @@ class ClaudeSdkSession implements EngineSession {
       this.#options.kernel.withdraw({ ...input, session_id: this.id });
       return deny(ASKER_GONE);
     }
+    const opens = this.#box === null || this.#options.launcher.holds ? null : openedUnheld(input["tool_name"], input["tool_input"] as Readonly<Record<string, unknown>>, this.#settings.cwd, this.#refusedHere());
+    if (opens !== null) {
+      // The kernel allowed and locked the call; it is told that it failed, and why, and lets go of what it held.
+      await this.#options.kernel.postToolUse({ ...input, session_id: this.id, hook_event_name: "PostToolUseFailure", error: opens });
+      return deny(opens);
+    }
     this.#allowed.add(String(input["tool_use_id"]));
     this.#open.set(String(input["tool_use_id"]), input);
     const host = input["tool_name"] === "WebFetch" ? hostOf((input["tool_input"] as Readonly<Record<string, unknown>>)["url"]) : null;
@@ -568,6 +598,11 @@ class ClaudeSdkSession implements EngineSession {
     if (decision.decision === "allow") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: decision.updatedInput } };
     // The kernel proceeded and left the call to Claude Code's own permission flow, which asks `canUseTool` (mode C, D-141).
     return {};
+  }
+
+  /** The project's files no AI may have, as they were when its program was started. */
+  #refusedHere(): readonly string[] {
+    return this.#box?.made.confines({ read: [], keep: [], address: () => { throw new EngineError("no program is started here"); } }).refuse ?? [];
   }
 
   #permission(toolUseId: string): SdkPermission {

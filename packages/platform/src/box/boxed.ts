@@ -8,7 +8,7 @@ import { join } from "node:path";
 import process from "node:process";
 import type { Duplex, Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import type { Confines, FoundConfinement } from "../contract.js";
+import type { Confines, FoundConfinement, ProtectionLevel } from "../contract.js";
 import { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError } from "../linux/agent-account.js";
 import { folderRemoved } from "../removed.js";
 import { loopback, outside } from "./bridge.mjs";
@@ -43,6 +43,8 @@ export interface Boxer {
   readonly peek?: readonly string[];
   /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
   readonly endsWhole: boolean;
+  /** JUNO stops, and every box is over: what the driver kept from one box to the next is taken back. */
+  readonly over?: () => Promise<void>;
 }
 
 export const BRIDGE = fileURLToPath(new URL("./bridge.mjs", import.meta.url));
@@ -128,12 +130,15 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
 
 /** Every box this JUNO started that is not over. */
 const boxes = new Set<BoxedProcess>();
+/** The ways boxes were started here. */
+const boxers = new Set<Boxer>();
 
 /** JUNO stops: each box still there is ended, and what JUNO holds open or keeps on the disk for it is let go of. */
 export async function endBoxes(): Promise<void> {
   // A box told to end already is only waited for: a second word would end it before it has said that all of it is over.
   for (const box of boxes) if (!box.killed) box.kill("SIGTERM");
   await Promise.all([...boxes].map(({ over }) => over));
+  await Promise.all([...boxers].map((boxer) => boxer.over?.()));
 }
 
 /** Starts the program that makes the box; what JUNO keeps for the box is let go of when that cannot even be tried. */
@@ -152,6 +157,7 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
+  boxers.add(boxer);
   const box = begun(boxer, uid, launch, confines, made);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));
@@ -173,6 +179,7 @@ export function boxLauncher(found: FoundConfinement, account: number): AgentLaun
   return {
     account,
     boxed: true,
+    holds: found.level !== "basic",
     launch: (launch) => {
       if (launch.confines === undefined) throw new IsolationError("a program is started in a box only when what it may use is said");
       return start(launch, launch.confines);
@@ -245,12 +252,23 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
   }
 }
 
-/** What is left where nothing of the system holds a program (level Basic). */
-export const BASIC = "only JUNO's own judgement of every call holds an AI's program: a command JUNO allows can reach whatever you can";
+/** One way a system can hold a program, and the level its attacks showed; or why this machine has none. */
+export type Way = { readonly level: Exclude<ProtectionLevel, "basic">; readonly boxer: Boxer | string };
 
-/** The level a system's box gives: Strong when it held, else what is left, and why. `boxer`: or why there is none. */
-export async function foundBox(boxer: Boxer | string, uid: number, scratch: string): Promise<FoundConfinement> {
-  const why = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
-  if (why !== null || typeof boxer === "string") return { level: "basic", how: BASIC, why, start: null };
-  return { level: "strong", how: boxer.how, why: null, start: (launch, confines) => startBoxed(boxer, uid, launch, confines) };
+/**
+ * THE level this machine gives (D-413; D-760): `ways`, from the strongest, each tried anew with a program that attacks
+ * JUNO's own decoys; the first that held. Where none did it is Basic: a program then starts as `unheld` starts it, held by
+ * nothing but JUNO's judgement, and `why` says of each way what kept it from being used.
+ */
+export async function foundBox(ways: readonly Way[], unheld: Boxer, uid: number, scratch: string): Promise<FoundConfinement> {
+  const starts = (boxer: Boxer): FoundConfinement["start"] => (launch, confines) => startBoxed(boxer, uid, launch, confines);
+  const why: string[] = [];
+  for (const { level, boxer } of ways) {
+    const refused = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
+    // Nothing stays of a trial: whoever asked may never start a box.
+    if (typeof boxer !== "string") await boxer.over?.();
+    if (refused === null && typeof boxer !== "string") return { level, how: boxer.how, why: level === "strong" ? null : why.join("; and "), start: starts(boxer) };
+    why.push(refused ?? "");
+  }
+  return { level: "basic", how: unheld.how, why: why.join("; and "), start: starts(unheld) };
 }
