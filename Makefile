@@ -75,7 +75,7 @@ build:
 	cp packages/platform/src/box/bridge.mjs packages/platform/src/box/relay.mjs dist/platform/src/box/
 	cp packages/platform/src/windows/node-start.mjs dist/platform/src/windows/
 	cp packages/platform/src/linux/bwrap.apparmor dist/platform/src/linux/bwrap.apparmor
-	for program in packages/*/program; do cp -R "$$program" "dist/$${program#packages/}"; done
+	for program in packages/*/program; do if [ -d "$$program" ]; then cp -R "$$program" "dist/$${program#packages/}"; fi; done
 	cp packages/platform/src/macos/warden.pl dist/platform/src/macos/warden.pl
 	cp packages/platform/src/linux/agent-launcher.mjs dist/engine/src/agent-launcher.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
