@@ -1,10 +1,10 @@
 # STATE
 
-**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
+**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), merged into `main` and published (step 3 below); the director has the report, and his word is next. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
-**Main** took the director's Part 1 (PR #147, merge commit 40bc5f6) and stays frozen until step 3 below.
-**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
+**Main** took the director's Part 1 (PR #147, merge commit 40bc5f6), and since 2026-12-25 all of Phase 3A and 3B (PR #180, merge commit d469d02a). New work branches from `main`.
+**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing (done). **STOPPED there, as ordered, with the report.** Step 4 (B-616, B-615) comes next, after his word.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
 ## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal merged, #174)
@@ -17,11 +17,11 @@
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
 
-## Step 3: into `main`, and the public download (D-761, D-762; the publishing merged into `phase-3a`, #178)
+## Step 3: into `main`, and the public download (D-761 to D-763; done, #178 and #180)
 
-**NOT PROVEN:** the publishing itself, until `phase-3a` is merged into `main`: it runs nowhere else.
+**NOT PROVEN:** a second publication over the first: the archives of the JUNO before, the moved tag, and an installed JUNO that updates itself from the public address (B-745).
 
-**Done:** the workflow, its rules held by a test, and the licence text of every part in each download.
+**Done:** `main` publishes JUNO at `https://github.com/khashayarjavi/juno/releases/tag/next` after every test is green, by one job that alone may write, with the licence text of every part in each download. Clean machines then set it up from there: Linux and Windows on both processors; the Mac got no machine in three tries.
 
 **For the owner:** JUNO itself has no licence (D-761 item 7).
 
@@ -461,6 +461,14 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, step 3: everything into `main`, PR #180
+
+- **PR:** [khashayarjavi/juno#180](https://github.com/khashayarjavi/juno/pull/180), merged into `main` 2026-12-25 as `d469d02a06cbb2e06819389780f8bdc7094dd320`, pinned to head `3f74c365706266148b470732258109f1f138e231`, branch `claude/into-main-17982159199162`. It took the place of #179 (D-762).
+- **CI on the head:** `verify` 51818649001 and GitHub's code scan, all 54 checks green (four Mac jobs GitHub had not started were run again).
+- **CI on `main`:** `publish` 51831746606: every test green (three Mac jobs run again), published, then set up from the public address on four of five clean machines; the Mac's job got no machine in three tries and is asked for again. The code scan 51831712366, green.
+- **Review:** MERGE on `phase-3a` as a whole (3821db96), and a look at each of the three commits after it; the last on `3f74c365`. The rest is B-744 to B-746.
+- **On `phase-3a` before it:** 51813544319 for #177 red at Basic on Windows Server 2025, the fault D-763 mends; 51813598611 for #178, nothing red, four Mac jobs got no machine.
 
 ### Phase 3A, step 3: the publishing, PR #178
 
