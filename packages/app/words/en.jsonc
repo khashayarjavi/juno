@@ -140,6 +140,7 @@
     "since.undo": "Undo anyway",
     "since.keep": "Keep it as it is",
     "problem.undo": "Nothing was undone",
+    "problem.undo_part": "Not everything could be put back",
     "problem.damaged": "This conversation's record is damaged, so JUNO does not go on with it",
     "problem.no_model": "There is no model to talk to yet",
     "back": "Back",

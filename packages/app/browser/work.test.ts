@@ -516,6 +516,26 @@ describe("undo", () => {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Changes" }).waitFor({ state: "hidden" });
   });
+
+  // proves D-767: a file another program holds is said with that program, he can try again where he is, and "nothing" and "not everything" are never said of one undo
+  it("says why a file could not be put back, and lets him try again", async () => {
+    keeper.kept.push({ session: "run", call_seq: 1, tool: "Write", files: [{ path: "/work/shop/hello.txt", undone: false, made: true }] });
+    await stage.conversation(await stage.project("shop"), "go");
+    await open();
+    await page.getByRole("button", { name: "Changes" }).click();
+    const dialog = page.getByRole("dialog");
+    const undo = dialog.getByRole("button", { name: "Undo the last change" });
+    keeper.stops = { outcome: "refused", reason: "hello.txt is open in Notepad. JUNO changed no file. Close it there, then undo again" };
+    await undo.click();
+    await dialog.getByText("hello.txt is open in Notepad").waitFor();
+    await expect.poll(() => dialog.locator(".problem .strong").allInnerTexts()).toEqual(["Nothing was undone"]);
+    keeper.stops = { outcome: "failed", reason: "b.txt is open in Notepad. Close it there, then undo again" };
+    await undo.click();
+    await dialog.getByText("b.txt is open in Notepad").waitFor();
+    await expect.poll(() => dialog.locator(".problem .strong").allInnerTexts()).toEqual(["Not everything could be put back"]);
+    await undo.click();
+    await dialog.getByText("Put back: ").waitFor();
+  });
 });
 
 describe("hostile text (R3)", () => {

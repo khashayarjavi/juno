@@ -73,8 +73,9 @@ describe("an undo while a program an AI started still runs (D-684)", () => {
   it("never says a file is back when another one took its place", () => {
     const before = statSync(outside).mode;
     const said = undo({ holdBy: swap });
-    // Windows replaces no file by a link to a folder: there the replacement itself is refused, and told.
-    expect(String(said)).toMatch(platform().system === "Windows" ? /"a\.txt" could not be put back \(EPERM\)/ : /another program changed/);
+    expect(String(said)).toMatch(/another program changed/);
+    // Windows replaces no file by a link to a folder, and JUNO puts no link there itself (D-767): the old file stays.
+    if (platform().system === "Windows") expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("ai\n");
     expect(statSync(outside).mode).toBe(before);
   });
 

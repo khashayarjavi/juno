@@ -311,6 +311,8 @@ export class ScriptedExtensions implements ExtensionControl {
 export class ScriptedChanges implements ChangeKeeper {
   /** What somebody changed since; his `anyway` passes it. */
   since: NonNullable<Awaited<ReturnType<ChangeKeeper["undo"]>>["since"]> = [];
+  /** What an undo that could not be finished says, once. */
+  stops: { readonly outcome: "refused" | "failed"; readonly reason: string } | null = null;
   readonly kept: { session: string; call_seq: number; tool: string; files: { path: string; undone: boolean; made: boolean }[] }[] = [];
 
   changes(): ReturnType<ChangeKeeper["changes"]> {
@@ -318,6 +320,9 @@ export class ScriptedChanges implements ChangeKeeper {
   }
 
   undo(_runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }): ReturnType<ChangeKeeper["undo"]> {
+    const { stops } = this;
+    this.stops = null;
+    if (stops !== null) return Promise.resolve({ ...stops, restored: [] });
     if (this.since.length > 0 && ask.anyway !== true) return Promise.resolve({ outcome: "refused", reason: "somebody changed it after JUNO did", restored: [], since: this.since });
     const left = this.kept.toReversed().flatMap(({ files }) => files.filter((file) => !file.undone && (ask.file === null || file.path === ask.file)));
     const restored = left.slice(0, ask.count).map((file) => {

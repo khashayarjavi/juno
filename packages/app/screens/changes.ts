@@ -18,7 +18,7 @@ export function openChanges(state: State, sessions: readonly string[], folder: s
       const answer = await link.ask<UndoView>("sessions.undo", { session, screen: "page", ...ask });
       if (answer.outcome === "undone") return await show(h("p", { class: "note quiet", role: "status" }, words.count("undone", answer.files.length, { files: answer.files.map(({ path, shown }) => within(folder, shown ?? path)).join(", ") })));
       if (answer.since.length > 0) return showSince(answer.since, session, { ...ask, seen: answer.seen });
-      await show(problem(words, new Refused({ code: "undo", message: answer.reason ?? "" })));
+      await show(problem(words, new Refused({ code: answer.outcome === "failed" ? "undo_part" : "undo", message: answer.reason ?? "" })));
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       await show(problem(words, error));

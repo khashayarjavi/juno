@@ -65,6 +65,8 @@ const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
  * takes its place (`useSystem`), and what it makes gets the modes the user's own files have.
  *   folds   the system may take two spellings of a name for one file
  *   make    makes a file that is not there yet; with the mode of the file it takes the place of, when it takes one's
+ *   patiently  a step that another program can stand in the way of for a moment, done again for a short time where the system has that (D-745, D-767)
+ *   rename, unlink  how an undo gives a file another name and takes one away
  *   holdBy  a folder is held by this entry of it from now on, where the system needs one: any other can be replaced
  */
 let system = {
@@ -77,6 +79,9 @@ let system = {
   make: (fd, name) => openSync(at(fd, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600),
   close: closeSync,
   holdBy: () => undefined,
+  patiently: (step) => step(),
+  rename: renameSync,
+  unlink: unlinkSync,
   fixed: true,
 };
 export function useSystem(own) {
@@ -709,6 +714,11 @@ function openParent(rootFd, parts, top, make) {
   }
 }
 
+/** What a system answers while another program holds a file, or where the user may not change it (D-767): the refusal then names the file (`held`). */
+const HELD = ["EPERM", "EACCES", "EBUSY"];
+const heldIn = (error) => (Array.isArray(error?.held) ? { held: error.held } : {});
+const inTheWay = (error, path, words) => Object.assign(new Refusal(words), HELD.includes(code(error)) ? { held: [path] } : {});
+
 /** The bytes of the file `name` in the folder `dirFd` (its path `path`), or null when there is none; a Refusal for anything else. */
 function readOne(dirFd, name, path, listed = false) {
   let seen;
@@ -724,9 +734,9 @@ function readOne(dirFd, name, path, listed = false) {
   if ((seen.mode & 0o7000) !== 0) throw new Refusal(bitsRefusal(path, seen.mode));
   let fd;
   try {
-    fd = system.read(dirFd, name);
+    fd = listed ? system.read(dirFd, name) : system.patiently(() => system.read(dirFd, name));
   } catch (error) {
-    throw new Refusal(`${JSON.stringify(path)} changed while it was read (${code(error)})`);
+    throw inTheWay(error, path, `${JSON.stringify(path)} changed while it was read (${code(error)})`);
   }
   try {
     const held = fstatSync(fd);
@@ -795,7 +805,8 @@ const hashOf = (data) => (data === null ? null : createHash("sha256").update(dat
  * content JUNO's own record says the file holds; a file that holds anything else was changed by somebody else since, and
  * nothing is changed (`touched` names each such file; D-685). Without `now`, whatever is there is replaced. Then each file
  * as it stands is read and replaced; its bytes are answered unless `now` named them, for JUNO keeps those first (B-594); where two spellings are one file, the
- * files to remove first, so a name that only changed its letter case comes back. Answers `{ put, contents }`.
+ * files to remove first, so a name that only changed its letter case comes back. Answers `{ put, contents }`. In the user's
+ * own project all files change or none (D-767): when one cannot be put back, those before it get what they held again.
  */
 export function putFiles(rootFd, items, content, options = {}) {
   const mayChange = options.mayChange ?? kernelMayChange;
@@ -831,9 +842,11 @@ export function putFiles(rootFd, items, content, options = {}) {
     change: () => {
       const put = [];
       const replaced = new Map();
+      const before = [];
       try {
-        putEach(put, replaced);
+        putEach(put, replaced, before);
       } catch (error) {
+        if (!system.fixed && takenBack(before, put)) throw Object.assign(error, { unchanged: true });
         // Stopped part way: what was put back so far, and the bytes of every file already moved out of the way (the one
         // being put back when it stopped included), so the undo journals them and loses none (D-547).
         throw Object.assign(error instanceof Error ? error : new Error(String(error)), { partial: { put, contents: replaced } });
@@ -842,7 +855,39 @@ export function putFiles(rootFd, items, content, options = {}) {
     },
   };
 
-  function putEach(put, replaced) {
+  /** Gives each file of `before` what it held, the last one first, and takes it off `put`; whether every one of them holds exactly that now. A file somebody else changed meanwhile is his, and left. */
+  function takenBack(before, put) {
+    return [...before].reverse().map((one) => {
+      try {
+        if (!heldAgain(one)) return false;
+        const listed = put.findIndex(({ path }) => path === named[one.index].path);
+        if (listed !== -1) put.splice(listed, 1);
+        return true;
+      } catch {
+        return false;
+      }
+    }).every(Boolean);
+  }
+
+  function heldAgain({ index, was, mode }) {
+    const { path, parts } = named[index];
+    const parent = openParent(rootFd, parts, top, false);
+    if ("absent" in parent) return was === null;
+    try {
+      const name = parts.at(-1);
+      const now = hashOf(readOne(parent.fd, name, path));
+      if (now === hashOf(was)) return true;
+      if (now !== items[index].sha256) return false;
+      if (was === null) system.patiently(() => system.unlink(at(parent.fd, name)));
+      else if (now === null) writeNew(parent.fd, name, was, mode & 0o777);
+      else putOver(parent.fd, name, was, lstatSync(at(parent.fd, name), { bigint: true }), mode);
+      return true;
+    } finally {
+      close(parent.fd);
+    }
+  }
+
+  function putEach(put, replaced, before) {
     const order = !system.folds ? named.entries() : [...named.entries()].sort(([left], [right]) => Number(items[left].sha256 !== null) - Number(items[right].sha256 !== null) || left - right);
     for (const [index, { path, parts }] of order) {
       const want = items[index].sha256;
@@ -857,13 +902,15 @@ export function putFiles(rootFd, items, content, options = {}) {
         if (changedSince(index, now)) throw new Refusal(`${JSON.stringify(path)} was changed while it was put back`);
         const was = hashOf(now);
         if (was !== null && items[index].now === undefined) replaced.set(was, now);
+        const there = now === null ? null : lstatSync(at(parent.fd, name), { bigint: true });
+        before.push({ index, was: now, mode: Number(there?.mode ?? 0) });
         if (system.fixed || want === null) {
-          if (now !== null) unlinkSync(at(parent.fd, name));
+          if (now !== null) system.patiently(() => system.unlink(at(parent.fd, name)));
           if (want !== null) writeNew(parent.fd, name, bytes.get(want));
-        } else putOver(parent.fd, name, bytes.get(want), now === null ? null : lstatSync(at(parent.fd, name)).mode);
+        } else putOver(parent.fd, name, bytes.get(want), there);
         put.push({ path, replaced: was });
       } catch (error) {
-        throw error instanceof Refusal ? error : new Refusal(`${JSON.stringify(path)} could not be put back (${code(error)})`);
+        throw error instanceof Refusal ? error : inTheWay(error, path, `${JSON.stringify(path)} could not be put back (${code(error)})`);
       } finally {
         close(parent.fd);
       }
@@ -888,33 +935,70 @@ function writeNew(dirFd, name, data, mode, place = () => name) {
     for (let offset = 0; offset < data.length; ) offset += writeSync(fd, data, offset, data.length - offset);
     settleFile(fd);
     still(name);
-    still(place());
+    still(place(still));
   } finally {
     close(fd);
   }
 }
 
-/** In the user's own project, a file is written whole beside its place, then takes it: never half a file there, whatever stops JUNO. */
-function putOver(dirFd, name, data, was) {
+/** A name beside a file, for the moment JUNO needs one there. */
+const besideName = () => `.juno-undo-${randomBytes(8).toString("hex")}`;
+
+/** In the user's own project, a file is written whole beside its place, then takes it: never half a file there, whatever stops JUNO. `was`: the facts of the file it replaces. */
+function putOver(dirFd, name, data, was, mode = was === null ? undefined : Number(was.mode)) {
   if (was === null) return writeNew(dirFd, name, data);
-  const beside = `.juno-undo-${randomBytes(8).toString("hex")}`;
+  const beside = besideName();
   try {
     // With the mode the file had (whether it can be run, too) from the moment it is there: never set by its name.
-    writeNew(dirFd, beside, data, was & 0o777, () => {
+    writeNew(dirFd, beside, data, mode & 0o777, (still) => {
       // Where the folder is held by one of its files, that could be the very one to replace: from here the new one holds it.
       system.holdBy(dirFd, beside);
-      renameSync(at(dirFd, beside), at(dirFd, name));
+      takePlace(dirFd, beside, name, was, still);
       return name;
     });
   } catch (error) {
     try {
-      unlinkSync(at(dirFd, beside));
+      system.unlink(at(dirFd, beside));
     } catch {
       // It was never made, or it has taken its place.
     }
     throw error;
   }
   return undefined;
+}
+
+/**
+ * Gives the new file `beside` the place of `name`, the file whose facts are `was` (D-767). Windows replaces no read-only
+ * file, and none that another program has open, but it renames both when that program lets others delete it. So where the
+ * one step is refused, the old file goes aside first. When any step fails, the old file has its name again.
+ */
+function takePlace(dirFd, beside, name, was, still) {
+  const move = (from, to) => system.rename(at(dirFd, from), at(dirFd, to));
+  try {
+    move(beside, name);
+    return;
+  } catch (error) {
+    if (!HELD.includes(code(error))) throw error;
+  }
+  // Nothing but the file JUNO wrote gets the place: a link to a folder would, once the old file is aside.
+  still(beside);
+  const aside = besideName();
+  system.patiently(() => move(name, aside));
+  try {
+    const found = lstatSync(at(dirFd, aside), { bigint: true });
+    if (found.dev !== was.dev || found.ino !== was.ino) throw new Refusal(`another program changed ${JSON.stringify(name)} while JUNO put it back`);
+    system.patiently(() => move(beside, name));
+    try {
+      system.patiently(() => system.unlink(at(dirFd, aside)));
+    } catch (error) {
+      // A program that runs can be renamed and not removed: the new file goes, and the old one stays.
+      system.patiently(() => move(name, beside));
+      throw error;
+    }
+  } catch (error) {
+    system.patiently(() => move(aside, name));
+    throw error;
+  }
 }
 
 /**
@@ -1237,7 +1321,7 @@ export async function main(argv, input) {
         const read = readFiles(opened.fd, request?.paths);
         return answer({ files: read.files, contents: base64Of(read.contents) });
       } catch (error) {
-        return answer({ error: said(error) });
+        return answer({ error: said(error), ...heldIn(error) });
       } finally {
         close(opened.fd);
       }
@@ -1260,14 +1344,15 @@ export async function main(argv, input) {
         try {
           planned = putFiles(opened.fd, request?.files, (hash) => (typeof contents[hash] === "string" ? Buffer.from(contents[hash], "base64") : Buffer.alloc(0)));
         } catch (error) {
-          return answer({ refused: [`${said(error)}; nothing was changed`], ...(Array.isArray(error?.touched) ? { touched: error.touched } : {}) });
+          return answer({ refused: [`${said(error)}; nothing was changed`], ...(Array.isArray(error?.touched) ? { touched: error.touched } : {}), ...heldIn(error) });
         }
         try {
           const done = planned.change();
           return answer({ put: done.put, contents: base64Of(done.contents) });
         } catch (error) {
+          if (error?.unchanged === true) return answer({ refused: [`${said(error)}; nothing was changed`], ...heldIn(error) });
           const partial = error !== null && typeof error === "object" && "partial" in error ? error.partial : { put: [], contents: new Map() };
-          return answer({ stopped: `the undo stopped part way: ${said(error)}`, put: partial.put, contents: base64Of(partial.contents) });
+          return answer({ stopped: said(error), put: partial.put, contents: base64Of(partial.contents), ...heldIn(error) });
         }
       } finally {
         close(opened.fd);
