@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Sensitivity } from "../../contracts/src/index.js";
 import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../engine/src/index.js";
 import { type InstallResult, type NoteEntry, PLUGIN_POINTS, PluginRuns, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
-import { noServers } from "../src/conformance.js";
-import { Extensions, type PluginBounds, SYSTEM_GIT, packZip } from "../src/index.js";
+import { noGit, noServers } from "../src/conformance.js";
+import { Extensions, type PluginBounds, packZip } from "../src/index.js";
 import { receiveUpload } from "../src/upload.js";
 import { LIMITS, secret, values } from "./support.js";
 
@@ -65,7 +65,7 @@ beforeEach(() => {
   order = [];
   most = "internal";
   const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
-  extensions = new Extensions({ root: join(dir, "store"), journal, limits: () => LIMITS, values, secret, git: SYSTEM_GIT, servers: noServers(join(dir, "store")), plugins: { local: { hold: "shared", programs: { node: process.execPath }, start: (_own, launch) => launcher.launch(launch) }, limits: () => bounds, order: () => order } });
+  extensions = new Extensions({ root: join(dir, "store"), journal, limits: () => LIMITS, values, secret, git: noGit, servers: noServers(join(dir, "store")), plugins: { local: { hold: "shared", programs: { node: process.execPath }, start: (_own, launch) => launcher.launch(launch) }, limits: () => bounds, order: () => order } });
   runs = new PluginRuns({ extensions, limits: () => ({ sensitivity: most, maxFailures: 3 }) });
   open("r1");
 });

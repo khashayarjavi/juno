@@ -39,8 +39,6 @@ const programs: PlatformPrograms = Object.freeze({
   hash: "/usr/bin/sha256sum",
   list: "/usr/bin/ls",
   print: "/usr/bin/cat",
-  limit: "/usr/bin/prlimit",
-  refuse: "/bin/false",
   containers: "docker",
   searchPath: "/usr/bin:/bin",
   // The accounts JUNO makes there have the programs its guide installs; a person has their own, and those JUNO brings.

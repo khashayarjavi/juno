@@ -339,8 +339,6 @@ export const windows: Platform = Object.freeze({
     hash: "/usr/bin/sha256sum",
     list: "/usr/bin/ls",
     print: system("more.com"),
-    limit: null,
-    refuse: system("choice.exe"),
     containers: "docker",
     searchPath: `${system()};${root}`,
     find: (name: string, written: string) => (win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),

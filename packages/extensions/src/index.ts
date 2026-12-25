@@ -6,7 +6,7 @@ export { type PackageConformance, type PackageFixture, runPackageConformance } f
 export { packZip } from "./zip-made.js";
 export { Extensions, type ExtensionsOptions } from "./control.js";
 export { AGENT_FILE, AGENT_PROMPT_FILE, PLUGIN_FILE, PROFILE_FILE, SERVER_FILE } from "./definition.js";
-export { type GitPrograms, SYSTEM_GIT, readAddress } from "./git.js";
+export { type GitCall, readAddress } from "./git.js";
 export { hiddenCharacter } from "./hidden.js";
 export { hostExtensions, runExtensionsCli } from "./host.js";
 export { CONTRACTS, EXTENSION_POINTS, MANIFEST_FILES, Manifest, PACKAGE_CONTRACT_VERSION, SKILL_FILE, asksOf, groupedAsks, manifestSchema, notYet } from "./manifest.js";

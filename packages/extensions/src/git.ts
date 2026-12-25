@@ -1,25 +1,18 @@
-import { platform } from "../../platform/src/index.js";
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { runBoundedProgram } from "../../mediated/src/index.js";
+import { URL } from "node:url";
+import { type GitObject, GitPack } from "./git-pack.js";
 import type { PackageLimits } from "./parameters.js";
 import { PackageRefusal } from "./refusal.js";
 import type { PackageTree, TreeEntry } from "./tree.js";
 
 /**
- * A package from an https git address, pinned to one commit (plan item 2). Only that commit is fetched, into a bare
- * scratch copy: nothing is checked out, no hook, submodule or filter runs, no login is asked for or sent, and only https
- * is spoken. The download is bounded in time by JUNO and in size by the system (`prlimit`).
+ * A package from an https git address, pinned to one commit (plan item 2). JUNO asks the server itself, in git's own
+ * protocol (version 2: https://git-scm.com/docs/protocol-v2), so nobody needs a git on his computer (Phase 3A Increment
+ * 3A.10; D-759). Only that commit is fetched, into memory: nothing is written, no hook, submodule or filter runs, no
+ * login is asked for or sent, and only https is spoken. The download is bounded in time and in size.
  */
 
-export type GitPrograms = {
-  readonly git: string;
-  /** The program that bounds what git writes; null where the system has none, and nothing is fetched there. */
-  readonly prlimit: string | null;
-  /** Options put before every git command that reaches the address; a test maps an https address to a local folder here. */
-  readonly options?: readonly string[];
-};
-export const SYSTEM_GIT: GitPrograms = Object.freeze({ git: platform().programs.git, prlimit: platform().programs.limit });
+/** The request to the server: the system's own `fetch`, or a test's. */
+export type GitCall = (url: string, init: { readonly method: "GET" | "POST"; readonly headers: Readonly<Record<string, string>>; readonly body?: string; readonly redirect: "manual"; readonly signal: AbortSignal }) => Promise<Response>;
 
 export type Address = { readonly url: string; readonly ref: string | null; readonly folder: string };
 
@@ -64,61 +57,191 @@ export function readAddress(text: string): Address {
 
 export type Fetched = { readonly tree: PackageTree; readonly commit: string; readonly url: string; readonly folder: string };
 
-export async function fetchPackage(address: string, scratchIn: string, limits: PackageLimits, programs: GitPrograms, stop: AbortSignal): Promise<Fetched> {
-  const { url, ref, folder } = readAddress(address);
-  const { prlimit } = programs;
-  if (prlimit === null) throw new PackageRefusal("JUNO cannot yet bound what fetching an address writes to this computer's disk, so it fetches none here. Give it the package's folder");
-  const scratch = mkdtempSync(join(scratchIn, "git-"));
-  const close = (): void => {
-    rmSync(scratch, { recursive: true, force: true });
-  };
-  const git = async (args: readonly string[], reading: { readonly input?: string; readonly encoding?: "latin1"; readonly maxOutput?: number } = {}): Promise<string> => {
-    const argv = [`--fsize=${String(limits.sourceBytes)}`, programs.git, "-C", scratch, "-c", `core.hooksPath=${platform().programs.gitNothing}`, "-c", "core.fsmonitor=false", "-c", "credential.helper=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "submodule.recurse=false", "-c", "gc.auto=0", ...(programs.options ?? []), ...args];
-    const result = await runBoundedProgram(prlimit, argv, { timeoutMs: limits.fetchMs, signal: stop, env: { PATH: platform().programs.searchPath, HOME: "/nonexistent", LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: platform().programs.refuse, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: platform().programs.gitNothing }, ...reading });
-    if (stop.aborted) throw new PackageRefusal("JUNO stopped while it was fetching it");
-    if (result.code === null) throw new PackageRefusal(`fetching it took longer than ${String(limits.fetchMs / 1000)} s (the parameter extensions.fetch_seconds) or was larger than ${String(limits.sourceBytes)} bytes (extensions.max_source_bytes), so JUNO stopped`);
-    if (result.code !== 0) throw new PackageRefusal(`JUNO could not fetch it from ${url}. git says: ${result.stderr.trim().split("\n").slice(-2).join(" / ").replace(/[^\x20-\x7E]/g, "?").slice(0, 500) || "nothing"}`);
-    return result.stdout;
-  };
-  try {
-    let commit = ref !== null && COMMIT.test(ref) ? ref : "";
-    if (commit === "") {
-      const wanted = ref === null ? ["HEAD"] : [`refs/heads/${ref}`, `refs/tags/${ref}^{}`, `refs/tags/${ref}`];
-      const listed = new Map((await git(["ls-remote", "--quiet", url, ...wanted])).split("\n").map((line) => line.split("\t")).map(([oid = "", name = ""]) => [name, oid] as const));
-      commit = wanted.map((name) => listed.get(name)).find((oid) => oid !== undefined) ?? "";
-      if (!COMMIT.test(commit)) throw new PackageRefusal(ref === null ? `${url} has nothing in it yet` : `${url} has no commit, branch or tag named ${ref}; a commit is named by all its 40 characters`);
+/** The three signs that stand between lines: the end, a new part, the end of the answer. */
+const END = "0000";
+const PART = "0001";
+const line = (text: string): string => `${(Buffer.byteLength(text) + 5).toString(16).padStart(4, "0")}${text}\n`;
+
+/** The lines of an answer, each in its own bytes; null where a part of it ends. */
+function linesOf(answer: Buffer): (Buffer | null)[] {
+  const lines: (Buffer | null)[] = [];
+  for (let at = 0; at < answer.length; ) {
+    const size = /^[0-9a-f]{4}$/.test(answer.toString("latin1", at, at + 4)) ? Number.parseInt(answer.toString("latin1", at, at + 4), 16) : -1;
+    if (size < 0 || size === 3 || at + size > answer.length) throw new PackageRefusal("the server did not answer as a git server does");
+    lines.push(size < 4 ? null : answer.subarray(at + 4, at + size));
+    at += Math.max(4, size);
+  }
+  return lines;
+}
+const words = (each: Buffer): string => each.toString("utf8").replace(/\n$/, "");
+/** What the server says of itself, as plain letters. */
+const said = (text: string): string => text.trim().replace(/[^\x20-\x7E]/g, "?").slice(0, 500);
+
+class GitServer {
+  readonly #call: GitCall;
+  readonly #limits: PackageLimits;
+  readonly #signal: AbortSignal;
+  #url: string;
+  /** The words that name the kind of sums the project uses, sent back with each request. */
+  algorithm: "sha1" | "sha256" = "sha1";
+
+  constructor(url: string, call: GitCall, limits: PackageLimits, signal: AbortSignal) {
+    this.#url = url;
+    this.#call = call;
+    this.#limits = limits;
+    this.#signal = signal;
+  }
+
+  async #answer(response: Response): Promise<Buffer> {
+    if (!response.ok) throw new PackageRefusal([401, 403, 404].includes(response.status) ? `there is no project that anyone may read there (the server answered ${String(response.status)})` : `the server answered ${String(response.status)}`);
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of (response.body ?? []) as AsyncIterable<Uint8Array>) {
+      size += part.byteLength;
+      if (size > this.#limits.sourceBytes) throw new PackageRefusal(`it is larger than ${String(this.#limits.sourceBytes)} bytes (the parameter extensions.max_source_bytes), so JUNO stopped`);
+      parts.push(part);
     }
-    await git(["init", "--quiet", "--bare", ...(commit.length === 64 ? ["--object-format=sha256"] : []), "."]);
-    await git(["fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", url, commit]);
-    // The very commit asked for, never what the other side chose to send.
-    await git(["cat-file", "-e", `${commit}^{commit}`]);
-    const entries: (TreeEntry & { readonly oid: string })[] = [];
-    for (const line of (await git(["ls-tree", "-r", "-z", "-l", "--full-tree", commit])).split("\0")) {
-      if (line === "") continue;
-      const read = /^(\d{6}) (\w+) ([0-9a-f]+) +(\d+|-)\t([^]*)$/.exec(line);
-      if (read === null) throw new PackageRefusal("JUNO could not read the project's list of files as git wrote it");
-      const [, mode = "", , oid = "", size = "", path = ""] = read;
-      entries.push({ path, kind: mode === "120000" ? "link" : mode.startsWith("100") ? "file" : "other", executable: mode === "100755", size: size === "-" ? 0 : Number(size), oid });
+    return Buffer.concat(parts);
+  }
+
+  /** Asks the server what it is; a project that has moved is followed to its new https address. */
+  async greet(): Promise<void> {
+    const ASKED = "/info/refs?service=git-upload-pack";
+    const seen = new Set<string>();
+    for (;;) {
+      seen.add(this.#url);
+      const response = await this.#call(`${this.#url}${ASKED}`, { method: "GET", headers: { "user-agent": "git/juno", "git-protocol": "version=2" }, redirect: "manual", signal: this.#signal });
+      const to = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+      if (to !== null) {
+        const next = new URL(to, `${this.#url}${ASKED}`);
+        if (next.protocol !== "https:" || next.username !== "" || next.password !== "" || !next.href.endsWith(ASKED)) throw new PackageRefusal("the server sends JUNO to an address that is not a git project's");
+        this.#url = next.href.slice(0, -ASKED.length);
+        if (seen.has(this.#url)) throw new PackageRefusal("the server sends JUNO round in a circle");
+        continue;
+      }
+      const can = linesOf(await this.#answer(response)).filter((each) => each !== null).map(words);
+      if (!can.includes("version 2") || !can.some((each) => /^fetch=(?:.* )?shallow(?: |$)/.test(each))) throw new PackageRefusal("the server speaks an older git than JUNO does");
+      const algorithm = can.find((each) => each.startsWith("object-format="))?.slice("object-format=".length) ?? "sha1";
+      if (algorithm !== "sha1" && algorithm !== "sha256") throw new PackageRefusal("the project uses sums JUNO does not know");
+      this.algorithm = algorithm;
+      return;
     }
-    const oids = new Map<TreeEntry, string>(entries.map((entry) => [entry, entry.oid]));
-    const read = async (asked: readonly TreeEntry[]): Promise<readonly Buffer[]> => {
-      if (asked.length === 0) return [];
-      const total = asked.reduce((sum, entry) => sum + entry.size, 0);
-      // Each file comes with a header line and a line break: far under 256 bytes.
-      const raw = Buffer.from(await git(["cat-file", "--batch"], { input: `${asked.map((entry) => oids.get(entry) ?? "").join("\n")}\n`, encoding: "latin1", maxOutput: total + asked.length * 256 }), "latin1");
-      let at = 0;
-      return asked.map((entry) => {
-        const end = raw.indexOf(0x0a, at);
-        const header = raw.toString("latin1", at, end === -1 ? at : end);
-        if (header !== `${oids.get(entry) ?? ""} blob ${String(entry.size)}`) throw new PackageRefusal("JUNO could not read the project's files as git wrote them");
-        const bytes = raw.subarray(end + 1, end + 1 + entry.size);
-        at = end + 1 + entry.size + 1;
-        return bytes;
-      });
-    };
-    return { tree: { entries, read, close }, commit, url, folder };
-  } catch (error: unknown) {
-    close();
-    throw error;
+  }
+
+  async #ask(command: string, words: readonly string[]): Promise<Buffer> {
+    const body = [line(`command=${command}`), line("agent=git/juno"), line(`object-format=${this.algorithm}`), PART, ...words.map(line), END].join("");
+    return this.#answer(await this.#call(`${this.#url}/git-upload-pack`, { method: "POST", headers: { "user-agent": "git/juno", "git-protocol": "version=2", "content-type": "application/x-git-upload-pack-request", accept: "application/x-git-upload-pack-result" }, body, redirect: "manual", signal: this.#signal }));
+  }
+
+  /** The commit each of these names stands for, a tag's own commit among them. */
+  async named(names: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const found = new Map<string, string>();
+    for (const each of linesOf(await this.#ask("ls-refs", ["peel", ...names.map((name) => `ref-prefix ${name}`)]))) {
+      const [oid = "", name = "", ...more] = each === null ? [] : words(each).split(" ");
+      found.set(name, more.find((word) => word.startsWith("peeled:"))?.slice("peeled:".length) ?? oid);
+    }
+    return found;
+  }
+
+  /** This one commit with all its files, without what came before it. */
+  async commit(oid: string): Promise<GitPack> {
+    const lines = linesOf(await this.#ask("fetch", ["no-progress", "ofs-delta", "deepen 1", `want ${oid}`, "done"]));
+    const from = lines.findIndex((each) => each !== null && words(each) === "packfile");
+    const refused = lines.find((each) => each?.toString("latin1", 0, 4) === "ERR ");
+    if (from === -1) throw new PackageRefusal(refused === undefined || refused === null ? "the server sent no files" : `the server says: ${said(words(refused).slice(4))}`);
+    const parts: Buffer[] = [];
+    for (const each of lines.slice(from + 1)) {
+      // Each line's first byte says what it carries: 1 the files, 2 words on how far it is, 3 why it stops.
+      if (each?.[0] === 3) throw new PackageRefusal(`the server says: ${said(each.toString("utf8", 1))}`);
+      if (each?.[0] === 1) parts.push(each.subarray(1));
+    }
+    return GitPack.read(Buffer.concat(parts), { algorithm: this.algorithm, bytes: this.#limits.sourceBytes, objects: objectsIn(this.#limits) }, this.#signal);
   }
 }
+
+/** A file lies in a folder of its own at worst, and the commit itself is one more. */
+const objectsIn = (limits: PackageLimits): number => limits.sourceFiles * 2 + 1;
+
+type Listed = TreeEntry & { readonly oid: string };
+
+/** Every file of a commit, folder by folder. */
+async function filesOf(pack: GitPack, commit: string, limits: PackageLimits): Promise<Listed[]> {
+  const of = async (oid: string, kind: GitObject["kind"]): Promise<Buffer> => {
+    const object = await pack.object(oid);
+    // The very commit asked for, never what the other side chose to send.
+    if (object?.kind !== kind) throw new PackageRefusal(kind === "commit" ? `there is no commit ${commit}` : "the project's files did not arrive whole");
+    return object.bytes;
+  };
+  const top = /^tree ([0-9a-f]+)\n/.exec((await of(commit, "commit")).toString("latin1", 0, 128))?.[1] ?? "";
+  const files: Listed[] = [];
+  const folders: { readonly oid: string; readonly path: string }[] = [{ oid: top, path: "" }];
+  let looked = 0;
+  for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+    looked += 1;
+    if (looked + files.length > objectsIn(limits)) throw new PackageRefusal(`it holds more than ${String(limits.sourceFiles)} files (the parameter extensions.max_source_files)`);
+    const tree = await of(folder.oid, "tree");
+    const length = commit.length / 2;
+    for (let at = 0; at < tree.length; ) {
+      const [space, end] = [tree.indexOf(0x20, at), tree.indexOf(0, at)];
+      if (space === -1 || end < space || end + length >= tree.length + 1) throw new PackageRefusal("JUNO could not read the project's list of files as git wrote it");
+      const mode = tree.toString("latin1", at, space);
+      const name = tree.toString("utf8", space + 1, end);
+      // A name is one folder's own: with a `/` in it, two lists could show one path.
+      if (name === "" || name.includes("/")) throw new PackageRefusal("it holds a file whose name git does not allow");
+      const [path, oid] = [`${folder.path}${name}`, tree.toString("hex", end + 1, end + 1 + length)];
+      at = end + 1 + length;
+      if (mode === "40000") folders.push({ oid, path: `${path}/` });
+      // Another project inside this one is named only, never fetched.
+      else if (mode === "160000") files.push({ path, kind: "other", executable: false, size: 0, oid });
+      else {
+        const file = pack.about(oid);
+        if (file?.kind !== "blob") throw new PackageRefusal("the project's files did not arrive whole");
+        files.push({ path, kind: mode === "120000" ? "link" : mode.startsWith("100") ? "file" : "other", executable: mode === "100755", size: file.size, oid });
+      }
+    }
+  }
+  return files.sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+export async function fetchPackage(address: string, limits: PackageLimits, call: GitCall, stop: AbortSignal): Promise<Fetched> {
+  const { url, ref, folder } = readAddress(address);
+  const late = AbortSignal.timeout(limits.fetchMs);
+  const signal = AbortSignal.any([stop, late]);
+  const why = (error: unknown): string => {
+    if (stop.aborted) return "JUNO stopped while it was fetching it";
+    if (late.aborted) return `fetching it took longer than ${String(limits.fetchMs / 1000)} s (the parameter extensions.fetch_seconds), so JUNO stopped`;
+    const [own, cause] = error instanceof Error ? [error.message, error.cause instanceof Error ? error.cause.message : ""] : [String(error), ""];
+    return `JUNO could not fetch it from ${url}: ${said(cause === "" ? own : cause)}`;
+  };
+  try {
+    const server = new GitServer(url, call, limits, signal);
+    await server.greet();
+    let commit = ref !== null && COMMIT.test(ref) ? ref : "";
+    if (commit === "") {
+      const wanted = ref === null ? ["HEAD"] : [`refs/heads/${ref}`, `refs/tags/${ref}`];
+      const listed = await server.named(wanted);
+      commit = wanted.map((name) => listed.get(name)).find((oid) => oid !== undefined) ?? "";
+      if (!COMMIT.test(commit)) throw new Missing(ref === null ? `${url} has nothing in it yet` : `${url} has no commit, branch or tag named ${ref}; a commit is named by all its 40 characters`);
+    }
+    const pack = await server.commit(commit);
+    const entries = await filesOf(pack, commit, limits);
+    // The files are read when he has chosen among them: the time to fetch is over by then.
+    pack.signal = stop;
+    const oids = new Map<TreeEntry, string>(entries.map((entry) => [entry, entry.oid]));
+    const read = async (asked: readonly TreeEntry[]): Promise<readonly Buffer[]> => {
+      const files: Buffer[] = [];
+      for (const entry of asked) {
+        const object = await pack.object(oids.get(entry) ?? "");
+        if (object?.kind !== "blob") throw new PackageRefusal("the project's files did not arrive whole");
+        files.push(object.bytes);
+      }
+      return files;
+    };
+    return { tree: { entries, read, close: () => undefined }, commit, url, folder };
+  } catch (error: unknown) {
+    throw error instanceof Missing ? new PackageRefusal(error.message) : new PackageRefusal(why(error));
+  }
+}
+
+/** What the server answered well, and is not there. */
+class Missing extends Error {}

@@ -11,11 +11,11 @@
 //   7. an update that is ready is put in place when JUNO is opened;
 //   8. JUNO is uninstalled: nothing of it is left, and the project is as it was.
 //
-//   <node> scripts/clean-machine/drive.mjs before | after <folder with authority.pem, key.pem and certificate.pem> [basic]
-// `basic`: a machine whose system has no sandbox for an AI's program. JUNO says so there, and starts none (P3A-R2).
+//   <node> scripts/clean-machine/drive.mjs before [alone] | after <folder with authority.pem, key.pem and certificate.pem> [basic] [alone]
+// `alone`: JUNO was set up without Claude's programs, and works whole without them (NS-10; Increment 3A.10). `basic`: a machine whose system has no sandbox for an AI's program. JUNO says so there, and starts none (P3A-R2).
 import { execFile } from "node:child_process";
 import { strict as assert } from "node:assert";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { homedir } from "node:os";
@@ -33,10 +33,13 @@ const root = windows ? join(process.env["LOCALAPPDATA"], "JUNO") : process.platf
 const at = (...parts) => join(root, ...parts);
 const said = (text) => process.stdout.write(`${text}\n`);
 
-const [when = "", given = "", level = "strong"] = process.argv.slice(2);
+const [when = "", ...words] = process.argv.slice(2);
+const alone = words.includes("alone");
+const level = words.includes("basic") ? "basic" : "strong";
+const [given = ""] = words;
 if (when === "before") before();
 else if (when === "after") await after(resolve(given));
-else throw new Error("usage: drive.mjs before | after <folder> [basic]");
+else throw new Error("usage: drive.mjs before [alone] | after <folder> [basic] [alone]");
 
 /** Claude Code's own sign-in, with scripted words: no login. */
 function signedIn() {
@@ -46,7 +49,7 @@ function signedIn() {
 
 /** Before JUNO Setup: what a person would bring. Claude is signed in with scripted words, and JUNO keeps the approval key. */
 function before() {
-  signedIn();
+  if (!alone) signedIn();
   mkdirSync(at("settings"), { recursive: true, mode: 0o700 });
   // Setup's own real task finds no model here (verify.yml closes Anthropic's address), and need not ask for long.
   // Windows' own approval window has nobody to answer it here; packages/runner/test/windows-native proves that one.
@@ -64,6 +67,21 @@ async function well(words, answer) {
   const { code, text } = await juno(words, answer);
   assert.equal(code, 0, `juno ${words.join(" ")}: ${text}`);
   return text;
+}
+
+/** Has the installed Claude Code ask the scripted model. */
+function withScriptedClaude(claude, engines, made) {
+  const sdk = dirname(engines.engines["claude-sdk"].sdk);
+  copyFileSync(join(here, "scripted-claude-sdk.mjs"), join(sdk, "scripted-claude-sdk.mjs"));
+  // Claude Code reads the certificate in its sandbox: from its own folder.
+  // The one folder every box of Claude reads.
+  const authority = at("engines", "home", "sign-in", "authority.pem");
+  copyFileSync(join(made, "authority.pem"), authority);
+  writeFileSync(join(sdk, "scripted.json"), JSON.stringify({ port: claude.port, authority }));
+  engines.engines["claude-sdk"].sdk = join(sdk, "scripted-claude-sdk.mjs");
+  writeFileSync(at("settings", "engines.jsonc"), JSON.stringify(engines), { mode: 0o600 });
+  // A server of Anthropic's own may have refused the scripted sign-in, and Claude Code then forgets it.
+  signedIn();
 }
 
 async function after(made) {
@@ -92,25 +110,21 @@ async function after(made) {
 
   // The two models, and where each engine finds its own.
   const open = await chat();
-  const claude = await messages(made);
+  const claude = alone ? null : await messages(made);
   const engines = JSON.parse(readFileSync(INSTALL_LAYOUT.engines, "utf8").replace(/^\/\/.*$/m, ""));
-  const sdk = dirname(engines.engines["claude-sdk"].sdk);
-  copyFileSync(join(here, "scripted-claude-sdk.mjs"), join(sdk, "scripted-claude-sdk.mjs"));
-  // Claude Code reads the certificate in its sandbox: from its own folder.
-  // The one folder every box of Claude reads.
-  const authority = at("engines", "home", "sign-in", "authority.pem");
-  copyFileSync(join(made, "authority.pem"), authority);
-  writeFileSync(join(sdk, "scripted.json"), JSON.stringify({ port: claude.port, authority }));
-  engines.engines["claude-sdk"].sdk = join(sdk, "scripted-claude-sdk.mjs");
-  writeFileSync(INSTALL_LAYOUT.engines, JSON.stringify(engines), { mode: 0o600 });
-  // A server of Anthropic's own may have refused the scripted sign-in, and Claude Code then forgets it.
-  signedIn();
-  await well(["service", "stop"]);
-  await well(["up"]);
+  if (claude === null) {
+    assert.deepEqual(Object.keys(engines.engines), ["open"]);
+    assert.deepEqual(readdirSync(root, { recursive: true }).filter((name) => basename(name) === "@anthropic-ai"), []);
+    said("JUNO is set up without Claude, and nothing of Claude's is on this machine.");
+  } else {
+    withScriptedClaude(claude, engines, made);
+    await well(["service", "stop"]);
+    await well(["up"]);
+  }
 
   // Step 2.
   const task = [{ read: "notes.txt" }, { edit: "notes.txt", from: "red", to: "blue" }, { text: "Done." }];
-  claude.play(...task);
+  claude?.play(...task);
   const { code: problems, text: doctor } = await juno(["doctor"]);
   said(doctor);
   assert.equal(problems, level === "basic" ? 1 : 0, (await juno(["service", "log"])).text);
@@ -187,7 +201,7 @@ async function after(made) {
     return calls;
   };
   const sessions = [];
-  for (const [engine, model, scripted] of [["open", "scripted/model", open], ["claude-sdk", "claude", claude]]) {
+  for (const [engine, model, scripted] of [["open", "scripted/model", open], ...(claude === null ? [] : [["claude-sdk", "claude", claude]])]) {
     if (level === "basic") {
       const client = await connectService(INSTALL_LAYOUT.apiSocket);
       const made = await client.request("sessions.create", { project: "my-shop", engine, model });
@@ -229,7 +243,7 @@ async function after(made) {
   }
   if (level !== "basic") said("JUNO was started again, and both conversations went on.");
   open.close();
-  claude.close();
+  claude?.close();
 
   // Step 7: the same JUNO again, as a download that is ready. There is no window here for JUNO itself to open in after it.
   mkdirSync(at("next"));
@@ -245,6 +259,8 @@ async function after(made) {
   // Step 8. run.sh and run.cmd look at what is left.
   said(await well(["uninstall"], "all\n"));
   assert.deepEqual(readdirSync(project).sort(), [".env", "notes.txt", "package.json", "test.js"]);
+  // The machine is as it was, for the next one.
+  if (alone) for (const folder of [project, join(homedir(), "packages")]) rmSync(folder, { recursive: true });
 }
 
 /** What the two scripted models share: a queue of steps, and all that was asked. */
