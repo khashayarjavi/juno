@@ -727,6 +727,10 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-721 | 2026-12-25 | 3A.9's review | L3 | Repairs: two names of one field, or two JSON objects in one call, resolve to one of them without a word to the model (the kernel judges the one that is used); a call quoted inside prose counts as a call. |
 | B-722 | 2026-12-25 | 3A.9's review | L3 | Some small numbers of the loop (three shortenings, shares of 0.8 and 0.9) and many sentences a model is told stand in code; they belong in the registry and in `words`. |
 | B-723 | 2026-12-25 | 3A.9's second review | L3 | A stop tells a tool server that its call is cancelled; JUNO's own door to such servers passes that word over, so a call already running there goes on to its end. |
+| B-731 | 2026-12-25 | 3A.12 (D-760) | L0 | JUNO's own container: two JUNO processes with one project at the same time each give and take rights on it; a project moved while JUNO runs keeps an entry that names nobody; a file moved into the project keeps its own rights, so the box may not read it; a disk without rights of its own (FAT, exFAT) gives level Basic. |
+| B-732 | 2026-12-25 | 3A.12 (D-760) | L0 | JUNO's own container: `cmd /c` with a program's whole path unquoted says "Access is denied" (quoted, by `call` or by its name it runs); PowerShell's own commands work only on paths below the project; Node.js takes a junction made inside for a plain folder. |
+| B-733 | 2026-12-25 | 3A.12 (D-760) | L3 | A start of the service runs the engine's whole conformance suite: 4 s on Linux, up to 37 s on GitHub's Windows 11 ARM64 beside other work. A start that trusts a report made for the same build of JUNO would take none of it. |
+| B-734 | 2026-12-25 | 3A.12 (D-760) | L0 | Basic on macOS and Windows is tried in CI on machines whose sandbox was taken away; an allowed command there could also work the person's own windows. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 

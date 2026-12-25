@@ -17,6 +17,14 @@
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
 
+## Phase 3A, Increment 3A.12: a level on every machine (D-760; in work)
+
+**NOT PROVEN:** Windows 10, and any Windows on a person's own computer: no free machine has them. On CI, Basic is a machine with its sandbox taken away.
+
+**Done:** Windows without Microsoft's sandbox holds an AI's program in JUNO's own container, at level Strong by its attacks. Basic works on every system: engines run, and every command waits for his yes. A clean machine is set up, used and cleaned at each level.
+
+**For the director:** the approval key on Linux and macOS at Basic (D-760 item 8); `git commit` in JUNO's own container (D-760 item 10).
+
 ## Phase 3A, Increment 3A.11: Setup on a bad network (D-755; built, its pull request follows 3A.10's)
 
 Done: resumed downloads for Setup, updates and Claude's programs; the system's proxy; Claude's programs as a part of their own, fetched later by themselves; the whole JUNO in one file per system; the tries on a bad network and the clean machines without one. Open: B-717 to B-719.

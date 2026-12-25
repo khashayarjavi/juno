@@ -447,7 +447,9 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     await one.gone;
     expect(said).toContain("its-own");
   });
+});
 
+describe.runIf(found.start !== null)("ending a program, at every level (D-760)", () => {
   // proves §5.6: when JUNO goes away without a word (its bridge hears its end close), and when JUNO ends a program, what it
   // started ends with it. The program holds its sign for as long as it lives, and never ends by itself.
   it.each(["SIGTERM", "SIGKILL"] as const)("leaves nothing alive when JUNO is gone or ends it (%s)", async (signal) => {
