@@ -4,7 +4,7 @@
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
 **Main** took the director's Part 1 (PR #147, merge commit 40bc5f6) and stays frozen until step 3 below.
-**Order of work** (D-747, changed by D-749): step 1, the fixes, one pull request into `phase-3a`; then A, Setup survives a bad network (1 build day); B, Windows' ladder of protection levels (4); C, the same promise on Linux and macOS (1); then step 2, `phase-3b` into `phase-3a`, with every job; step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
+**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; half built on the branch `claude/setup-bad-network-179816247324950`, no pull request); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
 ## Phase 3A, after 3A.8: the fixes (D-747 to D-753)

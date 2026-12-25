@@ -70,6 +70,8 @@ These form layer L1 and the guest engines. They are not reopened unless a phase 
 **Goal:** JUNO installs and works on Windows, macOS and Linux with nothing installed first (NS-9).
 **Deliver:**
 - The platform contract (architecture §5.6), with its drivers and protection levels.
+- JUNO's own engine for every model but Claude on the operator's plan; no other harness in JUNO (NS-10).
+- One list of every outside thing JUNO uses, checked in CI. Only Claude's programs may be fetched, and JUNO is whole without them.
 - JUNO's whole core, both engines, undo, skills, tool servers and plugins, without WSL, Docker or separate Linux accounts.
 - One setup file per system: no administrator where the system allows it, and a clean uninstall.
 - Projects worked on in the user's own folder, with undo, so nothing is copied in or sent back.
@@ -125,3 +127,4 @@ Licence choice; installer and documentation; multiple users; the hosted service;
 | 2026-12-13 | Adopted (NS-1 to NS-6). |
 | 2026-12-22 | NS-7 and NS-8. The desktop app is now Phase 3; orchestration and Bots are now Phase 4. In documents written before this date, "Phase 3" means orchestration and "Phase 4" means the desktop app. The week of real use moved from Phase 1 to Phase 3. |
 | 2026-12-23 | NS-9. Phase 3 is split: 3A makes JUNO run on any system without WSL; 3B is the desktop app, unchanged. A phase now closes only on a tool call that succeeded on the operator's PC, on each engine. |
+| 2026-12-25 | NS-10. JUNO's own engine `juno` takes the place of the open engine `open` (OpenCode), within Phase 3A and before it goes into main (`docs/plans/phase-3a-runs-anywhere.md`, 3A.9 to 3A.12). In what is written above of the phases already closed, `open` is that earlier engine. An operating system is a long-term direction: nothing is built for it. |

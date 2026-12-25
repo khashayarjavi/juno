@@ -1,4 +1,4 @@
-# JUNO Architecture v1.0
+# JUNO Architecture v1.2
 
 **Status:** binding, under `spec/north-star.md`. **Adopted:** 2026-12-13.
 **Owner:** the director writes and amends it; changes are recorded in §10.
@@ -27,7 +27,7 @@ L6  Orchestration   sessions · agents · sub-agents · teams · Bots · schedul
 L5  Extensions      skills · plugins · MCP servers · systems · packs (governed packages)
 L4  Capabilities    typed tools with field roles; adapters; conformance suites
 L3  Models          providers · model profiles · router (data class × cost × capability)
-L2  Engines         claude-sdk · open · native · guest (external harnesses)
+L2  Engines         claude-sdk · juno (its own) · guest (external harnesses)
 L1  Kernel          grants · parks · provenance · injection boundary · journal · locks · budgets · secret detection
 L0  Service         one daemon per journal; the Service API; config; parameter registry; event bus; stores
 ```
@@ -59,7 +59,7 @@ L0  Service         one daemon per journal; the Service API; config; parameter r
 
 ## 4. Engines (L2)
 
-An **engine** runs the low-level agent loop for one session: it sends turns to a model, receives tool calls, executes approved tools, and manages context. Engines are rented where possible (`spec/north-star.md` P8).
+An **engine** runs the low-level agent loop for one session: it sends turns to a model, receives tool calls, executes approved tools, and manages context. JUNO owns the loop (`spec/north-star.md` P8, NS-10): only Claude on the operator's plan runs through Anthropic's own programs.
 
 ### 4.1 The Engine contract
 
@@ -81,9 +81,11 @@ A **conformance suite** (as for adapters, spec §2.4) proves each engine: it mus
 | Engine | Runs | Use |
 |---|---|---|
 | `claude-sdk` | Claude models through the Claude Agent SDK, signed in with the operator's plan (draws on the plan's limits; checked against Anthropic's support article 15036540 on 2026-12-13) | Interactive Claude work |
-| `open` | Any model through an open engine. Candidate A: OpenCode's server (MIT, TypeScript, 75+ providers via the Vercel AI SDK). Candidate B: a JUNO loop on the Vercel AI SDK. **Chosen by the Phase 0 spike.** | Free, local and other models; Bots |
-| `native` | JUNO's own sealed loop (mode A, spec §4.3) | Strictest unattended work |
+| `juno` | Every other model, through JUNO's own loop, its own tools and its own provider connections (NS-10) | Free, local and paid models; Bots |
+| `native` | JUNO's first sealed loop (mode A, spec §4.3). Its loop, admission and budgets go into `juno`; no session starts on it | Kept for the kernel's strict mode until `juno` holds that too |
 | `guest` | External harnesses (Claude Code through hooks, MCP through the gateway; spec §4.3 modes B and C) | Governing tools the operator runs outside JUNO |
+
+**JUNO's own engine.** The loop, the provider connections and the keys live in JUNO's own process, never in a sandbox. JUNO itself reads, searches, edits and reads web pages, after the kernel's judgement and through the same undo and journal as every engine's; only commands run in the sandbox. There is no second judgement path. JUNO needs no other harness, and no program that the user installs or JUNO fetches, but Claude's own; it is whole without them.
 
 Policy volatility is expected (Anthropic changed subscription rules four times in 2026). An engine's loss must never take JUNO down: the router (§6) falls back **only by governed policy**, never silently (Group I).
 
@@ -104,7 +106,7 @@ Policy volatility is expected (Anthropic changed subscription rules four times i
 
 | Field | Meaning |
 |---|---|
-| `id` | Stable dotted name, e.g. `model.sampling.temperature`, `engine.open.max_turns` |
+| `id` | Stable dotted name, e.g. `model.sampling.temperature`, `engine.juno.max_turns` |
 | `type`, `range` / `enum`, `default`, `unit` | |
 | `scope` | The configuration layers at which it may be set |
 | `governance` | `free`: any layer. `bounded`: within operator-set bounds. `operator`: operator layer only. `kernel`: only through an operator-signed grant or kernel configuration; **never** changeable by an agent, model, extension or surface. |
@@ -172,7 +174,7 @@ Everything that differs between operating systems sits behind **one versioned co
 - The kernel judges every call at every level (P4).
 - JUNO's service runs as the operator. What keeps an AI away from JUNO's keys and journal is the confinement, not a second account for JUNO. Other programs the operator runs himself are outside this promise, as they are for every program on his computer.
 
-**What JUNO may bring:** its own runtime, an engine's program, the sandbox library and similar small parts, inside JUNO's own folder and removed with it. A part whose licence forbids that is downloaded from its maker during setup, after the operator says yes. WSL and Docker remain possible drivers for who wants them; nothing may need them.
+**What JUNO may bring:** its own runtime, the sandbox library and similar small parts, inside JUNO's own folder and removed with it. Every one of them is in the one list of outside things, which CI checks. Only Claude's programs are fetched from their maker, after the operator says yes, and JUNO is whole without them (NS-10). WSL and Docker remain possible drivers for who wants them; nothing may need them.
 
 ---
 
@@ -219,3 +221,4 @@ Everything that differs between operating systems sits behind **one versioned co
 | 1.0 | 2026-12-13 | Adopted with the North Star (NS-1 to NS-6). |
 | 1.0.1 | 2026-12-22 | §8: the desktop app is Phase 3 (NS-8). No contract changed. |
 | 1.1 | 2026-12-23 | §5.6 added: the platform contract and protection levels (NS-9). It replaces the assumption that JUNO's service and its AI programs are separate Linux accounts. |
+| 1.2 | 2026-12-25 | §4, §4.2: engine `juno`, JUNO's own, runs every model but Claude on the operator's plan, in place of the open engine (NS-10). §5.6: only Claude's programs may be fetched. |
