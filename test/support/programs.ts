@@ -24,5 +24,9 @@ export const programOf = (name: string, asWritten: string): string => (platform(
 
 /** Removes a folder a test's programs worked in, as JUNO removes its own; the test fails if it stays. */
 export async function folderRemoved(path: string): Promise<void> {
+  if (!(await removed(path))) {
+    const { execFileSync } = await import("node:child_process");
+    console.log(execFileSync("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-3) } | Select-Object ProcessId, ParentProcessId, CreationDate, Name, CommandLine | Format-List | Out-String -Width 1000"], { encoding: "utf8" }));
+  }
   if (!(await removed(path))) throw new Error(`${path} is still held by a program`);
 }
