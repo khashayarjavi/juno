@@ -31,7 +31,8 @@ function node(folder: string): void {
 beforeEach(() => {
   dir = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-setup-of-")));
   // A name no command file may trip over.
-  at = placesUnder(join(dir, "it's a $HOME \"name\"".replace(platform().system === "Windows" ? /[$"]/g : /$^/, "")), "person", join, basename(places.node));
+  const name = "it's a $HOME \"name\"";
+  at = placesUnder(join(dir, platform().system === "Windows" ? name.replace(/[$"]/g, "") : name), "person", join, basename(places.node));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

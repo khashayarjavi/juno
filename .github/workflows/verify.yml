@@ -21,7 +21,7 @@ permissions:
 
 # A new push to a pull request's branch cancels that branch's run still in progress: the superseded head is never
 # merged, and the merge gate reads the run on the head it merges (CLAUDE.md §7 step 6b), which no later push cancels
-# without moving the head, so the gate refuses it. Every other run (a push to main for each merge commit, a manual run)
+# without moving the head, so the gate refuses it. Every other run (a push for each merge commit, on main through publish.yml, a manual run)
 # is in a group of its own, named by its own run id, so none is ever cancelled or replaced by another: §7 step 6d reads
 # each merge's run (D-260, D-261).
 concurrency:

@@ -1,6 +1,6 @@
 import { STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { type ChildProcess, execFile } from "node:child_process";
-import { createHash, generateKeyPairSync, sign as cryptoSign } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -254,8 +254,9 @@ describe("the Windows Hello key beside the first key (Increment 1.12 item 2, D-5
     const anchor = trustAnchorFromPem(helloLine);
     expect(sshsigVerify(message, helloSigned(message, hello.privateKey, "ssh-rsa", "sha1"), anchor)).toBe(false);
     expect(sshsigVerify(message, helloSigned(message, hello.privateKey, "rsa-sha2-512", "sha512"), anchor)).toBe(true);
-    const small = generateKeyPairSync("rsa", { modulusLength: 1024 });
-    expect(() => trustAnchorFromPem(`ssh-rsa ${sshPublicKeyBlob(small.publicKey).toString("base64")}`)).toThrow(/2,048|2048/);
+    // Only its size counts: it is refused before any signature, so it needs no private half.
+    const small = createPublicKey({ key: { kty: "RSA", n: Buffer.alloc(128, 0xa5).toString("base64url"), e: "AQAB" }, format: "jwk" });
+    expect(() => trustAnchorFromPem(`ssh-rsa ${sshPublicKeyBlob(small).toString("base64")}`)).toThrow(/2,048|2048/);
     expect(() => trustAnchorFromPem("# nothing but a comment\n")).toThrow(/no public key/);
   });
 

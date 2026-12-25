@@ -4,7 +4,7 @@
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
 **Main** took the director's Part 1 (PR #147, merge commit 40bc5f6) and stays frozen until step 3 below.
-**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; built, D-755); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
+**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
 ## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal merged, #174)
@@ -17,7 +17,7 @@
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
 
-## Step 3: into `main`, and the public download (D-761; in work)
+## Step 3: into `main`, and the public download (D-761, D-762; the publishing merged into `phase-3a`, #178)
 
 **NOT PROVEN:** the publishing itself, until `phase-3a` is merged into `main`: it runs nowhere else.
 
@@ -25,7 +25,7 @@
 
 **For the owner:** JUNO itself has no licence (D-761 item 7).
 
-## Phase 3A, Increment 3A.12: a level on every machine (D-760; in work)
+## Phase 3A, Increment 3A.12: a level on every machine (D-760; merged, #177)
 
 **NOT PROVEN:** Windows 10, and any Windows on a person's own computer: no free machine has them. On CI, Basic is a machine with its sandbox taken away.
 
@@ -33,7 +33,7 @@
 
 **For the director:** the approval key on Linux and macOS at Basic (D-760 item 8); `git commit` in JUNO's own container (D-760 item 10).
 
-## Phase 3A, Increment 3A.11: Setup on a bad network (D-755; built, its pull request follows 3A.10's)
+## Phase 3A, Increment 3A.11: Setup on a bad network (D-755; merged, #176)
 
 Done: resumed downloads for Setup, updates and Claude's programs; the system's proxy; Claude's programs as a part of their own, fetched later by themselves; the whole JUNO in one file per system; the tries on a bad network and the clean machines without one. Open: B-717 to B-719.
 
@@ -461,6 +461,24 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, step 3: the publishing, PR #178
+
+- **PR:** [khashayarjavi/juno#178](https://github.com/khashayarjavi/juno/pull/178), merged into `phase-3a` 2026-12-25 as `3821db9626ab52f1c5f77f363882ded80ca04e03`, pinned to head `9762727a31cf97d3b4363f68e2e5128aa6d7d1a5`, branch `claude/publish-179818364815000`.
+- **CI on the head:** `verify` 51792475246, all 49 jobs green (two Mac jobs GitHub had not started were run again).
+- **Review:** three rounds and two later looks; MERGE on `9762727a`. The rest is B-735, B-736, B-742, B-743 and B-745.
+
+### Phase 3A, 3A.12: a level on every machine, PR #177
+
+- **PR:** [khashayarjavi/juno#177](https://github.com/khashayarjavi/juno/pull/177), merged into `phase-3a` 2026-12-25 as `547c0bad15757bff5d73a547c3bbf149420a4fa4`, pinned to head `261db8297ca39066670c646f856b3b1d70b57ec1`, branch `claude/ladder-179817436427924`.
+- **CI on the head:** `verify` 51792471239, all 49 jobs green (Mac jobs GitHub had not started were run again; `verify` once failed in two tests whose guards depend on the machine's speed, B-641).
+- **Review:** MERGE, and a look at each later change; the last on `261db829`. The rest is B-741 and B-744.
+
+### Phase 3A, 3A.11: Setup on a bad network, PR #176
+
+- **PR:** [khashayarjavi/juno#176](https://github.com/khashayarjavi/juno/pull/176), merged into `phase-3a` 2026-12-25 as `651b0964234d946d1293b3b12f8d130466bbdf2a`, pinned to head `9636120473c629c9f0519ae24e0797d8bf1cc70a`, branch `claude/setup-network-179817152212422`.
+- **CI on the head:** `verify` 51792342264, all 39 jobs green (two Mac jobs GitHub had not started were run again). On `phase-3a`: 51805582371, nothing red, four Mac jobs got no machine; its files are those of the head.
+- **Review:** two rounds and two later looks; MERGE on `96361204`. The rest is B-717 to B-719, B-740 and B-742.
 
 ### Phase 3A, 3A.10: the dependency list, PR #175
 
