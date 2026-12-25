@@ -118,9 +118,14 @@ const plain = (home: string): Readonly<Record<string, string>> => ({ PATH: [dirn
 /** The programs alive that carry `mark` in their environment, as the system's own list shows it of this account's programs. */
 const marked = (mark: string): Promise<readonly number[]> =>
   new Promise((resolve) => {
-    execFile("/bin/ps", ["-xEww", "-o", "pid=,command="], { maxBuffer: Infinity }, (_error, stdout) => {
-      resolve(stdout.split("\n").filter((line) => line.split(" ").includes(`${LAUNCH_MARK}=${mark}`)).map((line) => Number(line.trim().split(" ")[0])));
-    });
+    try {
+      execFile("/bin/ps", ["-xEww", "-o", "pid=,command="], { maxBuffer: Infinity }, (_error, stdout) => {
+        resolve(stdout.split("\n").filter((line) => line.split(" ").includes(`${LAUNCH_MARK}=${mark}`)).map((line) => Number(line.trim().split(" ")[0])));
+      });
+    } catch {
+      // Where JUNO itself runs in a sandbox, macOS starts no program with an administrator's rights, and the list has them: nothing is told then.
+      resolve([]);
+    }
   });
 
 /** Level Basic (D-760). */
