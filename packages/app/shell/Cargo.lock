@@ -983,6 +983,7 @@ dependencies = [
 name = "juno-window"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "gtk",
  "objc2",
  "objc2-app-kit",
