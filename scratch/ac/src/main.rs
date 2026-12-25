@@ -132,7 +132,7 @@ mod imp {
                     held.push(SID_AND_ATTRIBUTES { Sid: *sids.add(index), Attributes: 4 });
                 }
             }
-            let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid, Capabilities: held.as_mut_ptr(), CapabilityCount: held.len() as u32, Reserved: 0 };
+            let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid, Capabilities: if held.is_empty() { null_mut() } else { held.as_mut_ptr() }, CapabilityCount: held.len() as u32, Reserved: 0 };
             let mut handles: Vec<HANDLE> = vec![];
             let mut start: STARTUPINFOEXW = std::mem::zeroed();
             start.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;

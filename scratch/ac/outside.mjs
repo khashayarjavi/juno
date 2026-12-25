@@ -18,8 +18,9 @@ const server = net.createServer((c) => c.end("x")).listen(0, "127.0.0.1", () => 
   (async () => {
     const back = () => { if (fs.existsSync(path.join(project, "moved"))) fs.renameSync(path.join(project, "moved"), path.join(project, "deep")); };
     await go("flags", [], ["--preserve-symlinks", "--preserve-symlinks-main"]); back();
-    await go("isolated capabilities", ["capability isolatedWin32-volumeRootMinimal", "capability isolatedWin32-profilesRootMinimal", "capability isolatedWin32-userProfileMinimal"], ["--preserve-symlinks", "--preserve-symlinks-main"]); back();
-    await go("isolated capabilities, node as it is", ["capability isolatedWin32-volumeRootMinimal", "capability isolatedWin32-profilesRootMinimal", "capability isolatedWin32-userProfileMinimal"]); back();
+    await go("control capability", ["capability registryRead"], ["-p", "1+1"]);
+    for (const one of ["volumeRootMinimal", "profilesRootMinimal", "userProfileMinimal"]) await go(one, [`capability isolatedWin32-${one}`], ["-p", "try{require('fs').lstatSync('C:\\\\');'lstat C ok'}catch(e){e.message}"]);
+    await go("native", [], ["-p", "require('fs').realpathSync.native(process.cwd())"]);
     console.log("\n=== undo"); cp.spawnSync(box, ["--undo", "request.txt"], { stdio: "inherit" });
     console.log(cp.execFileSync("icacls", [project], { encoding: "utf8" }), cp.execFileSync("icacls", ["C:\\Users"], { encoding: "utf8" }), cp.execFileSync("icacls", ["C:\\"], { encoding: "utf8" }));
     server.close();
