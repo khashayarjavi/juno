@@ -20,6 +20,14 @@ type Entry = { readonly at: number; readonly size: number; readonly whole: Kind 
 
 export type PackBounds = { readonly algorithm: "sha1" | "sha256"; /** The most bytes of one object. */ readonly bytes: number; readonly objects: number };
 
+/** Lets JUNO do its other work, and ends here when the time is over. */
+export async function breathe(signal: AbortSignal): Promise<void> {
+  await setImmediate();
+  signal.throwIfAborted();
+}
+/** So many small steps are done in a moment nobody notices; then others have their turn. */
+export const STEPS = 16_384;
+
 const broken = (): PackageRefusal => new PackageRefusal("the project's files did not arrive as git writes them");
 
 export class GitPack {
@@ -30,25 +38,22 @@ export class GitPack {
   /** Objects read lately, for the ones that build on them: never more than one object's bound in all. */
   readonly #kept = new Map<number, GitObject>();
   #keptBytes = 0;
-  /** Ends the reading; whoever reads on later gives his own. */
-  signal: AbortSignal;
 
-  private constructor(pack: Buffer, bounds: PackBounds, signal: AbortSignal) {
+  private constructor(pack: Buffer, bounds: PackBounds) {
     this.#pack = pack;
     this.#bounds = bounds;
-    this.signal = signal;
   }
 
   static async read(bytes: Buffer, bounds: PackBounds, signal: AbortSignal): Promise<GitPack> {
-    const pack = new GitPack(bytes, bounds, signal);
-    await pack.#index();
+    const pack = new GitPack(bytes, bounds);
+    await pack.#index(signal);
     return pack;
   }
 
-  /** The object of this name; null: it was not sent. */
-  async object(name: string): Promise<GitObject | null> {
+  /** The object of this name; null: it was not sent. `signal` ends the reading. */
+  async object(name: string, signal: AbortSignal): Promise<GitObject | null> {
     const found = this.#named.get(name);
-    return found === undefined ? null : this.#read(found.at);
+    return found === undefined ? null : this.#read(found.at, signal);
   }
 
   /** What the object of this name is, and how large; null: it was not sent. */
@@ -60,12 +65,6 @@ export class GitPack {
     const byte = this.#pack[at];
     if (byte === undefined) throw broken();
     return byte;
-  }
-
-  /** Lets JUNO do its other work, and ends here when the time is over. */
-  async #breathe(): Promise<void> {
-    await setImmediate();
-    this.signal.throwIfAborted();
   }
 
   #inflated(at: number, size: number): { readonly bytes: Buffer; readonly read: number } {
@@ -108,13 +107,13 @@ export class GitPack {
   }
 
   /** Finds every object, and makes its name from its content. */
-  async #index(): Promise<void> {
+  async #index(signal: AbortSignal): Promise<void> {
     if (this.#pack.toString("latin1", 0, 4) !== "PACK" || this.#pack.length < 12 || this.#pack.readUInt32BE(4) !== 2) throw broken();
     const count = this.#pack.readUInt32BE(8);
     if (count > this.#bounds.objects) throw new PackageRefusal(`it holds ${String(count)} files and folders, more than JUNO looks through (the parameter extensions.max_source_files)`);
     let waiting: number[] = [];
     for (let at = 12, seen = 0; seen < count; seen += 1) {
-      await this.#breathe();
+      await breathe(signal);
       const entry = this.#head(at);
       if (typeof entry.base === "number" && !this.#entries.has(entry.base)) throw broken();
       this.#entries.set(at, entry);
@@ -128,7 +127,7 @@ export class GitPack {
       for (const at of waiting) {
         const base = this.#entries.get(at)?.base;
         if (typeof base === "string" && !this.#named.has(base)) later.push(at);
-        else this.#name(at, await this.#read(at));
+        else this.#name(at, await this.#read(at, signal));
       }
       // One that builds on what was never sent.
       if (later.length === waiting.length) throw broken();
@@ -140,12 +139,12 @@ export class GitPack {
     this.#named.set(createHash(this.#bounds.algorithm).update(`${kind} ${String(bytes.length)}\0`).update(bytes).digest("hex"), { at, kind, size: bytes.length });
   }
 
-  async #read(at: number): Promise<GitObject> {
+  async #read(at: number, signal: AbortSignal): Promise<GitObject> {
     const changes: Entry[] = [];
     let place = at;
     let found = this.#kept.get(place);
     while (found === undefined) {
-      await this.#breathe();
+      await breathe(signal);
       const entry = this.#entries.get(place);
       if (entry === undefined || changes.length > this.#entries.size) throw broken();
       if (entry.whole !== null) found = { kind: entry.whole, bytes: this.#inflated(entry.at, entry.size).bytes };
@@ -156,8 +155,8 @@ export class GitPack {
       }
     }
     for (const entry of changes.reverse()) {
-      await this.#breathe();
-      found = { kind: found.kind, bytes: this.#changed(found.bytes, this.#inflated(entry.at, entry.size).bytes) };
+      await breathe(signal);
+      found = { kind: found.kind, bytes: await this.#changed(found.bytes, this.#inflated(entry.at, entry.size).bytes, signal) };
     }
     this.#keep(at, found);
     return found;
@@ -175,7 +174,7 @@ export class GitPack {
   }
 
   /** `base` with the changes one entry names: pieces of it copied, and new bytes between them. */
-  #changed(base: Buffer, change: Buffer): Buffer {
+  async #changed(base: Buffer, change: Buffer, signal: AbortSignal): Promise<Buffer> {
     let at = 0;
     const next = (): number => {
       const byte = change[at++];
@@ -194,7 +193,8 @@ export class GitPack {
     if (whole > this.#bounds.bytes) throw new PackageRefusal(`it holds a file larger than ${String(this.#bounds.bytes)} bytes (the parameter extensions.max_source_bytes)`);
     const made = Buffer.alloc(whole);
     let to = 0;
-    while (at < change.length) {
+    for (let steps = 1; at < change.length; steps += 1) {
+      if (steps % STEPS === 0) await breathe(signal);
       const order = next();
       const piece = (): Buffer => {
         if (order < 128) return change.subarray(at, (at += order));

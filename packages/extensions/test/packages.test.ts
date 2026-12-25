@@ -615,6 +615,29 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await expect(fetchPackage(ADDRESS, { ...LIMITS, sourceFiles: 1_000 }, git, new AbortController().signal)).rejects.toThrow(/more than 1000 files/);
   });
 
+  // proves the review's findings of 3A.10 (D-759): a server's few bytes that unpack to millions of lines hold nobody up, one
+  // folder's list is bounded as many are, and the time to read the files has an end too
+  it("lets others work, and stops, whatever a server sends", async () => {
+    const stop = new AbortController();
+    // A million empty lines. Were they read in one go, the answer would be judged before the stop is heard.
+    const lines: GitCall = () => {
+      setTimeout(() => setImmediate(() => stop.abort()), 0);
+      return Promise.resolve(new Response("0004".repeat(1_000_000)));
+    };
+    await expect(fetchPackage(ADDRESS, LIMITS, lines, stop.signal)).rejects.toThrow(/JUNO stopped while it was fetching it/);
+  });
+  it("counts the files of one folder as it reads them", async () => {
+    await commit(Array.from({ length: 1_200 }, (_, index) => ({ path: `one/${String(index)}.txt`, content: "x" })));
+    await expect(fetchPackage(ADDRESS, { ...LIMITS, sourceFiles: 500 }, git, new AbortController().signal)).rejects.toThrow(/more than 500 files/);
+  });
+  it("gives the reading of the files a time of its own", async () => {
+    await commit([SKILL]);
+    let asked = 0;
+    const limits = { ...LIMITS, get fetchMs() { return (asked += 1) === 1 ? LIMITS.fetchMs : 0; } };
+    const { tree } = await fetchPackage(ADDRESS, limits, git, new AbortController().signal);
+    await expect(tree.read(tree.entries)).rejects.toThrow(/reading its files took longer than/);
+  });
+
   it("reads only https addresses without a login, and never repeats a login", () => {
     expect(readAddress("https://github.com/o/r/tree/main/skills/one")).toEqual({ url: "https://github.com/o/r", ref: "main", folder: "skills/one" });
     expect(readAddress(" https://github.com/o/r.git ")).toEqual({ url: "https://github.com/o/r.git", ref: null, folder: "" });

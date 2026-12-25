@@ -1,5 +1,6 @@
+import { performance } from "node:perf_hooks";
 import { URL } from "node:url";
-import { type GitObject, GitPack } from "./git-pack.js";
+import { type GitObject, GitPack, STEPS, breathe } from "./git-pack.js";
 import type { PackageLimits } from "./parameters.js";
 import { PackageRefusal } from "./refusal.js";
 import type { PackageTree, TreeEntry } from "./tree.js";
@@ -62,16 +63,15 @@ const END = "0000";
 const PART = "0001";
 const line = (text: string): string => `${(Buffer.byteLength(text) + 5).toString(16).padStart(4, "0")}${text}\n`;
 
-/** The lines of an answer, each in its own bytes; null where a part of it ends. */
-function linesOf(answer: Buffer): (Buffer | null)[] {
-  const lines: (Buffer | null)[] = [];
-  for (let at = 0; at < answer.length; ) {
+/** Gives `take` each line of an answer in its own bytes, null where a part of it ends. None is kept: a small answer may unpack to millions of lines. */
+async function eachLine(answer: Buffer, signal: AbortSignal, take: (line: Buffer | null) => void): Promise<void> {
+  for (let at = 0, steps = 1; at < answer.length; steps += 1) {
+    if (steps % STEPS === 0) await breathe(signal);
     const size = /^[0-9a-f]{4}$/.test(answer.toString("latin1", at, at + 4)) ? Number.parseInt(answer.toString("latin1", at, at + 4), 16) : -1;
     if (size < 0 || size === 3 || at + size > answer.length) throw new PackageRefusal("the server did not answer as a git server does");
-    lines.push(size < 4 ? null : answer.subarray(at + 4, at + size));
+    take(size < 4 ? null : answer.subarray(at + 4, at + size));
     at += Math.max(4, size);
   }
-  return lines;
 }
 const words = (each: Buffer): string => each.toString("utf8").replace(/\n$/, "");
 /** What the server says of itself, as plain letters. */
@@ -119,9 +119,14 @@ class GitServer {
         if (seen.has(this.#url)) throw new PackageRefusal("the server sends JUNO round in a circle");
         continue;
       }
-      const can = linesOf(await this.#answer(response)).filter((each) => each !== null).map(words);
-      if (!can.includes("version 2") || !can.some((each) => /^fetch=(?:.* )?shallow(?: |$)/.test(each))) throw new PackageRefusal("the server speaks an older git than JUNO does");
-      const algorithm = can.find((each) => each.startsWith("object-format="))?.slice("object-format=".length) ?? "sha1";
+      let [speaks, shallow, algorithm] = [false, false, "sha1"];
+      await eachLine(await this.#answer(response), this.#signal, (each) => {
+        const word = each === null ? "" : words(each);
+        speaks ||= word === "version 2";
+        shallow ||= word.startsWith("fetch=") && word.slice("fetch=".length).split(" ").includes("shallow");
+        if (word.startsWith("object-format=")) algorithm = word.slice("object-format=".length);
+      });
+      if (!speaks || !shallow) throw new PackageRefusal("the server speaks an older git than JUNO does");
       if (algorithm !== "sha1" && algorithm !== "sha256") throw new PackageRefusal("the project uses sums JUNO does not know");
       this.algorithm = algorithm;
       return;
@@ -136,26 +141,31 @@ class GitServer {
   /** The commit each of these names stands for, a tag's own commit among them. */
   async named(names: readonly string[]): Promise<ReadonlyMap<string, string>> {
     const found = new Map<string, string>();
-    for (const each of linesOf(await this.#ask("ls-refs", ["peel", ...names.map((name) => `ref-prefix ${name}`)]))) {
+    await eachLine(await this.#ask("ls-refs", ["peel", ...names.map((name) => `ref-prefix ${name}`)]), this.#signal, (each) => {
       const [oid = "", name = "", ...more] = each === null ? [] : words(each).split(" ");
-      found.set(name, more.find((word) => word.startsWith("peeled:"))?.slice("peeled:".length) ?? oid);
-    }
+      if (names.includes(name)) found.set(name, more.find((word) => word.startsWith("peeled:"))?.slice("peeled:".length) ?? oid);
+    });
     return found;
   }
 
   /** This one commit with all its files, without what came before it. */
   async commit(oid: string): Promise<GitPack> {
-    const lines = linesOf(await this.#ask("fetch", ["no-progress", "ofs-delta", "deepen 1", `want ${oid}`, "done"]));
-    const from = lines.findIndex((each) => each !== null && words(each) === "packfile");
-    const refused = lines.find((each) => each?.toString("latin1", 0, 4) === "ERR ");
-    if (from === -1) throw new PackageRefusal(refused === undefined || refused === null ? "the server sent no files" : `the server says: ${said(words(refused).slice(4))}`);
-    const parts: Buffer[] = [];
-    for (const each of lines.slice(from + 1)) {
+    const answer = await this.#ask("fetch", ["no-progress", "ofs-delta", "deepen 1", `want ${oid}`, "done"]);
+    // The files' own bytes are moved together where they lie: they are never more than the lines that carry them.
+    let [files, length] = [false, 0];
+    await eachLine(answer, this.#signal, (each) => {
+      if (each === null) return;
+      if (!files) {
+        if (each.toString("latin1", 0, 4) === "ERR ") throw new PackageRefusal(`the server says: ${said(words(each).slice(4))}`);
+        files = each.length < 16 && words(each) === "packfile";
+        return;
+      }
       // Each line's first byte says what it carries: 1 the files, 2 words on how far it is, 3 why it stops.
-      if (each?.[0] === 3) throw new PackageRefusal(`the server says: ${said(each.toString("utf8", 1))}`);
-      if (each?.[0] === 1) parts.push(each.subarray(1));
-    }
-    return GitPack.read(Buffer.concat(parts), { algorithm: this.algorithm, bytes: this.#limits.sourceBytes, objects: objectsIn(this.#limits) }, this.#signal);
+      if (each[0] === 3) throw new PackageRefusal(`the server says: ${said(each.toString("utf8", 1))}`);
+      if (each[0] === 1) length += each.copy(answer, length, 1);
+    });
+    if (!files) throw new PackageRefusal("the server sent no files");
+    return GitPack.read(answer.subarray(0, length), { algorithm: this.algorithm, bytes: this.#limits.sourceBytes, objects: objectsIn(this.#limits) }, this.#signal);
   }
 }
 
@@ -164,10 +174,13 @@ const objectsIn = (limits: PackageLimits): number => limits.sourceFiles * 2 + 1;
 
 type Listed = TreeEntry & { readonly oid: string };
 
+/** The longest name a file system of any computer keeps, in bytes. */
+const LONGEST_NAME = 255;
+
 /** Every file of a commit, folder by folder. */
-async function filesOf(pack: GitPack, commit: string, limits: PackageLimits): Promise<Listed[]> {
+async function filesOf(pack: GitPack, commit: string, limits: PackageLimits, signal: AbortSignal): Promise<Listed[]> {
   const of = async (oid: string, kind: GitObject["kind"]): Promise<Buffer> => {
-    const object = await pack.object(oid);
+    const object = await pack.object(oid, signal);
     // The very commit asked for, never what the other side chose to send.
     if (object?.kind !== kind) throw new PackageRefusal(kind === "commit" ? `there is no commit ${commit}` : "the project's files did not arrive whole");
     return object.bytes;
@@ -175,16 +188,21 @@ async function filesOf(pack: GitPack, commit: string, limits: PackageLimits): Pr
   const top = /^tree ([0-9a-f]+)\n/.exec((await of(commit, "commit")).toString("latin1", 0, 128))?.[1] ?? "";
   const files: Listed[] = [];
   const folders: { readonly oid: string; readonly path: string }[] = [{ oid: top, path: "" }];
+  const more = (): void => {
+    looked += 1;
+    if (looked > objectsIn(limits)) throw new PackageRefusal(`it holds more than ${String(limits.sourceFiles)} files (the parameter extensions.max_source_files)`);
+  };
   let looked = 0;
   for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
-    looked += 1;
-    if (looked + files.length > objectsIn(limits)) throw new PackageRefusal(`it holds more than ${String(limits.sourceFiles)} files (the parameter extensions.max_source_files)`);
     const tree = await of(folder.oid, "tree");
     const length = commit.length / 2;
     for (let at = 0; at < tree.length; ) {
+      more();
       const [space, end] = [tree.indexOf(0x20, at), tree.indexOf(0, at)];
       if (space === -1 || end < space || end + length >= tree.length + 1) throw new PackageRefusal("JUNO could not read the project's list of files as git wrote it");
-      const mode = tree.toString("latin1", at, space);
+      if (space - at > 6 || end - space - 1 > LONGEST_NAME) throw new PackageRefusal("it holds a file whose name no computer keeps");
+      // Some old programs wrote a folder's number with a zero before it.
+      const mode = tree.toString("latin1", at, space).replace(/^0+/, "");
       const name = tree.toString("utf8", space + 1, end);
       // A name is one folder's own: with a `/` in it, two lists could show one path.
       if (name === "" || name.includes("/")) throw new PackageRefusal("it holds a file whose name git does not allow");
@@ -224,16 +242,26 @@ export async function fetchPackage(address: string, limits: PackageLimits, call:
       if (!COMMIT.test(commit)) throw new Missing(ref === null ? `${url} has nothing in it yet` : `${url} has no commit, branch or tag named ${ref}; a commit is named by all its 40 characters`);
     }
     const pack = await server.commit(commit);
-    const entries = await filesOf(pack, commit, limits);
-    // The files are read when he has chosen among them: the time to fetch is over by then.
-    pack.signal = stop;
+    const entries = await filesOf(pack, commit, limits, signal);
     const oids = new Map<TreeEntry, string>(entries.map((entry) => [entry, entry.oid]));
+    // The files are read when he has chosen among them, which takes what time he likes. All the reading together has the time
+    // of a fetch once more: a server can send a few bytes that unpack to days of work, and other changes of packages wait.
+    let left = limits.fetchMs;
     const read = async (asked: readonly TreeEntry[]): Promise<readonly Buffer[]> => {
       const files: Buffer[] = [];
-      for (const entry of asked) {
-        const object = await pack.object(oids.get(entry) ?? "");
-        if (object?.kind !== "blob") throw new PackageRefusal("the project's files did not arrive whole");
-        files.push(object.bytes);
+      const began = performance.now();
+      const over = left >= 1 ? AbortSignal.timeout(Math.floor(left)) : AbortSignal.abort();
+      const ends = AbortSignal.any([stop, over]);
+      try {
+        for (const entry of asked) {
+          const object = await pack.object(oids.get(entry) ?? "", ends);
+          if (object?.kind !== "blob") throw new PackageRefusal("the project's files did not arrive whole");
+          files.push(object.bytes);
+        }
+      } catch (error: unknown) {
+        throw over.aborted && !stop.aborted ? new PackageRefusal(`reading its files took longer than ${String(limits.fetchMs / 1000)} s (the parameter extensions.fetch_seconds), so JUNO stopped`) : error;
+      } finally {
+        left -= performance.now() - began;
       }
       return files;
     };
