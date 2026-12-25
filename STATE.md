@@ -465,19 +465,19 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 ### Phase 3A, step 3: the publishing, PR #178
 
 - **PR:** [khashayarjavi/juno#178](https://github.com/khashayarjavi/juno/pull/178), merged into `phase-3a` 2026-12-25 as `3821db9626ab52f1c5f77f363882ded80ca04e03`, pinned to head `9762727a31cf97d3b4363f68e2e5128aa6d7d1a5`, branch `claude/publish-179818364815000`.
-- **CI on the head:** `verify` 51792475246, all 49 jobs green (two Mac jobs GitHub had not started were run again).
+- **CI on the head:** `verify` 51792475246, all 49 checks green (two Mac jobs GitHub had not started were run again).
 - **Review:** three rounds and two later looks; MERGE on `9762727a`. The rest is B-735, B-736, B-742, B-743 and B-745.
 
 ### Phase 3A, 3A.12: a level on every machine, PR #177
 
 - **PR:** [khashayarjavi/juno#177](https://github.com/khashayarjavi/juno/pull/177), merged into `phase-3a` 2026-12-25 as `547c0bad15757bff5d73a547c3bbf149420a4fa4`, pinned to head `261db8297ca39066670c646f856b3b1d70b57ec1`, branch `claude/ladder-179817436427924`.
-- **CI on the head:** `verify` 51792471239, all 49 jobs green (Mac jobs GitHub had not started were run again; `verify` once failed in two tests whose guards depend on the machine's speed, B-641).
+- **CI on the head:** `verify` 51792471239, all 49 checks green (Mac jobs GitHub had not started were run again; `verify` once failed in two tests whose guards depend on the machine's speed, B-641).
 - **Review:** MERGE, and a look at each later change; the last on `261db829`. The rest is B-741 and B-744.
 
 ### Phase 3A, 3A.11: Setup on a bad network, PR #176
 
 - **PR:** [khashayarjavi/juno#176](https://github.com/khashayarjavi/juno/pull/176), merged into `phase-3a` 2026-12-25 as `651b0964234d946d1293b3b12f8d130466bbdf2a`, pinned to head `9636120473c629c9f0519ae24e0797d8bf1cc70a`, branch `claude/setup-network-179817152212422`.
-- **CI on the head:** `verify` 51792342264, all 39 jobs green (two Mac jobs GitHub had not started were run again). On `phase-3a`: 51805582371, nothing red, four Mac jobs got no machine; its files are those of the head.
+- **CI on the head:** `verify` 51792342264, all 39 checks green (two Mac jobs GitHub had not started were run again). On `phase-3a`: 51805582371, nothing red, four Mac jobs got no machine; its files are those of the head.
 - **Review:** two rounds and two later looks; MERGE on `96361204`. The rest is B-717 to B-719, B-740 and B-742.
 
 ### Phase 3A, 3A.10: the dependency list, PR #175
