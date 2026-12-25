@@ -41,9 +41,13 @@ export function objectOf(text: string): { readonly value: Table; readonly repair
   }
 }
 
+const FENCE = "```";
+
 /** Without the fence or the words a model put around it. */
 function unfenced(text: string): string {
-  const fence = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1] ?? text;
+  const opens = text.indexOf(FENCE);
+  const closes = opens === -1 ? -1 : text.indexOf(FENCE, opens + FENCE.length);
+  const fence = closes === -1 ? text : text.slice(opens + FENCE.length, closes);
   const start = fence.indexOf("{");
   return start < 0 ? fence : fence.slice(start).trim();
 }
@@ -163,7 +167,28 @@ export function readCall(call: RawCall, tools: readonly Offered[], own: Readonly
   return { id: call.id, name, input, repaired: read.repaired || name !== call.name || JSON.stringify(input) !== JSON.stringify(read.value), wrong: wrong === null ? null : cut ? ofCall("cut") : ofCall("wrong_input", { why: wrong, tool: name, fields }) };
 }
 
-const WRITTEN = [/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g, /<\|tool_call\|>\s*([\s\S]*?)\s*<\|\/tool_call\|>/g, /\[TOOL_CALLS\]\s*(\[[\s\S]*\])/g];
+/** How a model writes a call into its answer: between which signs, and whether the last end counts or the next. */
+const WRITTEN = [
+  { opens: "<tool_call>", closes: "</tool_call>", last: false },
+  { opens: "<|tool_call|>", closes: "<|/tool_call|>", last: false },
+  { opens: "[TOOL_CALLS]", closes: "]", last: true },
+] as const;
+
+/** `text` without what `take` took of the words between each pair of signs. It is read through once, whatever a model wrote. */
+function without(text: string, { opens, closes, last }: (typeof WRITTEN)[number], take: (words: string) => boolean): string {
+  let kept = "";
+  let at = 0;
+  for (;;) {
+    const start = text.indexOf(opens, at);
+    const end = start === -1 ? -1 : last ? text.lastIndexOf(closes) : text.indexOf(closes, start + opens.length);
+    if (end < start + opens.length) return kept + text.slice(at);
+    // With a list the end belongs to the words; with a tag it does not.
+    const words = text.slice(start + opens.length, last ? end + closes.length : end).trim();
+    const after = end + closes.length;
+    kept += text.slice(at, take(words) ? start : after);
+    at = after;
+  }
+}
 
 /**
  * Calls a model wrote into its answer as text, where its server did not read them: Hermes' and Mistral's forms, or an
@@ -184,7 +209,7 @@ export function writtenCalls(answer: string, tools: readonly Offered[]): { reado
     return good.length > 0;
   };
   let text = answer;
-  for (const form of WRITTEN) text = text.replace(form, (whole, inner: string) => (take(inner) ? "" : whole));
+  for (const form of WRITTEN) text = without(text, form, take);
   if (calls.length === 0) {
     const whole = /^\s*(?:```(?:json)?\s*)?(\{[\s\S]*\})(?:\s*```)?\s*$/.exec(answer)?.[1];
     const names = new Set(tools.map(({ name }) => plain(name)));

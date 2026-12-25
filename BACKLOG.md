@@ -729,6 +729,7 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-728 | 2026-12-25 | 3A.9's third review | L3 | `loop.ts` `#judged`: for a tool name nobody knows, a park is let go of whatever its reason: clear only the park for the unknown tool. Nothing is allowed by it. A test that changes a key in the middle of a turn and reads the reason the turn ends with is wanted too. |
 | B-729 | 2026-12-25 | 3A.9's fourth review | L3 | `packages/open/test/web.test.ts`: a lookup a test can give, to try a name with both a public and an own address, and that the name is looked up once. |
 | B-730 | 2026-12-25 | 3A.9's fourth review | L3 | `OWN_NETWORKS` (`packages/open/src/door.ts`) leaves out the rare IPv4-translated range `::ffff:0:0:0/96`, which matters only on a network that routes it. |
+| B-737 | 2026-12-25 | #173's fifth review | L3, L4 | JUNO's own engine: a provider's good answer has no limit of size (`send.ts` `events`, `ask.ts` `once`), nor has a line of a tool server that never ends; a key typed straight into `settings` or a header of the providers file is used, but not hidden if the provider quotes it; `door.ts` does not know a device at home with a public IPv6 address, `::ffff:0:a.b.c.d` or Teredo; `web.ts:61` gives the wrong reason for a page cut off halfway; `SAID_BYTES`, `MOST_WAYS` and `LETTERS_A_TOKEN` are small numbers in code (adds to B-722); `forms/form.ts` names a file that is now `ask.ts`. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 
