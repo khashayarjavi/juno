@@ -8,8 +8,10 @@ on:
     branches: [main, phase-3a]
     types: [opened, reopened, synchronize, ready_for_review]
   push:
-    branches: [main, phase-3a]
+    branches: [phase-3a]
   workflow_dispatch:
+  # On main, publish.yml runs all of this before it publishes (D-761).
+  workflow_call:
 
 # The repository is public (the operator's choice, D-251; D-260). Every job runs with a read-only token: no step can
 # write to the repository, whoever opened the pull request, a fork included. No secret is used anywhere, and the
@@ -859,6 +861,14 @@ jobs:
           path: build/pack
           retention-days: 3
           compression-level: 0
+          if-no-files-found: error
+
+      # For the machines that set JUNO up from its public address (publish.yml).
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: certificate
+          path: build/pack/certificate
+          retention-days: 3
           if-no-files-found: error
 
   # Phase 3A Increment 3A.8 item 1: JUNO Setup, as a person runs it, on a machine with no Node.js, git, Docker or WSL to be

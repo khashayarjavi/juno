@@ -17,6 +17,14 @@
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
 
+## Step 3: into `main`, and the public download (D-761; in work)
+
+**NOT PROVEN:** the publishing itself, until `phase-3a` is merged into `main`: it runs nowhere else.
+
+**Done:** the workflow, its rules held by a test, and the licence text of every part in each download.
+
+**For the owner:** JUNO itself has no licence (D-761 item 7).
+
 ## Phase 3A, Increment 3A.12: a level on every machine (D-760; in work)
 
 **NOT PROVEN:** Windows 10, and any Windows on a person's own computer: no free machine has them. On CI, Basic is a machine with its sandbox taken away.

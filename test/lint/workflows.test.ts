@@ -17,6 +17,9 @@ const workflows = (): { readonly name: string; readonly text: string }[] =>
     .filter((name) => /\.ya?ml$/.test(name))
     .map((name) => ({ name, text: readFileSync(join(DIR, name), "utf8") }));
 
+/** The one job that may write (the director's order of 2026-12-25, the one exception to D-260; D-761), as it stands. */
+const PUBLISHING = "    permissions:\n      contents: write\n    # One at a time, and none is stopped in the middle.\n    concurrency:\n      group: publish\n      cancel-in-progress: false\n";
+
 /** Every rule, as a function of a workflow's text: the problems it finds. */
 function problems(text: string): string[] {
   const found: string[] = [];
@@ -63,8 +66,28 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   // request's superseded run is cancelled
   it("finds no problem in any workflow", () => {
     const all = workflows();
-    expect(all.map(({ name }) => name).sort()).toEqual(["north-star.yml", "verify.yml"]);
-    for (const { name, text } of all) expect(problems(text), name).toEqual([]);
+    expect(all.map(({ name }) => name).sort()).toEqual(["north-star.yml", "publish.yml", "verify.yml"]);
+    for (const { name, text } of all) if (name !== "publish.yml") expect(problems(text), name).toEqual([]);
+  });
+
+  // proves the director's order of 2026-12-25 (D-747, D-761): one workflow may publish, on a push to main only; one job of it
+  // may write, to nothing but the repository's contents, once every job of that commit is green, and it publishes what those made
+  it("lets one job alone publish, from main, what the green jobs of the same commit made", () => {
+    const text = readFileSync(join(DIR, "publish.yml"), "utf8");
+    expect(text).toContain("\non:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n");
+    expect(text.split("write").length - 1).toBe(text.replace(PUBLISHING, "").split("write").length);
+    const job = /\n {2}publish:\n([\s\S]*?)\n {2}verify-public-download:\n/.exec(text)?.[1] ?? "";
+    expect(job).toContain("    needs: verify\n");
+    expect(job).toContain(PUBLISHING);
+    expect(text).toContain("\n  verify:\n    uses: ./.github/workflows/verify.yml\n\n");
+    expect([...job.matchAll(/uses: (\S+)@/g)].map(([, used]) => used)).toEqual(["actions/checkout", "actions/download-artifact"]);
+    expect([...job.matchAll(/run: (.*)/g)].map(([, words]) => words)).toEqual(['node tools/publish.mjs juno-download "$GITHUB_SHA" "$GITHUB_REPOSITORY"']);
+    expect(job).toContain("          name: juno\n");
+    // Without the publishing job's own lines it keeps every rule of the others; it runs on no pull request, so none is cancelled.
+    expect(problems(text.replace(PUBLISHING, "")).filter((problem) => !problem.startsWith("concurrency: "))).toEqual([]);
+    expect(text).not.toMatch(/continue-on-error|workflow_dispatch|pull_request|if:\s*(?:false|always)/);
+    // And main has no second run of the same jobs, whose downloads nobody publishes.
+    expect(readFileSync(join(DIR, "verify.yml"), "utf8")).toContain("  push:\n    branches: [phase-3a]\n  workflow_dispatch:\n");
   });
 
   // proves D-480 (docs/plans/phase-0-reset.md Increment 0.1 item 2): every pull request's description is checked for its
@@ -89,7 +112,7 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   // checks at the end that the limit held; verify-removal (R1, D-509) runs the core with each optional engine removed
   it("keeps the verify jobs and the commands the merge gate reads", () => {
     const text = readFileSync(join(DIR, "verify.yml"), "utf8");
-    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a]\n    types: [opened, reopened, synchronize, ready_for_review]\n  push:\n    branches: [main, phase-3a]\n");
+    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a]\n    types: [opened, reopened, synchronize, ready_for_review]\n  push:\n    branches: [phase-3a]\n");
     for (const [job, command] of [
       ["verify", "run: make verify"],
       ["verify-rootless", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],

@@ -49,7 +49,10 @@ async function main(/** @type {string} */ folder, /** @type {string} */ commit, 
   const gh = async (/** @type {string[]} */ ...words) => (await run("gh", words, { maxBuffer: 64 * 1024 * 1024 })).stdout;
   // A push that came after this one publishes its own; an older JUNO never takes a newer one's place.
   const now = (await gh("api", `repos/${repository}/commits/main`, "--jq", ".sha")).trim();
-  if (now !== commit) return process.stdout.write(`main has gone on to ${now}, which is published by its own run: nothing was changed\n`);
+  if (now !== commit) {
+    process.stdout.write(`main has gone on to ${now}, which is published by its own run: nothing was changed\n`);
+    return;
+  }
   const sum = (/** @type {string} */ name) => createHash("sha256").update(readFileSync(join(folder, name))).digest("hex");
   const files = wanted(readdirSync(folder), JSON.parse(readFileSync(join(folder, "juno.json"), "utf8")), commit, sum);
   writeFileSync(join(folder, "SHA256SUMS"), files.map((name) => `${sum(name)}  ${name}\n`).join(""));
