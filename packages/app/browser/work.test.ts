@@ -144,7 +144,7 @@ describe("a conversation", () => {
       stage.engine.writes("");
       say({ type: "text", text: "I am looking at it." });
       await next();
-      return "ended";
+      return "ended" as const;
     });
     await stage.project("shop");
     await open();
@@ -167,7 +167,7 @@ describe("a conversation", () => {
       say({ type: "text", text: "Beginning." });
       await next();
       say({ type: "text", text: "In Farsi, then." });
-      return "ended";
+      return "ended" as const;
     });
     await stage.project("shop");
     await open();

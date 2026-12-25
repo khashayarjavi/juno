@@ -9,5 +9,6 @@ describe("3A.9: engine open passes the conformance suite", () => {
     const report = await runConformance(loopSubject({ layers: testLayers }));
     expect(report.results.filter((result) => !result.passed)).toEqual([]);
     expect(new EngineRegistry().register(loopSubject({ layers: testLayers }).engine, report)).toEqual({ registered: true });
-  }, 60_000);
+    // Hang guard (D-471): measured on Windows 11 ARM64 (run 51744105945): 28.3 s; 3 times that is 85 s, rounded up to 90 s.
+  }, 90_000);
 });
