@@ -113,7 +113,7 @@ export class HostingWorld {
   providersFile(): string {
     writeFileSync(join(this.dir, "state", "providers", "keys", "groq.key"), "not-a-real-key\n", { mode: 0o600 });
     const path = join(this.dir, "state", "providers", "providers.jsonc");
-    writeFileSync(path, JSON.stringify({ schema: 1, providers: { groq: { name: "Groq", package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: "https://api.groq.com/openai/v1", apiKey: "{env:JUNO_PROVIDER_GROQ_KEY}" }, models: { "a-model": { name: "A model" } } } }, keys: { JUNO_PROVIDER_GROQ_KEY: join(this.dir, "state", "providers", "keys", "groq.key") } }), { mode: 0o600 });
+    writeFileSync(path, JSON.stringify({ schema: 1, providers: { groq: { name: "Groq", form: "openai", settings: { baseURL: "https://api.groq.com/openai/v1", apiKey: "{env:JUNO_PROVIDER_GROQ_KEY}" }, models: { "a-model": { name: "A model" } } } }, keys: { JUNO_PROVIDER_GROQ_KEY: join(this.dir, "state", "providers", "keys", "groq.key") } }), { mode: 0o600 });
     return path;
   }
 

@@ -71,8 +71,6 @@ export const INSTALL_LAYOUT = Object.freeze({
   extensionHomes: "/var/lib/juno-extension-homes",
   /** The Python a local tool server may be run with, when this machine has it. */
   python: "/usr/bin/python3",
-  /** OpenCode, installed root-owned at its pinned version (R1). */
-  openCodePrefix: "/opt/opencode",
   /** The service's own unit, in juno-runner's user units (docs/examples/juno-hook.service). */
   serviceUnit: `/home/juno-runner/.config/systemd/user/${HOOK_SERVICE_UNIT}`,
   /** The machine's service manager, which the installer runs for both units (the system's and juno-runner's). */
@@ -81,7 +79,6 @@ export const INSTALL_LAYOUT = Object.freeze({
   claudeSettings: "/etc/claude-code/managed-settings.json",
   /** The engines' programs in their usual places: what a conformance run names when it is given none. */
   exampleClaude: "/opt/claude-code/bin/claude",
-  exampleOpenCode: "/opt/opencode/bin/opencode",
   /** The terminal app's settings, in juno-runner's home. */
   terminalSettings: "/home/juno-runner/.config/juno/tui.jsonc",
   /** D-576, D-591: the links between JUNO's window and the Windows app, one folder each, and the project last opened. */

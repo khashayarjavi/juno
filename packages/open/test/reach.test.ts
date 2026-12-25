@@ -26,7 +26,7 @@ function providers(entries: Record<string, { baseURL: string; key: string | null
       writeFileSync(join(dir, "keys", `${name}.key`), `${entry.key}\n`);
       keys[keyName] = join(dir, "keys", `${name}.key`);
     }
-    listed[name] = { name, package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: entry.baseURL, apiKey: `{env:${keyName}}` }, models: { m: { name: "m" } } };
+    listed[name] = { name, form: "openai", settings: { baseURL: entry.baseURL, apiKey: `{env:${keyName}}` }, models: { m: { name: "m" } } };
   }
   const path = join(dir, "providers.jsonc");
   writeFileSync(path, JSON.stringify({ schema: 1, providers: listed, keys }));

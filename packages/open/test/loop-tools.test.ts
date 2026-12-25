@@ -6,7 +6,7 @@ import { unsealedLauncher } from "../../enforcement/test/index.js";
 import type { EngineEvent } from "../../engine/src/index.js";
 import { LoopWorld, type LoopWorldOptions } from "../src/loop-conformance.js";
 import type { ScriptedAnswer } from "../src/scripted-provider.js";
-import { testLayers } from "./open-conformance.js";
+import { testLayers } from "./layers.js";
 
 /** Phase 3A Increment 3A.9 (D-757): what engine `open` does with its tools, on the real kernel and real files. */
 const worlds: LoopWorld[] = [];

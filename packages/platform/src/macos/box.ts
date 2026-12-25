@@ -89,7 +89,7 @@ export function profile(port: number, files: { readonly write: readonly string[]
     `(allow file-write-data ${DEVICES.map(exactly).join(" ")})`,
     `(allow file-read* ${[...files.read, ...files.write].map(under).join(" ")})`,
     `(allow file-write* ${files.write.map(under).join(" ")})`,
-    // A program of it may serve on this machine (a project's own dev server, OpenCode); what it may call is its own bridge
+    // A program of it may serve on this machine (a project's own dev server); what it may call is its own bridge
     // alone, and the last word on every other address is the first line.
     `(allow network-bind network-inbound (local ip "localhost:*"))`,
     `(allow network-outbound (remote ip "localhost:${String(port)}"))`,

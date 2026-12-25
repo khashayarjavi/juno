@@ -7,7 +7,7 @@ import { FRAME, FrameReader, frame } from "./agent-launcher.mjs";
 
 /**
  * Engines never run as the service's account (director ruling R2, D-507; Phase 1 Increment 1.1; D-511). Every engine's
- * agent process (Claude Code under the SDK, `opencode serve`), and so every command it runs, is started by the agent
+ * agent process (Claude Code under the SDK, a command of engine open), and so every command it runs, is started by the agent
  * account's launcher (`agent-launcher.mjs`), running as that account: the service asks it over its Unix socket, and
  * this side checks, from the system's own record of the process (`/proc/<pid>/status`), that the process runs as the
  * agent account and not as the service's. A process that does not is killed and the engine refused at start.

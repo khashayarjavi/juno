@@ -1,15 +1,15 @@
 {
-  "comment": "What `make pack` puts in each of JUNO's downloads beside JUNO (DECISIONS.md D-735). Data, not code. The sums are nodejs.org's own (https://nodejs.org/dist/v22.24.0/SHASUMS256.txt, read 2026-12-24). OpenCode and Windows' sandbox parts are named, with their sums, in packages/open/program and packages/platform/parts.",
+  "comment": "What `make pack` puts in each of JUNO's downloads beside JUNO (DECISIONS.md D-735). Data, not code. The sums are nodejs.org's own (https://nodejs.org/dist/v22.24.0/SHASUMS256.txt, read 2026-12-24). Windows' sandbox parts are named, with their sums, in packages/platform/parts.",
   "node": {
     "version": "v22.24.0",
     "from": "https://nodejs.org/dist"
   },
   "targets": {
-    "windows-x64": { "npm": ["win32", "x64"], "node": "win-x64.zip", "sha256": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366", "opencode": "cli-windows-x64-baseline" },
-    "windows-arm64": { "npm": ["win32", "arm64"], "node": "win-arm64.zip", "sha256": "05f458a6f16a9f035b1ee8e007416892b081fc3e3ce89f8f60feba99a8efae61", "opencode": "cli-windows-arm64" },
-    "macos-x64": { "npm": ["darwin", "x64"], "node": "darwin-x64.tar.gz", "sha256": "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741", "opencode": "cli-darwin-x64-baseline" },
-    "macos-arm64": { "npm": ["darwin", "arm64"], "node": "darwin-arm64.tar.gz", "sha256": "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b", "opencode": "cli-darwin-arm64" },
-    "linux-x64": { "npm": ["linux", "x64"], "node": "linux-x64.tar.gz", "sha256": "041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463", "opencode": "cli-linux-x64-baseline" },
-    "linux-arm64": { "npm": ["linux", "arm64"], "node": "linux-arm64.tar.gz", "sha256": "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85", "opencode": "cli-linux-arm64" }
+    "windows-x64": { "npm": ["win32", "x64"], "node": "win-x64.zip", "sha256": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366" },
+    "windows-arm64": { "npm": ["win32", "arm64"], "node": "win-arm64.zip", "sha256": "05f458a6f16a9f035b1ee8e007416892b081fc3e3ce89f8f60feba99a8efae61" },
+    "macos-x64": { "npm": ["darwin", "x64"], "node": "darwin-x64.tar.gz", "sha256": "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741" },
+    "macos-arm64": { "npm": ["darwin", "arm64"], "node": "darwin-arm64.tar.gz", "sha256": "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b" },
+    "linux-x64": { "npm": ["linux", "x64"], "node": "linux-x64.tar.gz", "sha256": "041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463" },
+    "linux-arm64": { "npm": ["linux", "arm64"], "node": "linux-arm64.tar.gz", "sha256": "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85" }
   }
 }

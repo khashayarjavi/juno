@@ -91,7 +91,7 @@ async function after(made) {
   };
 
   // The two models, and where each engine finds its own.
-  const openCode = await chat();
+  const open = await chat();
   const claude = await messages(made);
   const engines = JSON.parse(readFileSync(INSTALL_LAYOUT.engines, "utf8").replace(/^\/\/.*$/m, ""));
   const sdk = dirname(engines.engines["claude-sdk"].sdk);
@@ -117,12 +117,12 @@ async function after(made) {
   assert.match(doctor, level === "basic" ? /level Basic/ : /level Strong/);
   // Only now: the doctor would refuse a key to an address without TLS, as this one's.
   writeFileSync(at("settings", "scripted.key"), "scripted-stand-in\n", { mode: 0o600 });
-  writeFileSync(INSTALL_LAYOUT.providers, JSON.stringify({ schema: 1, providers: { scripted: { name: "Scripted", package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: `http://127.0.0.1:${openCode.port}/v1`, apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "Scripted model" } } } }, keys: { SCRIPTED_KEY: at("settings", "scripted.key") } }), { mode: 0o600 });
+  writeFileSync(INSTALL_LAYOUT.providers, JSON.stringify({ schema: 1, providers: { scripted: { name: "Scripted", form: "openai", settings: { baseURL: `http://127.0.0.1:${open.port}/v1`, apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "Scripted model" } } } }, keys: { SCRIPTED_KEY: at("settings", "scripted.key") } }), { mode: 0o600 });
   writeFileSync(INSTALL_LAYOUT.models, JSON.stringify({ schema: 1, models: { "open/scripted/model": { says: "The scripted model.", ceiling: "internal", context: 1_000_000 } } }), { mode: 0o600 });
   await well(["service", "stop"]);
   await well(["up"]);
   if (level !== "basic") {
-    openCode.play(...task);
+    open.play(...task);
     const tried = await talking((ok) => ok("engines.check", { engine: "open", seconds: 60 }));
     assert.equal(tried.ok, true, JSON.stringify(tried));
     said(`open: ${tried.says}.`);
@@ -187,7 +187,7 @@ async function after(made) {
     return calls;
   };
   const sessions = [];
-  for (const [engine, model, scripted] of [["open", "scripted/model", openCode], ["claude-sdk", "claude", claude]]) {
+  for (const [engine, model, scripted] of [["open", "scripted/model", open], ["claude-sdk", "claude", claude]]) {
     if (level === "basic") {
       const client = await connectService(INSTALL_LAYOUT.apiSocket);
       const made = await client.request("sessions.create", { project: "my-shop", engine, model });
@@ -228,12 +228,12 @@ async function after(made) {
     });
   }
   if (level !== "basic") said("JUNO was started again, and both conversations went on.");
-  openCode.close();
+  open.close();
   claude.close();
 
   // Step 7: the same JUNO again, as a download that is ready. There is no window here for JUNO itself to open in after it.
   mkdirSync(at("next"));
-  for (const part of ["app", "node", "opencode"]) cpSync(at(part), at("next", part), { recursive: true, verbatimSymlinks: true });
+  for (const part of ["app", "node"]) cpSync(at(part), at("next", part), { recursive: true, verbatimSymlinks: true });
   writeFileSync(at("next", "app", "newer"), "");
   writeFileSync(at("next", "ready"), "");
   const { text } = await juno([]);
@@ -266,13 +266,13 @@ function scripted(server, reply) {
   });
 }
 
-/** OpenCode's model, as an OpenAI-compatible provider answers. */
+/** The model of JUNO's own engine, as an OpenAI-compatible provider answers. */
 function chat() {
   let at = 0;
   return scripted(createServer(), ({ response, body, take }) => {
     const step = take();
     at += 1;
-    const call = step.read !== undefined ? { name: "read", input: { path: step.read } } : step.edit !== undefined ? { name: "edit", input: { path: step.edit, oldString: step.from, newString: step.to } } : step.run !== undefined ? { name: "shell", input: { command: step.run } } : null;
+    const call = step.read !== undefined ? { name: "Read", input: { file_path: step.read } } : step.edit !== undefined ? { name: "Edit", input: { file_path: step.edit, old_string: step.from, new_string: step.to } } : step.run !== undefined ? { name: "Bash", input: { command: step.run } } : null;
     response.writeHead(200, { "content-type": "text/event-stream" });
     const send = (choice, more = {}) => response.write(`data: ${JSON.stringify({ id: `chat_${at}`, object: "chat.completion.chunk", created: 1, model: body.model, choices: [choice], ...more })}\n\n`);
     send({ index: 0, delta: { role: "assistant", ...(call === null ? { content: step.text } : { tool_calls: [{ index: 0, id: `call_${at}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }] }) }, finish_reason: null });

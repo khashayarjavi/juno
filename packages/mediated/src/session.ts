@@ -502,7 +502,7 @@ export const SUPPORTED_TOOLS: readonly string[] = Object.keys(TOOLS);
 
 /**
  * The table's tools that are Claude Code's own built-in tools (D-525): every entry but `Patch`, which only engine `open`
- * offers (OpenCode's `patch`). Engine `claude-sdk` gives Claude Code exactly these.
+ * writes (several edits at once, D-757). Engine `claude-sdk` gives Claude Code exactly these.
  */
 export const CLAUDE_CODE_TOOLS: readonly string[] = Object.freeze(SUPPORTED_TOOLS.filter((tool) => tool !== "Patch"));
 

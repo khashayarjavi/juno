@@ -1,8 +1,0 @@
-{
-  "name": "juno-opencode",
-  "private": true,
-  "description": "OpenCode, the program of engine open, at the exact version JUNO brings (R1, D-501).",
-  "dependencies": {
-    "@opencode/cli": "2.5.1"
-  }
-}

@@ -68,7 +68,7 @@ build:
 	cp -R packages/service/trust dist/service/trust
 	cp -R packages/router/models dist/router/models
 	for prompts in packages/*/prompts; do cp -R "$$prompts" "dist/$${prompts#packages/}"; done
-	if [ -d packages/open ]; then cp -R packages/open/plugin dist/open/plugin; cp -R packages/open/providers dist/open/providers; fi
+	if [ -d packages/open ]; then cp -R packages/open/providers dist/open/providers; fi
 	if [ -d packages/app ]; then npx tsc -p packages/app/tsconfig.json; cp packages/app/screens/*.html packages/app/screens/*.css dist/app/screens/; cp -R packages/app/design dist/app/design; cp -R packages/app/fonts dist/app/fonts; cp -R packages/app/words dist/app/words; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	cp packages/platform/src/linux/agent-launcher.mjs dist/platform/src/linux/agent-launcher.mjs

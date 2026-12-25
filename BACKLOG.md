@@ -716,6 +716,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-710 | 2026-12-25 | 3A.9 (D-757) | L8 | A local server (Ollama, llama.cpp, LM Studio) is reached through the providers file only: a preset and a screen are wanted. |
 | B-711 | 2026-12-25 | 3A.9 (D-757) | L3 | On the installation with accounts, a command that timed out and left a program alive keeps its turn waiting until that program ends or he stops it. |
 | B-712 | 2026-12-25 | 3A.9 (D-757) | L3 | Gemini's and Anthropic's own forms are not proven against the real servers: no paid key is used in tests. |
+| B-713 | 2026-12-25 | 3A.9 (D-758) | L2, L4 | Engine `open` has no web search. A provider's own search tool, or a search service the operator chooses, would give it one. |
+| B-714 | 2026-12-25 | 3A.9 (D-758) | L2 | Closed with OpenCode's removal, for they were about its program or JUNO's adapter for it: B-55, B-56, B-58 to B-63, B-65 to B-67, B-70, B-71, B-73, B-74, B-87, B-96, B-133 to B-135, B-138, B-139, B-163, B-195, B-201, B-202, B-328, B-417, B-522, B-524, B-560, B-635, B-636, B-639, B-642 (its second half), B-643, B-644, B-646, B-647. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 

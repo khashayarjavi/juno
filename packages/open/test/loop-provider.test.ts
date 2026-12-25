@@ -12,7 +12,7 @@ import { OPEN_CONTEXT_TOKENS, OPEN_KEEP_PERCENT, OPEN_WAIT_SECONDS } from "../sr
 import { objectOf, readCall, writtenCalls } from "../src/repair.js";
 import type { ScriptedAnswer } from "../src/scripted-provider.js";
 import { events } from "../src/send.js";
-import { testLayers } from "./open-conformance.js";
+import { testLayers } from "./layers.js";
 
 /** Phase 3A Increment 3A.9 (D-757): providers that misbehave, their own forms, and models that write their calls wrongly. */
 const worlds: LoopWorld[] = [];

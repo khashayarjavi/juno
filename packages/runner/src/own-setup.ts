@@ -9,13 +9,15 @@ import { rememberTried } from "./own-update.js";
 
 /**
  * `juno setup` (Phase 3A Increment 3A.7; D-733): sets JUNO up, or a newer JUNO in its place, for one person, on every
- * system the same way. The one file the person starts brings a folder `next` with the new JUNO, its Node.js and OpenCode,
+ * system the same way. The one file the person starts brings a folder `next` with the new JUNO and its Node.js,
  * and runs this from there. It asks one question, and an update asks none. Everything it writes is in JUNO's own folder,
  * but the files that start JUNO. A newer JUNO that does not start is taken back, and the one before it goes on.
  */
 
 /** The parts the download brings, each swapped as a whole, in the order that fails first while another window uses one. */
-const PARTS = ["node", "app", "opencode"] as const;
+const PARTS = ["node", "app"] as const;
+/** What an earlier JUNO brought and this one does not: it goes once the new one has started (D-758). */
+const GONE = ["opencode"] as const;
 
 export type SetupIo = {
   readonly places: PlatformPlaces;
@@ -192,7 +194,7 @@ async function placed(io: SetupIo, claude: boolean | null): Promise<OpensIn> {
     throw new SetupStopped(`The new JUNO did not start: ${said}\n${before ? (again === null ? "The JUNO you had is back, and runs." : "The JUNO you had is back.") : "Your files were not touched."}`);
   }
   // Windows keeps a program's file while another JUNO window still runs from it. Then the next update, or the uninstall, takes it.
-  for (const part of swapped) await folderRemoved(join(root, `${part}.previous`));
+  for (const part of [...swapped.map((each) => `${each}.previous`), ...GONE]) await folderRemoved(join(root, part));
   return opens;
 }
 
@@ -274,19 +276,16 @@ async function fetchClaude(io: SetupIo, wanted: boolean): Promise<void> {
   platform().files.replace(coming, folder);
 }
 
-/** The program of engine open in JUNO's own folder; null when this JUNO brings none (R1). */
-const openCodeIn = (at: PlatformPlaces): string | null => ["opencode", "opencode.exe"].map((name) => join(at.openCodePrefix, name)).find((path) => existsSync(path)) ?? null;
-
 /** Writes the settings that are missing, the engines as they are now, and the approval key. What the person set stays. */
 async function settingsWritten(io: SetupIo): Promise<void> {
   const { places: at } = io;
   const make = (path: string, text: string): void => {
     if (!existsSync(path)) writeFileSync(path, text, { mode: 0o600, flag: "wx" });
   };
-  const program = openCodeIn(at);
   const claude = claudeIn(claudeFolder(at));
   const engines = {
-    ...(program === null ? {} : { open: { program, providers: at.providers } }),
+    // Engine open is an optional part (R1).
+    ...(existsSync(join(at.code, "dist", "open")) ? { open: { providers: at.providers } } : {}),
     ...(claude === null ? {} : { "claude-sdk": { ...claude, home: at.agentHome } }),
   };
   writeFileSync(at.engines, `// JUNO's engines. JUNO Setup writes this file.\n${JSON.stringify({ schema: 1, exchange: at.exchange, engines }, null, 2)}\n`, { mode: 0o600 });

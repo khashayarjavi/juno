@@ -38,9 +38,8 @@ const system = (overrides: Partial<PlatformSetup> = {}): PlatformSetup => ({
 
 /** A JUNO as the download brings it, in `folder`. */
 function brought(folder: string, version: string): string {
-  for (const part of ["node", "opencode", dirname(JUNO), join("app", "dist", "claude-sdk", "program")]) mkdirSync(join(folder, part), { recursive: true });
+  for (const part of ["node", dirname(JUNO), join("app", "dist", "open"), join("app", "dist", "claude-sdk", "program")]) mkdirSync(join(folder, part), { recursive: true });
   writeFileSync(join(folder, "node", basename(at.node)), "node");
-  writeFileSync(join(folder, "opencode", "opencode"), "opencode");
   writeFileSync(join(folder, JUNO), version);
   writeFileSync(join(folder, "app", "release.json"), JSON.stringify({ version, from: FROM }));
   for (const file of ["package.json", "package-lock.json"]) writeFileSync(join(folder, "app", "dist", "claude-sdk", "program", file), `{"from":"${version}"}`);
@@ -92,7 +91,7 @@ describe("D-733: JUNO Setup for one person", () => {
     expect(readFileSync(join(base(at), JUNO), "utf8")).toBe(OLD);
     expect(readdirSync(join(claudeFolder(at), "node_modules", "@anthropic-ai")).sort()).toEqual(["claude-agent-sdk", "claude-code-test-x64"]);
     const engines = JSON.parse(readFileSync(at.engines, "utf8").replace(/^\/\/.*$/m, "")) as { engines: Record<string, unknown> };
-    expect(engines.engines).toMatchObject({ open: { program: join(base(at), "opencode", "opencode") }, "claude-sdk": { home: at.agentHome } });
+    expect(engines.engines).toMatchObject({ open: { providers: at.providers }, "claude-sdk": { home: at.agentHome } });
     expect(readFileSync(at.operatorKey, "utf8")).toBe(`${keptKeyLine(at)}\n`);
     expect(started()).toBe(1);
     expect(readdirSync(dir).sort()).toEqual(["download", "juno", "menu"]);
@@ -228,10 +227,13 @@ describe("D-734: a newer JUNO", () => {
     await installed();
     brought(next(), NEW);
     writeFileSync(join(next(), "ready"), "");
+    mkdirSync(join(base(at), "opencode"));
     expect(await runSetup(["--update"], io([], { from: next(), busy: () => Promise.resolve(true) }))).toBe(1);
     expect(readFileSync(join(base(at), JUNO), "utf8")).toBe(OLD);
     expect(await runSetup(["--update"], io([], { from: next() })), words()).toBe(0);
     expect(readFileSync(join(base(at), JUNO), "utf8")).toBe(NEW);
+    // D-758: what an earlier JUNO brought and this one does not is gone.
+    expect(existsSync(join(base(at), "opencode"))).toBe(false);
     // Claude's programs, which he wanted once, go along to the versions the newer JUNO names.
     expect(readFileSync(join(claudeFolder(at), "package-lock.json"), "utf8")).toContain(NEW);
   });
@@ -256,7 +258,7 @@ describe("D-734: a newer JUNO", () => {
   const archive = async (): Promise<Buffer> => {
     const folder = brought(join(dir, "newer"), NEW);
     const [tar = ""] = platform().setup.unpack("", "");
-    expect((await runMachineProgram(tar, ["-czf", join(dir, "newer.tar.gz"), "-C", folder, "node", "app", "opencode"])).code).toBe(0);
+    expect((await runMachineProgram(tar, ["-czf", join(dir, "newer.tar.gz"), "-C", folder, "node", "app"])).code).toBe(0);
     return readFileSync(join(dir, "newer.tar.gz"));
   };
 

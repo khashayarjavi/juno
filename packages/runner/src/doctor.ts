@@ -105,8 +105,6 @@ export type DoctorIo = {
   /** Whether a program or file is there. */
   exists(path: string): boolean;
   enginesFile(): EnginesFile;
-  /** OpenCode's pinned version in this copy of JUNO, or null when engine open is not part of it (R1). */
-  openCodePin(): string | null;
   /** The engines the running service registered; throws when it does not answer. */
   service(): Promise<readonly string[]>;
   /** One run of the program that keeps and undoes files, on a scratch folder; null when it worked, or the reason. */
@@ -201,14 +199,6 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
       return { ok: false, problem: `JUNO's service does not answer on ${L.apiSocket}: ${message(error)}`, fix: `${commandText(serviceCommand("restart"))}; if it still does not answer, ${commandText(serviceLogCommand())} says why` };
     }
     return { ok: true, says: `running, with the engines ${engines.length === 0 ? "(none)" : engines.join(", ")}` };
-  });
-
-  // 3. OpenCode, at the version this JUNO brings.
-  await check("OpenCode", () => {
-    const pin = io.openCodePin();
-    if (pin === null) return { ok: true, says: "engine open is not part of this copy of JUNO, so there is no OpenCode to check" };
-    const program = (file?.engines["open"] as { readonly program?: unknown } | undefined)?.program;
-    return typeof program === "string" && io.exists(program) ? { ok: true, says: `OpenCode ${pin} is in place` } : { ok: false, problem: "OpenCode is not where the engines file says", fix: AGAIN };
   });
 
   // 4. The program JUNO keeps and undoes files with (P3A-R4, D-684).

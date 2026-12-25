@@ -38,7 +38,7 @@ readFileSync("gate");
 `;
 /**
  * The same, having first left a program running that nothing ties to it: with an empty environment, in a session of its
- * own, its parent gone (OpenCode 2.5.1 stops every program of a command's process group itself).
+ * own, its parent gone.
  */
 const LEAVES_ONE = `import { execFile } from "node:child_process";
 import { openSync, readFileSync, writeSync } from "node:fs";
@@ -138,7 +138,7 @@ export async function runStopAcceptance(engine: AcceptanceEngine): Promise<void>
       ...(boxed
         ? [command, read, edit("one", "three"), done]
         : [...[command, read, edit("one", "two"), done, read, edit("one", "two"), done], ...[command, read, edit("two", "three"), done, read, edit("two", "three"), done]]),
-      // The stopped program may ask its model once more, told of the denial, before it ends (Claude Code does, OpenCode not).
+      // The stopped program may ask its model once more, told of the denial, before it ends (Claude Code does).
       ...[read, edit("three", "never"), done, read, edit("three", "four"), done],
     ], () => undefined);
 

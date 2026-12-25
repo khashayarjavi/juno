@@ -3,7 +3,7 @@
 # stood in for: JUNO Setup is started as he starts it, JUNO is opened from its place on the desktop, in its own window
 # (Phase 3B, D-1021), and in a terminal by its command; hand.ps1 types into
 # the windows that are really in front and answers Windows' own window about JUNO's key. What a real task needs (Claude,
-# OpenCode, a model) is drive.mjs's; no AI is asked anything here.
+# a model) is drive.mjs's; no AI is asked anything here.
 #
 #   window.ps1 <folder made by tools/pack.mjs>
 #

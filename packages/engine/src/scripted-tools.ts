@@ -4,7 +4,7 @@ import { platform } from "../../platform/src/index.js";
 /**
  * The scripted side of an engine's MCP client (D-002; Phase 2 Increment 2.4), for the engines' scripted transports: it
  * starts the one tool server a session names, exactly as named, and speaks the protocol to it over standard input and
- * output, as Claude Code and OpenCode do. What it offers and answers is the server's own.
+ * output, as Claude Code does. What it offers and answers is the server's own.
  */
 export type ScriptedTool = { readonly name: string; readonly description: string; readonly inputSchema: Readonly<Record<string, unknown>> };
 

@@ -19,8 +19,8 @@ export function placesUnder(base: string, user: string, join: (...parts: string[
     providers: at("state", "providers", "providers.jsonc"), providerKeys: at("state", "providers", "keys"), models: at("state", "models.jsonc"),
     hookFolder: at("hook"), hookSocket: at("hook", "hook.sock"), workspace: at("projects"), exchange: at("engines", "exchange"), agentHomes: at("engines", "homes"), extensions: at("extensions"),
     launcherSocket: at("engines", "launcher.sock"), launcherUnit: at("engines", "launcher"), extensionLauncherSocket: at("extension-home", "launcher.sock"), extensionLauncherUnit: at("extension-home", "launcher"), extensionHomes: at("extension-homes"),
-    python: at("python"), openCodePrefix: at("opencode"), serviceUnit: at("service"), serviceManager: at("service"), claudeSettings: at("settings", "claude-code.json"),
-    exampleClaude: at("claude-code", "claude"), exampleOpenCode: at("opencode", "opencode"),
+    python: at("python"), serviceUnit: at("service"), serviceManager: at("service"), claudeSettings: at("settings", "claude-code.json"),
+    exampleClaude: at("claude-code", "claude"),
     terminalSettings: at("terminal", "tui.jsonc"), appWindows: at("terminal", "windows"), lastProject: at("terminal", "last-project"),
   });
 }

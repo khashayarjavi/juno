@@ -14,7 +14,6 @@ import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, 
 import { approvalState } from "./approval-cli.js";
 import { heldClaudeSignedIn } from "./claude-login.js";
 import { readEnginesFile } from "./engines.js";
-import { ownCode, readOpenCodePin } from "./own-code.js";
 import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { installedUndoRunsIn, operatorSettings } from "./settings.js";
@@ -111,7 +110,7 @@ const SMOKE_USAGE = "usage: juno smoke [--api <api.sock>] [--engines <engines.js
 /**
  * `juno smoke` (Phase 1 Increment 1.8 item 2; D-553): the install's gate, run as the service's account. First the
  * installed service: it answers on its Service API socket and has registered its engines (each with a conformance report
- * made at its start). Then one session of engine open on the real OpenCode, as the agent account, on a scripted model:
+ * made at its start). Then one session of engine open on a scripted model:
  * a read, an edit, a deny and a park, and the edit undone. Exit 0 only when every step held.
  */
 export async function runSmokeCommand(args: readonly string[]): Promise<number> {
@@ -208,7 +207,6 @@ export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
   return {
     exists: (path) => existsSync(path),
     enginesFile: () => readEnginesFile(INSTALL_LAYOUT.engines),
-    openCodePin: () => readOpenCodePin(ownCode()),
     service: async () => {
       const client = await connectService(INSTALL_LAYOUT.apiSocket);
       try {

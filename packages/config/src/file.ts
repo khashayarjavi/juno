@@ -38,6 +38,9 @@ function isTable(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Parameters an earlier JUNO had and this one does not: a file that still sets one is read, and that line is passed over (D-758). */
+const RETIRED: ReadonlySet<string> = new Set(["engine.open.start_deadline"]);
+
 /**
  * A table of dotted parameter ids, flattened: `{ "supervision": { "interruption_budget": 4 } }` is
  * `"supervision.interruption_budget": 4`. A key that names no parameter and holds none is refused, and so is one id
@@ -47,6 +50,7 @@ function flatten(table: Record<string, unknown>, registry: ParameterRegistry, fi
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(table)) {
     const id = prefix === "" ? key : `${prefix}.${key}`;
+    if (RETIRED.has(id)) continue;
     if (registry.get(id) !== undefined) {
       if (Object.hasOwn(out, id)) refuse(`${field}.${id}`, "it is written twice in this file; write it once");
       else out[id] = value;

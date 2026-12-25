@@ -8884,6 +8884,15 @@ Written on the branch `claude/setup-bad-network-179816247324950` with its code; 
 10. **Providers' own forms:** OpenAI's for all today's presets and local servers; Gemini's and Anthropic's own for paid keys, as the presets `gemini-paid` and `anthropic`. The two are written from the makers' documents and tested on scripted answers only: no paid key is used.
 11. **The real small model** in the tests is Qwen3.5-4B (Apache-2.0), run by llama.cpp's server (MIT); both are named with their sums in `scripts/native/small-model.json`. Nothing of them goes into JUNO.
 
+## D-758 — OpenCode is removed (NS-10, D-754; autopilot rulings)
+
+1. **All of it:** the adapter, its plugin, gateway and scripted stand-ins, the program and its pin, the parts of the download and of Setup, the doctor's check of it (the doctor now asks seven things), its tests and proofs. The comparison ran first; its numbers are in `docs/evidence/phase-3a-9-engine.md`.
+2. **What an earlier JUNO left:** an update takes the old `opencode` folder away once the newer JUNO has started. A settings file that still sets `engine.open.start_deadline` is read and that line passed over; an engines file and a provider that name OpenCode's program or package are read too (D-757 item 1).
+3. **A conversation begun under OpenCode** stays readable and can be gone on with; the model itself starts afresh there, since OpenCode kept what it knew in a form of its own.
+4. **Web search** is Claude's alone: OpenCode asked a service of a third party. The words of the trust levels say so.
+5. **The proof programs of 3A.0** go too, with their workflow `proof.yml`: they ran OpenCode, guarded nothing in the product, and their attacks are permanent in `verify-confinement` and `verify-engines-native`. The file made for the operator's PC goes with them, since no proof is ever asked of him (D-749). The build of an ordinary Next.js project in the box, which only they tried, stands as a result in `docs/evidence/phase-3a-0-runs-anywhere.md`.
+6. **What still names OpenCode** is history: decisions, evidence, closed plans, and the scripts that take away or test the removal of the earlier JUNO inside WSL.
+
 # Phase 3B, the desktop app (carried from its own file; numbers from D-1000)
 
 ## D-1000: Phase 3B starts beside Phase 3A, this once (2026-12-24)

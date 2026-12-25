@@ -2,6 +2,8 @@
 
 Date: 2026-12-23. The programs are in `docs/evidence/phase-3a-0/` (throwaway; 3A.4 makes the attacks permanent). `.github/workflows/proof.yml` runs them on free machines. The real Claude Code 2.1.356 and the real OpenCode 2.5.1 ran inside Microsoft Execution Containers (MXC, `@microsoft/mxc-sdk` 1.3.0, MIT), with a scripted model (D-002), and tried every attack themselves, each as a command of the AI. Every attack was first run outside the sandbox: one that does not succeed there proves nothing and is NOT PROVEN (outside, 45 of 50 succeeded as an administrator on Windows, 42 as an ordinary person). The runs: 51291132133 (Windows, Ubuntu), 51282905789 (the costs), macOS job 158414684815.
 
+Since 3A.9 (D-758) neither the programs nor the workflow are in the repository any more: they ran OpenCode, which JUNO no longer has. Commit `be75b962` is the last to hold them. The attacks themselves are permanent in `packages/platform` and `packages/runner/test/attacks`, and run in `verify-confinement` and `verify-engines-native`.
+
 ## NOT PROVEN
 
 - **Real Windows 11 on x64.** GitHub's free Windows 11 is ARM64 (25H2, 26200.10251); every program there was the ARM64 one. The free x64 machines are Windows Server 2025, which has no process isolation. The proof file below is for the operator's PC.
