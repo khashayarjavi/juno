@@ -9,10 +9,14 @@ export { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult 
 export { type OpenCodeHost, type OpenCodeLaunch, OpenCodeError, type OpenCodeServer, type OpenMessage, openCodeAgentLaunch, openCodeHost } from "./opencode.js";
 export { OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_PROVIDER_PARAMETERS, OPEN_REASONING_EFFORT, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, withSampling } from "./parameters.js";
 export { TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "./translate.js";
-export { OpenWorld, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, type WorldOptions as OpenWorldOptions, openParameters, openSubject } from "./conformance.js";
+export { OpenWorld, type WorldOptions as OpenWorldOptions, openParameters, openSubject } from "./conformance.js";
 export { type FakeCall, type FakeFlaw, FakeOpenCode, type FakeRun, type FakeRunContext, type FakeTurn } from "./scripted-opencode.js";
 export { ScriptedModel } from "./scripted-model.js";
-export { ENGINE_PARAMETERS, OpenHostSettings, hostEngine, keysFolder } from "./host.js";
+export { LOOP_ENGINE_VERSION, LoopEngine, type LoopEngineOptions, type LoopKernel, providerWay } from "./loop.js";
+export { LoopWorld, type LoopWorldOptions, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, type StandInCommand, StandInLauncher, loopParameters, loopSubject } from "./loop-conformance.js";
+export { type AskedOf, type ScriptedAnswer, ScriptedProvider } from "./scripted-provider.js";
+export { type Send, type Sent, machineSend } from "./send.js";
+export { ENGINE_PARAMETERS, OpenHostSettings, conversationsFolder, hostEngine, keysFolder } from "./host.js";
 export { LiveProviders, type LiveProvidersOptions, listedContexts, needsPayment, offeredModels } from "./live.js";
 export { OpenProvidersFile, providerKeys, readOpenProviders } from "./providers-file.js";
 export { type ProviderCliIo, runProviderCli } from "./provider-cli.js";

@@ -23,12 +23,17 @@ class StageSession implements EngineSession {
   readonly #listeners = new Set<() => void>();
   readonly #engine: StageEngine;
   #stopped = false;
+  readonly steer?: (input: string) => boolean;
 
   constructor(
     readonly id: string,
     engine: StageEngine,
   ) {
     this.#engine = engine;
+    if (engine.hears) this.steer = (input) => engine.steered.push(input) > 0;
+    engine.written.add(() => {
+      for (const listener of this.#listeners) listener();
+    });
   }
 
   async send(input: string): Promise<EngineOutcome> {
@@ -52,6 +57,10 @@ class StageSession implements EngineSession {
     return [...this.#events];
   }
 
+  partial(): string {
+    return this.#engine.writing;
+  }
+
   stop(): Promise<EngineOutcome> {
     this.#stopped = true;
     this.#engine.go();
@@ -69,6 +78,12 @@ class StageSession implements EngineSession {
 
 export class StageEngine extends ScriptEngine {
   readonly parts = new Map<string, Part>();
+  /** Whether it takes his words while it works, and what it took. */
+  hears = false;
+  readonly steered: string[] = [];
+  /** The words so far of the answer it is writing. */
+  writing = "";
+  readonly written = new Set<() => void>();
   otherwise: Part = (say) => {
     say({ type: "text", text: "Done." });
     return "ended";
@@ -80,6 +95,12 @@ export class StageEngine extends ScriptEngine {
   override start(spec: EngineSessionSpec): Promise<EngineSession> {
     this.started.push(spec);
     return Promise.resolve(new StageSession(spec.id, this));
+  }
+
+  /** Its answer is this far. */
+  writes(text: string): void {
+    this.writing = text;
+    for (const tell of this.written) tell();
   }
 
   /** From now on nothing waits: the test is over. */

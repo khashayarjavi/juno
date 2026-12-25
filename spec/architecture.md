@@ -27,7 +27,7 @@ L6  Orchestration   sessions · agents · sub-agents · teams · Bots · schedul
 L5  Extensions      skills · plugins · MCP servers · systems · packs (governed packages)
 L4  Capabilities    typed tools with field roles; adapters; conformance suites
 L3  Models          providers · model profiles · router (data class × cost × capability)
-L2  Engines         claude-sdk · open (JUNO's own) · guest (external harnesses)
+L2  Engines         claude-sdk · open (JUNO's own) · native · guest (external harnesses)
 L1  Kernel          grants · parks · provenance · injection boundary · journal · locks · budgets · secret detection
 L0  Service         one daemon per journal; the Service API; config; parameter registry; event bus; stores
 ```
@@ -81,7 +81,7 @@ A **conformance suite** (as for adapters, spec §2.4) proves each engine: it mus
 | Engine | Runs | Use |
 |---|---|---|
 | `claude-sdk` | Claude models through the Claude Agent SDK, signed in with the operator's plan (draws on the plan's limits; checked against Anthropic's support article 15036540 on 2026-12-13) | Interactive Claude work |
-| `open` | Every open model, which is every model but Claude on the operator's plan, through JUNO's own loop, its own tools and its own provider connections (NS-10) | Free, local and paid models; Bots |
+| `open` | Every model but Claude on the operator's plan, through JUNO's own loop, its own tools and its own provider connections (NS-10) | Free, local and paid models; Bots |
 | `native` | JUNO's first sealed loop (mode A, spec §4.3). Its loop, admission and budgets go into `open`; no session starts on it | Kept for the kernel's strict mode until `open` holds that too |
 | `guest` | External harnesses (Claude Code through hooks, MCP through the gateway; spec §4.3 modes B and C) | Governing tools the operator runs outside JUNO |
 

@@ -49,14 +49,25 @@ function innermost(said: string): string {
   return said;
 }
 
-/** `secrets`: values that are never shown, whatever a provider repeats of what it was sent (its key). */
+function kindOf(code: TurnError["code"], message: string): z.output<typeof File>["kinds"][number] | undefined {
+  const lower = `${message.toLowerCase()} `;
+  return FAILURES.kinds.find(({ codes, says }) => codes.includes(code === null ? "" : String(code)) || says.some((words) => lower.includes(words)));
+}
+
+/** THE kind of a turn's failure (D-413), or null where none fits: what an engine that asks again by itself decides by. */
+export function failureKind(error: TurnError): string | null {
+  return kindOf(error.code, innermost(error.said).replace(/\s+/g, " ").trim())?.kind ?? null;
+}
+
+/** THE text without `secrets` (D-413): values that are never shown, whatever a provider repeats of what it was sent (its key). */
+export const withoutSecrets = (text: string, secrets: readonly string[]): string => secrets.filter((secret) => secret !== "").reduce((left, secret) => left.replaceAll(secret, "(the key)"), text);
+
+/** `secrets`: as `withoutSecrets` takes them. */
 export function turnFailure(model: string, error: TurnError | null, secrets: readonly string[] = []): string {
   const say = (words: string, said: string): string => words.replace(/\{(model|said)\}/g, (_, name: string) => (name === "model" ? model : said));
   if (error === null) return say(FAILURES.nothing, "");
-  const whole = secrets.filter((secret) => secret !== "").reduce((text, secret) => text.replaceAll(secret, "(the key)"), innermost(error.said)).replace(/\s+/g, " ").trim();
-  const lower = `${whole.toLowerCase()} `;
-  const code = error.code === null ? "" : String(error.code);
-  const kind = FAILURES.kinds.find(({ codes, says }) => codes.includes(code) || says.some((words) => lower.includes(words)));
+  const whole = withoutSecrets(innermost(error.said), secrets).replace(/\s+/g, " ").trim();
+  const kind = kindOf(error.code, whole);
   const cut = [...whole];
   const said = (cut.length > FAILURES.said_chars ? `${cut.slice(0, FAILURES.said_chars).join("")}...` : whole).replace(/\.$/, "");
   return say(kind?.words ?? FAILURES.other, `"${said}"`);

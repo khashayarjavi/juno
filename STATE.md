@@ -7,6 +7,16 @@
 **Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; half built on the branch `claude/setup-bad-network-179816247324950`, no pull request); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
+## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; in work)
+
+**NOT PROVEN:** a real provider on the internet: none is asked in the tests. Gemini's and Anthropic's own forms, for paid keys, are tested on scripted answers only.
+
+**Done:** every model but Claude on the operator's plan runs on JUNO's own loop, inside JUNO's own process; only commands run in the box. All tools pass the one kernel door. The whole acceptance of engine `open` passes on it in Linux' real sandbox: skills, agents, tool servers, plugins, systems, undo, a restart, a stop, and the attacks from a command. The app shows an answer as it is written and the model's steps, and takes his words while the model works.
+
+**Against OpenCode, on the same 24 tasks with a real small model:** JUNO's own engine did 24, OpenCode 22, in less than half the time and tokens (`docs/evidence/phase-3a-9-engine.md`). **Left:** OpenCode's removal, in the next pull request.
+
+**Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
+
 ## Phase 3A, after 3A.8: the fixes (D-747 to D-753)
 
 **NOT PROVEN:** Claude's shared sign-in. Every project's box still reads and may change that one file, since Claude Code itself renews it there, so a program could spoil the sign-in for the others, or send it through Claude's own address (B-617). The variable that keeps the sign-in apart from the rest is not in Claude Code's documents; the pinned version honours it, and the real program is tested with it on every change.
@@ -425,10 +435,20 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 3A, step 2: `phase-3b` into `phase-3a`, PR #172
+- **PR:** [khashayarjavi/juno#172](https://github.com/khashayarjavi/juno/pull/172), merged into `phase-3a` 2026-12-25 as `5a373f13655013d09f0c95a1a6d428b4890e73f1`, pinned to head `be75b962066234c9f508a13e77cce5376f0c9bb3`, branch `claude/phase-3b-into-3a-1798162568320`.
+- Reviewer: MERGE on be75b962, nothing blocking (B-724 to B-727).
+- CI on the head: verify run 51721702415 (second attempt: a race in a test on Linux, and no free Mac before), proof 51721702386, all green. On `phase-3a` for the merge commit: verify run 51739472068.
+
+### Phase 3A, the charter (NS-10), PR #171
+- **PR:** [khashayarjavi/juno#171](https://github.com/khashayarjavi/juno/pull/171), merged into `phase-3a` 2026-12-25 as `1d63123cdf11cf4ec90c19fbbfaff5dbe8a18a72`, pinned to head `ae3507bc0dd82bfbabcd18fb54fdde18d2044e03`, branch `claude/charter-ns10-17981625184838`.
+- Reviewer: MERGE on ae3507bc, nothing blocking.
+- CI on the head: verify run 51715928566, proof 51715928737 (its Mac job on the fifth attempt: no free Mac before), north-star 51715924888, all green. On `phase-3a` for the merge commit: verify run 51739386185.
+
 ### Phase 3A, step 1: the fixes after 3A.8, PR #170
 - **PR:** [khashayarjavi/juno#170](https://github.com/khashayarjavi/juno/pull/170), merged into `phase-3a` 2026-12-25 as `328a6e19990695d4f95bb30abbb8831189b581fe`, pinned to head `1075514b1df4afd839c923eaa78b2ecc8287e508`, branch `claude/project-thread-2tq36c`. It takes in #166, which is closed.
 - Reviewer: MERGE on 1075514b (round 2), nothing blocking.
-- CI on the head: verify run 51706074291 (two Mac jobs on a second attempt: GitHub had no free Mac before), proof 51706074345, north-star 51706074347, all 34 checks green. On `phase-3a` for the merge commit: verify run 51715876053.
+- CI on the head: verify run 51706074291 (two Mac jobs on a second attempt: GitHub had no free Mac before), proof 51706074345, north-star 51706074347, all 34 checks green. On `phase-3a` for the merge commit: verify run 51715876053, green (third attempt: no free Mac before).
 
 ### Phase 3A, Increment 3A.8: acceptance, PR #162
 - **PR:** [khashayarjavi/juno#162](https://github.com/khashayarjavi/juno/pull/162), merged into `phase-3a` 2026-12-24 as `f02681209c2b772425d28ea731761b72ffeba4a2`, pinned to head `1dacc23014f6b18954bd50e18787d518adbd35c5`, branch `claude/phase-3a-8-acceptance`.

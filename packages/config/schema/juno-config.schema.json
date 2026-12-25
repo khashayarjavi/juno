@@ -416,6 +416,69 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "clear_percent": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "How full a model's context may be before the open engine takes older tool results out of what the model is sent. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                  "default": 60
+                },
+                "command_look_seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 600,
+                  "description": "How long a look at a command that runs on waits for something new, so a model does not ask again and again. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 10
+                },
+                "command_most_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 86400,
+                  "description": "The longest time a model may name for one command in the open engine. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 600
+                },
+                "command_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 86400,
+                  "description": "How long a command may run in the open engine when the model names no time. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 120
+                },
+                "context_tokens": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 100000000,
+                  "description": "How many tokens the open engine takes a model for whose provider does not say how many it takes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                  "default": 128000
+                },
+                "file_bytes": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 268435456,
+                  "description": "The largest file the open engine reads, changes or searches in. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                  "default": 10485760
+                },
+                "found": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000,
+                  "description": "How many files or lines a search of the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: results.",
+                  "default": 200
+                },
+                "keep_percent": {
+                  "type": "integer",
+                  "minimum": 5,
+                  "maximum": 90,
+                  "description": "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                  "default": 25
+                },
+                "line_chars": {
+                  "type": "integer",
+                  "minimum": 80,
+                  "maximum": 1000000,
+                  "description": "The most characters of one line of a file the open engine shows a model. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                  "default": 2000
+                },
                 "max_output_tokens": {
                   "type": "integer",
                   "minimum": 0,
@@ -429,6 +492,27 @@
                   "maximum": 1000,
                   "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                   "default": 50
+                },
+                "output_told_tokens": {
+                  "type": "integer",
+                  "minimum": 256,
+                  "maximum": 1000000,
+                  "description": "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form). Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                  "default": 32000
+                },
+                "page_bytes": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 268435456,
+                  "description": "How much of a page of the internet the open engine reads. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                  "default": 5242880
+                },
+                "page_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 600,
+                  "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 30
                 },
                 "provider_ceiling": {
                   "enum": [
@@ -452,6 +536,13 @@
                   "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
                   "default": 30
                 },
+                "read_lines": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000,
+                  "description": "How many lines of a file the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: lines.",
+                  "default": 2000
+                },
                 "reasoning_effort": {
                   "enum": [
                     "provider",
@@ -459,10 +550,68 @@
                     "minimal",
                     "low",
                     "medium",
-                    "high"
+                    "high",
+                    "xhigh",
+                    "max"
                   ],
                   "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
                   "default": "provider"
+                },
+                "repairs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: answers.",
+                  "default": 4
+                },
+                "result_chars": {
+                  "type": "integer",
+                  "minimum": 200,
+                  "maximum": 10000000,
+                  "description": "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                  "default": 40000
+                },
+                "retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tries.",
+                  "default": 5
+                },
+                "retry_seconds": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 600,
+                  "description": "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 2
+                },
+                "search_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3600,
+                  "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 20
+                },
+                "search_skips": {
+                  "type": "string",
+                  "pattern": "^[^\\s]+( [^\\s]+)*$",
+                  "maxLength": 4096,
+                  "description": "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": "node_modules .git .venv venv .next .turbo __pycache__"
+                },
+                "shorten_percent": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "How full a model's context may be before the open engine has the start of the conversation summarised. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                  "default": 80
+                },
+                "stall_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 86400,
+                  "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 600
                 },
                 "start_deadline": {
                   "type": "integer",
@@ -484,6 +633,13 @@
                   "maximum": 1,
                   "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
                   "default": -1
+                },
+                "wait_seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 86400,
+                  "description": "The longest wait a provider may ask for before the open engine ends the turn and says so instead. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 180
                 }
               }
             }
@@ -542,6 +698,69 @@
           "description": "Whether a session the operator is not attending (later, a Bot) may run on the claude-sdk engine, which draws on the operator's plan. Governance: operator. Layers: operator.",
           "default": false
         },
+        "engine.open.clear_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How full a model's context may be before the open engine takes older tool results out of what the model is sent. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+          "default": 60
+        },
+        "engine.open.command_look_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "How long a look at a command that runs on waits for something new, so a model does not ask again and again. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 10
+        },
+        "engine.open.command_most_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "The longest time a model may name for one command in the open engine. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 600
+        },
+        "engine.open.command_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "How long a command may run in the open engine when the model names no time. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 120
+        },
+        "engine.open.context_tokens": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 100000000,
+          "description": "How many tokens the open engine takes a model for whose provider does not say how many it takes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+          "default": 128000
+        },
+        "engine.open.file_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 268435456,
+          "description": "The largest file the open engine reads, changes or searches in. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+          "default": 10485760
+        },
+        "engine.open.found": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "How many files or lines a search of the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: results.",
+          "default": 200
+        },
+        "engine.open.keep_percent": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 90,
+          "description": "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+          "default": 25
+        },
+        "engine.open.line_chars": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 1000000,
+          "description": "The most characters of one line of a file the open engine shows a model. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+          "default": 2000
+        },
         "engine.open.max_output_tokens": {
           "type": "integer",
           "minimum": 0,
@@ -555,6 +774,27 @@
           "maximum": 1000,
           "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
           "default": 50
+        },
+        "engine.open.output_told_tokens": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 1000000,
+          "description": "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form). Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+          "default": 32000
+        },
+        "engine.open.page_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 268435456,
+          "description": "How much of a page of the internet the open engine reads. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+          "default": 5242880
+        },
+        "engine.open.page_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 30
         },
         "engine.open.provider_ceiling": {
           "enum": [
@@ -578,6 +818,13 @@
           "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
           "default": 30
         },
+        "engine.open.read_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "description": "How many lines of a file the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: lines.",
+          "default": 2000
+        },
         "engine.open.reasoning_effort": {
           "enum": [
             "provider",
@@ -585,10 +832,68 @@
             "minimal",
             "low",
             "medium",
-            "high"
+            "high",
+            "xhigh",
+            "max"
           ],
           "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
           "default": "provider"
+        },
+        "engine.open.repairs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: answers.",
+          "default": 4
+        },
+        "engine.open.result_chars": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 10000000,
+          "description": "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+          "default": 40000
+        },
+        "engine.open.retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tries.",
+          "default": 5
+        },
+        "engine.open.retry_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 2
+        },
+        "engine.open.search_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 20
+        },
+        "engine.open.search_skips": {
+          "type": "string",
+          "pattern": "^[^\\s]+( [^\\s]+)*$",
+          "maxLength": 4096,
+          "description": "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": "node_modules .git .venv venv .next .turbo __pycache__"
+        },
+        "engine.open.shorten_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How full a model's context may be before the open engine has the start of the conversation summarised. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+          "default": 80
+        },
+        "engine.open.stall_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 600
         },
         "engine.open.start_deadline": {
           "type": "integer",
@@ -610,6 +915,13 @@
           "maximum": 1,
           "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
           "default": -1
+        },
+        "engine.open.wait_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "The longest wait a provider may ask for before the open engine ends the turn and says so instead. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 180
         },
         "extensions": {
           "type": "object",
@@ -1482,6 +1794,13 @@
                   "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
                   "default": 60
                 },
+                "partial_ms": {
+                  "type": "integer",
+                  "minimum": 20,
+                  "maximum": 10000,
+                  "description": "How often the words of an answer that is still being written reach the screens that follow it. Governance: free. Layers: operator. Unit: milliseconds.",
+                  "default": 80
+                },
                 "title_characters": {
                   "type": "integer",
                   "minimum": 10,
@@ -1652,6 +1971,13 @@
           "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
           "default": 60
         },
+        "service.view.partial_ms": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 10000,
+          "description": "How often the words of an answer that is still being written reach the screens that follow it. Governance: free. Layers: operator. Unit: milliseconds.",
+          "default": 80
+        },
         "service.view.title_characters": {
           "type": "integer",
           "minimum": 10,
@@ -1796,6 +2122,114 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "clear_percent": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "command_look_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "command_most_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "command_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "context_tokens": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "file_bytes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "found": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "keep_percent": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "line_chars": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
                 "max_output_tokens": {
                   "type": "object",
                   "additionalProperties": false,
@@ -1809,6 +2243,150 @@
                   }
                 },
                 "max_turns": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "output_told_tokens": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "page_bytes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "page_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "read_lines": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "repairs": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "result_chars": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "retries": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "retry_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "search_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "shorten_percent": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "stall_seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "wait_seconds": {
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
@@ -1836,6 +2414,114 @@
             }
           }
         },
+        "engine.open.clear_percent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.command_look_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.command_most_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.command_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.context_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.file_bytes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.found": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.keep_percent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.line_chars": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
         "engine.open.max_output_tokens": {
           "type": "object",
           "additionalProperties": false,
@@ -1849,6 +2535,150 @@
           }
         },
         "engine.open.max_turns": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.output_told_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.page_bytes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.page_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.read_lines": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.repairs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.result_chars": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.retries": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.retry_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.search_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.shorten_percent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.stall_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.wait_seconds": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -2263,6 +3093,69 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                  "clear_percent": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "How full a model's context may be before the open engine takes older tool results out of what the model is sent. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                    "default": 60
+                  },
+                  "command_look_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600,
+                    "description": "How long a look at a command that runs on waits for something new, so a model does not ask again and again. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 10
+                  },
+                  "command_most_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "description": "The longest time a model may name for one command in the open engine. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 600
+                  },
+                  "command_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "description": "How long a command may run in the open engine when the model names no time. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 120
+                  },
+                  "context_tokens": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 100000000,
+                    "description": "How many tokens the open engine takes a model for whose provider does not say how many it takes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                    "default": 128000
+                  },
+                  "file_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 268435456,
+                    "description": "The largest file the open engine reads, changes or searches in. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                    "default": 10485760
+                  },
+                  "found": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "How many files or lines a search of the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: results.",
+                    "default": 200
+                  },
+                  "keep_percent": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 90,
+                    "description": "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                    "default": 25
+                  },
+                  "line_chars": {
+                    "type": "integer",
+                    "minimum": 80,
+                    "maximum": 1000000,
+                    "description": "The most characters of one line of a file the open engine shows a model. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                    "default": 2000
+                  },
                   "max_output_tokens": {
                     "type": "integer",
                     "minimum": 0,
@@ -2276,6 +3169,27 @@
                     "maximum": 1000,
                     "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                     "default": 50
+                  },
+                  "output_told_tokens": {
+                    "type": "integer",
+                    "minimum": 256,
+                    "maximum": 1000000,
+                    "description": "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form). Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                    "default": 32000
+                  },
+                  "page_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 268435456,
+                    "description": "How much of a page of the internet the open engine reads. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                    "default": 5242880
+                  },
+                  "page_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600,
+                    "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 30
                   },
                   "provider_ceiling": {
                     "enum": [
@@ -2299,6 +3213,13 @@
                     "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
                     "default": 30
                   },
+                  "read_lines": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000,
+                    "description": "How many lines of a file the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: lines.",
+                    "default": 2000
+                  },
                   "reasoning_effort": {
                     "enum": [
                       "provider",
@@ -2306,10 +3227,68 @@
                       "minimal",
                       "low",
                       "medium",
-                      "high"
+                      "high",
+                      "xhigh",
+                      "max"
                     ],
                     "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
                     "default": "provider"
+                  },
+                  "repairs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: answers.",
+                    "default": 4
+                  },
+                  "result_chars": {
+                    "type": "integer",
+                    "minimum": 200,
+                    "maximum": 10000000,
+                    "description": "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                    "default": 40000
+                  },
+                  "retries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tries.",
+                    "default": 5
+                  },
+                  "retry_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 600,
+                    "description": "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 2
+                  },
+                  "search_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3600,
+                    "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 20
+                  },
+                  "search_skips": {
+                    "type": "string",
+                    "pattern": "^[^\\s]+( [^\\s]+)*$",
+                    "maxLength": 4096,
+                    "description": "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": "node_modules .git .venv venv .next .turbo __pycache__"
+                  },
+                  "shorten_percent": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "How full a model's context may be before the open engine has the start of the conversation summarised. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+                    "default": 80
+                  },
+                  "stall_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 600
                   },
                   "start_deadline": {
                     "type": "integer",
@@ -2331,6 +3310,13 @@
                     "maximum": 1,
                     "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
                     "default": -1
+                  },
+                  "wait_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 86400,
+                    "description": "The longest wait a provider may ask for before the open engine ends the turn and says so instead. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 180
                   }
                 }
               }
@@ -2389,6 +3375,69 @@
             "description": "Whether a session the operator is not attending (later, a Bot) may run on the claude-sdk engine, which draws on the operator's plan. Governance: operator. Layers: operator.",
             "default": false
           },
+          "engine.open.clear_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How full a model's context may be before the open engine takes older tool results out of what the model is sent. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+            "default": 60
+          },
+          "engine.open.command_look_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600,
+            "description": "How long a look at a command that runs on waits for something new, so a model does not ask again and again. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 10
+          },
+          "engine.open.command_most_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "description": "The longest time a model may name for one command in the open engine. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 600
+          },
+          "engine.open.command_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "description": "How long a command may run in the open engine when the model names no time. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 120
+          },
+          "engine.open.context_tokens": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 100000000,
+            "description": "How many tokens the open engine takes a model for whose provider does not say how many it takes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+            "default": 128000
+          },
+          "engine.open.file_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 268435456,
+            "description": "The largest file the open engine reads, changes or searches in. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+            "default": 10485760
+          },
+          "engine.open.found": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "How many files or lines a search of the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: results.",
+            "default": 200
+          },
+          "engine.open.keep_percent": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 90,
+            "description": "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+            "default": 25
+          },
+          "engine.open.line_chars": {
+            "type": "integer",
+            "minimum": 80,
+            "maximum": 1000000,
+            "description": "The most characters of one line of a file the open engine shows a model. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+            "default": 2000
+          },
           "engine.open.max_output_tokens": {
             "type": "integer",
             "minimum": 0,
@@ -2402,6 +3451,27 @@
             "maximum": 1000,
             "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
             "default": 50
+          },
+          "engine.open.output_told_tokens": {
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 1000000,
+            "description": "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form). Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+            "default": 32000
+          },
+          "engine.open.page_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 268435456,
+            "description": "How much of a page of the internet the open engine reads. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+            "default": 5242880
+          },
+          "engine.open.page_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 30
           },
           "engine.open.provider_ceiling": {
             "enum": [
@@ -2425,6 +3495,13 @@
             "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
             "default": 30
           },
+          "engine.open.read_lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "How many lines of a file the open engine shows a model that names no number. Governance: bounded. Layers: operator, project, agent, session, request. Unit: lines.",
+            "default": 2000
+          },
           "engine.open.reasoning_effort": {
             "enum": [
               "provider",
@@ -2432,10 +3509,68 @@
               "minimal",
               "low",
               "medium",
-              "high"
+              "high",
+              "xhigh",
+              "max"
             ],
             "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
             "default": "provider"
+          },
+          "engine.open.repairs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: answers.",
+            "default": 4
+          },
+          "engine.open.result_chars": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 10000000,
+            "description": "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+            "default": 40000
+          },
+          "engine.open.retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tries.",
+            "default": 5
+          },
+          "engine.open.retry_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 600,
+            "description": "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 2
+          },
+          "engine.open.search_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 20
+          },
+          "engine.open.search_skips": {
+            "type": "string",
+            "pattern": "^[^\\s]+( [^\\s]+)*$",
+            "maxLength": 4096,
+            "description": "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": "node_modules .git .venv venv .next .turbo __pycache__"
+          },
+          "engine.open.shorten_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How full a model's context may be before the open engine has the start of the conversation summarised. Governance: bounded. Layers: operator, project, agent, session, request. Unit: percent.",
+            "default": 80
+          },
+          "engine.open.stall_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "description": "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 600
           },
           "engine.open.start_deadline": {
             "type": "integer",
@@ -2457,6 +3592,13 @@
             "maximum": 1,
             "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
             "default": -1
+          },
+          "engine.open.wait_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400,
+            "description": "The longest wait a provider may ask for before the open engine ends the turn and says so instead. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 180
           },
           "extensions": {
             "type": "object",
@@ -3329,6 +4471,13 @@
                     "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
                     "default": 60
                   },
+                  "partial_ms": {
+                    "type": "integer",
+                    "minimum": 20,
+                    "maximum": 10000,
+                    "description": "How often the words of an answer that is still being written reach the screens that follow it. Governance: free. Layers: operator. Unit: milliseconds.",
+                    "default": 80
+                  },
                   "title_characters": {
                     "type": "integer",
                     "minimum": 10,
@@ -3498,6 +4647,13 @@
             "maximum": 100000,
             "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
             "default": 60
+          },
+          "service.view.partial_ms": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 10000,
+            "description": "How often the words of an answer that is still being written reach the screens that follow it. Governance: free. Layers: operator. Unit: milliseconds.",
+            "default": 80
           },
           "service.view.title_characters": {
             "type": "integer",

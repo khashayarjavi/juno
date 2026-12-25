@@ -1,12 +1,13 @@
-// The providers `juno provider add <name>` knows (Phase 1 Increment 1.8; D-551). Each is a provider with a free tier,
-// reached through its OpenAI-compatible address. This file holds only where each provider is and where its free models
+// The providers `juno provider add <name>` knows (Phase 1 Increment 1.8; D-551). The first three
+// have a free tier; the others need a key you pay for, and are asked in their own form. This file holds only where each provider is and where its free models
 // are listed: the models themselves change often, so JUNO reads them from the provider when you add its key in JUNO
 // (/keys). To add a provider that is not here, add an entry in this format.
 //
 // For each provider:
 //   "name"     its name, as JUNO shows it;
-//   "package"  the OpenCode provider package that talks to it;
-//   "baseURL"  its OpenAI-compatible address;
+//   "form"     how it is asked: "openai" (the form most speak), "anthropic" or "gemini" (their own);
+//   "listed_as" the form its key is checked and its models are listed in, where that is another;
+//   "baseURL"  its address, for that form;
 //   "keys"     where you get a free key;
 //   "models"   where its current models (and which are free) are listed;
 //   "check"    the address JUNO asks with the key to see whether it is good: one that answers only a good key
@@ -21,7 +22,7 @@
   "presets": {
     "openrouter": {
       "name": "OpenRouter",
-      "package": "@opencode/ai/providers/openai-compatible",
+      "form": "openai",
       "baseURL": "https://openrouter.ai/api/v1",
       "keys": "https://openrouter.ai/settings/keys",
       "models": "https://openrouter.ai/models?max_price=0",
@@ -31,7 +32,7 @@
     },
     "groq": {
       "name": "Groq",
-      "package": "@opencode/ai/providers/openai-compatible",
+      "form": "openai",
       "baseURL": "https://api.groq.com/openai/v1",
       "keys": "https://console.groq.com/keys",
       "models": "https://console.groq.com/docs/models",
@@ -41,13 +42,34 @@
     },
     "gemini": {
       "name": "Google Gemini",
-      "package": "@opencode/ai/providers/openai-compatible",
+      "form": "openai",
       "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
       "keys": "https://aistudio.google.com/apikey",
       "models": "https://ai.google.dev/gemini-api/docs/models",
       "check": "https://generativelanguage.googleapis.com/v1beta/openai/models",
       "refused": [400, 401, 403],
       "list": { "url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "strip": "models/", "free_only": false, "skip": ["*embedding*", "*imagen*", "*veo*", "*lyria*", "*tts*", "*audio*", "*image*", "*live*", "aqa"], "paid": ["gemini-4-argon*", "gemini-4-carbon*", "gemini-4-neon*", "gemini-*-pro-preview*"] }
+    },
+    "gemini-paid": {
+      "name": "Google Gemini, paid key",
+      "form": "gemini",
+      "listed_as": "openai",
+      "baseURL": "https://generativelanguage.googleapis.com/v1beta",
+      "keys": "https://aistudio.google.com/apikey",
+      "models": "https://ai.google.dev/gemini-api/docs/models",
+      "check": "https://generativelanguage.googleapis.com/v1beta/openai/models",
+      "refused": [400, 401, 403],
+      "list": { "url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "strip": "models/", "free_only": false, "skip": ["*embedding*", "*imagen*", "*veo*", "*lyria*", "*tts*", "*audio*", "*image*", "*live*", "aqa"], "paid": ["*"] }
+    },
+    "anthropic": {
+      "name": "Anthropic API",
+      "form": "anthropic",
+      "baseURL": "https://api.anthropic.com/v1",
+      "keys": "https://platform.claude.com/settings/keys",
+      "models": "https://platform.claude.com/docs/en/about-claude/models/overview",
+      "check": "https://api.anthropic.com/v1/models?limit=1000",
+      "refused": [401, 403],
+      "list": { "url": "https://api.anthropic.com/v1/models?limit=1000", "strip": "", "free_only": false, "skip": [], "paid": ["*"] }
     }
   }
 }

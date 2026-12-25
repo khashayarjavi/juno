@@ -418,35 +418,35 @@ export function holdsRun(view: SessionView): boolean {
 }
 
 /**
- * What a session may do next, with the reason for each "no": `send` input; `stop` now, or at the running turn's next
+ * What a session may do next, with the reason for each "no": `send` input; `steer`, write while its model works; `stop` now, or at the running turn's next
  * safe point; `resume` a park with the operator's decision, or by a new engine run.
  */
-export type Continuation = { readonly send: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly switch: boolean; readonly undo: boolean; readonly why: string };
+export type Continuation = { readonly send: boolean; readonly steer: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly switch: boolean; readonly undo: boolean; readonly why: string };
 
 /**
  * THE rule of what a session may do next (D-413; plan item 3, "whether it can continue"): send input when it is ready
  * or has ended its last turn; stop while it has a live run; resume a park (with the operator's decision), or start a new
- * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, and
- * a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
+ * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, unless
+ * its engine hears him while its model works (`hears`; `steer`, contract 1.6, D-757), and a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
  * D-547), whenever it is not running and not damaged: no change of its can be under way then.
  */
-export function continuation(view: SessionView): Continuation {
+export function continuation(view: SessionView, hears = false): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":
-      return { send: true, stop: "now", resume: false, switch: true, undo: true, why: `the session is ${view.state}: it takes input` };
+      return { send: true, steer: false, stop: "now", resume: false, switch: true, undo: true, why: `the session is ${view.state}: it takes input` };
     case "running":
-      return { send: false, stop: "at_safe_point", resume: false, switch: false, undo: false, why: "the session is running: it takes input once its turn ends" };
+      return { send: false, steer: hears, stop: "at_safe_point", resume: false, switch: false, undo: false, why: `the session is running: it takes input ${hears ? "for the model's next turn" : "once its turn ends"}` };
     case "parked":
-      return { send: false, stop: "now", resume: "park", switch: true, undo: true, why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
+      return { send: false, steer: false, stop: "now", resume: "park", switch: true, undo: true, why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
     case "interrupted":
     case "stopped":
     case "failed":
     case "refused":
-      if (holdsRun(view)) return { send: true, stop: "now", resume: false, switch: true, undo: true, why: "its last turn failed: it takes input" };
-      return { send: false, stop: false, resume: "new_run", switch: true, undo: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
+      if (holdsRun(view)) return { send: true, steer: false, stop: "now", resume: false, switch: true, undo: true, why: "its last turn failed: it takes input" };
+      return { send: false, steer: false, stop: false, resume: "new_run", switch: true, undo: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
     case "damaged":
-      return { send: false, stop: false, resume: false, switch: false, undo: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
+      return { send: false, steer: false, stop: false, resume: false, switch: false, undo: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
   }
 }
 

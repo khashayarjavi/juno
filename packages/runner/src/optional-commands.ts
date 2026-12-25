@@ -31,7 +31,7 @@ const OPEN_MODULE = "../../open/src/index.js";
 
 type SmokeStep = { readonly step: string; readonly ok: boolean; readonly detail: string };
 type OpenCommands = {
-  readonly runInstalledSmoke: (options: { readonly layers: ScratchLayers; readonly sealed: SealedLauncher; readonly exchange: string; readonly settings: unknown; readonly launcher: AgentLauncher }) => Promise<{ readonly ok: boolean; readonly steps: readonly SmokeStep[] }>;
+  readonly runInstalledSmoke: (options: { readonly layers: ScratchLayers; readonly sealed: SealedLauncher; readonly settings: unknown; readonly launcher?: AgentLauncher }) => Promise<{ readonly ok: boolean; readonly steps: readonly SmokeStep[] }>;
   readonly runProviderCli: (args: readonly string[], io: { readonly paths: { readonly providers: string; readonly keys: string; readonly models: string }; readonly readSecret: (prompt: string) => Promise<string>; readonly out: (text: string) => void; readonly err: (text: string) => void }) => Promise<number>;
   readonly providerReach: (providersPath: string, call: (url: string, headers: Readonly<Record<string, string>>) => Promise<{ readonly status: number }>) => Promise<readonly ProviderReach[]>;
   readonly machineReachFetch: (url: string, headers: Readonly<Record<string, string>>) => Promise<{ readonly status: number }>;
@@ -139,7 +139,7 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
   say(true, `JUNO's service is running, with the engines ${registered.length === 0 ? "(none)" : registered.join(", ")}`);
   const file = readEnginesFile(enginesPath);
   if (!registered.includes("open")) {
-    say(false, `engine open (OpenCode) is not registered: ${commandText(serviceLogCommand())} says why`);
+    say(false, `engine open is not registered: ${commandText(serviceLogCommand())} says why`);
     return 1;
   }
   const open = await loadOpen();
@@ -147,16 +147,11 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
     say(false, "engine open is not part of this copy of JUNO (R1)");
     return 1;
   }
-  if (file.launcher === undefined) {
-    say(false, "the engines file names no launcher, so no AI program starts from this command");
-    return 1;
-  }
   const report = await open.runInstalledSmoke({
     layers: scratchLayers({ folder: temporaryFolder(), host: systemHostIo() }),
     sealed: await installedLauncher(),
-    exchange: file.exchange,
     settings: file.engines["open"],
-    launcher: agentAccountLauncher(file.launcher),
+    ...(file.launcher === undefined ? {} : { launcher: agentAccountLauncher(file.launcher) }),
   });
   for (const step of report.steps) say(step.ok, `${step.step}: ${step.detail}`);
   out(`juno smoke: ${report.ok ? "PASSED" : "FAILED"} in ${String(Math.round((Date.now() - started) / 1000))} s\n`);

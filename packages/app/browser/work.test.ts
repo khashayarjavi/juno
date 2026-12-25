@@ -132,6 +132,56 @@ describe("a conversation", () => {
     expect(app.driver.errors).toEqual([]);
   });
 
+  // proves D-757: an answer is seen as it is written, once; what JUNO's engine tells him and the model's steps are shown
+  it("shows an answer as it is written, what the engine tells him, and the model's steps", async () => {
+    stage.engine.parts.set("Plan it", async (say, next) => {
+      const steps = (first: "in_progress" | "completed", second: "pending" | "in_progress") => ({ type: "todos" as const, todos: [{ content: "Look at the header", status: first }, { content: "Make it smaller", status: second }] });
+      say(steps("in_progress", "pending"));
+      stage.engine.writes("I am look");
+      await next();
+      say({ type: "notice", text: "The model is at its limit. JUNO asks again in 8 s." });
+      say(steps("completed", "in_progress"));
+      stage.engine.writes("");
+      say({ type: "text", text: "I am looking at it." });
+      await next();
+      return "ended" as const;
+    });
+    await stage.project("shop");
+    await open();
+    await write("Plan it");
+    await spoken("I am look");
+    await expect.poll(() => page.locator(".todo li.in_progress").allTextContents()).toEqual(["Look at the header"]);
+    stage.engine.go();
+    await spoken("I am looking at it.");
+    await page.locator(".note", { hasText: "asks again in 8 s" }).waitFor();
+    await expect.poll(() => page.locator(".prose:visible", { hasText: "I am look" }).count()).toBe(1);
+    await expect.poll(() => page.locator(".todo").count()).toBe(1);
+    await expect.poll(() => page.locator(".todo li.in_progress").allTextContents()).toEqual(["Make it smaller"]);
+    stage.engine.go();
+  });
+
+  // proves contract 1.6 (D-757): he writes while the model works, and can still stop it; an engine that does not hear him offers no such thing
+  it("takes what he writes while the model works", async () => {
+    stage.engine.hears = true;
+    stage.engine.parts.set("Begin", async (say, next) => {
+      say({ type: "text", text: "Beginning." });
+      await next();
+      say({ type: "text", text: "In Farsi, then." });
+      return "ended" as const;
+    });
+    await stage.project("shop");
+    await open();
+    await write("Begin");
+    await spoken("Beginning.");
+    await page.getByRole("button", { name: "Stop" }).waitFor();
+    await write("Use Farsi");
+    await page.locator(".his", { hasText: "Use Farsi" }).waitFor();
+    await expect.poll(() => stage.engine.steered).toEqual(["Use Farsi"]);
+    await expect.poll(() => page.locator(".composer textarea").inputValue()).toBe("");
+    stage.engine.go();
+    await spoken("In Farsi, then.");
+  });
+
   // proves 3B.2: several go on at once; leaving one stops nothing, loses nothing, and keeps what he was writing
   it("lets several go on at once, and keeps each one's words and draft", async () => {
     for (const name of ["one", "two", "three"])

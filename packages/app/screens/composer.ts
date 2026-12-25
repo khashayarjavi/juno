@@ -54,10 +54,10 @@ export class Composer {
     return this.#under;
   }
 
-  /** Whether a message can go now, and whether there is something to stop. */
+  /** Whether a message can go now, and whether there is something to stop; both, where the model hears him while it works. */
   allow(send: boolean, stop: boolean): void {
     this.#allowed = send;
-    this.#send.hidden = stop;
+    this.#send.hidden = stop && !send;
     this.#stop.hidden = !stop;
     this.#send.disabled = !send || this.#text.value.trim() === "";
   }

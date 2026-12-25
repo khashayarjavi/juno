@@ -87,7 +87,7 @@ export const OPEN_MAX_OUTPUT_TOKENS = defineParameter({
 export const OPEN_REASONING_EFFORT = defineParameter({
   id: "engine.open.reasoning_effort",
   type: "enum",
-  values: ["provider", "none", "minimal", "low", "medium", "high"],
+  values: ["provider", "none", "minimal", "low", "medium", "high", "xhigh", "max"],
   default: "provider",
   scope: ["operator", "project", "agent", "session", "request"],
   governance: "free",
@@ -139,6 +139,298 @@ export const OPEN_PROVIDER_OFFER_MINUTES = defineParameter({
   owner: "open",
   doc: "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models.",
 });
+
+// JUNO's own engine for every model but Claude on his plan (Phase 3A Increment 3A.9; D-757).
+
+export const OPEN_OUTPUT_TOLD_TOKENS = defineParameter({
+  id: "engine.open.output_told_tokens",
+  type: "integer",
+  range: { min: 256, max: 1_000_000 },
+  default: 32_000,
+  unit: "tokens",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "The most tokens one answer may have where max_output_tokens is 0 and the provider must be told a number (Anthropic's own form).",
+});
+
+export const OPEN_RETRIES = defineParameter({
+  id: "engine.open.retries",
+  type: "integer",
+  range: { min: 0, max: 100 },
+  default: 5,
+  unit: "tries",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How often the open engine asks a provider again that is busy, at its limit or cut off, before the turn fails.",
+});
+
+export const OPEN_RETRY_SECONDS = defineParameter({
+  id: "engine.open.retry_seconds",
+  type: "number",
+  range: { min: 0, max: 600 },
+  default: 2,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How long the open engine waits before it asks again where the provider names no time; each further wait is twice as long.",
+});
+
+export const OPEN_WAIT_SECONDS = defineParameter({
+  id: "engine.open.wait_seconds",
+  type: "integer",
+  range: { min: 0, max: 86_400 },
+  default: 180,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "The longest wait a provider may ask for before the open engine ends the turn and says so instead.",
+});
+
+export const OPEN_STALL_SECONDS = defineParameter({
+  id: "engine.open.stall_seconds",
+  type: "integer",
+  range: { min: 1, max: 86_400 },
+  default: 600,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How long the open engine waits for a provider that sends nothing at all before it takes the answer for lost. A model on a slow computer needs minutes.",
+});
+
+export const OPEN_CONTEXT_TOKENS = defineParameter({
+  id: "engine.open.context_tokens",
+  type: "integer",
+  range: { min: 1_000, max: 100_000_000 },
+  default: 128_000,
+  unit: "tokens",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How many tokens the open engine takes a model for whose provider does not say how many it takes.",
+});
+
+export const OPEN_CLEAR_PERCENT = defineParameter({
+  id: "engine.open.clear_percent",
+  type: "integer",
+  range: { min: 1, max: 100 },
+  default: 60,
+  unit: "percent",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How full a model's context may be before the open engine takes older tool results out of what the model is sent.",
+});
+
+export const OPEN_SHORTEN_PERCENT = defineParameter({
+  id: "engine.open.shorten_percent",
+  type: "integer",
+  range: { min: 1, max: 100 },
+  default: 80,
+  unit: "percent",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How full a model's context may be before the open engine has the start of the conversation summarised.",
+});
+
+export const OPEN_KEEP_PERCENT = defineParameter({
+  id: "engine.open.keep_percent",
+  type: "integer",
+  range: { min: 5, max: 90 },
+  default: 25,
+  unit: "percent",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How much of a model's context the newest messages may take that stay as they are when a conversation is shortened.",
+});
+
+export const OPEN_RESULT_CHARS = defineParameter({
+  id: "engine.open.result_chars",
+  type: "integer",
+  range: { min: 200, max: 10_000_000 },
+  default: 40_000,
+  unit: "characters",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "The most characters of one tool result the open engine sends a model; the middle or the rest is left out, and it is told.",
+});
+
+export const OPEN_READ_LINES = defineParameter({
+  id: "engine.open.read_lines",
+  type: "integer",
+  range: { min: 1, max: 1_000_000 },
+  default: 2_000,
+  unit: "lines",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How many lines of a file the open engine shows a model that names no number.",
+});
+
+export const OPEN_LINE_CHARS = defineParameter({
+  id: "engine.open.line_chars",
+  type: "integer",
+  range: { min: 80, max: 1_000_000 },
+  default: 2_000,
+  unit: "characters",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "The most characters of one line of a file the open engine shows a model.",
+});
+
+export const OPEN_FILE_BYTES = defineParameter({
+  id: "engine.open.file_bytes",
+  type: "integer",
+  range: { min: 1_024, max: 268_435_456 },
+  default: 10_485_760,
+  unit: "bytes",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "The largest file the open engine reads, changes or searches in.",
+});
+
+export const OPEN_FOUND = defineParameter({
+  id: "engine.open.found",
+  type: "integer",
+  range: { min: 1, max: 100_000 },
+  default: 200,
+  unit: "results",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How many files or lines a search of the open engine shows a model that names no number.",
+});
+
+export const OPEN_SEARCH_SECONDS = defineParameter({
+  id: "engine.open.search_seconds",
+  type: "integer",
+  range: { min: 1, max: 3_600 },
+  default: 20,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How long one search of the open engine may take.",
+});
+
+export const OPEN_COMMAND_SECONDS = defineParameter({
+  id: "engine.open.command_seconds",
+  type: "integer",
+  range: { min: 1, max: 86_400 },
+  default: 120,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How long a command may run in the open engine when the model names no time.",
+});
+
+export const OPEN_COMMAND_MOST_SECONDS = defineParameter({
+  id: "engine.open.command_most_seconds",
+  type: "integer",
+  range: { min: 1, max: 86_400 },
+  default: 600,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "The longest time a model may name for one command in the open engine.",
+});
+
+export const OPEN_COMMAND_LOOK_SECONDS = defineParameter({
+  id: "engine.open.command_look_seconds",
+  type: "integer",
+  range: { min: 0, max: 600 },
+  default: 10,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How long a look at a command that runs on waits for something new, so a model does not ask again and again.",
+});
+
+export const OPEN_PAGE_SECONDS = defineParameter({
+  id: "engine.open.page_seconds",
+  type: "integer",
+  range: { min: 1, max: 600 },
+  default: 30,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How long the open engine waits for a page of the internet.",
+});
+
+export const OPEN_PAGE_BYTES = defineParameter({
+  id: "engine.open.page_bytes",
+  type: "integer",
+  range: { min: 1_024, max: 268_435_456 },
+  default: 5_242_880,
+  unit: "bytes",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How much of a page of the internet the open engine reads.",
+});
+
+export const OPEN_REPAIRS = defineParameter({
+  id: "engine.open.repairs",
+  type: "integer",
+  range: { min: 0, max: 100 },
+  default: 4,
+  unit: "answers",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How many answers in a row whose tool calls cannot run the open engine sends back before the turn fails.",
+});
+
+/** Folders a search passes over, unless it starts in one: other people's packages, and what programs make. */
+export const OPEN_SEARCH_SKIPS = defineParameter({
+  id: "engine.open.search_skips",
+  type: "string",
+  pattern: "^[^\\s]+( [^\\s]+)*$",
+  max_length: 4096,
+  default: "node_modules .git .venv venv .next .turbo __pycache__",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "free",
+  hot: false,
+  owner: "open",
+  doc: "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters.",
+});
+
+/** What a session on JUNO's own engine runs with: its conformance suite proves that each applies. */
+export const LOOP_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT, OPEN_OUTPUT_TOLD_TOKENS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_WAIT_SECONDS, OPEN_STALL_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_CLEAR_PERCENT, OPEN_SHORTEN_PERCENT, OPEN_KEEP_PERCENT, OPEN_RESULT_CHARS, OPEN_READ_LINES, OPEN_LINE_CHARS, OPEN_FILE_BYTES, OPEN_FOUND, OPEN_SEARCH_SECONDS, OPEN_COMMAND_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_LOOK_SECONDS, OPEN_PAGE_SECONDS, OPEN_PAGE_BYTES, OPEN_REPAIRS, OPEN_SEARCH_SKIPS]);
 
 /** The engine's own parameters: what a session on it runs with (its conformance suite proves that each applies). */
 export const OPEN_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT]);

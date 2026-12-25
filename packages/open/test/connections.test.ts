@@ -67,4 +67,26 @@ describe("engine open's local connections (D-503)", () => {
     expect(gateway).toContain("const upstream = new URL(route.upstream.href);");
     for (const url of gateway.match(/https?:\/\/[^\s"`'\\]*/g) ?? []) expect(url).toMatch(/^http:\/\/(127\.0\.0\.1:\$\{String\(bound\.port\)\}|gateway\.invalid)$/);
   });
+
+  // proves D-073 with D-757: the loop's request to a provider goes to the address it is given, once, and follows no redirect
+  it("sends to the one address it is given", () => {
+    const source = sharedSources().get("packages/open/src/send.ts") ?? "";
+    expect(source.match(/\bhttps?Request\b\)?\([^,]*/g)).toEqual(["httpRequest)(target"]);
+    expect(source).toContain("const target = new URL(url);");
+    expect(source).not.toMatch(/\bfetch\(|https?:\/\/|node:net\b|node:tls\b|node:dgram\b|WebSocket|\bimport\(|\.listen\(|location/);
+  });
+
+  // proves D-073 with D-757: a page is read over TLS alone, never from this machine or its own network, whatever name leads there
+  it("reads a page of the internet and nothing nearer", () => {
+    const source = sharedSources().get("packages/open/src/web.ts") ?? "";
+    // That it holds is tried on a real server (web.test.ts); this keeps a second way out from appearing.
+    expect(source.match(/\b(?:request|connect|secured)\([^)]*/g)).toEqual(["request(url, options, (answer"]);
+    // The one line leads only where the judged lookup says, is used once, and a number in the address is judged as it stands.
+    expect(source).toContain('{ method: "GET", signal, agent: false, lookup: judged, ');
+    expect(source).toContain("if (isIP(host) !== 0 && isOwn(own, host)) return reject(nearer());");
+    expect(source).toContain('else if (found.some(({ address }) => isOwn(own, address))) answer(nearer(), "", 0);');
+    expect(source).toContain('if (url?.protocol !== "https:") throw');
+    expect(source).toContain("(own: BlockList = OWN_NETWORKS, ca?: string)");
+    expect(source).not.toMatch(/\bfetch\(|node:http"|node:tls\b|node:dgram\b|WebSocket|\bimport\(|\.listen\(/);
+  });
 });

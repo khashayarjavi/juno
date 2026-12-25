@@ -27,3 +27,13 @@ export function powershellCommand(program: string, argv: readonly string[]): str
   }
   return ["&", quoted(program), ...argv.map(quoted)].join(" ");
 }
+
+/**
+ * How PowerShell is started on a text `powershellCommand` made (D-757): the text travels encoded, so no program on the way
+ * reads its quotes, and PowerShell ends with the program's own exit code. Without a word of its own progress, which it
+ * writes as XML where nobody watches it.
+ */
+export function powershellRun(text: string): readonly string[] {
+  const script = `$ProgressPreference='SilentlyContinue'; ${text}; exit $LASTEXITCODE`;
+  return ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+}

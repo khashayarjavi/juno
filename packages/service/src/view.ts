@@ -18,6 +18,10 @@ export type DiffLine = { readonly op: "+" | "-" | "@"; readonly text: string };
 /** What a proposed file change would do: the file (null when it names several), its lines, and how many were cut. */
 export type DiffView = { readonly file: string | null; readonly lines: readonly DiffLine[]; readonly hidden: number };
 
+/** How far a step of the model's own list is. */
+export const STEP_STATES = ["pending", "in_progress", "completed", "cancelled"] as const;
+export type StepState = (typeof STEP_STATES)[number];
+
 export type EntryView =
   | { readonly seq: number; readonly kind: "created"; readonly project: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly agent: { readonly name: string; readonly title: string; readonly version: string } | null }
   | { readonly seq: number; readonly kind: "run"; readonly run: string; readonly cause: "created" | "resumed"; readonly refused: readonly string[] | null }
@@ -47,6 +51,10 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "plugin"; readonly plugin: string; readonly outcome: string; readonly why: string }
   /** A plugin's own words: added to the model's instructions, or (with `tool`) shown for a tool's result. */
   | { readonly seq: number; readonly kind: "plugin_words"; readonly plugin: string; readonly tool: string | null; readonly lines: readonly string[]; readonly hidden: number }
+  /** What the engine tells him while it works: a wait, a shortened conversation (Phase 3A Increment 3A.9). */
+  | { readonly seq: number; readonly kind: "notice"; readonly lines: readonly string[] }
+  /** The model's list of steps, whole each time it changes. */
+  | { readonly seq: number; readonly kind: "todos"; readonly steps: readonly { readonly text: string; readonly state: StepState }[] }
   | { readonly seq: number; readonly kind: "undo"; readonly outcome: string; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[] };
 
 /** How text that is not JUNO's own is written for one kind of screen: as its lines, or on one line. */
@@ -162,6 +170,15 @@ const EVENT_VIEWS: Readonly<Record<string, (seq: number, event: EventNote, words
   tool_blocked: (seq, event, words) => ({ seq, kind: "decision", tool: toolOf(event, words), ...calledOf(event), decision: "deny", reason: reasonOf(event, words) }),
   skill: (seq, event, words) => ({ seq, kind: "skill", skill: words.one(str(event["skill"]) ?? "?"), version: words.one(str(event["version"]) ?? "?"), file: words.one(str(event["file"]) ?? "?") }),
   tool_result: (seq, event, words) => ({ seq, kind: "tool_result", tool: toolOf(event, words), ...calledOf(event) }),
+  notice: (seq, event, words) => ({ seq, kind: "notice", lines: words.lines(str(event["text"]) ?? "") }),
+  todos: (seq, event, words) => ({
+    seq,
+    kind: "todos",
+    steps: (Array.isArray(event["todos"]) ? (event["todos"] as unknown[]) : []).map((step) => {
+      const { content, status } = (typeof step === "object" && step !== null ? step : {}) as Record<string, unknown>;
+      return { text: words.one(str(content) ?? ""), state: STEP_STATES.find((known) => known === status) ?? "pending" };
+    }),
+  }),
   usage: (seq, event) => ({ seq, kind: "usage", tokens_in: num(event["tokens_in"]), tokens_out: num(event["tokens_out"]), tokens_cached: num(event["tokens_cached"]) }),
   parked: (seq, event, words) => {
     const target = event["target"];

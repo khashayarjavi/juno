@@ -1,30 +1,37 @@
 import { modeKept } from "../../../test/support/programs.js";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { type IncomingMessage, createServer } from "node:http";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_OPERATOR_KEY } from "../../enforcement/test/index.js";
-import type { EngineHostModule } from "../../mediated/src/index.js";
+import { type EngineHostModule, standInBoxes } from "../../mediated/src/index.js";
 import { INSTALL_LAYOUT } from "../../runner/src/index.js";
 import { HostingWorld } from "../../runner/test/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 import { ENGINE_PARAMETERS, hostEngine, keysFolder } from "../src/host.js";
-import { FakeOpenCode, LiveProviders, ProviderGateway, ProviderStore, type ReachFetch, gatewayProviders, gatewayRoutes, listedContexts, needsPayment, offeredModels, readPresets } from "../src/index.js";
+import { LiveProviders, ProviderStore, type ReachFetch, ScriptedProvider, StandInLauncher, listedContexts, needsPayment, offeredModels, providerWay, readPresets } from "../src/index.js";
 
 /**
  * The director's ruling of 2026-12-22, item 2 (D-594, D-595): API keys live in JUNO. The real service (`juno hook serve`
- * with its Service API and a real journal on disk) hosts engine open as `juno install` sets it up, on the scripted
- * OpenCode (D-002) and a scripted provider.
+ * with its Service API and a real journal on disk) hosts engine open as `juno install` sets it up, on a
+ * scripted provider (D-002).
  */
+
+/**
+ * Hang guard (D-471) of a test that starts the service once: each start runs the engine's whole conformance suite, nine
+ * properties on journals of their own that are flushed to the disk. Measured on Windows 11 ARM64 (run 51744105945), the
+ * slowest machine there is, beside the engine's other files: 34.7 to 37.0 s; 3 times that is 111 s, rounded up to 120 s.
+ */
+const ONE_START = 120_000;
 
 /** Two keys no other text holds, so that finding either anywhere is a leak. Neither is a real key's form. */
 const FIRST = "stand-in-key-FIRST-7c1d90aa";
 const SECOND = "stand-in-key-SECOND-5e33b1f0";
-const USAGE = { input: 1, output: 1, cache: { read: 0, write: 0 } };
 
 let world: HostingWorld;
-let fake: FakeOpenCode;
+/** What answers for the provider, and what would start a command. */
+let provider: ScriptedProvider;
+let launcher: StandInLauncher;
 /** The keys the scripted provider takes, and the models it lists. */
 let good: string[];
 let models: string[];
@@ -33,9 +40,8 @@ let answers: string[];
 
 beforeEach(() => {
   world = new HostingWorld();
-  fake = new FakeOpenCode(Array.from({ length: 12 }, () => ({ calls: [], tokens: USAGE, text: "done" })), () => undefined);
-  // The world holds its programs by an account's launcher, on every system: this suite is about keys, not about boxes.
-  Object.assign(fake, { boxed: false });
+  provider = new ScriptedProvider([]);
+  launcher = new StandInLauncher(() => ({ prints: "" }));
   good = [FIRST];
   models = ["model-a", "model-b", "whisper-large"];
   answers = [];
@@ -56,8 +62,8 @@ const groq: ReachFetch = (url, headers) => {
 
 /** The service, until `drive` ends. */
 async function serving(drive: (client: ServiceClient) => Promise<void>): Promise<void> {
-  const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, groq, fake) };
-  const file = world.enginesFile({ open: { program: resolve("/opt/opencode/bin/opencode"), providers: join(world.dir, "state", "providers", "providers.jsonc") } });
+  const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine({ ...context, launcher, boxes: standInBoxes }, groq, provider.send) };
+  const file = world.enginesFile({ open: { providers: join(world.dir, "state", "providers", "providers.jsonc") } });
   expect(await world.serving(file, drive, () => Promise.resolve(module), ["--models", join(world.dir, "state", "models.jsonc")]), world.said.join("")).toBe(0);
 }
 
@@ -89,6 +95,9 @@ async function add(client: ServiceClient, key: string | null, chosen: string[]):
   expect(added.error).toBe("");
   return added.result;
 }
+
+/** The key each question to the provider was sent with, in order. */
+const keysSent = (): string[] => provider.asked.map(({ headers }) => (headers["authorization"] ?? "").replace("Bearer ", ""));
 
 /** Every file under `folder`, with its bytes. */
 function filesUnder(folder: string): { readonly path: string; readonly text: string }[] {
@@ -128,7 +137,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect(await HostingWorld.registered(client)).toEqual(["open"]);
       const before = (await ask(client, "providers.list")).result;
       expect(before["usable"]).toBe(false);
-      expect((before["providers"] as { name: string; added: boolean }[]).map(({ name, added }) => [name, added])).toEqual([["openrouter", false], ["groq", false], ["gemini", false]]);
+      expect((before["providers"] as { name: string; added: boolean }[]).map(({ name, added }) => [name, added])).toEqual([["openrouter", false], ["groq", false], ["gemini", false], ["gemini-paid", false], ["anthropic", false]]);
       const files = filesUnder(join(world.dir, "state", "providers"));
 
       const refused = await ask(client, "providers.offer", { provider: "groq", key: SECOND });
@@ -153,11 +162,10 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       // An offer is used once.
       expect((await ask(client, "providers.add", { offer: offered.result["offer"], models: ["model-b"] })).error).toMatch(/has run out/);
     });
-  }, 60_000);
+  }, ONE_START);
 
   // proves item 2 (nothing restarted, no running session lost): a session that runs goes on through an added model, a
-  // replaced key and a removed provider; a model its OpenCode was started without continues in a new run that carries
-  // the conversation on; after a restart what he added is still there
+  // replaced key and a removed provider, and onto a model added since; after a restart what he added is still there
   it("takes effect in the running service without losing a running session", async () => {
     let session = "";
     await serving(async (client) => {
@@ -165,25 +173,22 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       await add(client, FIRST, ["model-a"]);
       session = String((await ask(client, "sessions.create", { project: id, engine: "open", model: "groq/model-a" })).result["id"]);
       await turn(client, session, "hello");
-      expect(fake.launched).toHaveLength(1);
+      expect(keysSent()).toEqual([FIRST]);
 
       // The same key again, one more model.
       await add(client, null, ["model-a", "model-b"]);
       await turn(client, session, "still here");
-      expect(fake.launched).toHaveLength(1);
       const switched = await ask(client, "sessions.switch", { session, model: "groq/model-b" });
       expect(switched.error).toBe("");
-      const next = String(switched.result["id"]);
-      expect(next).not.toBe(session);
-      await turn(client, next, "go on");
-      expect(fake.launched).toHaveLength(2);
-      expect(fake.prompted.at(-1)).toBe("groq/model-b");
+      expect(switched.result["id"]).toBe(session);
+      await turn(client, session, "go on");
+      expect(provider.asked.at(-1)?.body["model"]).toBe("model-b");
 
       good = [SECOND];
       expect((await ask(client, "providers.test", { provider: "groq" })).result).toEqual({ ok: false, detail: "it refused your key (HTTP 401)" });
       await add(client, SECOND, ["model-a", "model-b"]);
-      await turn(client, next, "and on");
-      expect(fake.launched).toHaveLength(2);
+      await turn(client, session, "and on");
+      expect(keysSent()).toEqual([FIRST, FIRST, FIRST, SECOND]);
     });
     await serving(async (client) => {
       const kept = (await ask(client, "providers.list")).result["providers"] as { name: string; models: { model: string }[] }[];
@@ -192,12 +197,12 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect((await ask(client, "models.list")).result).toEqual([]);
       expect(holding(SECOND)).toEqual([]);
     });
-  }, 60_000);
+  }, 2 * ONE_START);
 
   // proves item 2 (the key never reaches a transcript, the journal, a log, a command line or an AI process): after a
   // whole life of two keys, each is in its own file only (0600, in a 0700 folder) and nowhere else on the disk; not in
-  // the journal's bytes, in what the service said, in any answer or transcript of the Service API, nor in what an AI
-  // process was started with (its program, arguments, environment and configuration)
+  // the journal's bytes, in what the service said, in any answer or transcript of the Service API, nor in what a program
+  // was started with or the model was told
   it("lets the key into its own file and nowhere else", async () => {
     await serving(async (client) => {
       const id = await project(client);
@@ -217,13 +222,13 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
     });
     const journal = filesUnder(join(world.dir, "state", "journal"));
     expect(journal.length).toBeGreaterThan(0);
-    expect(fake.launched).toHaveLength(1);
-    const places: Record<string, string> = { answers: answers.join("\n"), said: world.said.join("\n"), journal: journal.map(({ text }) => text).join("\n"), "the AI process": JSON.stringify(fake.launched), "a command line": process.argv.join(" ") };
+    expect(keysSent()).toEqual([FIRST]);
+    const places: Record<string, string> = { answers: answers.join("\n"), said: world.said.join("\n"), journal: journal.map(({ text }) => text).join("\n"), "a program JUNO started": JSON.stringify(launcher.launches), "what the model is told": JSON.stringify(provider.asked.map(({ body }) => body)), "a command line": process.argv.join(" ") };
     for (const [place, text] of Object.entries(places)) for (const key of [FIRST, SECOND]) expect(text.includes(key), `${place} holds a key`).toBe(false);
     const keys = join(world.dir, "state", "providers", "keys");
     expect(statSync(join(keys, "groq.key")).mode & 0o777).toBe(modeKept(0o600));
     expect(statSync(keys).mode & 0o777).toBe(modeKept(0o700));
-  }, 60_000);
+  }, ONE_START);
 
   // proves item 2 (existing keys are kept): a key added before this ruling, with `juno provider add` or JUNO Setup, is
   // there in /keys and works, with the operator's own catalogue entries untouched when he adds to it
@@ -248,48 +253,32 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect(catalogue.models["claude-sdk/claude"]).toEqual({ says: "mine", ceiling: "internal", fallback: [] });
     });
     expect(keysFolder(INSTALL_LAYOUT.providers)).toBe(INSTALL_LAYOUT.providerKeys);
-  }, 60_000);
+  }, ONE_START);
 });
 
 describe("D-595: a replaced or removed key, in the sessions that already run", () => {
-  // proves D-595: the gateway of a running OpenCode asks for the key on each request: the replaced key serves it at
-  // once, and after a removal its requests are refused without reaching the provider
+  // proves D-595: each question reads the key as it is then: the replaced one serves the next at once, and after a removal
+  // nothing can be asked any more
   it("serves the new key at once, and none after a removal", async () => {
-    const seen: string[] = [];
-    const provider = createServer((request: IncomingMessage, response) => {
-      seen.push(request.headers.authorization ?? "");
-      response.end("{}");
-    });
-    await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", () => resolve()));
-    const address = provider.address() as { port: number };
     const state = join(world.dir, "state");
     let now = 0;
     let changed = 0;
     good = [FIRST, SECOND];
-    const presets = readPresets();
-    const live = new LiveProviders({ store: new ProviderStore({ providers: join(state, "providers", "providers.jsonc"), keys: join(state, "providers", "keys"), models: join(state, "models.jsonc") }), presets, call: groq, ceiling: "internal", offerMs: 1_000, now: () => now, changed: () => (changed += 1) });
+    const live = new LiveProviders({ store: new ProviderStore({ providers: join(state, "providers", "providers.jsonc"), keys: join(state, "providers", "keys"), models: join(state, "models.jsonc") }), presets: readPresets(), call: groq, ceiling: "internal", offerMs: 1_000, now: () => now, changed: () => (changed += 1) });
     live.add((await live.offer("groq", FIRST)).offer, ["model-a"]);
-    const onLoopback = Object.fromEntries(Object.entries(live.providers()).map(([id, entry]) => [id, { ...entry, settings: { ...entry.settings, baseURL: `http://127.0.0.1:${String(address.port)}` } }]));
-    const routes = gatewayRoutes(onLoopback, live.key);
-    const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
-    try {
-      const { baseURL, apiKey } = gatewayProviders(onLoopback, routes, gateway.address)["groq"]?.settings as { baseURL: string; apiKey: string };
-      const call = async (): Promise<number> => (await fetch(`${baseURL}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${apiKey}` }, body: "{}" })).status;
-      expect(await call()).toBe(200);
-      live.add((await live.offer("groq", SECOND)).offer, ["model-a"]);
-      expect(await call()).toBe(200);
-      live.remove("groq");
-      expect(await call()).toBe(403);
-      expect(seen).toEqual([`Bearer ${FIRST}`, `Bearer ${SECOND}`]);
-      expect(changed).toBe(3);
-      // A checked key waits only so long for its models to be picked, then is forgotten.
-      const { offer } = await live.offer("groq", FIRST);
-      now = 1_000;
-      expect(() => live.add(offer, ["model-a"])).toThrow(/has run out/);
-    } finally {
-      await gateway.close();
-      await new Promise<void>((resolve) => provider.close(() => resolve()));
-    }
+    const entry = live.providers()["groq"] ?? raise("groq");
+    const sent = (): string | undefined => providerWay("groq", entry, live.key).headers["authorization"];
+    expect(sent()).toBe(`Bearer ${FIRST}`);
+    live.add((await live.offer("groq", SECOND)).offer, ["model-a"]);
+    expect(sent()).toBe(`Bearer ${SECOND}`);
+    live.remove("groq");
+    expect(sent).toThrow("is not in JUNO");
+    expect(live.providers()).toEqual({});
+    expect(changed).toBe(3);
+    // A checked key waits only so long for its models to be picked, then is forgotten.
+    const { offer } = await live.offer("groq", FIRST);
+    now = 1_000;
+    expect(() => live.add(offer, ["model-a"])).toThrow(/has run out/);
   });
 
   // proves item 2 (the provider's live list): each shipped provider's rules on a list of its own form

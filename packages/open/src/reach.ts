@@ -1,9 +1,10 @@
+import { formNamed } from "./forms/forms.js";
 import { providerKeys, readOpenProviders } from "./providers-file.js";
 import { type ProviderPreset, readPresets } from "./store.js";
 
 /**
  * Each configured provider key's reachability, for `juno doctor` (Phase 1 Increment 1.10 item 2; D-564): the provider's
- * OpenAI-compatible model list (`GET <baseURL>/models`) is asked with the key, which costs no tokens. What is reported is
+ * model list (`GET <baseURL>/models`) is asked with the key, which costs no tokens. What is reported is
  * the provider's name and whether its address answered the key: never the key, and never what the provider sent back.
  * A key is only ever sent to an https address.
  *
@@ -31,8 +32,8 @@ export type KeyCheck = { readonly ok: true; readonly detail: string; readonly mo
  * THE check of a key with its provider (D-413, D-564, D-594): the address that answers only a good key, then the model
  * list. The answer never holds the key, nor what the provider said about it.
  */
-export async function checkKey(preset: Pick<ProviderPreset, "check" | "refused" | "list">, key: string, call: ReachFetch): Promise<KeyCheck> {
-  const headers = { authorization: `Bearer ${key}`, accept: "application/json" };
+export async function checkKey(preset: Pick<ProviderPreset, "form" | "listed_as" | "check" | "refused" | "list">, key: string, call: ReachFetch): Promise<KeyCheck> {
+  const headers = { ...formNamed(preset.listed_as ?? preset.form)?.key(key), accept: "application/json" };
   try {
     const answered = await call(preset.check, headers);
     if (preset.refused.includes(answered.status)) return { ok: false, detail: `it refused your key (HTTP ${String(answered.status)})` };
@@ -67,7 +68,7 @@ export async function providerReach(providersPath: string, call: ReachFetch): Pr
     const address = baseURL.replace(/\/+$/, "");
     const preset = Object.hasOwn(presets, name) && presets[name]?.baseURL === address ? presets[name] : undefined;
     const models = `${address}/models`;
-    const { ok, detail } = await checkKey(preset ?? { check: models, refused: [401, 403], list: { url: models, strip: "", free_only: false, skip: [], paid: [] } }, key, call);
+    const { ok, detail } = await checkKey(preset ?? { form: formNamed(provider.form)?.name ?? "openai", check: models, refused: [401, 403], list: { url: models, strip: "", free_only: false, skip: [], paid: [] } }, key, call);
     reached.push({ name, ok, detail });
   }
   return reached;

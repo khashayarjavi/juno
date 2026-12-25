@@ -59,6 +59,8 @@ export type BridgeAnswer = { readonly ok: true; readonly result: unknown } | { r
 export type BridgeEvent =
   /** A note of a watched session, as its view; null for one that shows nothing. */
   | { readonly kind: "entry"; readonly watch: string; readonly view: unknown }
+  /** The words so far of an answer that is still being written; none once it stands in the conversation. */
+  | { readonly kind: "partial"; readonly watch: string; readonly lines: readonly string[] }
   /** The address of Claude's sign-in, for him to open. */
   | { readonly kind: "sign_in"; readonly address: string }
   /** The service answers now, or does not and why. After `up`, every watch is gone: the page asks again. */

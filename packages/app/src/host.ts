@@ -128,6 +128,7 @@ export class BridgeHost {
           this.#client = client;
           this.#why = null;
           client.onStream((watch, _entry, view) => this.#tell({ kind: "entry", watch, view }));
+          client.onPartial((watch, lines) => this.#tell({ kind: "partial", watch, lines }));
           client.onClose(() => this.#lost("JUNO's service ended the connection"));
           this.#tell({ kind: "service", up: true, why: null });
         },

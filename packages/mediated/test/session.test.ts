@@ -268,7 +268,7 @@ describe("§2.3.2 Bash in hook mode", () => {
   // proves D-706: the judged program and words are written for the shell the AI's program has, and a command that shell
   // cannot be given exactly is denied
   it("writes a judged command for the shell it is told of, or denies it", async () => {
-    const shell = { name: "Other", program: "/other", write: (program: string, argv: readonly string[]) => (argv.includes("other.txt") ? null : `run <${program}> ${argv.map((word) => `<${word}>`).join(" ")}`) };
+    const shell = { name: "Other", program: "/other", write: (program: string, argv: readonly string[]) => (argv.includes("other.txt") ? null : `run <${program}> ${argv.map((word) => `<${word}>`).join(" ")}`), run: (text: string) => [text] };
     const other = new MediatedSessions({ commandShell: shell, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
     await other.admit(request({ session_id: "shell-1" }));
     const asked = (command: string) => other.preToolUse({ ...(pre("Bash", { command }) as Record<string, unknown>), session_id: "shell-1" });

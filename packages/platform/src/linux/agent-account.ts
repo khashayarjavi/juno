@@ -63,6 +63,8 @@ export interface AgentLauncher {
   readonly account: number;
   /** Whether it starts each process in a box of the system's own: then every launch says what the box may use, and `JUNO_ADDRESS` in it is the one way out. */
   readonly boxed: boolean;
+  /** The one program of its list through which it starts any other, where it starts a list alone: that program's path, then the other's words. */
+  readonly through?: string;
   launch(spec: AgentLaunch): AgentProcess;
 }
 
@@ -108,6 +110,7 @@ export function agentAccountLauncher(options: { readonly socket: string; readonl
   return {
     account: options.account,
     boxed: false,
+    through: "/usr/bin/env",
     launch: (spec) => new LaunchedProcess(open(options.socket), spec, (pid) => isolationRefusal(processUids(pid), options.account, service)),
   };
 }

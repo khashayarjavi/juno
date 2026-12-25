@@ -19,6 +19,8 @@ export class Thread {
   readonly id: string;
   readonly views: EntryView[] = [];
   detail: Detail | null = null;
+  /** The words so far of the answer that is being written. */
+  partial: readonly string[] = [];
   /** Why it could not be read, or null. */
   lost: Refused | null = null;
   /** Its past is read. */
@@ -36,6 +38,7 @@ export class Thread {
   readonly #turned: () => void;
   readonly #early: EntryView[] = [];
   readonly #listeners = new Set<(view: EntryView | null) => void>();
+  readonly #writing = new Set<() => void>();
   watch: string | null = null;
   /** The conversations this one goes on from, the last one first: to him they are one. */
   before: readonly Detail[] = [];
@@ -125,6 +128,31 @@ export class Thread {
     }
   }
 
+  /** The answer grows. */
+  writes(lines: readonly string[]): void {
+    this.partial = lines;
+    if (this.whole) for (const listener of this.#writing) listener();
+  }
+
+  /** Hears that the answer has grown; until the answer is called. */
+  onWriting(listener: () => void): () => void {
+    this.#writing.add(listener);
+    return () => void this.#writing.delete(listener);
+  }
+
+  /** What he writes while the model works reaches it with its next turn. */
+  async steer(text: string): Promise<void> {
+    [this.draft, this.refused] = ["", null];
+    this.#tell(null);
+    try {
+      await this.#link.ask("sessions.send", { session: this.id, text });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      [this.refused, this.draft] = [error, joined(text, this.draft)];
+      this.#tell(null);
+    }
+  }
+
   heard(view: EntryView): void {
     if (view.kind === "input") this.#taken = true;
     if (this.whole) {
@@ -150,6 +178,7 @@ export class Threads {
     this.#link = link;
     this.#turned = turned;
     link.onEvent((event: BridgeEvent) => {
+      if (event.kind === "partial") for (const thread of this.#open.values()) if (thread.watch === event.watch) thread.writes(event.lines);
       if (event.kind !== "entry" || event.view === null) return;
       for (const thread of this.#open.values()) if (thread.watch === event.watch) thread.heard(event.view as EntryView);
     });
