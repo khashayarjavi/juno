@@ -1,0 +1,12 @@
+name: sums
+on: push
+permissions:
+  contents: read
+jobs:
+  sums:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          for f in ubuntu-x64.tar.gz macos-arm64.tar.gz win-cpu-x64.zip win-cpu-arm64.zip; do curl -fsSL --retry 5 -o "$f" "https://github.com/ggml-org/llama.cpp/releases/download/b13708/llama-b13708-bin-$f"; done
+          sha256sum *

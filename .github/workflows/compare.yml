@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ matrix.engine == 'own' && github.sha || 'be75b962' }}
+          ref: ${{ matrix.engine == 'own' && github.sha || 'be75b962066234c9f508a13e77cce5376f0c9bb3' }}
           fetch-depth: 1
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
