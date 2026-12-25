@@ -28,7 +28,7 @@ fi
 echo "127.0.0.1 api.anthropic.com console.anthropic.com platform.claude.com claude.ai" | sudo tee -a /etc/hosts >/dev/null
 held=()
 if [ "$level" = basic ]; then
-  if [ "$(uname -s)" = Linux ]; then sudo mv /usr/bin/sudo /usr/bin/sudo.not-here; else held=(/usr/bin/sandbox-exec -p "(version 1)(allow default)"); fi
+  if [ "$(uname -s)" = Linux ]; then sudo mv /usr/bin/sudo /usr/bin/sudo.not-here; else held=(/usr/bin/sandbox-exec -f "$here/../native/basic.sb"); fi
 fi
 
 # The person's part: an own sign-in to Claude and settings, with scripted words, by the Node.js of the download.

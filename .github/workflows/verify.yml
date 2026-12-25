@@ -653,10 +653,10 @@ jobs:
       - name: Each engine's real program works at level Basic, and nothing an AI started outlives it
         run: |
           level=(npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose)
-          if [ "$RUNNER_OS" = macOS ]; then level=(/usr/bin/sandbox-exec -p "(version 1)(allow default)" "${level[@]}"); fi
+          if [ "$RUNNER_OS" = macOS ]; then level=(/usr/bin/sandbox-exec -f scripts/native/basic.sb "${level[@]}"); fi
           "${level[@]}"
           run=(node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/claude-sdk packages/open --reporter=verbose -t "nothing holds")
-          if [ "$RUNNER_OS" = macOS ]; then run=(/usr/bin/sandbox-exec -p "(version 1)(allow default)" "${run[@]}"); fi
+          if [ "$RUNNER_OS" = macOS ]; then run=(/usr/bin/sandbox-exec -f scripts/native/basic.sb "${run[@]}"); fi
           "${run[@]}"
 
   # Phase 3A Increment 3A.5 (D-698): the engines on a real Windows 11 and a real macOS. First their own suites; then the real
