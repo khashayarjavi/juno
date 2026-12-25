@@ -5,6 +5,7 @@ import process from "node:process";
 import type { Boxer } from "../box/boxed.js";
 import { holdsRoot, ledTo, linkNotKept } from "../box/links.js";
 import { ownFolder } from "../box/own-folder.js";
+import { unheldBoxer } from "../box/unheld.js";
 
 /**
  * Windows' own process isolation, through Microsoft's MXC (D-673, D-674): its program is started with a request file; its
@@ -122,3 +123,5 @@ export function windowsBoxer(program: string): Boxer {
     },
   };
 }
+
+export const windowsUnheld = unheldBoxer(() => ({}), () => Promise.resolve([]));

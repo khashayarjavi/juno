@@ -5,6 +5,8 @@ import process from "node:process";
 import type { BoxKeeper, Boxer } from "../box/boxed.js";
 import { holdsRoot, ledTo, linkNotKept } from "../box/links.js";
 import { ownFolder } from "../box/own-folder.js";
+import { unheldBoxer } from "../box/unheld.js";
+import { markedProcesses } from "./agent-launcher.mjs";
 import { files } from "./files.js";
 
 /**
@@ -202,13 +204,18 @@ function keeperOf(paths: readonly string[]): BoxKeeper {
   };
 }
 
+/** What every program JUNO starts here is told, held or not. */
+const plain = (home: string): Readonly<Record<string, string>> => ({ PATH: [dirname(process.execPath), "/usr/local/bin", "/usr/bin", "/bin"].join(":"), HOME: home, TMPDIR: ownFolder(home, "tmp"), LANG: "C.UTF-8" });
+
+/** Level Basic (D-760). */
+export const linuxUnheld = unheldBoxer(plain, (mark) => Promise.resolve(markedProcesses(mark)));
+
 export const linuxBoxer: Boxer = {
   how: "Linux's own sandbox can hold a program an AI starts: of your files it reaches the project's folder and its own, and beside them only the system's and your installed programs",
   endsWhole: true,
   sharesLoopback: false,
   box: (words, _port, cwd, given, { home, write, read, refuse, keep }) => {
     const bin = dirname(process.execPath);
-    const temporary = ownFolder(home, "tmp");
     const writable = [home, ...write].map(real);
     const roots = [home, ...write];
     const inRoot = (path: string): boolean => writable.some((root) => path === root || path.startsWith(`${root}/`));
@@ -282,7 +289,7 @@ export const linuxBoxer: Boxer = {
           ...["--ro-bind", list, MEANT],
           ...["--chdir", real(cwd), "--", ...words],
         ],
-        env: { PATH: [bin, "/usr/local/bin", "/usr/bin", "/bin"].join(":"), HOME: home, TMPDIR: temporary, LANG: "C.UTF-8", ...given, JUNO_MEANT: MEANT },
+        env: { ...plain(home), ...given, JUNO_MEANT: MEANT },
         keeper: keeperOf([...refused, ...inPlace]),
         release,
       };

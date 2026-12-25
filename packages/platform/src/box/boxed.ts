@@ -8,7 +8,7 @@ import { join } from "node:path";
 import process from "node:process";
 import type { Duplex, Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import type { Confines, FoundConfinement } from "../contract.js";
+import type { Confines, FoundConfinement, ProtectionLevel } from "../contract.js";
 import { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError } from "../linux/agent-account.js";
 import { folderRemoved } from "../removed.js";
 import { loopback, outside } from "./bridge.mjs";
@@ -245,12 +245,21 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
   }
 }
 
-/** What is left where nothing of the system holds a program (level Basic). */
-export const BASIC = "only JUNO's own judgement of every call holds an AI's program: a command JUNO allows can reach whatever you can";
+/** One way a system can hold a program, and the level its attacks showed; or why this machine has none. */
+export type Way = { readonly level: Exclude<ProtectionLevel, "basic">; readonly boxer: Boxer | string };
 
-/** The level a system's box gives: Strong when it held, else what is left, and why. `boxer`: or why there is none. */
-export async function foundBox(boxer: Boxer | string, uid: number, scratch: string): Promise<FoundConfinement> {
-  const why = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
-  if (why !== null || typeof boxer === "string") return { level: "basic", how: BASIC, why, start: null };
-  return { level: "strong", how: boxer.how, why: null, start: (launch, confines) => startBoxed(boxer, uid, launch, confines) };
+/**
+ * THE level this machine gives (D-413; D-760): `ways`, from the strongest, each tried anew with a program that attacks
+ * JUNO's own decoys; the first that held. Where none did it is Basic: a program then starts as `unheld` starts it, held by
+ * nothing but JUNO's judgement, and `why` says of each way what kept it from being used.
+ */
+export async function foundBox(ways: readonly Way[], unheld: Boxer, uid: number, scratch: string): Promise<FoundConfinement> {
+  const starts = (boxer: Boxer): FoundConfinement["start"] => (launch, confines) => startBoxed(boxer, uid, launch, confines);
+  const why: string[] = [];
+  for (const { level, boxer } of ways) {
+    const refused = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
+    if (refused === null && typeof boxer !== "string") return { level, how: boxer.how, why: why.length === 0 ? null : why.join("; and "), start: starts(boxer) };
+    why.push(refused ?? "");
+  }
+  return { level: "basic", how: unheld.how, why: why.join("; and "), start: starts(unheld) };
 }

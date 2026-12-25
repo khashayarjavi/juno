@@ -49,9 +49,12 @@ function inOwnBoxes(found: FoundConfinement, homes: string, programs: Programs):
   };
 }
 
+/** Why nobody else's tool server or plugin works at level Basic (D-749 item B4). */
+export const unheldPackages = ({ why, how }: Pick<FoundConfinement, "why" | "how">): string => `JUNO starts no package's program at protection level Basic, where nothing but JUNO's own judgement would hold it: ${why ?? how}`;
+
 /** THE judgement of how the packages' programs run here (D-413). `accounts`: their one account's launcher, where the installation has one. */
 export function packagePrograms(found: FoundConfinement, homes: string, accounts: LocalPrograms | null): LocalHost {
+  if (found.level === "basic") return { refused: unheldPackages(found) };
   if (found.start !== null) return inOwnBoxes(found, homes, { node: process.execPath });
-  if (found.level === "basic") return { refused: `JUNO starts no package's program at protection level Basic, where nothing but JUNO's own judgement would hold it: ${found.why ?? found.how}` };
   return accounts;
 }

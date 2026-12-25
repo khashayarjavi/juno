@@ -121,3 +121,10 @@ export function readCommandString(text: string, nameMap: ReadonlyMap<string, str
   if (program === undefined) return { ok: false, reason: `${JSON.stringify(first.value)} is not in the operator's name map` };
   return { ok: true, program, name: first.value, argv: rest.map((word) => word.value) };
 }
+
+/**
+ * The capability of an operator-fixed command (D-521): the command's whole text and its cwd are its two target fields,
+ * and it is `irreversible`, so by §2.2.2 it proceeds only on the exact texts and cwd the operator's signed grant
+ * enumerates. The model chooses which enumerated command runs, never what it says.
+ */
+export const FIXED_COMMAND_CAPABILITY = "cc.bash.fixed";

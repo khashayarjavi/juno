@@ -360,7 +360,7 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: a command no level lists names the allowlist to add it to
   it("names the allowlist entry to add for a command no level lists", async () => {
     await addProject("build");
-    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toMatch(/No trust level lists the command `git push`\. To allow it, add it exactly to the "commands" allowlist/);
+    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toMatch(/No trust level lists the command `git push`\. In the JUNO app, type \/approve to look at it and allow it once\. To allow it always, add it exactly to the "commands" allowlist/);
   });
 
   // proves item 4: a capability the project's level lacks names the first level that has it
@@ -419,7 +419,7 @@ describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §
     expect(draft.says.slice(-3)).toEqual([
       "Protection: Basic. Here only JUNO's own judgement of every call holds an AI's program.",
       "It is not stronger because the sandbox did not start.",
-      "So a command runs only when your grant names it exactly, and nothing runs while you are away.",
+      "So every command waits for your yes, unless your grant names it exactly, and this computer does not hold a command you allow: it can reach whatever you can. No tool server or plugin of others runs, and nothing runs while you are away.",
     ]);
     await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
     expect(await shown()).toEqual({ level: "basic", says: draft.says.slice(-3), refusal: null });
@@ -432,8 +432,11 @@ describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §
     await addProject("build");
     const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
     const at = (level: "medium" | "basic"): Readonly<Record<string, unknown>> => runRequest(level, project, { attended: true }, WorkFolders.of(work), { minutes: 1, toolCalls: 1, internet: "public" }).session;
-    expect(at("medium")["name_map"]).not.toEqual([]);
-    expect(at("basic")).toEqual({ ...at("medium"), name_map: [] });
+    const [names, fixed] = [at("medium")["name_map"], at("medium")["fixed_programs"]] as [readonly { readonly name: string; readonly program: string }[], readonly { readonly name: string }[]];
+    expect(names).not.toEqual([]);
+    // Each of those programs' commands is judged by its exact words there, so it waits for his yes (D-760).
+    const exact = names.filter(({ name }) => fixed.every((one) => one.name !== name)).map(({ name, program }) => ({ name, program }));
+    expect(at("basic")).toEqual({ ...at("medium"), name_map: [], fixed_programs: [...fixed, ...exact] });
   });
 
   // proves §5.6 (Basic: nothing unattended runs): at a new session and at a resume alike

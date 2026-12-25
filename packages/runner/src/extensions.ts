@@ -9,7 +9,7 @@ import { type AgentLauncher, agentAccountLauncher } from "../../engine/src/index
 import { temporaryFolder } from "../../platform/src/index.js";
 import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { type LocalHost, inOneAccount, packagePrograms } from "./package-programs.js";
+import { type LocalHost, inOneAccount, packagePrograms, unheldPackages } from "./package-programs.js";
 
 /**
  * The extensions package, hosted (Phase 2 Increment 2.1): an optional package (architecture §5.3), so it is loaded here
@@ -51,7 +51,7 @@ export async function extensionsHosting(load: () => Promise<ExtensionsModule | n
   const scanner = new ContentScanner(loadSecretPatterns());
   return {
     parameters: module.EXTENSIONS_PARAMETERS,
-    extensions: ({ by, ...host }) => Promise.resolve(module.hostExtensions({ ...host, local: options.local === undefined ? packagePrograms(by, file?.exchange ?? temporaryFolder(), accounts) : inOneAccount(options.local.launcher, options.local.programs), ...(options.remote === undefined ? {} : { remote: options.remote }), secret: (content) => holdsSecret(scanner, content) })),
+    extensions: ({ by, ...host }) => Promise.resolve(module.hostExtensions({ ...host, local: options.local === undefined ? packagePrograms(by, file?.exchange ?? temporaryFolder(), accounts) : inOneAccount(options.local.launcher, options.local.programs), ...(by.level === "basic" ? { remote: () => Promise.reject(new Error(unheldPackages(by))) } : options.remote === undefined ? {} : { remote: options.remote }), secret: (content) => holdsSecret(scanner, content) })),
   };
 }
 

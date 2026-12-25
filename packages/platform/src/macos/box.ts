@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
@@ -5,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import type { Boxer } from "../box/boxed.js";
 import { holdsRoot, ledTo } from "../box/links.js";
 import { ownFolder } from "../box/own-folder.js";
+import { unheldBoxer } from "../box/unheld.js";
+import { LAUNCH_MARK } from "../linux/agent-launcher.mjs";
 
 /**
  * macOS's own sandbox (Seatbelt), with JUNO's own profile (Phase 3A Increment 3A.4): Microsoft's lets a refused file be
@@ -109,6 +112,20 @@ function places(path: string, write: readonly string[]): readonly string[] {
   return [...links.filter((link) => write.some((root) => link.startsWith(`${root}/`))), end];
 }
 
+/** What every program JUNO starts here is told, held or not. */
+const plain = (home: string): Readonly<Record<string, string>> => ({ PATH: [dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"), HOME: home, TMPDIR: ownFolder(home, "tmp"), LANG: "en_US.UTF-8" });
+
+/** The programs alive that carry `mark` in their environment, as the system's own list shows it of this account's programs. */
+const marked = (mark: string): Promise<readonly number[]> =>
+  new Promise((resolve) => {
+    execFile("/bin/ps", ["-xEww", "-o", "pid=,command="], { maxBuffer: Infinity }, (_error, stdout) => {
+      resolve(stdout.split("\n").filter((line) => line.split(" ").includes(`${LAUNCH_MARK}=${mark}`)).map((line) => Number(line.trim().split(" ")[0])));
+    });
+  });
+
+/** Level Basic (D-760). */
+export const macosUnheld = unheldBoxer(plain, marked);
+
 export const macosBoxer: Boxer = {
   how: "macOS's own sandbox can hold a program an AI starts: of your files it reaches the project's folder and its own, and beside them only the system's and your installed programs",
   // A program that leaves its parent goes on, still held; the box's first program, held with it, ends them all (D-704).
@@ -116,7 +133,6 @@ export const macosBoxer: Boxer = {
   sharesLoopback: true,
   peek: PEEK,
   box: (words, port, _cwd, given, { home, write, read, refuse, keep }) => {
-    const temporary = ownFolder(home, "tmp");
     const bin = dirname(process.execPath);
     const tools = [bin, join(dirname(bin), "lib")].filter((folder) => existsSync(folder));
     const writable = [home, ...write].map(real);
@@ -124,7 +140,7 @@ export const macosBoxer: Boxer = {
     return {
       program: SANDBOX,
       args: ["-p", held, PERL, WARDEN, ...words],
-      env: { PATH: [bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"), HOME: home, TMPDIR: temporary, LANG: "en_US.UTF-8", ...given },
+      env: { ...plain(home), ...given },
       release: () => undefined,
     };
   },

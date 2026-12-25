@@ -49,7 +49,7 @@ import {
 } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { RunTool, type SkillReading } from "../../service/src/index.js";
-import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
+import { FIXED_COMMAND_CAPABILITY, LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { JournalIntegrityError, canonicalJson, operatorPath, operatorText } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
@@ -129,12 +129,7 @@ export const BARRED_PROGRAMS: ReadonlySet<string> = new Set(["ssh-keygen", "ssh-
  */
 export const FIXED_BARRED_PROGRAMS: ReadonlySet<string> = new Set(["ssh-keygen", "ssh-add", "ssh", "ssh-agent", "wsl", "wsl.exe", "powershell", "pwsh", "cmd", "cmd.exe"]);
 
-/**
- * The capability of an operator-fixed command (D-521): the command's whole text and its cwd are its two target fields,
- * and it is `irreversible`, so by §2.2.2 it proceeds only on the exact texts and cwd the operator's signed grant
- * enumerates. The model chooses which enumerated command runs, never what it says.
- */
-export const FIXED_COMMAND_CAPABILITY = "cc.bash.fixed";
+export { FIXED_COMMAND_CAPABILITY };
 
 /**
  * A program the operator's fixed commands may run (spec §2.3, §4.3; D-521): the name a command's first word gives, and

@@ -97,8 +97,8 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
           continue;
         }
         try {
-          // Never unheld (the director, D-698): with neither a sandbox nor an account, no engine starts.
-          if (launcher === null) throw new Error(`nothing holds its program on this computer (${protection.how}${protection.why === null ? "" : `: ${protection.why}`}), so JUNO does not start it`);
+          // At Medium the accounts' launcher starts it; an installation that names none starts nothing.
+          if (launcher === null) throw new Error("the engines file names no launcher for the accounts of this installation, so JUNO does not start it");
           const hosted = await module.hostEngine({ settings: file.engines[name], kernel, journal: layer, parameters, launcher, exchange: file.exchange, layers, ...(boxes === null ? {} : { boxes }), ...(models === undefined ? {} : { models }) });
           const report = await runConformance(hosted.subject);
           // The report is for the engine of the same name, version and contract the subject built; the registry checks it.
@@ -112,7 +112,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null ? {} : { servers: new BoxedProjectServers({ launcher, boxes: engineBoxes(file.exchange, parameters), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, boxes: engineBoxes(file.exchange, parameters), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools), exchange: file.exchange };
     },
   };
 }

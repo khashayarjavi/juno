@@ -10,10 +10,11 @@ import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type
 import { placesUnder } from "../places.js";
 import { windowsSetup } from "./setup.js";
 import { foundProgram, npmProgram } from "../programs-found.js";
-import { BASIC, foundBox } from "../box/boxed.js";
+import { foundBox } from "../box/boxed.js";
+import { UNHELD } from "../box/unheld.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
-import { mxcProgram, windowsBoxer } from "./box.js";
+import { mxcProgram, windowsBoxer, windowsUnheld } from "./box.js";
 import { powershellCommand, powershellRun } from "./command.js";
 
 /**
@@ -357,11 +358,11 @@ export const windows: Platform = Object.freeze({
   },
   confinement: {
     level: "basic",
-    how: BASIC,
+    how: UNHELD,
     refusal: () => "Windows holds an AI's program by its own process isolation, not by an account",
     find: (parts: string, scratch: string) => {
       const program = mxcProgram(parts);
-      return foundBox(here && existsSync(program) ? windowsBoxer(program) : "the program that asks Windows to hold others is not installed", 0, scratch);
+      return foundBox([{ level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program) : "the program that asks Windows to hold others is not installed" }], windowsUnheld, 0, scratch);
     },
   },
   secrets: {

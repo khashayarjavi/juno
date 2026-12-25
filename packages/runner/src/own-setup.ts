@@ -2,6 +2,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, r
 import { basename, dirname, join } from "node:path";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, folderRemoved, freeRoom, roomRefusal, sealedFolderRemoved, platform, type OpensIn } from "../../platform/src/index.js";
+import { protectionWords } from "../../service/src/index.js";
 import { withApprovalKey } from "./approval-key.js";
 import type { Talk } from "./own-desk.js";
 import { makeOwnFolders } from "./own-service.js";
@@ -106,7 +107,7 @@ async function settled(io: SetupIo): Promise<number> {
   if (fresh) for (const paragraph of setup.before) talk.say(`\n${paragraph}`);
   let held = await io.confinement(join(io.from, "app", "parts"));
   const administrator = held.level === "strong" ? null : setup.administrator({ ...at, code: join(io.from, "app") });
-  if (administrator !== null) talk.say(`\nThis computer does not yet let a person's own programs make a sandbox, and without one JUNO starts no AI. An administrator allows it once, and you are asked for the password. ${administrator.says}`);
+  if (administrator !== null) talk.say(`\nThis computer does not yet let a person's own programs make a sandbox, and without one nothing but JUNO's own judgement holds your AIs. An administrator allows it once, and you are asked for the password. ${administrator.says}`);
   if (!hasClaude) talk.say("\nJUNO can also run Claude on your own Claude plan. That needs two programs of Anthropic's, the Claude Agent SDK and Claude Code, about 100 MB, under Anthropic's terms (https://www.anthropic.com/legal/consumer-terms). JUNO fetches them from Anthropic only if you say yes, and you then sign in to Claude in your browser.");
   let claude = hasClaude;
   if (fresh || !hasClaude || administrator !== null) {
@@ -129,11 +130,11 @@ async function settled(io: SetupIo): Promise<number> {
   const opens = await placed(io);
   remember(at, { claude });
   await claudeBrought(io);
-  talk.say(held.level === "strong" ? `\nYour AIs are held at level Strong: ${held.how}.` : `\nJUNO is installed, but starts no AI on this computer: nothing here holds an AI's program (level Basic${held.why === null ? "" : `: ${held.why}`}).`);
-  if (claudeIn(claudeFolder(at)) !== null && held.level === "strong" && !(await io.signedIn())) await signedInNow(io);
+  talk.say(`\n${protectionWords(held).join(" ")}`);
+  if (claudeIn(claudeFolder(at)) !== null && !(await io.signedIn())) await signedInNow(io);
   // An earlier JUNO's keys bring AIs with them, and its own end is tried there.
-  if (io.move !== null && held.level === "strong") await io.move();
-  else if (held.level === "strong") await tried(io);
+  if (io.move !== null) await io.move();
+  else await tried(io);
   talk.say(`\nJUNO is set up. From now on, ${setup.opens[opens]}.${opens === "terminal" ? " In JUNO, /add brings a project in and /keys adds an AI's key." : ""}`);
   return 0;
 }
