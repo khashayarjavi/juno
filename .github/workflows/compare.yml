@@ -1,0 +1,42 @@
+# A scratch branch: engine open on JUNO's own loop, and on OpenCode, with the same small model and the same tasks.
+name: compare
+on: push
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [own, opencode]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ matrix.engine == 'own' && github.sha || 'be75b962' }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: harness
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          cp harness/packages/open/test/real/small-model* packages/open/test/real/
+          cp harness/scripts/native/small-model.* scripts/native/
+          rm -r harness
+          sudo bash scripts/native/linux-sandbox.sh
+          mkdir -p "$HOME/t" "$HOME/programs" "$HOME/parts"
+          chmod 700 "$HOME/t"
+          cp docs/evidence/phase-3a-0/package.json docs/evidence/phase-3a-0/package-lock.json "$HOME/programs/"
+          npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
+          for each in "TMPDIR=$HOME/t" "JUNO_TEST_PARTS=$HOME/parts" "JUNO_TEST_ACCOUNTS=0" "JUNO_TEST_LEVEL=strong" "JUNO_REAL_ROUNDS=3"; do echo "$each" >> "$GITHUB_ENV"; done
+          if [ ${{ matrix.engine }} = opencode ]; then echo "JUNO_REAL_OPENCODE=$(realpath "$HOME/programs/node_modules/@opencode/cli-linux-x64/bin/opencode")" >> "$GITHUB_ENV"; du -sh "$HOME/programs/node_modules/@opencode"; fi
+      - run: node scripts/native/small-model.mjs "$HOME/small" "$(command -v node)" node_modules/vitest/vitest.mjs run -c vitest.real.config.ts packages/open/test/real/small-model.real.ts --reporter=verbose
+      - if: always()
+        run: tail -n 60 "$HOME/small/server.log" || true
