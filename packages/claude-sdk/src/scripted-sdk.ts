@@ -30,11 +30,15 @@ export class FakeClaudeSdk implements ClaudeSdk {
   readonly received: SdkOptions[] = [];
   /** What each conversation was asked, in order. */
   readonly prompts: string[] = [];
+  /** What the model had before it at each of them: every prompt of that conversation, in order. */
+  readonly heard: (readonly string[])[] = [];
   /** The Claude Code process of each conversation, as the engine's spawner answered it. */
   readonly spawned: SdkSpawnedProcess[] = [];
   /** The tools each MCP server listed as a conversation started, and every answer one gave to a call. */
   readonly offered: string[][] = [];
   readonly served: Readonly<Record<string, unknown>>[] = [];
+  /** Its records of conversations, by their names, each with its prompts; one it has not is not found, as the real program says it. */
+  readonly records = new Map<string, readonly string[]>();
   readonly #turns: FakeTurn[];
   readonly #run: (call: FakeCall, input: Readonly<Record<string, unknown>>) => void;
   #messages = 0;
@@ -48,11 +52,11 @@ export class FakeClaudeSdk implements ClaudeSdk {
   readonly query = ({ prompt, options }: { readonly prompt: string; readonly options: SdkOptions }): SdkQuery => {
     this.received.push(options);
     this.prompts.push(prompt);
-    const conversation = this.#conversation(options);
+    const conversation = this.#conversation(options, prompt);
     return Object.assign(conversation, { interrupt: () => Promise.resolve(options.abortController.abort()) });
   };
 
-  async *#conversation(options: SdkOptions): AsyncGenerator<SdkMessage, void> {
+  async *#conversation(options: SdkOptions, prompt: string): AsyncGenerator<SdkMessage, void> {
     const sessionId = options.sessionId ?? options.resume ?? "";
     const signal = options.abortController.signal;
     const claudeCode = options.spawnClaudeCodeProcess({ command: options.pathToClaudeCodeExecutable, args: ["--output-format", "stream-json"], cwd: options.cwd, env: { ...options.env, CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }, signal });
@@ -69,14 +73,21 @@ export class FakeClaudeSdk implements ClaudeSdk {
         clients.set(name, client);
         this.offered.push((await client.tools()).map((tool) => tool.name));
       }
-      yield* this.#turnsOf(options, sessionId, signal, clients);
+      yield* this.#turnsOf(options, prompt, sessionId, signal, clients);
     } finally {
       for (const client of clients.values()) client.close();
       claudeCode.stdin.end();
     }
   }
 
-  async *#turnsOf(options: SdkOptions, sessionId: string, signal: AbortSignal, clients: ReadonlyMap<string, ScriptedToolClient>): AsyncGenerator<SdkMessage, void> {
+  async *#turnsOf(options: SdkOptions, prompt: string, sessionId: string, signal: AbortSignal, clients: ReadonlyMap<string, ScriptedToolClient>): AsyncGenerator<SdkMessage, void> {
+    if (options.resume !== undefined && !this.records.has(options.resume)) {
+      yield { type: "result", subtype: "error_during_execution", session_id: sessionId, is_error: true, total_cost_usd: 0, errors: [`No conversation found with session ID: ${options.resume}`] };
+      throw new Error(`Claude Code returned an error result: No conversation found with session ID: ${options.resume}`);
+    }
+    const heard = [...(this.records.get(sessionId) ?? []), prompt];
+    this.records.set(sessionId, heard);
+    this.heard.push(heard);
     yield { type: "system", session_id: sessionId } as SdkMessage;
     for (let taken = 0; ; taken += 1) {
       if (signal.aborted) throw abortError();

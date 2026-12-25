@@ -11,6 +11,8 @@
 
 The director's order of 2026-12-25, limit 6 build days from that day: nine items, one pull request each into `phase-3a`, then one into `main`, which publishes. In order: (1) held commands, (2) Claude keeps its conversation, (3) undo and EPERM, (4) Gemini's silence, (5) `npm install`, (6) a secret file for his own server, (7) git in JUNO's own container, (8) web search for every model, (9) a model knows its name. Then the proof end to end on a clean Windows on both engines, the publishing, an installed JUNO updating itself from the public address, the report, STOP.
 
+**Item 2, a conversation goes on (D-766): built, in review.** Tried with the real Claude Code and JUNO's own engine: a stop, a held call, a restart, a lost record. Parameter added: `service.handoff.context_percent`; `service.handoff.summary_bytes` is 262144 now.
+
 **Item 1, held commands (D-764): built, in review.** Tried with the real Claude Code and JUNO's own engine on Linux. NOT PROVEN yet: on Windows, in JUNO's own container.
 
 **For the director:** the kernel specification (§8.3) says a command written by a model that parks at `integrity_floor` is never overridable. His signature on exactly that command now opens it, on the director's order (D-764), as it has opened a listed command since D-521. No Override does. The text of §8.3 could say so.

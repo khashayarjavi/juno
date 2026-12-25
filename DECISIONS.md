@@ -9155,3 +9155,17 @@ Engine contract 1.7.0 (a park's target may name its folder and why it is never a
 **Then what his store needs:** `npm install` (B-616), a secret file for his own server (B-615), git in JUNO's own container (D-760 item 10), a web search for every model, and a model that knows its own name and provider. Function comes first; how the screens look is mended at the end (B-748).
 
 **Rulings on the six points of the report on step 3:** (1) the approval key at level Basic on Linux and macOS ships as it is; a passphrase as a choice comes later (B-749). (2) Git in JUNO's own container: the one named right of Windows, if every attack still fails with it; if not, JUNO itself makes the commit after the kernel's judgement. (3) npm's licence, Artistic-2.0, is accepted for npm unchanged. (4) JUNO's own licence is the operator's to choose, and still open. (5) Microsoft's parts are accepted, and the list goes on to the owner. (6) The architecture's lines are confirmed.
+
+## D-766 — A conversation goes on (his first use, fault 2; the director's order of 2026-12-25)
+
+After a stop, his next message to Claude began a new conversation: engine `claude-sdk` kept the name of Claude Code's conversation in memory only, and every stop, ended run or restart ends that memory. Now the engine tells the service that name when Claude Code has opened its record (event `kept`), the service journals it, and gives it back with every later run. Claude goes on with its own record after a stop, a held call, an ended run, a restart, an update, and a switch away and back. Tried with the real Claude Code.
+
+1. **Its own record is gone** (Claude Code answers "No conversation found"): nothing was asked of the model yet, so it is asked again with JUNO's record of the conversation, and he is told so in the conversation. Engine `open` does the same where its file is gone.
+2. **A switch hands over the conversation**, not a summary of 16 KB: his words, the model's answers and the tools used, the newest first to be kept, up to 40 percent of what the new model takes and 256 KB, both parameters. What tools gave back (a file's text) is not handed over: a model reads it again where it needs it.
+3. **A switch back** goes on with the first conversation on that engine, and hands over only what was said since. A switch in which he wrote nothing loses nothing.
+4. The record of a handoff no longer holds a copy of the words: the sessions it names hold them.
+5. A new Claude Code waits until an earlier one of the same conversation has ended, so two never write in one record.
+
+Conversations from before this version have no such name in JUNO's journal. The next message in one is answered from JUNO's record, once, and he is told.
+
+Engine contract 1.8.0 (`conversations`, `kept`, `earlier`).
