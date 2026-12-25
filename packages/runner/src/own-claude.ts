@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import { type PlatformPlaces, type PlatformSetup, platform } from "../../platform/src/index.js";
-import { type Net, NotFetched, type Patience, alone, download, forgetOthers } from "./own-download.js";
+import { type Net, NotFetched, type Patience, ToldToEnd, download, forgetOthers } from "./own-download.js";
 import { remembered } from "./own-memory.js";
 
 /**
@@ -68,44 +68,50 @@ const ready = (at: PlatformPlaces): string => `${claudeFolder(at)}.ready`;
  * Fetches what `named` lists, and puts it together beside the folder it belongs in (`placeClaude` puts it there). Null when
  * it is ready; else why it is not, in words. What has come stays for the next time.
  */
-export async function fetchClaude(io: ClaudeIo, named: string): Promise<string | null> {
+export async function fetchClaude(io: ClaudeIo, named: string, told: AbortSignal): Promise<string | null> {
   const { places: at, setup, say } = io;
   if (claudeReady(at, dirname(dirname(dirname(named))))) return null;
   const fetching = `${claudeFolder(at)}.fetching`;
+  const coming = `${claudeFolder(at)}.coming`;
   try {
-    const came = await alone(fetching, async (alive) => {
-      const packages = claudePackages(named, setup.npm);
-      const file = ({ sha512 }: ClaudePackage): string => `${Buffer.from(sha512, "base64").toString("hex").slice(0, 32)}.tgz`;
-      forgetOthers(fetching, packages.map(file));
-      const [net, patience] = [await io.net(), await io.patience()];
-      for (const each of packages) await download({ what: "Claude's programs", url: each.url, to: join(fetching, file(each)), sum: { algorithm: "sha512", base64: each.sha512 } }, { net, patience, say, alive });
-      const coming = `${claudeFolder(at)}.coming`;
-      rmSync(coming, { recursive: true, force: true });
-      // A package inside another's folder comes after it.
-      for (const each of [...packages].sort((a, b) => a.place.length - b.place.length)) {
-        const into = join(coming, ...each.place.split("/"));
-        mkdirSync(into, { recursive: true, mode: 0o700 });
-        const [program = "", ...argv] = setup.unpack(join(fetching, file(each)), into);
-        // An npm package lies in one folder of its archive.
-        const ran = await io.run(program, [...argv, "--strip-components=1"]);
-        if (ran.code !== 0) throw new Error(`${each.place} could not be taken apart: ${ran.stderr.trim()}`);
-        alive();
-      }
-      const whole = claudeIn(coming);
-      if (whole === null) throw new Error("the packages came, but not the programs JUNO starts");
-      chmodSync(whole.program, 0o755);
-      for (const name of ["package.json", LOCK]) copyFileSync(join(named, name), join(coming, name));
-      rmSync(ready(at), { recursive: true, force: true });
-      platform().files.replace(coming, ready(at));
-      return true;
-    });
-    if (came === null) return "another JUNO is fetching them now";
+    const packages = claudePackages(named, setup.npm);
+    const file = ({ sha512 }: ClaudePackage): string => `${Buffer.from(sha512, "base64").toString("hex").slice(0, 32)}.tgz`;
+    mkdirSync(fetching, { recursive: true, mode: 0o700 });
+    forgetOthers(fetching, packages.map(file));
+    const [net, patience] = [await io.net(), await io.patience()];
+    for (const each of packages) await download({ what: "Claude's programs", url: each.url, to: join(fetching, file(each)), sum: { algorithm: "sha512", base64: each.sha512 } }, { net, patience, say, told });
+    rmSync(coming, { recursive: true, force: true });
+    // A package inside another's folder comes after it.
+    for (const each of [...packages].sort((a, b) => a.place.length - b.place.length)) {
+      told.throwIfAborted();
+      const into = join(coming, ...each.place.split("/"));
+      mkdirSync(into, { recursive: true, mode: 0o700 });
+      const [program = "", ...argv] = setup.unpack(join(fetching, file(each)), into);
+      // An npm package lies in one folder of its archive.
+      const ran = await io.run(program, [...argv, "--strip-components=1"]);
+      // It was right when it came: what was spoiled on the disk since comes anew.
+      if (ran.code !== 0) rmSync(join(fetching, file(each)), { force: true });
+      if (ran.code !== 0) throw new Error(`${each.place} could not be taken apart: ${ran.stderr.trim()}`);
+    }
+    const whole = claudeIn(coming);
+    if (whole === null) throw new Error("the packages came, but not the programs JUNO starts");
+    chmodSync(whole.program, 0o755);
+    for (const name of ["package.json", LOCK]) copyFileSync(join(named, name), join(coming, name));
+    told.throwIfAborted();
+    rmSync(ready(at), { recursive: true, force: true });
+    platform().files.replace(coming, ready(at));
     rmSync(fetching, { recursive: true, force: true });
     return null;
   } catch (error: unknown) {
-    rmSync(`${claudeFolder(at)}.coming`, { recursive: true, force: true });
+    rmSync(coming, { recursive: true, force: true });
+    if (error instanceof ToldToEnd) throw error;
     return error instanceof NotFetched ? error.message : `Claude's programs: ${error instanceof Error ? error.message : String(error)}`;
   }
+}
+
+/** He wants none of them: what has come and is not in place goes. */
+export function forgetClaude(at: PlatformPlaces): void {
+  for (const left of [ready(at), `${claudeFolder(at)}.fetching`]) rmSync(left, { recursive: true, force: true });
 }
 
 /** Puts what `fetchClaude` made ready for the JUNO in place where it belongs; whether there was anything. JUNO's service must not run then. */

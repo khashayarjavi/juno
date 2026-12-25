@@ -145,7 +145,13 @@ const withTalk = async (run: (io: SetupIo) => Promise<number>): Promise<number> 
     talk.close();
   }
 };
-export const runSetupCommand = (args: readonly string[]): Promise<number> => own("setup", () => withTalk((io) => runSetup(args, io)));
+/** Ends this program once `work` is done and its words are out: a connection that a proxy took and never answered would keep it, and he, or the JUNO that waits for its end, would wait with it. */
+const ending = async (work: Promise<number>): Promise<number> => {
+  const code = await work;
+  await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
+  process.exit(code);
+};
+export const runSetupCommand = (args: readonly string[]): Promise<number> => ending(own("setup", () => withTalk((io) => runSetup(args, io))));
 export const runUninstallCommand = (args: readonly string[]): Promise<number> => own("uninstall", () => withTalk((io) => runUninstall(args, io)));
 export const runMoveCommand = (args: readonly string[]): Promise<number> => own("move", async () => {
   const talk = terminalTalk();
@@ -157,28 +163,28 @@ export const runMoveCommand = (args: readonly string[]): Promise<number> => own(
 });
 
 const systemUpdateIo = (waiting: Waiting): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, net: () => net(waiting), patience: () => patience(waiting), run: runMachineProgram, now: () => Date.now() });
-export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(args.length > 0 ? "nobody" : "person"), say));
+export const runUpdateCommand = (args: readonly string[]): Promise<number> => ending(own("update", () => runUpdate(args, systemUpdateIo(args.length > 0 ? "nobody" : "person"), say)));
 
-/** Claude's programs that did not come with Setup (D-755): put in place once they are here and no AI is at work, or fetched on. */
-export async function claudeLater(): Promise<void> {
-  if (claudeNamed(INSTALL_LAYOUT, INSTALL_LAYOUT.code) === null) return;
-  const first = claudeIn(claudeFolder(INSTALL_LAYOUT)) === null;
-  if (!claudeReady(INSTALL_LAYOUT)) {
-    if (first) say("Claude's programs are not here yet. JUNO fetches them by itself while you work with its other AIs.");
-    await inBackground(["update", "--claude"]);
-    return;
+/**
+ * What JUNO does by itself when it is opened (D-734, D-755): Claude's programs that did not come with Setup are put in place
+ * once they are here and no AI is at work, and one program of its own fetches what is still to come: a newer JUNO when it is
+ * time to look for one, and Claude's programs. JUNO's window never waits for it (P3A-R7). `terminal`: he reads along here,
+ * and can sign in to Claude; the desktop window shows the sign-in in its own place.
+ */
+export async function broughtByItself(terminal: boolean): Promise<void> {
+  const wanted = (): boolean => claudeNamed(INSTALL_LAYOUT, INSTALL_LAYOUT.code) !== null;
+  if (wanted() && claudeReady(INSTALL_LAYOUT)) {
+    const first = claudeIn(claudeFolder(INSTALL_LAYOUT)) === null;
+    const place = async (io: SetupIo): Promise<number> => {
+      if (await io.busy()) return 0;
+      io.talk.say("Claude's programs are here. JUNO puts them in place...");
+      if ((await claudePlaced(io)) && terminal && first && !(await io.signedIn())) await signedInNow(io);
+      return 0;
+    };
+    await (terminal ? withTalk(place) : place(systemSetupIo({ say: () => undefined, answer: () => Promise.resolve(null) })));
   }
-  await withTalk(async (io) => {
-    if (await io.busy()) return 0;
-    say("Claude's programs are here. JUNO puts them in place...");
-    if ((await claudePlaced(io)) && first && !(await io.signedIn())) await signedInNow(io);
-    return 0;
-  });
-}
-
-/** Has a program of its own look for a newer JUNO, when it is time to. JUNO's window never waits for it (P3A-R7). */
-export async function lookForUpdate(): Promise<void> {
   const parameters = await operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines }).catch(() => null);
-  if (parameters === null || !parameters.read(UPDATE_AUTOMATIC) || !updateDue(INSTALL_LAYOUT, parameters.read(UPDATE_CHECK_HOURS), Date.now())) return;
-  await inBackground(["update", "--fetch"]);
+  if (parameters?.read(UPDATE_AUTOMATIC) === true && updateDue(INSTALL_LAYOUT, parameters.read(UPDATE_CHECK_HOURS), Date.now())) await inBackground(["update", "--fetch"]);
+  else if (wanted() && !claudeReady(INSTALL_LAYOUT)) await inBackground(["update", "--claude"]);
+  if (terminal && wanted() && !claudeReady(INSTALL_LAYOUT) && claudeIn(claudeFolder(INSTALL_LAYOUT)) === null) say("Claude's programs are not here yet. JUNO fetches them by itself while you work with its other AIs.");
 }

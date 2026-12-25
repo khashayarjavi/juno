@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
@@ -6,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runMachineProgram } from "../../mediated/src/index.js";
-import { DRIVERS } from "../../platform/src/index.js";
-import { type Net, type Patience, type Wanted, alone, download, systemNet, systemProxy } from "../src/own-download.js";
+import { DRIVERS, platform } from "../../platform/src/index.js";
+import { type Net, type Patience, type Wanted, ToldToEnd, alone, download, fetchingEnded, systemNet, systemProxy } from "../src/own-download.js";
 
 // D-755 (the director's part A of 2026-12-25): JUNO's downloads on a bad network, over real connections to a server on
 // this machine that is slow, drops, stalls without closing, or is not found for a while; and through a proxy. The pauses
@@ -139,16 +140,42 @@ describe("D-755: a download on a bad network", () => {
     expect(pauses).toEqual([]);
   });
 
-  // proves D-755: only one program of JUNO's fetches into a folder; one that ended without a word does not hold it for good
+  // proves D-755: only one program of JUNO's fetches; one that ended without a word, or shows no sign of life, holds nothing up
   it("is fetched by one program at a time", async () => {
-    const folder = join(dir, "fetching");
-    expect(await alone(folder, () => alone(folder, () => Promise.resolve("second")))).toBeNull();
-    writeFileSync(`${folder}.lock`, "1");
-    expect(await alone(folder, () => Promise.resolve("done"))).toBeNull();
+    const lock = join(dir, "fetching.lock");
+    expect(await alone(dir, () => alone(dir, () => Promise.resolve("second")))).toBeNull();
+    writeFileSync(lock, String(process.ppid));
+    expect(await alone(dir, () => Promise.resolve("done"))).toBeNull();
     const long = new Date(Date.now() - 3_600_000);
-    utimesSync(`${folder}.lock`, long, long);
-    expect(await alone(folder, () => Promise.resolve("done"))).toBe("done");
-    expect(existsSync(`${folder}.lock`)).toBe(false);
+    utimesSync(lock, long, long);
+    expect(await alone(dir, () => Promise.resolve("done"))).toBe("done");
+    const gone = await runMachineProgram(process.execPath, ["-p", "process.pid"]);
+    writeFileSync(lock, gone.stdout.trim());
+    expect(await alone(dir, () => Promise.resolve("done"))).toBe("done");
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  // proves D-755: before JUNO replaces its own files, what fetches in the background ends, wherever it is, and keeps what came
+  it("ends when another part of JUNO needs it to, and keeps what has come", async () => {
+    answers = [stalls(100_000)];
+    const slow: Patience = { ...patience, stallMs: 600_000 };
+    for (const net of [systemNet(null, 600_000), { ...systemNet(null, 600_000), open: () => Promise.reject(new Error("no network")) }]) {
+      const fetching = alone(dir, (told) => {
+        rmSync(join(dir, "fetching.lock"));
+        return download(wanted(), { net, say: () => undefined, patience: { ...slow, longestPauseMs: 600_000 }, told });
+      });
+      await expect(fetching).rejects.toThrow(ToldToEnd);
+    }
+    expect(statSync(join(dir, "file.part")).size).toBe(100_000);
+  });
+  it("is waited for until it has ended", async () => {
+    const lock = join(dir, "fetching.lock");
+    const holds = `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(lock)}, String(process.pid)); console.log("holds"); setInterval(() => fs.existsSync(${JSON.stringify(lock)}) || process.exit(), 20);`;
+    const child = execFile(process.execPath, ["-e", holds]);
+    await new Promise((resolve) => child.stdout?.once("data", resolve));
+    expect(await fetchingEnded(dir)).toBe(true);
+    expect(platform().processes.isRunning(child.pid ?? 0)).toBe(false);
+    expect(await fetchingEnded(dir)).toBe(true);
   });
 });
 
@@ -175,6 +202,20 @@ describe("D-755: the system's own proxy", () => {
     } finally {
       proxy.closeAllConnections();
       proxy.close();
+    }
+  });
+
+  // proves D-755: a proxy that takes the connection and never says a word is a connection that brings nothing
+  it("does not wait for a proxy that says nothing", async () => {
+    const silent = createServer().on("connect", () => undefined);
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    try {
+      const net = systemNet({ HTTPS_PROXY: `http://127.0.0.1:${String((silent.address() as AddressInfo).port)}` }, 200);
+      await expect(get({ url: "https://juno.example/file" }, net)).rejects.toThrow(/did not answer for 0\.2 s/);
+      expect(pauses).toHaveLength(patience.tries - 1);
+    } finally {
+      silent.closeAllConnections();
+      silent.close();
     }
   });
 
