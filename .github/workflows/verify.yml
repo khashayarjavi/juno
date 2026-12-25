@@ -312,6 +312,7 @@ jobs:
             cargo build --release --locked --target "${each%%:*}"
             mkdir -p "../../../build/windows/${each##*:}"
             cp "target/${each%%:*}/release/$file" "../../../build/windows/${each##*:}/"
+            node ../../../tools/licences.mjs . "${each%%:*}" "../../../build/windows/${each##*:}/juno-window.json"
           done
 
       # And JUNO's own program for Windows' container (D-760), for both kinds of machine too.
@@ -323,6 +324,7 @@ jobs:
           for each in x86_64-pc-windows-msvc:windows-x64 aarch64-pc-windows-msvc:windows-arm64; do
             cargo build --release --locked --target "${each%%:*}"
             cp "target/${each%%:*}/release/juno-box.exe" "../../../build/windows/${each##*:}/"
+            node ../../../tools/licences.mjs . "${each%%:*}" "../../../build/windows/${each##*:}/juno-box.json"
           done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -361,7 +363,10 @@ jobs:
       - working-directory: packages/app/shell
         run: cargo build --release --locked && ./target/release/juno-window --check
 
-      - run: mkdir -p build/windows/${{ matrix.kind }} && cp packages/app/shell/target/release/juno-window build/windows/${{ matrix.kind }}/
+      - run: |
+          mkdir -p build/windows/${{ matrix.kind }}
+          cp packages/app/shell/target/release/juno-window build/windows/${{ matrix.kind }}/
+          node tools/licences.mjs packages/app/shell "$(rustc -vV | sed -n 's/^host: //p')" build/windows/${{ matrix.kind }}/juno-window.json
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

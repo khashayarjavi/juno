@@ -1,0 +1,98 @@
+// The licence text of every part that is in JUNO's downloads (Phase 3A, step 3; the director's order of 2026-12-25, D-747;
+// DECISIONS.md D-761). A part whose text is not to be had stops the making of the downloads. The texts in tools/licences are
+// the SPDX project's (https://github.com/spdx/license-list-data): for the few parts that name a licence and bring no file.
+//
+//   node tools/licences.mjs <a program's folder> <a kind of machine, as Rust names it> <file>
+//
+// writes what one of JUNO's own programs is compiled from, with each text, for `make pack` to put beside the others.
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { URL, fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const OWN_FILE = /^(?:licen[cs]e|copying|copyright|notice|unlicen[cs]e|ofl)/i;
+const STANDARD = fileURLToPath(new URL("licences/", import.meta.url));
+
+/** @typedef {{ name: string, version: string, licence: string, by: string }} Part */
+/** @typedef {{ name: string, version: string, licence: string, text: string }} Licenced */
+
+/**
+ * What a part's own folder says of its licence, or, where it says nothing, the standard text of the first licence it names that JUNO has one of.
+ * @param {Part} part
+ * @param {string} folder
+ * @returns {Licenced}
+ */
+export function textOf({ name, version, licence, by }, folder) {
+  const files = existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).filter((each) => each.isFile() && OWN_FILE.test(each.name)).map((each) => each.name).sort() : [];
+  const own = files.map((file) => readFileSync(join(folder, file), "utf8").trim()).filter((text) => text !== "");
+  if (own.length > 0) return { name, version, licence, text: own.join("\n\n") };
+  const named = licence.split(/ OR | AND |\/|[()]/).map((each) => each.trim()).find((each) => /^[A-Za-z0-9.-]+$/.test(each) && existsSync(join(STANDARD, `${each}.txt`)));
+  if (named === undefined) throw new Error(`${name} ${version} brings no text of its licence (${licence || "it names none"}), and tools/licences has none`);
+  const standard = readFileSync(join(STANDARD, `${named}.txt`), "utf8").trim();
+  return { name, version, licence, text: `${name} is by ${by || `the authors of ${name}`}, and is given under this licence:\n\n${standard.replace(/^Copyright.*<.*$/m, `Copyright (c) ${by || `the authors of ${name}`}`)}` };
+}
+
+/**
+ * Every package in a folder of packages, and in theirs.
+ * @param {string} folder
+ * @returns {Licenced[]}
+ */
+export function packagesIn(folder) {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder, { withFileTypes: true }).filter((each) => each.isDirectory() && !each.name.startsWith(".")).flatMap(({ name }) => {
+    const at = join(folder, name);
+    if (name.startsWith("@")) return packagesIn(at);
+    if (!existsSync(join(at, "package.json"))) return [];
+    const said = JSON.parse(readFileSync(join(at, "package.json"), "utf8"));
+    const by = typeof said.author === "string" ? said.author : (said.author?.name ?? "");
+    return [textOf({ name: said.name, version: said.version, licence: typeof said.license === "string" ? said.license : "", by }, at), ...packagesIn(join(at, "node_modules"))];
+  });
+}
+
+/**
+ * Everything one of JUNO's own programs is compiled from, on one kind of machine; Rust's own library is in each.
+ * @param {string} folder
+ * @param {string} target
+ * @returns {Promise<Licenced[]>}
+ */
+export async function cratesOf(folder, target) {
+  const options = { cwd: folder, maxBuffer: 256 * 1024 * 1024 };
+  const [tree, all, rust] = await Promise.all([
+    run("cargo", ["tree", "--locked", "--target", target, "--edges", "normal,build", "--prefix", "none", "--format", "{p}"], options),
+    run("cargo", ["metadata", "--locked", "--format-version", "1"], options),
+    run("rustc", ["--version"], options),
+  ]);
+  const inIt = new Set([...tree.stdout.matchAll(/^(\S+) v(\S+)/gm)].map(([, name, version]) => `${name} ${version}`));
+  /** @type {{ name: string, version: string, source: string | null, license: string | null, authors: string[], manifest_path: string }[]} */
+  const packages = JSON.parse(all.stdout).packages;
+  const parts = packages.filter(({ name, version, source }) => source !== null && inIt.has(`${name} ${version}`));
+  return [
+    textOf({ name: "Rust's standard library", version: rust.stdout.split(" ")[1] ?? "", licence: "MIT OR Apache-2.0", by: "The Rust Project contributors" }, ""),
+    ...parts.map(({ name, version, license, authors, manifest_path: at }) => textOf({ name, version, licence: license ?? "", by: authors.join(", ") }, dirname(at))),
+  ];
+}
+
+/**
+ * The one file: each part by its name, and each text once, under the names of those it is for.
+ * @param {readonly Licenced[]} parts
+ * @returns {string}
+ */
+export function page(parts) {
+  /** @type {Map<string, Set<string>>} */
+  const texts = new Map();
+  for (const { name, version, licence, text } of parts) texts.set(text, new Set([...(texts.get(text) ?? []), `${name} ${version} (${licence || "see the text"})`]));
+  const line = "=".repeat(78);
+  return [
+    "What JUNO is made of, and the licence of each part. Each has the terms below, which its makers ask to be passed on with it.",
+    ...[...texts].map(([text, names]) => [line, ...[...names].sort(), line, "", text.replace(/\r\n/g, "\n")].join("\n")),
+  ].join("\n\n") + "\n";
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const [folder, target, file] = process.argv.slice(2);
+  if (folder === undefined || target === undefined || file === undefined) throw new Error("usage: node tools/licences.mjs <folder> <kind of machine> <file>");
+  writeFileSync(file, `${JSON.stringify(await cratesOf(folder, target))}\n`);
+}

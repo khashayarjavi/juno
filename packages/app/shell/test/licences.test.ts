@@ -1,7 +1,10 @@
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { cratesOf, packagesIn, page, textOf } from "../../../../tools/licences.mjs";
 
 /** Phase 3B Increment 3B.6, Phase 3A Increment 3A.12: what JUNO's own programs are compiled from, against the licences JUNO takes (CLAUDE.md §2 rule 13). */
 
@@ -41,5 +44,38 @@ describe("the parts of JUNO's own programs (D-1015, D-760)", () => {
     // D-759: each is on JUNO's one list of outside things, as it is.
     const listed = JSON.parse(readFileSync(new URL("../../../../docs/outside.json", import.meta.url), "utf8")) as Readonly<Record<typeof list, Readonly<Record<string, string>>>>;
     expect(met).toEqual(listed[list]);
+  });
+
+  // proves the director's order of D-747: the download carries the text of every one of them, by its name and version
+  it.each(PROGRAMS)("$name: the text of each is there to be passed on", async ({ folder, systems, list }) => {
+    const met = new Set<string>();
+    for (const system of systems) {
+      const parts = await cratesOf(fileURLToPath(folder), system);
+      expect(parts.filter(({ text }) => text.length < 200)).toEqual([]);
+      const whole = page(parts);
+      for (const { name, version } of parts) {
+        expect(whole).toContain(`\n${name} ${version} (`);
+        met.add(`${name} ${version}`);
+      }
+    }
+    const listed = JSON.parse(readFileSync(new URL("../../../../docs/outside.json", import.meta.url), "utf8")) as Readonly<Record<typeof list, Readonly<Record<string, string>>>>;
+    expect(Object.keys(listed[list]).filter((part) => !met.has(part))).toEqual([]);
+  });
+
+  // proves that nothing goes along without its text: such a part stops the making of the downloads
+  it("takes no part without a text, and names each once", () => {
+    expect(() => textOf({ name: "x", version: "1", licence: "Its-Own", by: "" }, "/nowhere")).toThrow(/x 1 brings no text of its licence \(Its-Own\)/);
+    const [one, two] = ["one", "two"].map((name) => ({ name, version: "1", licence: "MIT", text: "The same terms." }));
+    expect(page([one, two].filter((each) => each !== undefined)).match(/The same terms\./g)).toHaveLength(1);
+    // A package within another's folder counts too; one that only names its licence gets the standard text, with its maker's name.
+    const folder = mkdtempSync(join(tmpdir(), "juno-licences-"));
+    for (const [at, own] of [[join(folder, "a"), { name: "a", version: "1.0.0", license: "MIT", author: "A Maker" }], [join(folder, "a", "node_modules", "@b", "c"), { name: "@b/c", version: "2.0.0", license: "Its-Own" }]] as const) {
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, "package.json"), JSON.stringify(own));
+    }
+    expect(() => packagesIn(folder)).toThrow(/@b\/c 2\.0\.0 brings no text/);
+    writeFileSync(join(folder, "a", "node_modules", "@b", "c", "LICENCE.md"), "Do as you like.");
+    expect(packagesIn(folder).map(({ name, text }) => [name, /Copyright \(c\) A Maker\n\nPermission is hereby granted/.test(text) || text])).toEqual([["a", true], ["@b/c", "Do as you like."]]);
+    rmSync(folder, { recursive: true });
   });
 });

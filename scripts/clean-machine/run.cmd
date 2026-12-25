@@ -9,6 +9,8 @@ set "HERE=%~dp0"
 set "JUNO=%LOCALAPPDATA%\JUNO"
 set "JUNO_SETUP_ONLY=1"
 set "JUNO_SETUP_FROM=file:///%PACK:\=/%"
+rem The public address, for the test of what is published (D-761).
+if defined JUNO_CLEAN_FROM set "JUNO_SETUP_FROM=%JUNO_CLEAN_FROM%"
 set "PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\Wbem;%SystemRoot%\System32\WindowsPowerShell\v1.0"
 rem GitHub's Windows Server brings Docker among Windows' own programs.
 if exist "%SystemRoot%\System32\docker.exe" ren "%SystemRoot%\System32\docker.exe" docker.gone
