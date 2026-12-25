@@ -5,6 +5,8 @@ import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type Se
 import { withApprovalKey } from "./approval-key.js";
 import type { Talk } from "./own-desk.js";
 import { makeOwnFolders } from "./own-service.js";
+import { CLAUDE_BYTES, type ClaudeIo, claudeFolder, claudeIn, claudeNamed, fetchClaude, placeClaude } from "./own-claude.js";
+import { remember } from "./own-memory.js";
 import { rememberTried } from "./own-update.js";
 
 /**
@@ -24,6 +26,8 @@ export type SetupIo = {
   readonly from: string;
   readonly talk: Talk;
   run(program: string, argv: readonly string[]): Promise<ProgramResult>;
+  readonly net: ClaudeIo["net"];
+  readonly patience: ClaudeIo["patience"];
   /** What this machine holds an AI's program with now, tried with the parts in `parts`. */
   confinement(parts: string): Promise<FoundConfinement>;
   /** Asks JUNO's running service to stop, and waits; whether none runs any more. */
@@ -46,8 +50,6 @@ export type SetupIo = {
 class SetupStopped extends Error {}
 
 export const base = (at: PlatformPlaces): string => dirname(at.code);
-/** Where Anthropic's own programs lie, once they were fetched. */
-export const claudeFolder = (at: PlatformPlaces): string => join(base(at), "claude-code");
 const JUNO = join("dist", "runner", "src", "juno.js");
 
 export async function runSetup(args: readonly string[], io: SetupIo): Promise<number> {
@@ -68,9 +70,6 @@ export async function runSetup(args: readonly string[], io: SetupIo): Promise<nu
   }
 }
 
-/** What Claude's programs take at most while they come (measured 2026-12-25: 680 MB unpacked, and 200 MB as they are fetched). */
-const CLAUDE_BYTES = 900e6;
-
 /** How much a folder holds, in bytes. */
 const held = (folder: string): number => readdirSync(folder, { recursive: true, withFileTypes: true }).reduce((sum, each) => sum + (each.isFile() ? statSync(join(each.parentPath, each.name)).size : 0), 0);
 
@@ -88,12 +87,12 @@ async function updated(io: SetupIo): Promise<number> {
     io.talk.say("A newer JUNO is ready. JUNO puts it in place the next time you open it and no AI is at work.");
     return 1;
   }
-  roomChecked(io, claudeWanted(io, false) !== null);
+  roomChecked(io, false);
   io.talk.say("Putting the newer JUNO in place...");
   // Whatever comes of it, this download is not tried again.
   rememberTried(io.places, join(io.from, "app"));
   rmSync(join(io.from, "ready"), { force: true });
-  await placed(io, null);
+  await placed(io);
   return 0;
 }
 
@@ -106,7 +105,7 @@ async function settled(io: SetupIo): Promise<number> {
   let held = await io.confinement(join(io.from, "app", "parts"));
   const administrator = held.level === "strong" ? null : setup.administrator({ ...at, code: join(io.from, "app") });
   if (administrator !== null) talk.say(`\nThis computer does not yet let a person's own programs make a sandbox, and without one JUNO starts no AI. An administrator allows it once, and you are asked for the password. ${administrator.says}`);
-  if (!hasClaude) talk.say("\nJUNO can also run Claude on your own Claude plan. That needs two programs of Anthropic's, the Claude Agent SDK and Claude Code, under Anthropic's terms (https://www.anthropic.com/legal/consumer-terms). JUNO fetches them from Anthropic only if you say yes, and you then sign in to Claude in your browser.");
+  if (!hasClaude) talk.say("\nJUNO can also run Claude on your own Claude plan. That needs two programs of Anthropic's, the Claude Agent SDK and Claude Code, about 100 MB, under Anthropic's terms (https://www.anthropic.com/legal/consumer-terms). JUNO fetches them from Anthropic only if you say yes, and you then sign in to Claude in your browser.");
   let claude = hasClaude;
   if (fresh || !hasClaude || administrator !== null) {
     talk.say(hasClaude ? "\nType yes to go on, or press Enter to stop." : "\nType yes for JUNO with Claude, no for JUNO without it, or press Enter to stop.");
@@ -114,7 +113,7 @@ async function settled(io: SetupIo): Promise<number> {
     if (answer === null) throw new SetupStopped("Nothing was changed.");
     claude = answer === "yes";
   }
-  roomChecked(io, claudeWanted(io, claude) !== null);
+  roomChecked(io, claudeNamed(at, join(io.from, "app"), claude) !== null);
   if (administrator !== null) {
     for (const [program = "", ...argv] of administrator.steps) {
       const ran = await io.run(program, argv);
@@ -125,17 +124,22 @@ async function settled(io: SetupIo): Promise<number> {
     }
     held = await io.confinement(join(io.from, "app", "parts"));
   }
-  await placed(io, claude);
+  await placed(io);
+  remember(at, { claude });
+  await claudeBrought(io);
   talk.say(held.level === "strong" ? `\nYour AIs are held at level Strong: ${held.how}.` : `\nJUNO is installed, but starts no AI on this computer: nothing here holds an AI's program (level Basic${held.why === null ? "" : `: ${held.why}`}).`);
-  if (claudeIn(claudeFolder(at)) !== null && held.level === "strong" && !(await io.signedIn())) {
-    talk.say("\nNow sign in to Claude, in Claude Code's own words. JUNO passes them on, and reads and keeps none of it.");
-    if ((await io.signIn()) !== 0) talk.say("Claude is not signed in yet. `juno claude-login` asks again.");
-  }
+  if (claudeIn(claudeFolder(at)) !== null && held.level === "strong" && !(await io.signedIn())) await signedInNow(io);
   // An earlier JUNO's keys bring AIs with them, and its own end is tried there.
   if (io.move !== null && held.level === "strong") await io.move();
   else if (held.level === "strong") await tried(io);
   talk.say(`\nJUNO is set up. From now on, ${setup.opens}. In JUNO, /add brings a project in and /keys adds an AI's key.`);
   return 0;
+}
+
+/** Has the person sign in to Claude now. */
+export async function signedInNow({ talk, signIn }: Pick<SetupIo, "talk" | "signIn">): Promise<void> {
+  talk.say("\nNow sign in to Claude, in Claude Code's own words. JUNO passes them on, and reads and keeps none of it.");
+  if ((await signIn()) !== 0) talk.say("Claude is not signed in yet. `juno claude-login` asks again.");
 }
 
 /** The person's answer, one of `words`; null when he presses Enter or there is no one to ask. */
@@ -147,8 +151,8 @@ async function answered(talk: Talk, words: readonly string[]): Promise<string | 
   }
 }
 
-/** Puts the programs in place, writes what is missing and starts JUNO; `claude`: whether he wants it, null for an update. */
-async function placed(io: SetupIo, claude: boolean | null): Promise<void> {
+/** Puts the programs in place, writes what is missing and starts JUNO. */
+async function placed(io: SetupIo): Promise<void> {
   const { places: at, talk } = io;
   const root = base(at);
   mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -171,7 +175,8 @@ async function placed(io: SetupIo, claude: boolean | null): Promise<void> {
     }
   }
   makeOwnFolders(at);
-  if (claude !== false) await fetchClaude(io, claude === true);
+  // Claude's programs that came meanwhile, for this JUNO.
+  placeClaude(at);
   await settingsWritten(io);
   for (const file of io.setup.files(at)) written(file);
   const menu = io.setup.menu(at);
@@ -216,62 +221,38 @@ export async function started({ places: at, run }: Pick<SetupIo, "places" | "run
 
 const lastLines = ({ stdout, stderr }: ProgramResult): string => `${stdout}\n${stderr}`.trim().split(/\r?\n/).slice(-8).join("\n");
 
-/** THE Claude Agent SDK and Claude Code in `folder`, as npm laid them out; null when they are not whole. */
-export function claudeIn(folder: string): { readonly sdk: string; readonly program: string } | null {
-  const vendor = join(folder, "node_modules", "@anthropic-ai");
-  const sdk = join(vendor, "claude-agent-sdk", "sdk.mjs");
-  if (!existsSync(sdk)) return null;
-  // npm fetches the one program made for this machine.
-  const [program] = readdirSync(vendor).filter((name) => name.startsWith("claude-code-")).flatMap((name) => ["claude", "claude.exe"].map((file) => join(vendor, name, file))).filter((path) => existsSync(path));
-  return program === undefined ? null : { sdk, program };
-}
-
-const LOCK = "package-lock.json";
-
-/** Where the JUNO that is coming names the versions of Claude's programs, when they are to be fetched; null when not: he wants none and has none, or has these. */
-function claudeWanted({ places: at, from }: SetupIo, wanted: boolean): string | null {
-  const folder = claudeFolder(at);
-  const named = join(from, "app", "dist", "claude-sdk", "program");
-  const had = claudeIn(folder) !== null;
-  if ((!wanted && !had) || !existsSync(named)) return null;
-  return had && readFileSync(join(folder, LOCK), "utf8") === readFileSync(join(named, LOCK), "utf8") ? null : named;
-}
-
-/** Fetches Claude's programs at the versions this JUNO names, when they are wanted or were there; what is there stays until then. */
-async function fetchClaude(io: SetupIo, wanted: boolean): Promise<void> {
+/** Fetches Claude's programs, puts them in place and starts JUNO again with them; whether they came. JUNO is whole without them. */
+async function claudeBrought(io: SetupIo): Promise<boolean> {
   const { places: at, talk } = io;
-  const folder = claudeFolder(at);
-  const named = claudeWanted(io, wanted);
-  if (named === null) return;
-  const had = claudeIn(folder) !== null;
-  talk.say("Fetching Claude's programs from Anthropic (about 300 MB)...");
-  const coming = `${folder}.coming`;
-  rmSync(coming, { recursive: true, force: true });
-  mkdirSync(coming, { mode: 0o700 });
-  for (const file of ["package.json", LOCK]) cpSync(join(named, file), join(coming, file));
-  const ran = await io.run(at.node, [join(dirname(at.node), "node_modules", "npm", "bin", "npm-cli.js"), "ci", "--prefix", coming, "--cache", join(coming, "cache"), "--ignore-scripts", "--no-audit", "--no-fund"]);
-  if (ran.code !== 0 || claudeIn(coming) === null) {
-    rmSync(coming, { recursive: true, force: true });
-    talk.say(`Claude's programs could not be fetched: ${lastLines(ran)}\n${had ? "Claude stays as it was." : "JUNO goes on without Claude. Run `juno setup` to try again."}`);
-    return;
+  const named = claudeNamed(at, at.code);
+  if (named === null) return claudeIn(claudeFolder(at)) !== null;
+  talk.say("\nFetching Claude's programs from Anthropic, about 100 MB. JUNO is set up already and does not need them for its other AIs.");
+  const why = await fetchClaude({ ...io, say: (line) => talk.say(line) }, named);
+  if (why !== null) {
+    talk.say(`${why}.\nJUNO works without Claude's programs, and goes on fetching them by itself while it is open. It says when they are there.`);
+    return claudeIn(claudeFolder(at)) !== null;
   }
-  rmSync(join(coming, "cache"), { recursive: true, force: true });
-  // The SDK brings a second Claude Code of its own, which JUNO never starts.
-  const vendor = join(coming, "node_modules", "@anthropic-ai");
-  for (const name of readdirSync(vendor)) if (name.startsWith("claude-agent-sdk-")) rmSync(join(vendor, name), { recursive: true, force: true });
-  rmSync(folder, { recursive: true, force: true });
-  platform().files.replace(coming, folder);
+  return claudePlaced(io);
+}
+
+/** Puts Claude's fetched programs in place and starts JUNO again with them; false when JUNO's service does not stop. */
+export async function claudePlaced(io: SetupIo): Promise<boolean> {
+  if (!(await io.stop())) {
+    io.talk.say("Claude's programs are here. JUNO's service is still stopping, so JUNO puts them in place the next time you open it.");
+    return false;
+  }
+  placeClaude(io.places);
+  enginesWritten(io.places);
+  const why = await started(io);
+  if (why !== null) io.talk.say(`JUNO's service did not start again: ${why}`);
+  return why === null;
 }
 
 /** The program of engine open in JUNO's own folder; null when this JUNO brings none (R1). */
 const openCodeIn = (at: PlatformPlaces): string | null => ["opencode", "opencode.exe"].map((name) => join(at.openCodePrefix, name)).find((path) => existsSync(path)) ?? null;
 
-/** Writes the settings that are missing, the engines as they are now, and the approval key. What the person set stays. */
-async function settingsWritten(io: SetupIo): Promise<void> {
-  const { places: at } = io;
-  const make = (path: string, text: string): void => {
-    if (!existsSync(path)) writeFileSync(path, text, { mode: 0o600, flag: "wx" });
-  };
+/** Writes which engines there are now. */
+function enginesWritten(at: PlatformPlaces): void {
   const program = openCodeIn(at);
   const claude = claudeIn(claudeFolder(at));
   const engines = {
@@ -279,6 +260,15 @@ async function settingsWritten(io: SetupIo): Promise<void> {
     ...(claude === null ? {} : { "claude-sdk": { ...claude, home: at.agentHome } }),
   };
   writeFileSync(at.engines, `// JUNO's engines. JUNO Setup writes this file.\n${JSON.stringify({ schema: 1, exchange: at.exchange, engines }, null, 2)}\n`, { mode: 0o600 });
+}
+
+/** Writes the settings that are missing, the engines as they are now, and the approval key. What the person set stays. */
+async function settingsWritten(io: SetupIo): Promise<void> {
+  const { places: at } = io;
+  const make = (path: string, text: string): void => {
+    if (!existsSync(path)) writeFileSync(path, text, { mode: 0o600, flag: "wx" });
+  };
+  enginesWritten(at);
   make(at.operatorConfig, '// Your JUNO settings. JUNO made this file once and never changes it.\n{\n  "schema": 1,\n  "parameters": {}\n}\n');
   make(at.models, '// Your model catalogue: /keys in JUNO adds its entries here.\n{ "schema": 1, "models": {} }\n');
   make(at.providers, '// Your providers: /keys in JUNO writes this file.\n{ "schema": 1, "providers": {}, "keys": {} }\n');

@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { platform } from "../../platform/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { lookForUpdate } from "./own-commands.js";
+import { claudeLater, lookForUpdate } from "./own-commands.js";
 import { runUpCommand } from "./optional-commands.js";
 import { ownDesk, systemDeskIo } from "./own-desk.js";
 
@@ -30,6 +30,7 @@ export async function runTerminalApp(args: readonly string[]): Promise<number> {
   if (own && !args.includes("--api")) {
     const up = await runUpCommand([]);
     if (up !== 0) return up;
+    await claudeLater();
     await lookForUpdate();
   }
   const given = own ? [...(args.includes("--api") ? [] : ["--api", INSTALL_LAYOUT.apiSocket]), ...(args.includes("--last") ? [] : ["--last", INSTALL_LAYOUT.lastProject]), ...args] : args;

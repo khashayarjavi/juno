@@ -1,6 +1,7 @@
 import process from "node:process";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
+import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
 import { runMachineProgram, runProgramWithInput } from "../../mediated/src/index.js";
 import { type EarlierJuno, platform, temporaryFolder } from "../../platform/src/index.js";
 import { type SessionView, connectService } from "../../service/src/index.js";
@@ -12,8 +13,10 @@ import { INSTALL_LAYOUT } from "./layout.js";
 import { type Talk, ownDesk, systemDeskIo } from "./own-desk.js";
 import { inBackground, runOwnService, systemOwnServiceIo } from "./own-service.js";
 import { type MoveIo, runMove } from "./own-move.js";
-import { type SetupIo, runSetup, runUninstall, started, tried } from "./own-setup.js";
-import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, fromNetwork, runUpdate, updateDue } from "./own-update.js";
+import { type SetupIo, claudePlaced, runSetup, signedInNow, runUninstall, started, tried } from "./own-setup.js";
+import { claudeFolder, claudeNamed, claudeReady, claudeIn } from "./own-claude.js";
+import { DOWNLOAD_PARAMETERS, type Patience, patienceOf, systemNet, systemProxy } from "./own-download.js";
+import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, releaseOf, runUpdate, updateDue } from "./own-update.js";
 import { operatorSettings } from "./settings.js";
 
 /** `juno setup`, `juno update` and `juno uninstall` on this machine (Phase 3A Increment 3A.7; D-733, D-734). */
@@ -75,6 +78,15 @@ async function sessions(): Promise<readonly SessionView[]> {
   }
 }
 
+/** The operator's settings; before there are any, or while JUNO refuses them, the defaults: JUNO must come all the same. */
+async function patience(background: boolean): Promise<Patience> {
+  const parameters = await operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines }).catch(() => EffectiveParameters.defaults(new ParameterRegistry(DOWNLOAD_PARAMETERS)));
+  return patienceOf(parameters, background);
+}
+
+/** Anthropic's programs and JUNO's own releases come through the same proxy: the one this system is set to for the first of them. */
+const net = async (background: boolean): ReturnType<UpdateIo["net"]> => systemNet(await systemProxy(releaseOf(INSTALL_LAYOUT.code)?.from ?? "https://registry.npmjs.org/", runMachineProgram), (await patience(background)).stallMs);
+
 const service = (): ReturnType<typeof systemOwnServiceIo> => systemOwnServiceIo(() => Promise.resolve(1));
 
 function systemSetupIo(talk: Talk): SetupIo {
@@ -85,6 +97,8 @@ function systemSetupIo(talk: Talk): SetupIo {
     from: dirname(ownCode()),
     talk,
     run: runMachineProgram,
+    net: () => net(false),
+    patience: () => patience(false),
     confinement: (parts) => platform().confinement.find(parts, temporaryFolder()),
     stop: async () => (await runOwnService(["stop"], service())) === 0,
     busy: async () => (await sessions()).some(({ state }) => state === "running"),
@@ -142,8 +156,25 @@ export const runMoveCommand = (args: readonly string[]): Promise<number> => own(
   }
 });
 
-const systemUpdateIo = (): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, get: fromNetwork, run: runMachineProgram, now: () => Date.now(), pid: process.pid });
-export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(), say));
+const systemUpdateIo = (background: boolean): UpdateIo => ({ places: INSTALL_LAYOUT, setup: platform().setup, net: () => net(background), patience: () => patience(background), run: runMachineProgram, now: () => Date.now() });
+export const runUpdateCommand = (args: readonly string[]): Promise<number> => own("update", () => runUpdate(args, systemUpdateIo(args.length > 0), say));
+
+/** Claude's programs that did not come with Setup (D-755): put in place once they are here and no AI is at work, or fetched on. */
+export async function claudeLater(): Promise<void> {
+  if (claudeNamed(INSTALL_LAYOUT, INSTALL_LAYOUT.code) === null) return;
+  const first = claudeIn(claudeFolder(INSTALL_LAYOUT)) === null;
+  if (!claudeReady(INSTALL_LAYOUT)) {
+    if (first) say("Claude's programs are not here yet. JUNO fetches them by itself while you work with its other AIs.");
+    await inBackground(["update", "--claude"]);
+    return;
+  }
+  await withTalk(async (io) => {
+    if (await io.busy()) return 0;
+    say("Claude's programs are here. JUNO puts them in place...");
+    if ((await claudePlaced(io)) && first && !(await io.signedIn())) await signedInNow(io);
+    return 0;
+  });
+}
 
 /** Has a program of its own look for a newer JUNO, when it is time to. JUNO's window never waits for it (P3A-R7). */
 export async function lookForUpdate(): Promise<void> {

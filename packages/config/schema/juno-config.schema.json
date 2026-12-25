@@ -223,6 +223,68 @@
           "description": "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 300
         },
+        "download": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "background_tries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
+              "default": 240
+            },
+            "pause_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "description": "The longest pause before JUNO tries a broken download again. The first is 2 seconds, and each one after it twice as long. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 60
+            },
+            "stall_seconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 600,
+              "description": "How long a download may bring nothing before JUNO takes the connection for dead, opens a new one and goes on from what has come. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 30
+            },
+            "tries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there. Governance: operator. Layers: operator. Unit: count.",
+              "default": 10
+            }
+          }
+        },
+        "download.background_tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
+          "default": 240
+        },
+        "download.pause_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "The longest pause before JUNO tries a broken download again. The first is 2 seconds, and each one after it twice as long. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 60
+        },
+        "download.stall_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600,
+          "description": "How long a download may bring nothing before JUNO takes the connection for dead, opens a new one and goes on from what has come. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 30
+        },
+        "download.tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there. Governance: operator. Layers: operator. Unit: count.",
+          "default": 10
+        },
         "engine": {
           "type": "object",
           "additionalProperties": false,
@@ -1929,6 +1991,68 @@
             "maximum": 3600,
             "description": "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 300
+          },
+          "download": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "background_tries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000,
+                "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
+                "default": 240
+              },
+              "pause_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600,
+                "description": "The longest pause before JUNO tries a broken download again. The first is 2 seconds, and each one after it twice as long. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 60
+              },
+              "stall_seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 600,
+                "description": "How long a download may bring nothing before JUNO takes the connection for dead, opens a new one and goes on from what has come. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 30
+              },
+              "tries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "description": "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there. Governance: operator. Layers: operator. Unit: count.",
+                "default": 10
+              }
+            }
+          },
+          "download.background_tries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "The same as download.tries, for what JUNO fetches by itself in the background: a newer JUNO, and Claude's programs when they did not come at once. Governance: operator. Layers: operator. Unit: count.",
+            "default": 240
+          },
+          "download.pause_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "The longest pause before JUNO tries a broken download again. The first is 2 seconds, and each one after it twice as long. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 60
+          },
+          "download.stall_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 600,
+            "description": "How long a download may bring nothing before JUNO takes the connection for dead, opens a new one and goes on from what has come. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 30
+          },
+          "download.tries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "How many tries in a row that bring nothing at all end a download for now. What has come stays, and the next one goes on from there. Governance: operator. Layers: operator. Unit: count.",
+            "default": 10
           },
           "engine": {
             "type": "object",

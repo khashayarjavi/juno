@@ -65,6 +65,11 @@ export const windowsSetup: PlatformSetup = {
     forget: script(at, "juno-own-approve.ps1", "forget"),
   }),
   unpack: (archive, folder) => [win32.join(system, "tar.exe"), "-xzf", archive, "-C", folder],
+  // Windows itself answers, automatic settings and a company's script among them.
+  proxy: (url) => ({
+    argv: [powershell, "-NoProfile", "-NonInteractive", "-Command", "& { param($to) $by = [Net.WebRequest]::GetSystemWebProxy().GetProxy([uri]$to); if ($by -and $by.AbsoluteUri -ne ([uri]$to).AbsoluteUri) { $by.AbsoluteUri } }", url],
+    read: (stdout) => (/^https?:\/\/\S+$/.exec(stdout.trim())?.[0] ?? null),
+  }),
   earlier: (at) => {
     // Its own files on Windows tell of it: a wsl.exe with nothing behind it would offer to install one, and wait for a key.
     const own = win32.dirname(at.code);
