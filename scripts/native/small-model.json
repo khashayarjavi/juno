@@ -1,0 +1,21 @@
+{
+  "why": "A test tool only (Phase 3A Increment 3A.9; D-757): a real small open model, run on the test's own machine. Nothing of it goes into JUNO.",
+  "model": {
+    "name": "Qwen3.5-4B, Q4_K_M",
+    "licence": "Apache-2.0",
+    "from": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+    "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+  },
+  "server": {
+    "name": "llama.cpp",
+    "licence": "MIT",
+    "version": "b13708",
+    "from": "https://github.com/ggml-org/llama.cpp/releases/download",
+    "files": {
+      "linux-x64": { "file": "llama-b13708-bin-ubuntu-x64.tar.gz", "sha256": "" },
+      "darwin-arm64": { "file": "llama-b13708-bin-macos-arm64.tar.gz", "sha256": "" },
+      "win32-x64": { "file": "llama-b13708-bin-win-cpu-x64.zip", "sha256": "" },
+      "win32-arm64": { "file": "llama-b13708-bin-win-cpu-arm64.zip", "sha256": "" }
+    }
+  }
+}
