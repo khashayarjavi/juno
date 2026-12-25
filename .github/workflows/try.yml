@@ -1,0 +1,20 @@
+name: try
+on: push
+permissions:
+  contents: read
+jobs:
+  crash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: |
+          lscpu | grep Model
+          for file in webold web; do n=0; for i in $(seq 1 25); do npx vitest run packages/open/test/$file.test.ts > out 2>&1 || { n=$((n+1)); grep -a "SIG\|FAIL" out | head -2; }; done; echo "$file: $n of 25 failed"; done
+          for name in "connects to nothing" "reads what it may" "follows no page" "ends a call"; do n=0; for i in 1 2 3 4 5 6; do npx vitest run packages/open/test/webold.test.ts -t "$name" > out 2>&1 || n=$((n+1)); done; echo "old, $name: $n of 6"; done
