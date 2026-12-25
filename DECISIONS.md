@@ -8888,6 +8888,7 @@ Applied word for word in `spec/north-star.md` (§3 P8, §5, §8), by the operato
 9. **A long conversation** loses old tool results first (`clear_percent`), then its start is summarised (`shorten_percent`), and he sees that it was. The record he reads stays whole.
 10. **Providers' own forms:** OpenAI's for all today's presets and local servers; Gemini's and Anthropic's own for paid keys, as the presets `gemini-paid` and `anthropic`. The two are written from the makers' documents and tested on scripted answers only: no paid key is used.
 11. **The real small model** in the tests is Qwen3.5-4B (Apache-2.0), run by llama.cpp's server (MIT); both are named with their sums in `scripts/native/small-model.json`. Nothing of them goes into JUNO.
+12. **The architecture's words** follow the director's order in D-754 ("Bring architecture §4.2 … into line"): its list of L2 names `native`, and its row of `open` says JUNO's own loop. Nothing else in `spec/` was touched.
 
 ## D-758 — OpenCode is removed (NS-10, D-754; autopilot rulings)
 

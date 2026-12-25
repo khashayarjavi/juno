@@ -360,17 +360,8 @@ class LoopSession implements EngineSession {
 
   /** Why the last turn gave nothing, for him. */
   #why(error: unknown): string {
-    if (error instanceof AskFailed) return turnFailure(this.#model, { code: error.code, said: error.message }, this.#secrets());
+    if (error instanceof AskFailed) return turnFailure(this.#model, { code: error.code, said: error.message }, error.secrets);
     return error instanceof Error ? error.message : String(error);
-  }
-
-  #secrets(): readonly string[] {
-    const model = this.#engine.model(this.#model);
-    try {
-      return model === null ? [] : providerWay(model.provider, model.configured, this.#options.key).secrets;
-    } catch {
-      return [];
-    }
   }
 
   /** The turns; answers why the last gave nothing, or null. */

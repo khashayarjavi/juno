@@ -24,6 +24,8 @@ export class AskFailed extends Error {
   readonly overflow: boolean;
   /** The provider refused the request itself, whatever is asked again. */
   readonly refused: boolean;
+  /** What was sent with the question and is never shown: the key it went with, whatever key is set by now. */
+  secrets: readonly string[] = [];
   constructor(code: string | number | null, said: string, refused: boolean) {
     super(said);
     this.code = code;
@@ -124,7 +126,9 @@ async function once(to: To, asked: Asked, send: Send, stallSeconds: number, sign
     if (error instanceof AskFailed || signal.aborted) throw error;
     if (stalled) throw new AskFailed("stalled", `nothing came for ${String(stallSeconds)} s`, false);
     if (error instanceof StreamFailure) throw Object.assign(new AskFailed(error.code, error.message, error.code !== null && !AGAIN.has(error.code)), { wait: waitOf({}, error.message) });
-    // The line: no address, a connection refused or lost, an event that is no JSON.
+    // An event that is no JSON: the parser's own words quote a piece of it, whatever it holds.
+    if (error instanceof SyntaxError) throw new AskFailed("cut", "the answer does not read", false);
+    // The line: no address, a connection refused or lost.
     const code = (error as NodeJS.ErrnoException).code;
     throw new AskFailed(code ?? "cut", `${error instanceof Error ? error.message : String(error)}${code === undefined || (error as Error).message.includes(code) ? "" : ` (${code})`}`, false);
   } finally {
@@ -140,6 +144,7 @@ export async function ask(to: To, asked: Asked, send: Send, limits: Limits, sign
       return await once(to, asked, send, limits.stallSeconds, signal, told, clock);
     } catch (error: unknown) {
       told.partial("");
+      if (error instanceof AskFailed) error.secrets = to.secrets;
       if (signal.aborted || !(error instanceof AskFailed) || error.refused || error.overflow || tries >= limits.retries) throw error;
       const named = (error as { wait?: number | null }).wait ?? null;
       const seconds = named ?? Math.min(limits.retrySeconds * 2 ** tries, limits.waitSeconds);

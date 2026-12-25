@@ -53,7 +53,7 @@
     "no_such_command": "There is no command with the id {id} in this session.",
     "todos": "The list is kept, and the user sees it.",
     "page_status": "The address answered HTTP {status}.",
-    "page_moved": "The address leads on to {url}, on another host. Fetch that address if you need it.",
+    "page_moved": "The address leads on to {url}. Fetch that address if you need it.",
     "page_more": "(Characters {from} to {to} of {all}. Fetch again with offset {to} for more.)",
     "page_not_text": "The address answered with {type}, which is not text."
   },
