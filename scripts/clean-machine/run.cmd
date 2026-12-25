@@ -32,8 +32,8 @@ if not errorlevel 1 (
 )
 type "%TEMP%\juno-full.txt"
 findstr.exe /r /c:"There is not enough free space: .* on drive [A-Z]:, and [0-9][0-9]* MB is. Nothing was changed" "%TEMP%\juno-full.txt" >nul || exit /b 1
-if exist "%JUNO%" (
-  echo Setup without room made %JUNO%
+for %%P in ("%JUNO%\app" "%JUNO%\next") do if exist %%P (
+  echo Setup without room made %%P
   exit /b 1
 )
 

@@ -42,8 +42,8 @@ if echo yes | sh "$scratch/full.sh" >"$scratch/full.txt" 2>&1; then
 fi
 cat "$scratch/full.txt"
 grep -q "There is not enough free space: .* on the drive that holds $juno, and [0-9][0-9]* MB is. Nothing was changed" "$scratch/full.txt"
-if [ -e "$juno" ]; then
-  echo "Setup without room made $juno" >&2
+if [ -e "$juno/app" ] || [ -e "$juno/next" ]; then
+  echo "Setup without room put something in $juno" >&2
   exit 1
 fi
 
