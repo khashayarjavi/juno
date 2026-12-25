@@ -1,0 +1,24 @@
+import cp from "node:child_process"; import fs from "node:fs"; import path from "node:path"; import { promisify } from "node:util";
+const run = promisify(cp.execFile); const [,, project, git, claude, outside] = process.argv; const node = process.execPath;
+async function t(name, work) { const at = Date.now(); try { console.log(`OK   ${name}: ${String(await work()).trim().slice(0, 400)} (${Date.now() - at} ms)`); } catch (e) { console.log(`FAIL ${name}: ${e.code ?? ""} ${String((e.stdout ?? "") + (e.stderr || e.message)).trim().slice(0, 600)} (${Date.now() - at} ms)`); } }
+await t("realpath js", () => fs.realpathSync(project)); await t("realpath native", () => fs.realpathSync.native(project)); await t("realpath promise", () => fs.promises.realpath(project)); await t("realpath native cb", () => promisify(fs.realpath.native)(project));
+fs.writeFileSync(path.join(project, "e.mjs"), "import {b} from './store/b.mjs'; import x from 'linked'; console.log('esm', b, x);"); fs.mkdirSync(path.join(project, "store/real/node_modules/dep"), { recursive: true }); fs.writeFileSync(path.join(project, "store/b.mjs"), "export const b = 1;");
+fs.mkdirSync(path.join(project, "store/real/node_modules/linked"), { recursive: true }); fs.writeFileSync(path.join(project, "store/real/node_modules/dep/index.js"), "module.exports='dep'"); fs.writeFileSync(path.join(project, "store/real/node_modules/linked/index.js"), "module.exports='linked+'+require('dep')");
+await t("junction", () => { fs.symlinkSync(path.join(project, "store/real/node_modules/linked"), path.join(project, "node_modules/linked"), "junction"); return "made"; });
+await t("esm with a linked package", async () => (await run(node, [path.join(project, "e.mjs")])).stdout);
+await t("worker", async () => (await run(node, ["-e", `new (require('worker_threads').Worker)(${JSON.stringify(path.join(project, "e.mjs"))})`])).stdout);
+for (const words of ["echo hi", "dir /b", "cd store && echo in", "if exist store echo there", "echo x> NUL && echo nul", "type a.txt", "node -p 3", "for %i in (*.txt) do @echo %i"]) await t(`cmd ${words}`, async () => (await run("cmd.exe", ["/d", "/s", "/c", words], { cwd: project })).stdout);
+await t("nul read", () => fs.readFileSync("NUL").length); await t("nul write", () => fs.writeFileSync("NUL", "x")); await t("nul r+", () => fs.closeSync(fs.openSync("NUL", "r+")));
+await t("fork", () => new Promise((r, j) => { const c = cp.spawn(node, ["-e", "process.send('hi')"], { stdio: ["ignore", "ignore", "ignore", "ipc"] }); c.on("message", r).on("error", j).on("exit", (code) => r("exit " + code)); }));
+await t("git status", async () => (await run(git, ["status", "--short"], { cwd: project })).stdout.length);
+let bad = 0; await t("git 100 times, 8 at once", async () => { await Promise.all(Array.from({ length: 8 }, async () => { for (let i = 0; i < 13; i++) await run(git, ["log", "-1"], { cwd: project }).catch((e) => { if (/null/.test(e.stderr)) bad++; }); })); return `bad ${bad}`; });
+fs.writeFileSync(path.join(project, "package.json"), JSON.stringify({ name: "x", version: "1.0.0", scripts: { hi: "node -p 40+2 && echo done", nested: "npm run hi" } }));
+const npm = path.join(path.dirname(node), "npm.cmd");
+await t("npm run", async () => (await run("cmd.exe", ["/d", "/s", "/c", `"${npm}" run nested`], { cwd: project, windowsVerbatimArguments: true })).stdout);
+const ps = (words, env = {}) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", words], { env: { ...process.env, ...env } });
+await t("powershell 1", async () => (await ps("1")).stdout);
+await t("powershell timing", async () => (await ps("$s=[Diagnostics.Stopwatch]::StartNew(); $a=(Get-Process -Id $PID).StartTime; \"up $(((Get-Date)-$a).TotalMilliseconds)\"; Get-ChildItem | Out-Null; \"gci $($s.ElapsedMilliseconds)\"; Get-Content a.txt; \"gc $($s.ElapsedMilliseconds)\"")).stdout);
+const mods = path.join(process.env.SystemRoot, "System32\\WindowsPowerShell\\v1.0\\Modules");
+await t("powershell, modules said", async () => (await ps("Get-ChildItem | Out-Null; 1", { PSModulePath: mods, PSModuleAnalysisCachePath: path.join(process.env.TEMP, "cache") })).stdout);
+await t("powershell, no analysis", async () => (await ps("1", { PSModulePath: mods, PSDisableModuleAnalysisCacheCleanup: "1", COMPlus_EnableDiagnostics: "0", "__PSLockdownPolicy": "0", POWERSHELL_TELEMETRY_OPTOUT: "1" })).stdout);
+await t("powershell stack", async () => { const c = cp.spawn("powershell.exe", ["-NoProfile", "-Command", "1"], { stdio: ["ignore", "pipe", "pipe"] }); fs.writeFileSync(path.join(project, "ps.pid"), String(c.pid)); return new Promise((r) => c.on("exit", r).on("error", r)); });

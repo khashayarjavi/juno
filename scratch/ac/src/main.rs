@@ -72,7 +72,7 @@ mod imp {
     }
 
     /// A folder of names where `\\.\pipe\` leads to the pipes a container may make: its own.
-    unsafe fn own_pipes() -> HANDLE {
+    unsafe fn own_pipes(null_at: &str) -> HANDLE {
         unsafe {
             let mut sd: PSECURITY_DESCRIPTOR = null_mut();
             ConvertStringSecurityDescriptorToSecurityDescriptorW(wide("D:(A;;GA;;;OW)(A;;GRGX;;;WD)(A;;GRGX;;;AC)").as_ptr(), 1, &mut sd, null_mut());
@@ -85,10 +85,35 @@ mod imp {
             let mut link: HANDLE = null_mut();
             let object = Object { length: size_of::<Object>() as u32, root: folder, name: &name_words, attributes: 0x40, security: sd, quality: null() };
             let b = NtCreateSymbolicLinkObject(&mut link, 0xF0001, &object, &to_words);
+            let open_null = null_is_open();
+            eprintln!("juno-box: the null device lets containers in: {open_null}");
+            if !open_null && !null_at.is_empty() {
+                let _ = std::fs::write(null_at, "");
+                let (name, to) = (wide("NUL"), wide(&format!("\\GLOBAL??\\{null_at}")));
+                let (name_words, to_words) = (words(&name), words(&to));
+                let object = Object { length: size_of::<Object>() as u32, root: folder, name: &name_words, attributes: 0x40, security: sd, quality: null() };
+                let mut link: HANDLE = null_mut();
+                eprintln!("juno-box: null link {:#x}", NtCreateSymbolicLinkObject(&mut link, 0xF0001, &object, &to_words));
+            }
             if a < 0 || b < 0 {
                 eprintln!("juno-box: own pipes {a:#x} {b:#x}");
             }
             folder
+        }
+    }
+    unsafe fn null_is_open() -> bool {
+        unsafe {
+            let file = CreateFileW(wide("NUL").as_ptr(), READ_CONTROL, 7, null(), OPEN_EXISTING, 0, null_mut());
+            let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+            let mut dacl: *mut ACL = null_mut();
+            let said = GetSecurityInfo(file, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), &mut dacl, null_mut(), &mut sd);
+            let mut text: *mut u16 = null_mut();
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, DACL_SECURITY_INFORMATION, &mut text, null_mut());
+            let mut end = 0;
+            while !text.is_null() && *text.add(end) != 0 { end += 1; }
+            let words = if text.is_null() { String::new() } else { String::from_utf16_lossy(std::slice::from_raw_parts(text, end)) };
+            eprintln!("juno-box: null {said}: {words}");
+            words.contains(";AC)")
         }
     }
     unsafe fn give(process: HANDLE, folder: HANDLE) -> i32 {
@@ -196,7 +221,7 @@ mod imp {
             let port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, null_mut(), 0, 1);
             let tell = JOBOBJECT_ASSOCIATE_COMPLETION_PORT { CompletionKey: null_mut(), CompletionPort: port };
             SetInformationJobObject(job, JobObjectAssociateCompletionPortInformation, &tell as *const _ as _, size_of_val(&tell) as u32);
-            let pipes = own_pipes();
+            let pipes = own_pipes(&one("null"));
 
             let mut held: Vec<SID_AND_ATTRIBUTES> = vec![];
             for each in all("capability") {
