@@ -57,6 +57,8 @@ const once = (url: URL, own: BlockList, most: number, signal: AbortSignal, ca?: 
       answer.on("error", reject);
     });
     call.on("error", reject);
+    // A server that goes on in another protocol gives no answer and no error: the line only closes.
+    call.on("close", () => reject(new Error("the server closed the line without an answer")));
     call.end();
   });
 
