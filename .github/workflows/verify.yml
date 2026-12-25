@@ -8,8 +8,10 @@ on:
     branches: [main, phase-3a]
     types: [opened, reopened, synchronize, ready_for_review]
   push:
-    branches: [main, phase-3a]
+    branches: [phase-3a]
   workflow_dispatch:
+  # On main, publish.yml runs all of this before it publishes (D-761).
+  workflow_call:
 
 # The repository is public (the operator's choice, D-251; D-260). Every job runs with a read-only token: no step can
 # write to the repository, whoever opened the pull request, a fork included. No secret is used anywhere, and the
@@ -312,6 +314,7 @@ jobs:
             cargo build --release --locked --target "${each%%:*}"
             mkdir -p "../../../build/windows/${each##*:}"
             cp "target/${each%%:*}/release/$file" "../../../build/windows/${each##*:}/"
+            node ../../../tools/licences.mjs . "${each%%:*}" "../../../build/windows/${each##*:}/juno-window.json"
           done
 
       # And JUNO's own program for Windows' container (D-760), for both kinds of machine too.
@@ -323,6 +326,7 @@ jobs:
           for each in x86_64-pc-windows-msvc:windows-x64 aarch64-pc-windows-msvc:windows-arm64; do
             cargo build --release --locked --target "${each%%:*}"
             cp "target/${each%%:*}/release/juno-box.exe" "../../../build/windows/${each##*:}/"
+            node ../../../tools/licences.mjs . "${each%%:*}" "../../../build/windows/${each##*:}/juno-box.json"
           done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -361,7 +365,10 @@ jobs:
       - working-directory: packages/app/shell
         run: cargo build --release --locked && ./target/release/juno-window --check
 
-      - run: mkdir -p build/windows/${{ matrix.kind }} && cp packages/app/shell/target/release/juno-window build/windows/${{ matrix.kind }}/
+      - run: |
+          mkdir -p build/windows/${{ matrix.kind }}
+          cp packages/app/shell/target/release/juno-window build/windows/${{ matrix.kind }}/
+          node tools/licences.mjs packages/app/shell "$(rustc -vV | sed -n 's/^host: //p')" build/windows/${{ matrix.kind }}/juno-window.json
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -854,6 +861,14 @@ jobs:
           path: build/pack
           retention-days: 3
           compression-level: 0
+          if-no-files-found: error
+
+      # For the machines that set JUNO up from its public address (publish.yml).
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: certificate
+          path: build/pack/certificate
+          retention-days: 3
           if-no-files-found: error
 
   # Phase 3A Increment 3A.8 item 1: JUNO Setup, as a person runs it, on a machine with no Node.js, git, Docker or WSL to be

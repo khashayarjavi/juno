@@ -7,7 +7,7 @@
 **Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; built, D-755); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
-## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal follows)
+## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal merged, #174)
 
 **NOT PROVEN:** a real provider on the internet: none is asked in the tests. Gemini's and Anthropic's own forms, for paid keys, are tested on scripted answers only.
 
@@ -16,6 +16,14 @@
 **OpenCode is removed** (D-758), and nothing of JUNO needs it. On the same 24 tasks with a real small model JUNO's own engine had done 24, OpenCode 22, in less than half the time and tokens (`docs/evidence/phase-3a-9-engine.md`).
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
+
+## Step 3: into `main`, and the public download (D-761; in work)
+
+**NOT PROVEN:** the publishing itself, until `phase-3a` is merged into `main`: it runs nowhere else.
+
+**Done:** the workflow, its rules held by a test, and the licence text of every part in each download.
+
+**For the owner:** JUNO itself has no licence (D-761 item 7).
 
 ## Phase 3A, Increment 3A.12: a level on every machine (D-760; in work)
 
@@ -29,7 +37,7 @@
 
 Done: resumed downloads for Setup, updates and Claude's programs; the system's proxy; Claude's programs as a part of their own, fetched later by themselves; the whole JUNO in one file per system; the tries on a bad network and the clean machines without one. Open: B-717 to B-719.
 
-## Phase 3A, Increment 3A.10: the dependency list (D-759; in work)
+## Phase 3A, Increment 3A.10: the dependency list (D-759; merged, #175)
 
 **NOT PROVEN:** the check reads the code, so a program whose name is put together while JUNO runs would escape it.
 
@@ -453,6 +461,18 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, 3A.10: the dependency list, PR #175
+
+- **PR:** [khashayarjavi/juno#175](https://github.com/khashayarjavi/juno/pull/175), merged into `phase-3a` 2026-12-25 as `ae2927f432065bc0fc5692e97b53b5f88091039c`, pinned to head `f736a8b4e72395cfaa5b52a7cd947ff8e5c68419`, branch `claude/outside-list-179817016732687`.
+- **CI on the head:** `verify` 51774186030, all 39 jobs green at the first try, the Macs too.
+- **Review:** four rounds and a last look at the list's one new line; MERGE on `f736a8b4`. The rest is B-715, B-716, B-738 and B-739.
+
+### Phase 3A, 3A.9: OpenCode is removed, PR #174
+
+- **PR:** [khashayarjavi/juno#174](https://github.com/khashayarjavi/juno/pull/174), merged into `phase-3a` 2026-12-25 as `b85a059a19c9de5c4242af7e9732a53645ed8760`, pinned to head `d4a057e1eb312d102cb5d03e83811feb3cb7e590`, branch `claude/opencode-out-179816921210088`.
+- **CI on the head:** `verify` 51763025814, all 39 jobs green (Mac jobs GitHub had not started were run again).
+- **Review:** two rounds; MERGE on `d4a057e1`.
 
 ### Phase 3A, 3A.9: JUNO's own engine, PR #173
 

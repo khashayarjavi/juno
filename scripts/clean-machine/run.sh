@@ -10,7 +10,8 @@ set -euo pipefail
 pack=$1
 level=${2:-}
 here=$(cd "$(dirname "$0")" && pwd)
-export JUNO_SETUP_ONLY=1 JUNO_SETUP_FROM="file://$pack"
+# `JUNO_CLEAN_FROM`: the public address, for the test of what is published (D-761).
+export JUNO_SETUP_ONLY=1 JUNO_SETUP_FROM="${JUNO_CLEAN_FROM:-file://$pack}"
 # As a login shell of a person has it, without what the machine's own tools added.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 

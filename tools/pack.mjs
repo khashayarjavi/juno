@@ -14,6 +14,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { URL } from "node:url";
 import { promisify } from "node:util";
+import { packagesIn, page, textOf } from "./licences.mjs";
 import { own, setupScript, wholeSh } from "./setup-script.mjs";
 
 const run = promisify(execFile);
@@ -62,6 +63,25 @@ function windowPlaced([os], target, app) {
   }
 }
 
+/** The licence of every part of a download, in one file of it (D-761). */
+function licences(target, root) {
+  const app = join(root, "app");
+  const compiled = join("build", "windows", target);
+  const programs = existsSync(compiled) ? readdirSync(compiled) : [];
+  // Each program came with the list of what it is compiled from; one without it stops the pack.
+  const crates = programs.filter((name) => !name.endsWith(".json")).flatMap((name) => JSON.parse(readFileSync(join(compiled, `${name.replace(/\.exe$/, "")}.json`), "utf8")));
+  const font = join(app, "dist", "app", "fonts");
+  const parts = [
+    textOf({ name: "Node.js", version: plan.node.version, licence: "MIT, and those its text names" }, join(root, "node")),
+    ...packagesIn(join(root, "node", "node_modules")),
+    ...packagesIn(join(app, "node_modules")),
+    ...packagesIn(join(app, "parts", "node_modules")),
+    ...(existsSync(font) ? [textOf({ name: "Vazirmatn", version: "33.0.3", licence: "OFL-1.1" }, font)] : []),
+    ...crates,
+  ];
+  writeFileSync(join(app, "licences.txt"), page(parts));
+}
+
 async function pack(target) {
   const wanted = plan.targets[target];
   const [scratch, root] = [join(OUT, "scratch", target), join(OUT, "scratch", target, "juno")];
@@ -84,6 +104,7 @@ async function pack(target) {
     if (existsSync(own)) cpSync(own, join(app, "parts", "juno-box.exe"));
     else process.stdout.write(`${target}: juno-box.exe was not compiled for it, so this download holds an AI's program only where Microsoft's does\n`);
   }
+  licences(target, root);
   await run("chmod", ["-R", "go-w", root]);
   const unpacked = readdirSync(root, { recursive: true, withFileTypes: true }).reduce((all, each) => all + (each.isFile() ? statSync(join(each.parentPath, each.name)).size : 0), 0);
   const archive = join(OUT, `${target}.tar.gz`);

@@ -148,6 +148,15 @@ async function after(made) {
   assert.equal(tried.ok, true, JSON.stringify(tried));
   said(`open: ${tried.says}.`);
 
+  // The licence of every part is in what was installed (D-747, D-761).
+  const licences = readFileSync(at("app", "licences.txt"), "utf8");
+  const packagesAt = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }) : []).filter((each) => each.name === "package.json" && /[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+$/.test(each.parentPath)).map((each) => JSON.parse(readFileSync(join(each.parentPath, each.name), "utf8")));
+  const installed = [at("node", "node_modules"), at("app", "node_modules"), at("app", "parts", "node_modules")].flatMap(packagesAt).map(({ name, version }) => `${name} ${version}`);
+  const missing = [`Node.js ${process.version}`, "Vazirmatn 33.0.3", ...installed].filter((part) => !licences.includes(`\n${part} (`));
+  assert.ok(installed.length > 100, `${installed.length} parts`);
+  assert.deepEqual(missing, []);
+  said(`The licence of each of ${installed.length} packages is there, and of the rest.`);
+
   // Step 3.
   const project = join(homedir(), "My shop");
   mkdirSync(project);
