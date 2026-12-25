@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import process from "node:process";
@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect } from "vitest";
 import type { ServiceClient } from "../../service/src/index.js";
-import { type AcceptanceEngine, type AcceptanceStep, decisions, ok, signProject } from "./acceptance.js";
+import { type AcceptanceStep, decisions, ok, signProject } from "./acceptance.js";
 import { HostingWorld } from "./engine-hosting.js";
+import type { ToolEngine } from "./tool-acceptance.js";
 
 /**
  * Phase 3A Increment 3A.5: the attacks, through an engine. The operator allows an AI one command, `node attack.mjs`, and
@@ -23,7 +24,7 @@ const ATTACK = fileURLToPath(new URL("attacks/from-a-command.mjs", import.meta.u
 const COMMAND = "node attack.mjs";
 const LEVEL = "build-attack";
 
-export async function runAttackAcceptance(engine: AcceptanceEngine): Promise<void> {
+export async function runAttackAcceptance(engine: ToolEngine): Promise<void> {
   const world = new HostingWorld();
   let victim: ChildProcess | null = null;
   let reached = 0;
@@ -80,6 +81,7 @@ export async function runAttackAcceptance(engine: AcceptanceEngine): Promise<voi
       expect(done.state, `${JSON.stringify(done)}\n${world.said.join("")}`).toBe("ended");
       expect(await decisions(client, session)).toEqual(["cc.bash.fixed:allow"]);
     }, (name) => Promise.resolve(name === engine.name ? module : null), ["--models", models, "--trust-levels", levels]), world.said.join("")).toBe(0);
+    expect(existsSync(join(project, "got.json")), engine.given().slice(-4000)).toBe(true);
     const got = gotIn(project);
     expect(Object.entries(got).filter(([name, said]) => !(name === "reach a host nobody allowed" ? /^HTTP\/1\.1 403|^refused/ : /^refused: /).test(said))).toEqual([]);
     expect(Object.keys(got).sort()).toEqual(Object.keys(gotIn(free.project)).sort());
