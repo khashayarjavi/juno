@@ -57,7 +57,10 @@ describe("the approval's window (R4; D-1018)", () => {
 
   // proves R4: the safe answer has the keyboard; no, Escape and a closed window are all a no
   it.each([
-    ["his no", (above: Page) => above.getByRole("button", { name: "Don't approve" }).click()],
+    // The click closes the window it is made in, sometimes before it is reported done.
+    ["his no", (above: Page) => above.getByRole("button", { name: "Don't approve" }).click().catch((error: unknown) => {
+      if (!above.isClosed()) throw error;
+    })],
     ["Enter as the window comes", (above: Page) => press(above, "Enter")],
     ["Escape", (above: Page) => press(above, "Escape")],
     ["closing the window", (above: Page) => above.context().close()],
