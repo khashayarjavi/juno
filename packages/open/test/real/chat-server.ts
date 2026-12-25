@@ -1,9 +1,9 @@
 import { type Server, createServer } from "node:http";
 
 /**
- * A scripted chat-completions server on the loopback address (D-002), for the tests that run the real OpenCode (Phase 2
+ * A scripted chat-completions server on the loopback address (D-002), for the tests of engine `open` on the real machine (Phase 2
  * Increment 2.9 item 2). It answers each request of the conversation with the next turn, streamed as a provider streams
- * it. A request without tools (OpenCode naming the session) takes no turn. No model, no network beyond this machine.
+ * it. A request without tools (a conversation being shortened) takes no turn. No model, no network beyond this machine.
  */
 export type ChatTurn = {
   readonly text?: string;

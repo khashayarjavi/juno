@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from "node:util";
 import { type AgentLauncher, type AgentProcess, Door } from "../../engine/src/index.js";
 import { type EngineBox, type EngineBoxes, judgedCommand } from "../../mediated/src/index.js";
 import { platform } from "../../platform/src/index.js";
-import { type Clock, machineClock } from "./clock.js";
+import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { CallFailed } from "./files.js";
 import { ofCall } from "./words.js";
 
@@ -93,8 +93,12 @@ export class Commands {
     const box = await this.box();
     if (this.#closed) throw new CallFailed(ofCall("stopped"));
     if (this.#launcher.boxed && box === null) throw new CallFailed(ofCall("failed", { why: "there is no sandbox to run it in" }));
+    const { through } = this.#launcher;
+    // What starts another program reads a word with `=` as a variable of its own.
+    if (through !== undefined && words.program.includes("=")) throw new CallFailed(ofCall("failed", { why: "the program's path holds an equals sign" }));
+    const start = through === undefined ? { program: words.program, args: words.argv } : { program: through, args: [words.program, ...words.argv] };
     const door = new Door({});
-    const process = this.#launcher.launch({ program: words.program, args: words.argv, cwd: this.#cwd, env: { ...PLAIN }, home: "private", ...(box === null ? {} : { confines: box.confines({ read: [], keep: [], address: (): Duplex => door.open() }) }) });
+    const process = this.#launcher.launch({ ...start, cwd: this.#cwd, env: { ...PLAIN }, home: "private", ...(box === null ? {} : { confines: box.confines({ read: [], keep: [], address: (): Duplex => door.open() }) }) });
     const said = new Said(chars);
     const hear = (from: Readable): Promise<void> => {
       const letters = new TextDecoder();
@@ -129,14 +133,16 @@ export class Commands {
       timedOut = true;
       end();
     });
-    limits.signal.addEventListener("abort", end, { once: true });
-    if (limits.signal.aborted) end();
+    const { signal } = limits;
+    signal.addEventListener("abort", end, { once: true });
+    if (signal.aborted) end();
     try {
-      const code = await running.over;
+      // Stopped: the turn ends at once, and what the command may have left alive is waited for in `close`, not here (D-669).
+      const code = await unlessAborted(signal, running.over);
       return { code, output: running.said.whole(), timedOut };
     } finally {
       off();
-      limits.signal.removeEventListener("abort", end);
+      signal.removeEventListener("abort", end);
     }
   }
 

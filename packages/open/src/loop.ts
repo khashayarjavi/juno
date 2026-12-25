@@ -5,7 +5,7 @@ import { HostAddress, type TrajectoryEntry } from "../../contracts/src/index.js"
 import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
 import { type EngineBoxes, type HookDecision, hookEngineEvents, withinTools } from "../../mediated/src/index.js";
 import { AskFailed, type Limits, type To, ask } from "./ask.js";
-import { type Clock, machineClock } from "./clock.js";
+import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { Commands, ownShell } from "./commands.js";
 import { Conversation, type Message } from "./conversation.js";
 import { CallFailed } from "./files.js";
@@ -352,6 +352,8 @@ class LoopSession implements EngineSession {
   /** No command outlives the turn it was started in, and the kernel has heard of each end (D-504, D-757). */
   async #settle(): Promise<void> {
     this.#conversation.settle();
+    // Stopped: `#finish` ends them all, and waits for none before it says so (D-669).
+    if (this.#stopping) return;
     for (const id of this.#commands.alive) await this.#commands.end(id);
     await this.#ends;
   }
@@ -572,9 +574,12 @@ class LoopSession implements EngineSession {
     this.#kernelDenied = false;
     const known = await this.#offered();
     const nobodys = !WORDS.tools.some(({ name }) => name === read.name) && !known.some(({ name }) => name === read.name);
-    const decision = await kernel.preToolUse(asked, { asker: signal, watched: true });
-    if (this.#stopping) {
-      if (decision.decision !== "deny") kernel.withdraw(asked);
+    const judging = kernel.preToolUse(asked, { asker: signal, watched: true });
+    const decision = await unlessAborted(signal, judging);
+    if (decision === null || this.#stopping) {
+      // Stopped: nothing of the call is done, whatever the kernel comes to, and its lock goes once that is known.
+      const over = judging.then(({ decision: said }) => void (said === "deny" || kernel.withdraw(asked)), () => undefined);
+      this.#ends = Promise.all([this.#ends, over]).then(() => undefined);
       this.#answered(read, ofCall("stopped"), true);
       return "stopped";
     }

@@ -8,3 +8,15 @@ export const machineClock: Clock = {
     return () => clearTimeout(timer);
   },
 };
+
+/** What `work` comes to, or null as soon as `signal` is aborted; `work` itself goes on. */
+export async function unlessAborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T | null> {
+  if (signal.aborted) return null;
+  let off = (): void => undefined;
+  const aborted = new Promise<null>((resolve) => {
+    const over = (): void => resolve(null);
+    signal.addEventListener("abort", over, { once: true });
+    off = (): void => signal.removeEventListener("abort", over);
+  });
+  return Promise.race([work, aborted]).finally(off);
+}
