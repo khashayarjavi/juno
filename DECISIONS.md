@@ -8870,6 +8870,20 @@ Written on the branch `claude/setup-bad-network-179816247324950` with its code; 
 3. B-1030 and B-680: the terminal says what holds the programs of a version that waits, before he accepts it.
 4. The decisions, the backlog and the state of Phase 3B stand in the main files from here on, under their own numbers: D-1000 to D-1021 below, B-1000 to B-1040 in `BACKLOG.md`. No job stands aside any more, and `phase-3b` runs none of its own: D-1001 and D-1017's item 2 have ended.
 
+## D-757 — JUNO's own engine (NS-10, D-754; autopilot rulings)
+
+1. **Its place.** It is engine `open`, in `packages/open`: the operator's keys, models, profiles, settings (`engine.open.*`) and conversations go on with nothing to move. An engines file that still names OpenCode's `program`, and a provider that still names its `package`, are read, and those words are passed over.
+2. **Where things run.** The loop, the providers' connections and the keys are in JUNO's own process. JUNO reads, searches, writes, edits and reads web pages itself, after the kernel's judgement of the call and through the same undo and journal. Only a command runs in the box, started from the words the kernel rebuilt, never through a shell; its one way out opens no address. Where a launcher starts only the programs of its list, a command goes through `/usr/bin/env` on that list.
+3. **A web page** is read over TLS alone, never from this computer or its own network whatever name leads there, and a redirect to another host is told to the model, not followed.
+4. **A command that runs on.** The kernel is told that a command goes on (Engine contract 1.6, `watched`, `commandEnded`); its lock stays until nothing of it is alive. A look at it (`BashOutput`) and its end (`KillBash`) are journalled as `command_look` and counted. It ends with the turn at the latest, as D-504 has it.
+5. **A stop ends the turn at once**, whatever a command left alive or the kernel still judges; the project is let go once nothing of the calls is alive (D-669).
+6. **He writes while it works** (Engine contract 1.6, Service API 1.22): his words reach the model with its next request, where the engine takes them (`next.steer`). The answer is shown as it is written; it is journalled once, whole.
+7. **Limits.** A provider that is busy or at its limit is asked again, after the time it names or growing pauses, and he is told in words. A key that is refused, a model that is gone and a payment that is wanted are never asked again.
+8. **Wrongly written calls** are read where they can be read in one way only, and otherwise sent back with why. A tool nobody has goes to the kernel, which refuses it; the model is told the tools there are. After `engine.open.repairs` in a row the turn ends.
+9. **A long conversation** loses old tool results first (`clear_percent`), then its start is summarised (`shorten_percent`), and he sees that it was. The record he reads stays whole.
+10. **Providers' own forms:** OpenAI's for all today's presets and local servers; Gemini's and Anthropic's own for paid keys, as the presets `gemini-paid` and `anthropic`. The two are written from the makers' documents and tested on scripted answers only: no paid key is used.
+11. **The real small model** in the tests is Qwen3.5-4B (Apache-2.0), run by llama.cpp's server (MIT); both are named with their sums in `scripts/native/small-model.json`. Nothing of them goes into JUNO.
+
 # Phase 3B, the desktop app (carried from its own file; numbers from D-1000)
 
 ## D-1000: Phase 3B starts beside Phase 3A, this once (2026-12-24)

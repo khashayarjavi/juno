@@ -708,6 +708,14 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-702 | 2026-12-25 | #170's second review | L1 | The warning about room travels inside the grant's warning: a field of its own is wanted. `#letGo` leaves a scratch home when the queue before it fails. |
 | B-703 | 2026-12-25 | #170's second review | L1 | If one task's folder of the journal is deleted while `tasks/` stays, that task seems to begin again at entry 0 (`writer.ts`): to be proven, and refused (older than D-751). |
 | B-704 | 2026-12-25 | #170's second review | L0 | `gone-folder.test.ts` does not prove the case by name on Linux. `approval.test.ts` 'is out of the reach of the app's page' fails now and then: the window is gone before Playwright has heard that its click was done. |
+| B-705 | 2026-12-25 | 3A.9 (D-757) | L3 | Engine `open` has no web search tool: a page needs its address. |
+| B-706 | 2026-12-25 | 3A.9 (D-757) | L3 | Mistral refuses a user's message right after a tool's result: his words while it works may fail there until the next turn. |
+| B-707 | 2026-12-25 | 3A.9 (D-757) | L3 | A provider is asked without the system's proxy settings: JUNO behind a company's proxy reaches none (part A of D-749 brings the settings for downloads). |
+| B-708 | 2026-12-25 | 3A.9 (D-757) | L3 | What a paid key costs is not counted: `currency` stays 0 for engine `open`. |
+| B-709 | 2026-12-25 | 3A.9 (D-757) | L8 | The terminal app shows no answer as it is written, and takes no words while the model works; the desktop app does both. |
+| B-710 | 2026-12-25 | 3A.9 (D-757) | L8 | A local server (Ollama, llama.cpp, LM Studio) is reached through the providers file only: a preset and a screen are wanted. |
+| B-711 | 2026-12-25 | 3A.9 (D-757) | L3 | On the installation with accounts, a command that timed out and left a program alive keeps its turn waiting until that program ends or he stops it. |
+| B-712 | 2026-12-25 | 3A.9 (D-757) | L3 | Gemini's and Anthropic's own forms are not proven against the real servers: no paid key is used in tests. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 

@@ -7,6 +7,16 @@
 **Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11, 1 build day; half built on the branch `claude/setup-bad-network-179816247324950`, no pull request); B and C, a level on every machine (3A.12, 5 build days); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
+## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; in work)
+
+**NOT PROVEN:** a real provider on the internet: none is asked in the tests. Gemini's and Anthropic's own forms, for paid keys, are tested on scripted answers only.
+
+**Done:** every model but Claude on the operator's plan runs on JUNO's own loop, inside JUNO's own process; only commands run in the box. All tools pass the one kernel door. The whole acceptance of engine `open` passes on it in Linux' real sandbox: skills, agents, tool servers, plugins, systems, undo, a restart, a stop, and the attacks from a command. The app shows an answer as it is written and the model's steps, and takes his words while the model works.
+
+**Left:** the numbers against OpenCode; the real small model on Windows, Linux and macOS; then OpenCode's removal.
+
+**Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
+
 ## Phase 3A, after 3A.8: the fixes (D-747 to D-753)
 
 **NOT PROVEN:** Claude's shared sign-in. Every project's box still reads and may change that one file, since Claude Code itself renews it there, so a program could spoil the sign-in for the others, or send it through Claude's own address (B-617). The variable that keeps the sign-in apart from the rest is not in Claude Code's documents; the pinned version honours it, and the real program is tested with it on every change.
