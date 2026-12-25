@@ -596,6 +596,54 @@ jobs:
       - name: The real program, held and driven through JUNO
         run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.engine }} --reporter=verbose
 
+  # Phase 3A Increment 3A.9 (D-757): JUNO's own engine with a REAL small open model, run on the machine itself, on each system
+  # and held by its sandbox: a real edit, a call that is refused, and an undo. The model and the program that runs it are a
+  # test tool only, named with their sums in scripts/native/small-model.json; no key, no provider, and nothing of them in JUNO.
+  verify-small-model:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-11-arm, macos-latest]
+        # Not on a draft (D-726), as above.
+        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{"os":"macos-latest"}]' || '[]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: What the system's sandbox needs
+        run: |
+          mkdir -p "$HOME/parts" "$HOME/t"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$HOME/parts/"
+            npm ci --prefix "$HOME/parts" --ignore-scripts --no-audit --no-fund
+            for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
+          else
+            chmod 700 "$HOME/t"
+            for each in "TMPDIR=$HOME/t" "JUNO_TEST_PARTS=$HOME/parts"; do echo "$each" >> "$GITHUB_ENV"; done
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo bash scripts/native/linux-sandbox.sh
+            echo "JUNO_TEST_ACCOUNTS=0" >> "$GITHUB_ENV"
+          fi
+
+      - name: A real edit, a denied call and an undo
+        env:
+          JUNO_TEST_LEVEL: strong
+        run: node scripts/native/small-model.mjs "$HOME/small" "$(node -p process.execPath)" node_modules/vitest/vitest.mjs run -c vitest.real.config.ts packages/open/test/real/small-model.real.ts --reporter=verbose
+
   # Phase 3A Increments 3A.2 and 3A.3 (D-682, D-686): the core's own suites on a real Windows 11 and a real macOS, by an ordinary
   # user, with nothing of Linux. Windows' temporary folder is in the user's profile, because JUNO counts any other folder
   # there as open to all; the profile is moved to D:, where a file is flushed over ten times faster than on C: (the queue's

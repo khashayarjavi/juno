@@ -135,6 +135,9 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-engines-native", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n        engine: [claude-sdk, open]\n"],
       ["verify-engines-native", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose\n"],
       ["verify-engines-native", 'run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.engine }} --reporter=verbose\n'],
+      // D-757: a real small open model on JUNO's own engine, on each system, at level Strong or red.
+      ["verify-small-model", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n"],
+      ["verify-small-model", 'JUNO_TEST_LEVEL: strong\n        run: node scripts/native/small-model.mjs "$HOME/small" "$(node -p process.execPath)" node_modules/vitest/vitest.mjs run -c vitest.real.config.ts packages/open/test/real/small-model.real.ts --reporter=verbose\n'],
       // D-682, D-686: the core's suites on a real Windows 11 and a real macOS.
       ["verify-native", "        include: ${{ fromJSON(format('[{0}{1}]', '{\"os\":\"windows-11-arm\",\"part\":\"1/5\"},{\"os\":\"windows-11-arm\",\"part\":\"2/5\"},{\"os\":\"windows-11-arm\",\"part\":\"3/5\"},{\"os\":\"windows-11-arm\",\"part\":\"4/5\"},{\"os\":\"windows-11-arm\",\"part\":\"5/5\"}', !github.event.pull_request.draft && ',{\"os\":\"macos-latest\",\"part\":\"1/1\"}' || '')) }}\n"],
       // D-726: a draft runs no macOS and no proof job; every job runs once the pull request is ready, on the head that is merged.
