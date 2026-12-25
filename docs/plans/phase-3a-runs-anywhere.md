@@ -83,11 +83,11 @@ P3A-R5 and P3A-R6.
 
 ## Added on 2026-12-25 (the director's orders under NS-9 and NS-10: D-747, D-749, D-754)
 
-Where a line above speaks of OpenCode or of engine `open`, engine `juno` takes its place once 3A.9 has removed it.
+Where a line above speaks of OpenCode, JUNO's own engine takes its place, under the same name `open`, once 3A.9 has removed it.
 
 ## Increment 3A.9: JUNO's own engine (layer: L2, L3, L4). Time limit: 6 build days
 
-1. One engine `juno` behind the Engine contract, for every model but Claude on the operator's plan: many turns, steering, stop, park and resume, going on after a restart. No Docker. The loop, the provider connections and the keys live in JUNO's own process; only commands run in the box.
+1. One engine of JUNO's own, named `open`, behind the Engine contract, for every model but Claude on the operator's plan: many turns, steering, stop, park and resume, going on after a restart. No Docker. The loop, the provider connections and the keys live in JUNO's own process; only commands run in the box.
 2. Tools: read, find files, search in files, write, edit, several edits at once, command, long-running command with its output, web page, a task list the user sees, skills, and tool servers through the gateway. All pass the one kernel door.
 3. Providers: the OpenAI-compatible form first, then Gemini's and Anthropic's own. Text arrives word by word; limits are waited out and said; wrongly written tool calls are repaired or sent back; a long conversation is shortened before it overflows, and the user sees it.
 4. Prompts are data and every value is a parameter.

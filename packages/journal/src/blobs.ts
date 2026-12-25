@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import type { HostPath, ContentHash } from "../../contracts/src/index.js";
 import { contentAddress } from "./canonical.js";
-import { ensureDir, readOptional, replaceDurably } from "./files.js";
+import { ensureWithin, readOptional, replaceDurably } from "./files.js";
 import { blobFile } from "./layout.js";
 
 /**
@@ -24,7 +24,7 @@ export function putBlob(root: HostPath, bytes: Uint8Array): ContentHash {
   const ref = contentAddress(bytes);
   if (getBlob(root, ref).status !== "present") {
     const path = blobFile(root, ref);
-    ensureDir(dirname(path));
+    ensureWithin(dirname(path));
     replaceDurably(path, bytes);
   }
   return ref;

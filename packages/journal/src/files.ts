@@ -40,6 +40,11 @@ export function ensureDir(path: string): void {
   if (made(path)) return;
   const above = dirname(path);
   if (above !== path) ensureDir(above);
+  ensureWithin(path);
+}
+
+/** Makes `path` in the folder it belongs in, and never that one: a journal that was taken away is not begun anew (D-751). */
+export function ensureWithin(path: string): void {
   if (!made(path)) throw Object.assign(new Error(`ENOENT: the folder ${path} cannot be made: the folder it belongs in is gone`), { code: "ENOENT" });
 }
 

@@ -701,6 +701,13 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-695 | 2026-12-25 | step 1, D-750 | L1 | The warning about the journal's drive is said when a project is opened or shown, and when a message is refused; a session left open for days hears nothing before that. |
 | B-696 | 2026-12-25 | `phase-3b`'s run 51682481177, first attempt | L0 | `queue-beside-hook.test.ts:107` failed once by chance: a median of 36.7 ms against 28.4 ms measured on the same machine (D-465's named exception). |
 | B-697 | 2026-12-25 | #163's third review | L5 | A permanent test of `waiting.holds` for a package that names hosts. |
+| B-698 | 2026-12-25 | #170's second review | L2 | The sign-in and conversations that an earlier build of Phase 3A kept in the one shared `.claude` are not carried into the projects' own homes (D-753): only a machine that ran such a build has any. |
+| B-699 | 2026-12-25 | #170's second review | L1 | `putEach`: an instant is left between the last look at a file and its replacement (as D-685); D-752's wording promises a little more. After a crash, stray `<hash>.<hex>` files may stay beside the kept bytes. |
+| B-700 | 2026-12-25 | #170's second review | L0 | `CLAUDE_BYTES`, the room Claude's programs need, stands in the code and goes stale with a new version: measure it when a pack is made. |
+| B-701 | 2026-12-25 | #170's second review | L0 | An update refused for lack of room says so again at each opening; and a file system that reports 0 bytes free is refused with no word of `service.room.stop_mb`. |
+| B-702 | 2026-12-25 | #170's second review | L1 | The warning about room travels inside the grant's warning: a field of its own is wanted. `#letGo` leaves a scratch home when the queue before it fails. |
+| B-703 | 2026-12-25 | #170's second review | L1 | If one task's folder of the journal is deleted while `tasks/` stays, that task seems to begin again at entry 0 (`writer.ts`): to be proven, and refused (older than D-751). |
+| B-704 | 2026-12-25 | #170's second review | L0 | `gone-folder.test.ts` does not prove the case by name on Linux. `approval.test.ts` 'is out of the reach of the app's page' fails now and then: the window is gone before Playwright has heard that its click was done. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 

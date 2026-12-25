@@ -8821,7 +8821,7 @@ One function asks a drive how much this person may still write, on every system 
 
 ## D-751 — JUNO makes its journal's folders one at a time (autopilot ruling, B-693)
 
-Node 22's own way of making a folder with those above it never returns below a folder that is held open and was deleted. JUNO makes each folder itself, and fails at once where the one above is gone. The test runs in a program of its own: on the old code it is ended by its hang guard.
+Node 22's own way of making a folder with those above it never returns below a folder that is held open and was deleted. JUNO makes each folder itself, and fails at once where the one above is gone. A record makes only the folder of its own task and of its content: on Windows, where a journal is reached by its name, a journal that was deleted would else have been begun anew without a word. The test runs in a program of its own: on the old code it is ended by its hang guard.
 
 ## D-752 — An undo keeps every byte first (autopilot ruling, B-594; it replaces D-547's order)
 
@@ -8857,7 +8857,7 @@ The home, with Claude Code's settings and conversations, is `projects/<sixteen l
 >
 > If 6 days are not enough, keep OpenCode off as soon as the engine does real work, and list what is missing. Never ask the operator to install or update anything. STOP and report after STEP 3, NOT PROVEN first. If his weekly limit runs out, stop at a clean point and write where to go on.
 
-Applied word for word in `spec/north-star.md` (§3 P8, §5, §8), by the operator's own message. Brought into line on the director's order: architecture §2, §4, §4.2 and §5.6 (now 1.2), the roadmap's Phase 3A, and the plan of Phase 3A, which holds the work as increments 3A.9 (the engine), 3A.10 (the dependency list), 3A.11 (part A of D-749) and 3A.12 (its parts B and C). The new engine's name is `juno` (autopilot ruling). `native` stays as it is until `juno` has taken what is good in it; whether it then still has a use is asked when 3A.9 ends.
+Applied word for word in `spec/north-star.md` (§3 P8, §5, §8), by the operator's own message. Brought into line on the director's order: architecture §2, §4, §4.2 and §5.6 (now 1.2), the roadmap's Phase 3A, and the plan of Phase 3A, which holds the work as increments 3A.9 (the engine), 3A.10 (the dependency list), 3A.11 (part A of D-749) and 3A.12 (its parts B and C). The new engine keeps the name `open` (autopilot ruling): his keys, models, settings, profiles and conversations carry it, and go on with nothing to move. `native` stays as it is until it has taken what is good in it; whether it then still has a use is asked when 3A.9 ends.
 
 ## D-755 — Kept for part A of D-749: how a download goes on over a bad network
 
