@@ -3,60 +3,11 @@ on: push
 permissions:
   contents: read
 jobs:
-  verify-own-container:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
-
-      - run: npm ci --no-audit --no-fund
-
-      - name: JUNO's own program, and the real Claude Code at an exact version
-        run: |
-          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts" "$USERPROFILE/programs"
-          (cd packages/platform/windows-box && cargo build --release --locked && cp target/release/juno-box.exe "$USERPROFILE/parts/")
-          cp packages/claude-sdk/program/package.json packages/claude-sdk/program/package-lock.json "$USERPROFILE/programs/"
-          npm ci --prefix "$USERPROFILE/programs" --ignore-scripts --no-audit --no-fund
-          for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
-
-      - name: The attacks, at level Strong
-        env:
-          JUNO_TEST_LEVEL: strong
-        run: npx vitest run packages/platform/test/confinement.test.ts packages/platform/test/windows-command.test.ts --reporter=verbose
-
-      - name: The engines' own suites
-        if: ${{ !cancelled() }}
-        env:
-          JUNO_TEST_LEVEL: strong
-        run: npx vitest run packages/claude-sdk packages/open packages/runner/test/boxes.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose
-
-      - name: The real programs, held and driven through JUNO
-        if: ${{ !cancelled() }}
-        run: node scripts/native/real-programs.mjs "$USERPROFILE/programs" "$USERPROFILE/parts" packages/claude-sdk packages/open --reporter=verbose
-
-  # Phase 3A Increment 3A.12 (D-760): level Basic, where nothing holds a program an AI starts, on each system. Its sandbox is
-  # out of reach here: not installed on Linux and Windows, and on macOS the whole test already runs inside one, for macOS
-  # starts none within another. Each engine does real work all the same, and every command waits for the person's yes.
-
   verify-basic:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -104,3 +55,10 @@ jobs:
   # Claude Code and the commands of JUNO's own engine, each held by the system's sandbox and driven through JUNO's own service, with the
   # attacks through each. Only the model is scripted (D-002). The programs come from npm, at the versions
   # packages/claude-sdk/program names, and lie outside the repo (R1, D-506).
+
+      - name: What is still alive
+        if: always()
+        shell: powershell
+        run: |
+          Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-6) } | Select-Object ProcessId, ParentProcessId, CreationDate, Name, CommandLine | Format-List
+          Get-ChildItem -Recurse -Force $env:USERPROFILE\t -ErrorAction SilentlyContinue | Select-Object -First 60 FullName
