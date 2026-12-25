@@ -599,6 +599,14 @@ describe("Increment 2.1: the sources (item 2)", () => {
     expect(await take(sends("https://git.example/moved/info/refs?service=git-upload-pack"))).toBe(first);
     for (const to of ["http://git.example/moved/info/refs?service=git-upload-pack", "https://me:x@git.example/moved/info/refs?service=git-upload-pack", "https://git.example/login"]) expect(await take(sends(to))).toMatch(/not a git project's/);
     expect(await take(sends(`${ADDRESS}/info/refs?service=git-upload-pack`))).toMatch(/round in a circle/);
+    // Each address longer than the one before: none comes twice.
+    let asked = 0;
+    const on: GitCall = () => {
+      asked += 1;
+      return Promise.resolve(new Response(null, { status: 302, headers: { location: `${"b".repeat(100)}/info/refs?service=git-upload-pack` } }));
+    };
+    expect(await take(on)).toMatch(/sends JUNO on more than 20 times/);
+    expect(asked).toBe(21);
   });
 
   // proves D-759: a list of folders that names itself over and over is no way to keep JUNO busy
@@ -613,6 +621,36 @@ describe("Increment 2.1: the sources (item 2)", () => {
     const oid = await run("commit-tree", tree, "-m", "many");
     await run("reset", "-q", "--soft", oid);
     await expect(fetchPackage(ADDRESS, { ...LIMITS, sourceFiles: 1_000 }, git, new AbortController().signal)).rejects.toThrow(/more than 1000 files/);
+  });
+
+  // proves the review's findings of 3A.10 (D-759): a server's few bytes that unpack to millions of lines hold nobody up, one
+  // folder's list is bounded as many are, and the time to read the files has an end too
+  // Were they read in one go, the answer would be judged before the stop is heard.
+  it.each([
+    ["a million empty lines", "0004".repeat(1_000_000)],
+    ["a hundred long lines of spaces", `fff0${" ".repeat(0xfff0 - 4)}`.repeat(100)],
+  ])("lets others work, and stops, when a server sends %s", async (_what, answer) => {
+    const stop = new AbortController();
+    const lines: GitCall = () => {
+      setImmediate(() => stop.abort());
+      return Promise.resolve(new Response(answer));
+    };
+    await expect(fetchPackage(ADDRESS, LIMITS, lines, stop.signal)).rejects.toThrow(/JUNO stopped while it was fetching it/);
+  });
+  it("refuses folders in folders as it lists them, before their paths can fill the memory", async () => {
+    await commit([{ path: `${"d/".repeat(64)}x`, content: "x" }]);
+    await expect(fetchPackage(ADDRESS, LIMITS, git, new AbortController().signal)).rejects.toThrow(/more than 64 folders deep/);
+  });
+  it("counts the files of one folder as it reads them", async () => {
+    await commit(Array.from({ length: 1_200 }, (_, index) => ({ path: `one/${String(index)}.txt`, content: "x" })));
+    await expect(fetchPackage(ADDRESS, { ...LIMITS, sourceFiles: 500 }, git, new AbortController().signal)).rejects.toThrow(/more than 500 files/);
+  });
+  it("gives the reading of the files a time of its own", async () => {
+    await commit([SKILL]);
+    let asked = 0;
+    const limits = { ...LIMITS, get fetchMs() { return (asked += 1) === 1 ? LIMITS.fetchMs : 0; } };
+    const { tree } = await fetchPackage(ADDRESS, limits, git, new AbortController().signal);
+    await expect(tree.read(tree.entries)).rejects.toThrow(/reading its files took longer than/);
   });
 
   it("reads only https addresses without a login, and never repeats a login", () => {

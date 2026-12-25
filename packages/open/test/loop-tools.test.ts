@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { platform, temporaryFolder } from "../../platform/src/index.js";
 import { unsealedLauncher } from "../../enforcement/test/index.js";
 import type { EngineEvent } from "../../engine/src/index.js";
@@ -9,6 +9,10 @@ import type { ScriptedAnswer } from "../src/scripted-provider.js";
 import { testLayers } from "./layers.js";
 
 /** Phase 3A Increment 3A.9 (D-757): what engine `open` does with its tools, on the real kernel and real files. */
+// Hang guard (D-471): the longest test here has eight calls, each judged, done and flushed to the disk. Measured: 2.7 to 3.5 s,
+// 6.0 s on Windows 11 ARM64 (run 51746252579), and over 5 s once on a busy Linux machine (run 51760607070); 3 times 6.0 s is 18 s.
+vi.setConfig({ testTimeout: 20_000 });
+
 const worlds: LoopWorld[] = [];
 const folders: string[] = [];
 afterEach(() => {
