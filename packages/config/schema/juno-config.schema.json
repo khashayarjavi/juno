@@ -993,7 +993,7 @@
               "type": "integer",
               "minimum": 5,
               "maximum": 3600,
-              "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+              "description": "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more. Governance: operator. Layers: operator. Unit: seconds.",
               "default": 300
             },
             "max_agent_prompt_bytes": {
@@ -1114,7 +1114,7 @@
           "type": "integer",
           "minimum": 5,
           "maximum": 3600,
-          "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+          "description": "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 300
         },
         "extensions.max_agent_prompt_bytes": {
@@ -3732,7 +3732,7 @@
                 "type": "integer",
                 "minimum": 5,
                 "maximum": 3600,
-                "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+                "description": "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more. Governance: operator. Layers: operator. Unit: seconds.",
                 "default": 300
               },
               "max_agent_prompt_bytes": {
@@ -3853,7 +3853,7 @@
             "type": "integer",
             "minimum": 5,
             "maximum": 3600,
-            "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+            "description": "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 300
           },
           "extensions.max_agent_prompt_bytes": {

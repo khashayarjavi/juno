@@ -26,7 +26,7 @@ function programsIn(text: string): string[] {
   // Folders the boxes open for reading are no programs; JUNO's own files are JUNO's.
   const paths = quoted.filter((word) => /^\/(?:usr\/(?:local\/)?s?bin|s?bin|opt\/[\w.-]+\/bin)\/[\w.-]+$/.test(word));
   const endings = [...code.matchAll(/(?<![\w.-])[\w-]+\.exe\b/g)].map(([word]) => word);
-  const started = [...code.matchAll(/(?:execFile|execFileSync|spawn|execve|Command::new)\(\s*"([\w.-]+)"|\bargv: \["([\w.-]+)"|(?:logCommand|asAdministrator|findPrograms|removeFiles): \([^()]*\) => \["([\w.-]+)"|system\("([\w-]+\.com)"\)/g)].map(([, a, b, c, d]) => a ?? b ?? c ?? d ?? "");
+  const started = [...code.matchAll(/(?:execFile|execFileSync|spawn|execve|Command::new|\w+MachineProgram|runProgramWithInput)\(\s*"([\w.-]+)"|\bargv: \["([\w.-]+)"|(?:logCommand|asAdministrator|findPrograms|removeFiles): \([^()]*\) => \["([\w.-]+)"|system\("([\w-]+\.com)"\)/g)].map(([, a, b, c, d]) => a ?? b ?? c ?? d ?? "");
   const usual = quoted.filter((word) => /^(?:docker|podman|git|ssh|ssh-keygen|ssh-add|ssh-agent|python3?|gh|openssl|curl|wget|claude|codex)$/.test(word));
   return [...paths, ...endings, ...started, ...usual].filter((word) => !/^(?:juno|.*\/juno)$/.test(word));
 }
@@ -44,8 +44,8 @@ describe("NS-10: every outside thing is on one list (D-759)", () => {
   it("holds every package, at its version", () => {
     const unnamed: string[] = [];
     for (const file of files.filter((each) => /(?:^|\/)package\.json$/.test(each) && !/\/test\//.test(each))) {
-      const { dependencies = {}, devDependencies = {} } = JSON.parse(readFileSync(file, "utf8")) as { readonly dependencies?: Readonly<Record<string, string>>; readonly devDependencies?: Readonly<Record<string, string>> };
-      for (const [name, version] of Object.entries({ ...dependencies, ...devDependencies })) {
+      const { dependencies = {}, devDependencies = {}, optionalDependencies = {}, peerDependencies = {} } = JSON.parse(readFileSync(file, "utf8")) as { readonly dependencies?: Readonly<Record<string, string>>; readonly devDependencies?: Readonly<Record<string, string>>; readonly optionalDependencies?: Readonly<Record<string, string>>; readonly peerDependencies?: Readonly<Record<string, string>> };
+      for (const [name, version] of Object.entries({ ...dependencies, ...devDependencies, ...optionalDependencies, ...peerDependencies })) {
         if (![...LIST.things, ...LIST.building.things].some((thing) => thing.found_as.includes(`npm:${name}`) && thing.version.split(/[ ,]+/).includes(version))) unnamed.push(`${name} ${version} (${file})`);
       }
     }
@@ -55,7 +55,7 @@ describe("NS-10: every outside thing is on one list (D-759)", () => {
   });
 
   it("holds every program JUNO's code names", () => {
-    expect(programsIn('execFile("newtool", [])\nconst x = "/usr/bin/other"; system("more.com");\n  // "/usr/bin/remark"')).toEqual(["/usr/bin/other", "newtool", "more.com"]);
+    expect(programsIn('execFile("newtool", []); runMachineProgram("another", [])\nconst x = "/usr/bin/other"; system("more.com");\n  // "/usr/bin/remark"')).toEqual(["/usr/bin/other", "newtool", "another", "more.com"]);
     const unnamed = new Map<string, string>();
     for (const file of shipped) for (const program of programsIn(readFileSync(file, "utf8"))) if (!known.has(program)) unnamed.set(program, file);
     expect(Object.fromEntries(unnamed)).toEqual({});

@@ -93,7 +93,7 @@ export const EXTENSIONS_FETCH_SECONDS = defineParameter({
   governance: "operator",
   hot: true,
   owner: "extensions",
-  doc: "How long one git step of fetching a package may run before it is stopped.",
+  doc: "How long fetching a package from a git address may take before it is stopped; reading the files of it that are wanted has as long once more.",
 });
 
 /** An agent's prompt is with the model on every turn, so it has a bound of its own (Phase 2 Increment 2.3). */
