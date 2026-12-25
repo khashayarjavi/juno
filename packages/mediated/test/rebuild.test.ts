@@ -128,7 +128,8 @@ describe("D-764: what runs for a command his signature names exactly", () => {
     const node = "C:\\Program Files\\nodejs\\node.exe";
     expect(writeSignedCommand("node --version", node, windows)).toBe(`call ${node}|--version`);
     expect(writeSignedCommand("Get-ChildItem | Select-Object -First 3", null, windows)).toBe(`text Get-ChildItem | Select-Object -First 3`);
-    expect(writeSignedCommand("no-such-program-anywhere --x", null, windows)).toBe(`text no-such-program-anywhere --x`);
+    // Words that shell cannot be sure to hand on unchanged: again the text he read.
+    expect(writeSignedCommand("node 'a\"b'", node, { ...windows, write: () => null } as typeof windows)).toBe("text node 'a\"b'");
   });
 
   // proves D-764 with D-131: every program a text starts by name is seen, however it is reached
