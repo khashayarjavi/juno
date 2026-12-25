@@ -447,10 +447,20 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 3A, step 2: `phase-3b` into `phase-3a`, PR #172
+- **PR:** [khashayarjavi/juno#172](https://github.com/khashayarjavi/juno/pull/172), merged into `phase-3a` 2026-12-25 as `5a373f13655013d09f0c95a1a6d428b4890e73f1`, pinned to head `be75b962066234c9f508a13e77cce5376f0c9bb3`, branch `claude/phase-3b-into-3a-1798162568320`.
+- Reviewer: MERGE on be75b962, nothing blocking (B-724 to B-727).
+- CI on the head: verify run 51721702415 (second attempt: a race in a test on Linux, and no free Mac before), proof 51721702386, all green. On `phase-3a` for the merge commit: verify run 51739472068.
+
+### Phase 3A, the charter (NS-10), PR #171
+- **PR:** [khashayarjavi/juno#171](https://github.com/khashayarjavi/juno/pull/171), merged into `phase-3a` 2026-12-25 as `1d63123cdf11cf4ec90c19fbbfaff5dbe8a18a72`, pinned to head `ae3507bc0dd82bfbabcd18fb54fdde18d2044e03`, branch `claude/charter-ns10-17981625184838`.
+- Reviewer: MERGE on ae3507bc, nothing blocking.
+- CI on the head: verify run 51715928566, proof 51715928737 (its Mac job on the fifth attempt: no free Mac before), north-star 51715924888, all green. On `phase-3a` for the merge commit: verify run 51739386185.
+
 ### Phase 3A, step 1: the fixes after 3A.8, PR #170
 - **PR:** [khashayarjavi/juno#170](https://github.com/khashayarjavi/juno/pull/170), merged into `phase-3a` 2026-12-25 as `328a6e19990695d4f95bb30abbb8831189b581fe`, pinned to head `1075514b1df4afd839c923eaa78b2ecc8287e508`, branch `claude/project-thread-2tq36c`. It takes in #166, which is closed.
 - Reviewer: MERGE on 1075514b (round 2), nothing blocking.
-- CI on the head: verify run 51706074291 (two Mac jobs on a second attempt: GitHub had no free Mac before), proof 51706074345, north-star 51706074347, all 34 checks green. On `phase-3a` for the merge commit: verify run 51715876053.
+- CI on the head: verify run 51706074291 (two Mac jobs on a second attempt: GitHub had no free Mac before), proof 51706074345, north-star 51706074347, all 34 checks green. On `phase-3a` for the merge commit: verify run 51715876053, green (third attempt: no free Mac before).
 
 ### Phase 3A, Increment 3A.8: acceptance, PR #162
 - **PR:** [khashayarjavi/juno#162](https://github.com/khashayarjavi/juno/pull/162), merged into `phase-3a` 2026-12-24 as `f02681209c2b772425d28ea731761b72ffeba4a2`, pinned to head `1dacc23014f6b18954bd50e18787d518adbd35c5`, branch `claude/phase-3a-8-acceptance`.

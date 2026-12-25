@@ -36,6 +36,7 @@ beforeAll(async () => {
   server = createServer({ key, cert }, (request, response) => {
     asked.push(request.url ?? "");
     if (request.url === "/on") response.writeHead(302, { location: "/elsewhere" }).end();
+    else if (request.url === "/other") response.writeHead(101, { connection: "upgrade", upgrade: "other" }).end();
     else response.writeHead(200, { "content-type": "text/plain" }).end("a page of this machine");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -64,6 +65,11 @@ describe("3A.9: a page is read from the internet, and from nowhere nearer (D-757
     asked.length = 0;
     expect(await pageFetcher(new BlockList(), cert)(`https://localhost:${String(port)}/on`, limits)).toMatchObject({ status: 302, moved: `https://localhost:${String(port)}/elsewhere` });
     expect(asked).toEqual(["/on"]);
+  });
+
+  // proves D-757 item 3: a server that turns to another protocol ends the read, so a stop never waits for it
+  it("ends where a server gives no answer but another protocol", async () => {
+    await expect(pageFetcher(new BlockList(), cert)(`https://localhost:${String(port)}/other`, limits)).rejects.toThrow(/without an answer/);
   });
 });
 

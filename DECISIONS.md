@@ -8889,6 +8889,7 @@ Applied word for word in `spec/north-star.md` (§3 P8, §5, §8), by the operato
 10. **Providers' own forms:** OpenAI's for all today's presets and local servers; Gemini's and Anthropic's own for paid keys, as the presets `gemini-paid` and `anthropic`. The two are written from the makers' documents and tested on scripted answers only: no paid key is used.
 11. **The real small model** in the tests is Qwen3.5-4B (Apache-2.0), run by llama.cpp's server (MIT); both are named with their sums in `scripts/native/small-model.json`. Nothing of them goes into JUNO.
 12. **The architecture's words** follow the director's order in D-754 ("Bring architecture §4.2 … into line"): its list of L2 names `native`, and its row of `open` says JUNO's own loop. Nothing else in `spec/` was touched.
+13. **The time limits of the tests that start the service with this engine** are sized as D-471 says, and had not been: they were a round 60 s. The slowest machine JUNO has tests on is Windows 11 ARM64 on GitHub, where a start with the conformance suite takes 34.7 to 37.0 s beside the engine's other files (4 s on Linux). That time is the system's own: starting programs and flushing nine journals to the disk, the kernel's promise (profiled on Linux). One test starts the service twice and was cut at 60 s in two runs (51743005715, 51744105945). Each limit is now about 3 times its measured work, with the numbers beside it. No assertion changed.
 
 ## D-758 — OpenCode is removed (NS-10, D-754; autopilot rulings)
 
