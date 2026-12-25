@@ -32,8 +32,10 @@ export interface BoxKeeper {
 /** How one system starts a box around `words`. */
 export interface Boxer {
   readonly how: string;
-  /** Whether a box shares this machine's own loopback, and so may use one port of it alone. */
+  /** Whether a box shares this machine's own loopback, so that JUNO reaches a port in it as any other. */
   readonly sharesLoopback: boolean;
+  /** Whether the driver lets a box use one port of this machine alone, which must have its number before the box starts (macOS). */
+  readonly onePort?: true;
   /**
    * The program that makes the box and the words it takes; `release` is called once the box has ended. `cwd`: the folder
    * that program itself starts in, where it takes the held one's from its words.
@@ -153,8 +155,9 @@ function begun(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confine
 }
 
 export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines): AgentProcess {
-  // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
-  const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
+  // The system gives a free port, wherever it need not be named before. One that is named lies below those the system itself
+  // hands to every program (from 49152 on macOS): another program that has it makes the bridge end, and with it the start.
+  const port = boxer.onePort === true ? randomInt(30_000, 49_152) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
   boxers.add(boxer);

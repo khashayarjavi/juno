@@ -69,6 +69,27 @@ describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
 });
 
 describe("the way to JUNO over a held program's own input and output (D-675)", () => {
+  // proves D-763: no program fails because another has the port JUNO thought of. The system gives a free one, and where a
+  // box must name its port, it is none of those the system hands to every program
+  it("asks for a port by its number only where the box must name it", async () => {
+    const asked = async (boxer: Boxer): Promise<number> => {
+      let port = -1;
+      const running = startBoxed({ ...boxer, box: (words, named, ...rest) => {
+        port = named;
+        expect(words[2]).toBe(String(named));
+        return boxer.box(words, named, ...rest);
+      } }, 0, { program: process.execPath, args: ["-e", ""], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
+      running.on("error", () => undefined);
+      await running.gone;
+      return port;
+    };
+    expect(await asked(unheld)).toBe(0);
+    expect(await asked(open)).toBe(0);
+    const named = await asked({ ...open, onePort: true });
+    expect(named).toBeGreaterThanOrEqual(30_000);
+    expect(named).toBeLessThan(49_152);
+  });
+
   let juno: Server;
   let asked: string[];
   beforeEach(async () => {
