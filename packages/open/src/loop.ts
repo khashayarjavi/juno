@@ -360,17 +360,8 @@ class LoopSession implements EngineSession {
 
   /** Why the last turn gave nothing, for him. */
   #why(error: unknown): string {
-    if (error instanceof AskFailed) return turnFailure(this.#model, { code: error.code, said: error.message }, this.#secrets());
+    if (error instanceof AskFailed) return turnFailure(this.#model, { code: error.code, said: error.message }, error.secrets);
     return error instanceof Error ? error.message : String(error);
-  }
-
-  #secrets(): readonly string[] {
-    const model = this.#engine.model(this.#model);
-    try {
-      return model === null ? [] : providerWay(model.provider, model.configured, this.#options.key).secrets;
-    } catch {
-      return [];
-    }
   }
 
   /** The turns; answers why the last gave nothing, or null. */
@@ -462,9 +453,9 @@ class LoopSession implements EngineSession {
   async #ask(tools: readonly Offered[], mayCall: boolean): Promise<{ readonly answer: Answer; readonly by: string; readonly form: Form }> {
     const model = this.#engine.model(this.#model);
     if (model === null) throw new EngineError(this.#engine.noModel(this.#model));
-    const { form, base, headers } = providerWay(model.provider, model.configured, this.#options.key);
+    const { form, base, headers, secrets } = providerWay(model.provider, model.configured, this.#options.key);
     const by = this.#model;
-    const to: To = { form, base, headers, model: model.id };
+    const to: To = { form, base, headers, model: model.id, secrets };
     const system = this.#system();
     const beside = tokensOf(system) + tokensOf(JSON.stringify(tools));
     const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock);

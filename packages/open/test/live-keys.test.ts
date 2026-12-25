@@ -17,6 +17,13 @@ import { LiveProviders, ProviderStore, type ReachFetch, ScriptedProvider, StandI
  * scripted provider (D-002).
  */
 
+/**
+ * Hang guard (D-471) of a test that starts the service once: each start runs the engine's whole conformance suite, nine
+ * properties on journals of their own that are flushed to the disk. Measured on Windows 11 ARM64 (run 51744105945), the
+ * slowest machine there is, beside the engine's other files: 34.7 to 37.0 s; 3 times that is 111 s, rounded up to 120 s.
+ */
+const ONE_START = 120_000;
+
 /** Two keys no other text holds, so that finding either anywhere is a leak. Neither is a real key's form. */
 const FIRST = "stand-in-key-FIRST-7c1d90aa";
 const SECOND = "stand-in-key-SECOND-5e33b1f0";
@@ -155,7 +162,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       // An offer is used once.
       expect((await ask(client, "providers.add", { offer: offered.result["offer"], models: ["model-b"] })).error).toMatch(/has run out/);
     });
-  }, 60_000);
+  }, ONE_START);
 
   // proves item 2 (nothing restarted, no running session lost): a session that runs goes on through an added model, a
   // replaced key and a removed provider, and onto a model added since; after a restart what he added is still there
@@ -190,7 +197,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect((await ask(client, "models.list")).result).toEqual([]);
       expect(holding(SECOND)).toEqual([]);
     });
-  }, 60_000);
+  }, 2 * ONE_START);
 
   // proves item 2 (the key never reaches a transcript, the journal, a log, a command line or an AI process): after a
   // whole life of two keys, each is in its own file only (0600, in a 0700 folder) and nowhere else on the disk; not in
@@ -221,7 +228,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
     const keys = join(world.dir, "state", "providers", "keys");
     expect(statSync(join(keys, "groq.key")).mode & 0o777).toBe(modeKept(0o600));
     expect(statSync(keys).mode & 0o777).toBe(modeKept(0o700));
-  }, 60_000);
+  }, ONE_START);
 
   // proves item 2 (existing keys are kept): a key added before this ruling, with `juno provider add` or JUNO Setup, is
   // there in /keys and works, with the operator's own catalogue entries untouched when he adds to it
@@ -246,7 +253,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect(catalogue.models["claude-sdk/claude"]).toEqual({ says: "mine", ceiling: "internal", fallback: [] });
     });
     expect(keysFolder(INSTALL_LAYOUT.providers)).toBe(INSTALL_LAYOUT.providerKeys);
-  }, 60_000);
+  }, ONE_START);
 });
 
 describe("D-595: a replaced or removed key, in the sessions that already run", () => {

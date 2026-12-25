@@ -18,11 +18,14 @@ describe("engine open's connections (D-073, D-757)", () => {
   // proves D-073 with D-757: a page is read over TLS alone, never from this machine or its own network, whatever name leads there
   it("reads a page of the internet and nothing nearer", () => {
     const source = sharedSources().get("packages/open/src/web.ts") ?? "";
-    expect(source.match(/\brequest\([^)]*/g)).toEqual(["request(url, options, (answer"]);
-    expect(source).toContain('if (first?.protocol !== "https:") throw');
-    expect(source).toContain('if (next.protocol !== "https:" || next.host !== first.host) return');
+    // That it holds is tried on a real server (web.test.ts); this keeps a second way out from appearing.
+    expect(source.match(/\b(?:request|connect|secured)\([^)]*/g)).toEqual(["request(url, options, (answer"]);
+    // The one line leads only where the judged lookup says, is used once, and a number in the address is judged as it stands.
+    expect(source).toContain('{ method: "GET", signal, agent: false, lookup: judged, ');
+    expect(source).toContain("if (isIP(host) !== 0 && isOwn(own, host)) return reject(nearer());");
+    expect(source).toContain('else if (found.some(({ address }) => isOwn(own, address))) answer(nearer(), "", 0);');
+    expect(source).toContain('if (url?.protocol !== "https:") throw');
     expect(source).toContain("(own: BlockList = OWN_NETWORKS, ca?: string)");
-    expect(source).toContain("blockList: own,");
     expect(source).not.toMatch(/\bfetch\(|node:http"|node:tls\b|node:dgram\b|WebSocket|\bimport\(|\.listen\(/);
   });
 });

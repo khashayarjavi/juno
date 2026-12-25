@@ -16,6 +16,8 @@ export type ScriptedAnswer = {
   readonly refuses?: { readonly status: number; readonly says: string; readonly headers?: Readonly<Record<string, string>> };
   /** The stream breaks off before its end. */
   readonly cut?: true;
+  /** The stream says this error in place of an answer. */
+  readonly fails?: string;
   /** Nothing ever comes. */
   readonly silent?: true;
   readonly end?: "stop" | "length" | "content_filter";
@@ -56,7 +58,8 @@ async function* pieces(texts: readonly string[]): AsyncGenerator<Uint8Array> {
 }
 
 /** One answer as the events of its stream, as OpenAI's chat completions write them. */
-export function streamed({ text = "", calls = [], usage = { tokens_in: 0, tokens_out: 0, tokens_cached: 0 }, cut, end }: ScriptedAnswer): readonly string[] {
+export function streamed({ text = "", calls = [], usage = { tokens_in: 0, tokens_out: 0, tokens_cached: 0 }, cut, end, fails }: ScriptedAnswer): readonly string[] {
+  if (fails !== undefined) return [`data: ${JSON.stringify({ error: { message: fails } })}\n\n`];
   const event = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`;
   const chunk = (delta: unknown, finish: string | null, more: Readonly<Record<string, unknown>> = {}): string => event({ id: "scripted", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }], ...more });
   const words = text.match(/[\s\S]{1,12}/g) ?? [];
