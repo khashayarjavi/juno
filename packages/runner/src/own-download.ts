@@ -126,6 +126,27 @@ async function sumOf(path: string, algorithm: string): Promise<string> {
   return hash.digest("base64");
 }
 
+/** How much may wait for the disk before the network is held back. */
+const WAITING_BYTES = 1024 * 1024;
+
+/** Writes `body` to `path` as it comes. When it breaks, all that had come is on the disk before this fails. */
+async function written(body: Readable, path: string, on: boolean): Promise<void> {
+  const file = createWriteStream(path, { mode: 0o600, flags: on ? "a" : "w", highWaterMark: WAITING_BYTES });
+  file.on("drain", () => body.resume());
+  body.on("data", (chunk: Buffer) => {
+    if (!file.write(chunk)) body.pause();
+  });
+  const broken = await new Promise<Error | null>((resolve) => {
+    file.on("error", resolve);
+    body.on("error", resolve);
+    body.on("end", () => resolve(null));
+    body.on("close", () => resolve(new Error("the connection ended early")));
+  });
+  body.destroy();
+  if (file.errored === null) await new Promise<void>((resolve) => file.end(resolve));
+  if (broken !== null) throw broken;
+}
+
 /** Fetches `wanted`, going on from what an earlier try left beside it. Nothing is asked of the network for what is there. */
 export async function download(wanted: Wanted, { net, say, patience, alive }: { readonly net: Net; readonly say: (line: string) => void; readonly patience: Patience; readonly alive?: () => void }): Promise<void> {
   const { what, url, to, sum } = wanted;
@@ -154,7 +175,7 @@ export async function download(wanted: Wanted, { net, say, patience, alive }: { 
           });
           try {
             // One that does not go on from where it was asked to begins anew.
-            await pipeline(answer.body, createWriteStream(part, { mode: 0o600, flags: answer.from === before && before > 0 ? "a" : "w" }));
+            await written(answer.body, part, answer.from === before && before > 0);
           } finally {
             clearTimeout(timer);
           }
