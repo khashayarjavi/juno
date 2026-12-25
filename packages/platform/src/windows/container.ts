@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -28,8 +29,9 @@ export const containerProgram = (parts: string): string => win32.join(parts, "ju
 const ALONE = 0x10000000;
 const SIGN = "alive";
 
-/** What Node.js hears before it starts in a container, as words of its own settings: it could load no file yet. */
-const START = `--preserve-symlinks-main --import data:text/javascript;base64,${readFileSync(fileURLToPath(new URL("./node-start.mjs", import.meta.url))).toString("base64")}`;
+/** What Node.js hears before it starts in a container that may use `roots`, as words of its own settings: it could load no file yet. */
+const START = readFileSync(fileURLToPath(new URL("./node-start.mjs", import.meta.url)), "utf8");
+const started = (roots: readonly string[]): string => `--preserve-symlinks-main --import data:text/javascript;base64,${Buffer.from(START.replace("const roots = [];", () => `const roots = ${JSON.stringify(roots)};`)).toString("base64")}`;
 
 /** The stand-ins on the disk, and how many boxes use each. */
 const standing = new Map<string, number>();
@@ -115,7 +117,7 @@ export function containerBoxer(program: string, ledgers: string): Boxer {
         for (const path of kept) undo.push(stand(path));
         const node = win32.dirname(process.execPath);
         const nothing = win32.join(plain(home)["TEMP"] ?? home, "juno-nothing");
-        const settings = { ...plain(home), NODE_OPTIONS: START, JUNO_BOX_ROOTS: [...roots, node, ...read].join(";"), ...given };
+        const settings = { ...plain(home), NODE_OPTIONS: started([...roots, node, ...read]), ...given };
         const asked = request(home, {
           name, ledger: win32.join(ledger, `${name}.jsonl`), cwd, words, nothing,
           env: Object.entries(settings).map(([variable, value]) => `${variable}=${value}`),
