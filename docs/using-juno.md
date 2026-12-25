@@ -22,7 +22,7 @@ At the end it says how strongly this computer holds your AIs. At level **Basic**
 
 If there is a JUNO inside WSL on this PC, Setup offers to bring its projects, settings, keys and packages over. You approve each project once more. The old JUNO stays as it is until the new one works; then you may have it taken away.
 
-What others made that JUNO brings along, and the licence of each, is in `licences.txt` in its `app` folder.
+What others made that JUNO brings along, and the licence of each, is in the file licences.txt, in the app folder of JUNO's own folder.
 
 ## Every day: open JUNO
 
