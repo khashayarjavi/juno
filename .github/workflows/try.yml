@@ -20,4 +20,4 @@ jobs:
       - run: |
           mkdir -p /d/person/t
           for each in 'USERPROFILE=D:\person' 'TEMP=D:\person\t' 'TMP=D:\person\t'; do echo "$each" >> "$GITHUB_ENV"; done
-      - run: npx vitest run packages/mediated/test/undo.test.ts packages/tui/test/tui.test.ts --reporter=verbose
+      - run: npx vitest run packages/journal packages/enforcement/test/journal.test.ts --reporter=verbose
