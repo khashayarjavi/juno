@@ -164,7 +164,7 @@ function inside(port, words) {
   // write its own into the project. They are made here, the first place that knows them, and taken away here once the
   // program ended: JUNO itself is held by nothing, and a link could lead it elsewhere. TEMP is JUNO's.
   const { JUNO_TEMP, TEMP } = process.env;
-  const named = JUNO_TEMP === undefined ? undefined : /^.*[\\/]Packages[\\/]sandbox\.[^\\/]+(?=[\\/])/iu.exec(TEMP)?.[0];
+  const named = JUNO_TEMP === undefined ? undefined : /^.*[\\/]Packages[\\/](?:sandbox|juno)\.[^\\/]+(?=[\\/])/iu.exec(TEMP)?.[0];
   if (JUNO_TEMP !== undefined) {
     for (const folder of [process.env.APPDATA, ...(named === undefined ? [] : [dirname(dirname(named)), dirname(named)]), TEMP]) tried(() => ownedFolder(folder));
     Object.assign(process.env, { TEMP: JUNO_TEMP, TMP: JUNO_TEMP });
@@ -189,7 +189,12 @@ function inside(port, words) {
   };
   const server = createServer(take);
   // The loopback is shared with every program of this machine: the port is this program's in both its forms, or it ends.
-  if (port !== 0) createServer(take).listen({ port, host: "::1", ipv6Only: true });
+  if (port !== 0) {
+    createServer(take).listen({ port, host: "::1", ipv6Only: true }).on("error", (error) => {
+      // A machine without the second form has nobody else there either.
+      if (!["EAFNOSUPPORT", "EADDRNOTAVAIL"].includes(error.code)) throw error;
+    });
+  }
   server.listen(port, "127.0.0.1", () => {
     const address = `http://127.0.0.1:${String(server.address().port)}`;
     const place = (text) => text.replaceAll("JUNO_ADDRESS", address);

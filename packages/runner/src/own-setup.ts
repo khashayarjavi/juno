@@ -360,6 +360,8 @@ export async function runUninstall(args: readonly string[], io: SetupIo): Promis
     talk.say("JUNO's service is still stopping, so nothing was changed. Try again in a minute.");
     return 1;
   }
+  // Where a JUNO that was cut off left rights of a sandbox on his files, this look takes them back.
+  await io.confinement(join(at.code, "parts"));
   const menu = setup.menu(at, "terminal");
   const programs = [...(menu === null ? [] : [menu.remove]), ...(answer === "all" ? [setup.approver(at)?.forget ?? []] : [])].filter((argv) => argv.length > 0);
   for (const [program = "", ...argv] of programs) await io.run(program, argv);

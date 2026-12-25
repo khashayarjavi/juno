@@ -187,7 +187,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
   await check(HOLDS_CHECK, async () => {
     file = io.enginesFile();
     const held = await io.confinement();
-    return { ok: true, says: protectionWords(held).join(" ") };
+    return { ok: true, says: protectionWords(held).join(" ").replace(/\.$/, "") };
   });
 
   // 2. The service: it answers on its Service API socket, with the engines it registered.

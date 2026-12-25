@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
  * NS-10, Phase 3A Increment 3A.10 (D-759): every outside thing JUNO uses is in one file, docs/outside.json, with its
  * version, its licence, what JUNO does without it and how to replace it. This looks for outside things in the code and
  * fails on one the file does not name. What it can see: every package.json, workflow, address, and every program named by
- * a path, a file ending or as the word a program is started by. The window's own parts are held to the file where they
- * are compiled (packages/app/shell/test/licences.test.ts).
+ * a path, a file ending or as the word a program is started by. The parts of JUNO's own compiled programs are held to
+ * the file by packages/app/shell/test/licences.test.ts.
  */
 type Thing = { readonly name: string; readonly how?: string; readonly version: string; readonly licence: string; readonly used_for?: string; readonly without_it?: string; readonly replace?: string; readonly found_as: readonly string[] };
 const LIST = JSON.parse(readFileSync("docs/outside.json", "utf8")) as { readonly things: readonly Thing[]; readonly building: { readonly things: readonly Thing[] }; readonly addresses: { readonly hosts: Readonly<Record<string, string>> } };
@@ -16,7 +16,7 @@ const known = new Set([...LIST.things, ...LIST.building.things].flatMap(({ found
 
 const files = (await promisify(execFile)("git", ["ls-files", "-co", "--exclude-standard"], { maxBuffer: 16 * 1024 * 1024 })).stdout.split("\n").filter((file) => existsSync(file));
 /** What runs on his computer, and what sets it up there. */
-const shipped = files.filter((file) => /^(?:packages\/[a-z-]+\/(?:shell\/)?(?:src|providers|prompts|screens|words|design|definitions|trust)\/|scripts\/(?:setup|windows)\/)/.test(file) && /\.(?:ts|mjs|js|rs|jsonc?|ps1|cmd|sh|css|html)$/.test(file));
+const shipped = files.filter((file) => /^(?:packages\/[a-z-]+\/(?:shell\/|windows-box\/)?(?:src|providers|prompts|screens|words|design|definitions|trust)\/|scripts\/(?:setup|windows)\/)/.test(file) && /\.(?:ts|mjs|js|rs|jsonc?|ps1|cmd|sh|css|html)$/.test(file));
 const unremarked = (text: string): string => text.replace(/^\s*(?:\/\/|\*|\/\*|#(?!!)|rem ).*$/gm, "");
 
 /** The programs a text names. */

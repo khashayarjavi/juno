@@ -27,15 +27,17 @@ export type RealAccounts = {
 
 /**
  * The machine the real programs run on, for every world of a test file: the accounts real-programs.sh makes, or, where
- * the operating system holds them itself (JUNO_TEST_LEVEL=strong; Phase 3A Increment 3A.5), its sandbox.
+ * JUNO_TEST_LEVEL says what the operating system itself gives, that: its sandbox (Phase 3A Increment 3A.5), or, at level
+ * Basic, nothing (Increment 3A.12).
  */
 export async function realMachine(env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  if (env["JUNO_TEST_LEVEL"] !== "strong") {
+  const level = env["JUNO_TEST_LEVEL"];
+  if (level === undefined) {
     HostingWorld.accounts = realAccounts(env);
     return;
   }
   const found = await platform().confinement.find(env["JUNO_TEST_PARTS"] ?? "", realpathSync.native(tmpdir()));
-  if (found.level !== "strong") throw new Error(`this machine is to hold a program itself, and does not: ${found.why ?? found.how}`);
+  if (found.level !== level) throw new Error(`this machine is to give level ${level}, and gives ${found.level}: ${found.why ?? found.how}`);
   HostingWorld.box = found;
 }
 
@@ -61,7 +63,7 @@ export function realAccounts(env: NodeJS.ProcessEnv = process.env): RealAccounts
 export class HostingWorld {
   /** The real accounts every world of this test file lies on; null: this test's own account, and stand-ins. */
   static accounts: RealAccounts | null = null;
-  /** The system's own sandbox every world of this test file is held by (level Strong; Phase 3A Increment 3A.5). */
+  /** What the system itself gives every world of this test file: its sandbox, or nothing (level Basic); null: accounts, or stand-ins. */
   static box: FoundConfinement | null = null;
   readonly dir: string;
   /** How tool servers are reached (Phase 2 Increment 2.4): a test's own launcher and call. */

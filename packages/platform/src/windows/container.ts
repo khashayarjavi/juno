@@ -98,6 +98,7 @@ export function containerBoxer(program: string, ledgers: string): Boxer {
       await takenBack(program, folder);
     },
     box: (words, _port, cwd, given, { home, write, read, refuse: named, keep }) => {
+      mkdirSync(home, { recursive: true });
       const { roots, refused } = closedIn([home, ...write], named);
       const inRoot = (path: string): boolean => roots.some((root) => path.toLowerCase().startsWith(`${root.toLowerCase()}\\`));
       const ledger = folderOfThis();

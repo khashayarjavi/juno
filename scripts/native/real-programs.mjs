@@ -25,7 +25,8 @@ writeFileSync(join(home, "sign-in", ".credentials.json"), JSON.stringify({ claud
 
 const env = {
   ...process.env,
-  JUNO_TEST_LEVEL: "strong",
+  // What the machine must give: its sandbox, or, where it has none, level Basic.
+  JUNO_TEST_LEVEL: process.env.JUNO_TEST_LEVEL ?? "strong",
   JUNO_TEST_PARTS: parts,
   JUNO_REAL_MODEL_PORT: "4899",
   JUNO_REAL_CLAUDE_HOME: home,
