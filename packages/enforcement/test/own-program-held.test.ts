@@ -104,10 +104,12 @@ describe("an undo of a file another program holds (D-767)", () => {
 
 const run = promisify(execFile);
 const POWERSHELL = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-/** Opens the file as another program does, letting others do `share` meanwhile, says so, and holds it until its input ends. */
-const HOLD = "& { param($file, $share) $held = [IO.File]::Open($file, 'Open', 'Read', $share); [Console]::Out.WriteLine('held'); [Console]::In.ReadLine() | Out-Null; $held.Close() }";
-async function holds(path: string, share: "None" | "Read" | "ReadWrite" | "ReadWrite, Delete"): Promise<ChildProcess> {
-  const program = execFile(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", HOLD, path, `"${share}"`], { windowsHide: true });
+/** What a program that opens a file lets others do with it meanwhile, by Windows' own numbers. */
+const SHARE = { nothing: 0, read: 1, "read and write": 3, "read, write and remove": 7 } as const;
+/** Opens the file as another program does, says so, and holds it until its input ends. */
+const HOLD = "& { param($file, [IO.FileShare]$share) $held = [IO.File]::Open($file, 'Open', 'Read', $share); [Console]::Out.WriteLine('held'); [Console]::In.ReadLine() | Out-Null; $held.Close() }";
+async function holds(path: string, share: keyof typeof SHARE): Promise<ChildProcess> {
+  const program = execFile(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", HOLD, path, String(SHARE[share])], { windowsHide: true });
   await new Promise<void>((resolve, reject) => {
     program.stdout?.once("data", () => { resolve(); });
     program.once("exit", () => { reject(new Error("the holding program ended")); });
@@ -140,7 +142,7 @@ describe.runIf(drives.length > 0)("on Windows itself (D-767)", { timeout: 120_00
       rmSync(dir, { recursive: true, force: true });
     });
 
-    it.each(["None", "Read", "ReadWrite"] as const)("changes nothing while a program holds the file (others may: %s), names it, and puts it back once it let go", async (share) => {
+    it.each(["nothing", "read", "read and write"] as const)("changes nothing while a program holds the file and lets others %s, names it, and puts it back once it let go", async (share) => {
       const program = await holds(at("hello.txt"), share);
       try {
         expect(await back("a.txt", "hello.txt")).toMatchObject({ ok: false, changed: false, held: ["hello.txt"] });
@@ -155,7 +157,7 @@ describe.runIf(drives.length > 0)("on Windows itself (D-767)", { timeout: 120_00
     });
 
     it("puts a file back that an editor has open and lets others replace", async () => {
-      const program = await holds(at("hello.txt"), "ReadWrite, Delete");
+      const program = await holds(at("hello.txt"), "read, write and remove");
       try {
         expect(await back("hello.txt")).toMatchObject({ ok: true });
         expect(read("hello.txt")).toBe("back");
