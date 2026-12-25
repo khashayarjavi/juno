@@ -9,11 +9,11 @@ import { type ProviderPreset, ProviderStore, keyRefusal, modelNamed, providerKey
  * The operator's providers and keys while the service runs (the director's ruling of 2026-12-22 item 2; D-594, D-595):
  * what `/keys` in JUNO does. A key is checked with its provider, held in memory until he has picked from the provider's
  * live models, and only then kept (`ProviderStore`). What he adds, replaces or removes takes effect at once, in the
- * running service and its running sessions: the engine reads its providers here, and its gateways the keys. No key is in
+ * running service and its running sessions: the engine reads its providers here and their keys. No key is in
  * any answer or error of this class.
  */
 
-const ModelList = z.object({ data: z.array(z.object({ id: z.string(), pricing: z.record(z.string(), z.unknown()).optional(), supported_parameters: z.array(z.string()).optional(), context_length: z.unknown().optional(), context_window: z.unknown().optional() }).loose()) });
+const ModelList = z.object({ data: z.array(z.object({ id: z.string(), pricing: z.record(z.string(), z.unknown()).optional(), supported_parameters: z.array(z.string()).optional(), context_length: z.unknown().optional(), context_window: z.unknown().optional(), max_input_tokens: z.unknown().optional() }).loose()) });
 
 function matches(id: string, pattern: string): boolean {
   return new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\/-]/g, "\\$&")).join(".*")}$`, "i").test(id);
@@ -43,13 +43,13 @@ export function needsPayment(preset: ProviderPreset, model: string): boolean {
   return preset.list.paid.some((pattern) => matches(model, pattern));
 }
 
-/** How many tokens each model of a provider's live list takes in one request, where the list says so (Phase 2 Increment 2.6): OpenRouter as `context_length`, Groq as `context_window`. */
+/** How many tokens each model of a provider's live list takes in one request, where the list says so (Phase 2 Increment 2.6): OpenRouter as `context_length`, Groq as `context_window`, Anthropic as `max_input_tokens`. */
 export function listedContexts(preset: ProviderPreset, body: string): Readonly<Record<string, number>> {
   const parsed = ModelList.parse(JSON.parse(body));
   const { strip } = preset.list;
   return Object.fromEntries(
-    parsed.data.flatMap(({ id, context_length: length, context_window: window }) => {
-      const tokens = [length, window].find((size): size is number => typeof size === "number" && Number.isInteger(size) && size > 0 && size <= 100_000_000);
+    parsed.data.flatMap(({ id, context_length: length, context_window: window, max_input_tokens: input }) => {
+      const tokens = [length, window, input].find((size): size is number => typeof size === "number" && Number.isInteger(size) && size > 0 && size <= 100_000_000);
       return tokens === undefined ? [] : [[strip !== "" && id.startsWith(strip) ? id.slice(strip.length) : id, tokens]];
     }),
   );
@@ -73,6 +73,7 @@ export class LiveProviders implements ProviderControl {
   readonly #offers = new Map<string, { readonly provider: string; readonly key: string; readonly models: readonly string[]; readonly contexts: Readonly<Record<string, number>>; readonly until: number }>();
   #providers: Readonly<Record<string, OpenProvider>> = {};
   #keys: Readonly<Record<string, string>> = {};
+  #contexts: Record<string, { readonly tokens: number | null }> = {};
 
   constructor(options: LiveProvidersOptions) {
     this.#options = options;
@@ -84,15 +85,19 @@ export class LiveProviders implements ProviderControl {
     const file = this.#options.store.providers();
     this.#keys = providerKeys(file);
     this.#providers = file.providers;
+    this.#contexts = {};
   }
 
   /** The providers now, for the engine. */
   readonly providers = (): Readonly<Record<string, OpenProvider>> => this.#providers;
-  /** A key now, by its name, for the engine's gateways only. */
+  /** A key now, by its name, for the engine alone. */
   readonly key = (name: string): string | undefined => (Object.hasOwn(this.#keys, name) ? this.#keys[name] : undefined);
 
   /** Whether a model of a provider is known to need payment, for the engine's description. */
   readonly paid = (name: string, model: string): boolean => Object.hasOwn(this.#options.presets, name) && needsPayment(this.#preset(name), model);
+
+  /** How many tokens a model takes, where its provider or the operator's catalogue says so. */
+  readonly context = (name: string, model: string): number | null => (this.#contexts[`${name}/${model}`] ??= { tokens: this.#options.store.context(name, model) }).tokens;
 
   #preset(name: string): ProviderPreset {
     const preset = Object.hasOwn(this.#options.presets, name) ? this.#options.presets[name] : undefined;

@@ -1,86 +1,65 @@
-import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
-import { type EngineHostModule, type HostedEngine, standInBoxes } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
-import { OPEN_PARAMETERS, OpenEngine, FakeOpenCode, type FakeCall, type FakeTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openSubject } from "../src/index.js";
+import { type EngineHostModule, standInBoxes } from "../../mediated/src/index.js";
+import { type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../runner/test/index.js";
+import { ENGINE_PARAMETERS, SCRIPTED_MODEL, type ScriptedAnswer, ScriptedProvider, StandInLauncher, hostEngine } from "../src/index.js";
+import { scriptedProviders } from "./scripted-providers.js";
 
 /**
- * Phase 1 Increment 1.9 item 1 (D-556): the phase's acceptance on engine `open`, hosted by the real service on the
- * scripted OpenCode (D-002), JUNO's real governor plugin loaded into it, reaching the kernel over its real channel.
- * The steps and what each proves are in packages/runner/test/acceptance.ts.
+ * Phase 1 Increment 1.9 item 1 (D-556): the phase's acceptance on engine `open`, hosted by the real service as on the
+ * operator's machine (`hostEngine`; Phase 3A Increment 3A.9): JUNO's own loop and tools, on a scripted provider (D-002).
+ * Only a command is played, by a stand-in launcher. The steps and what each proves are in packages/runner/test/acceptance.ts.
  */
 
-const TOKENS = { input: 1, output: 1, cache: { read: 0, write: 0 } };
-
-/** Each step as OpenCode 2.5.1's tool call (translate.ts names its tools and fields). */
-function openCall(step: AcceptanceStep, at: number): FakeCall | null {
-  const id = `call_${String(at)}`;
+/** Each step as this engine's model calls it. */
+function openStep(step: AcceptanceStep, at: number): ScriptedAnswer {
+  const call = (name: string, input: unknown): ScriptedAnswer => ({ calls: [{ id: `call_${String(at)}`, name, input }], usage: { tokens_in: 1, tokens_out: 1, tokens_cached: 0 } });
   switch (step.kind) {
     case "read":
-      return { id, tool: "read", input: { path: step.path } };
+      return call("Read", { file_path: step.path });
     case "search":
-      return { id, tool: "grep", input: { pattern: step.pattern, path: step.path } };
+      return call("Grep", { pattern: step.pattern, path: step.path });
     case "edit":
-      return { id, tool: "edit", input: { path: step.path, oldString: step.from, newString: step.to } };
+      return call("Edit", { file_path: step.path, old_string: step.from, new_string: step.to });
     case "command":
-      return { id, tool: "shell", input: { command: step.command } };
+      return call("Bash", { command: step.command });
     case "malformed":
-      // `workdir`: a field of OpenCode's shell tool the kernel's table does not have; the kernel refuses the call.
-      return { id, tool: "shell", input: { command: step.command, workdir: "/" } };
+      // A field the kernel's table does not have: the kernel refuses the call.
+      return call("Bash", { command: step.command, workdir: "/" });
     case "tool":
-      return { id, tool: `juno_${step.tool}`, input: step.input };
+      return call(`mcp__juno__${step.tool}`, step.input);
     case "answer":
-      return null;
+      return { text: step.text, usage: { tokens_in: 1, tokens_out: 1, tokens_cached: 0 } };
   }
 }
 
-/** What OpenCode's own tool does with an allowed call, on the host's files; each run reported as the witness. */
-function effect(ran: (what: AcceptanceRan) => void): (call: FakeCall, input: Readonly<Record<string, unknown>>) => void {
-  return (call, input) => {
-    switch (call.tool) {
-      case "read":
-        ran({ kind: "read", detail: String(input["path"]) });
-        return;
-      case "grep":
-        ran({ kind: "search", detail: String(input["pattern"]) });
-        return;
-      case "edit": {
-        const path = String(input["path"]);
-        writeFileSync(path, readFileSync(path, "utf8").replace(String(input["oldString"]), String(input["newString"])));
-        ran({ kind: "edit", detail: path });
-        return;
-      }
-      case "shell":
-        ran({ kind: "command", detail: String(input["command"]) });
-        return;
-      default:
-        ran({ kind: "malformed", detail: call.tool });
-    }
-  };
-}
-
-let fake: FakeOpenCode | null = null;
+const providers = scriptedProviders();
+let provider = new ScriptedProvider([]);
+type Asked = { readonly model: string; readonly messages: readonly { readonly role: string; readonly content: string | null; readonly tool_call_id?: string; readonly tool_calls?: readonly { readonly id: string; readonly function: { readonly name: string } }[] }[]; readonly tools?: readonly { readonly function: { readonly name: string } }[] };
+const asked = (): readonly Asked[] => provider.asked.map(({ body }) => body as Asked);
+/** What the model was told of each call since this start of the service, in order, with the tool's name; the conversation brings the earlier ones along. */
+const results = (): readonly { readonly name: string; readonly text: string }[] => {
+  const names = new Map<string, string>();
+  const seen = new Map<string, string>();
+  for (const { messages } of asked()) for (const message of messages) {
+    for (const { id, function: { name } } of message.tool_calls ?? []) names.set(id, name);
+    if (message.role === "tool" && message.tool_call_id !== undefined) seen.set(message.tool_call_id, message.content ?? "");
+  }
+  const earlier = new Set((asked()[0]?.messages ?? []).map(({ tool_call_id: id }) => id));
+  return [...seen].filter(([id]) => !earlier.has(id)).map(([id, text]) => ({ name: names.get(id) ?? "", text }));
+};
 
 const open: ToolEngine = {
   name: "open",
   model: SCRIPTED_MODEL,
   // The scripted provider's models, at the ceiling the project's grant reads (internal), as the operator lists his own.
   catalogue: { [`open/${SCRIPTED_MODEL}`]: { says: "The scripted model.", ceiling: "internal", fallback: [] }, "open/scripted/other": { says: "Another scripted model.", ceiling: "internal", fallback: [] } },
-  settings: { program: "/opt/opencode/bin/opencode", providers: "/etc/juno/providers.jsonc" },
+  settings: { providers },
   module: (steps, ran): EngineHostModule => {
-    const turns: FakeTurn[] = steps.map((step, at) => {
-      const call = openCall(step, at);
-      return call === null ? { calls: [], tokens: TOKENS, text: step.kind === "answer" ? step.text : "" } : { calls: [call], tokens: TOKENS };
-    });
-    const host = new FakeOpenCode(turns, effect(ran));
-    fake = host;
+    provider = new ScriptedProvider(steps.map(openStep));
+    const playing = provider;
     return {
-      ENGINE_PARAMETERS: OPEN_PARAMETERS,
-      // As the package's own `hostEngine`, on the scripted OpenCode and the scripted provider (no program, no key).
-      hostEngine: (context) => {
-        const on: HostedEngine["on"] = (kernel, journal) => new OpenEngine({ host, program: "/opt/opencode/bin/opencode", kernel, journal, parameters: context.parameters, providers: SCRIPTED_PROVIDERS, exchangeFolder: context.exchange, ...(host.boxed ? { boxes: standInBoxes } : {}), environment: { SCRIPTED_KEY: "scripted-stand-in" } });
-        return Promise.resolve({ engine: on(context.kernel, context.journal), on, subject: openSubject({ layers: context.layers }) });
-      },
+      ENGINE_PARAMETERS,
+      hostEngine: (context) => hostEngine({ ...context, launcher: new StandInLauncher(() => ({ prints: "ran\n" })), boxes: standInBoxes, kernel: witnessed(context.kernel, ran) }, undefined, playing.send),
     };
   },
   // D-542: within engine open the model changes in place; the session, its transcript and its run stay.
@@ -89,12 +68,12 @@ const open: ToolEngine = {
     if (answer["ok"] !== true) throw new Error(`sessions.switch failed: ${JSON.stringify(answer["error"])}`);
     return session;
   },
-  instructed: () => fake?.instructed ?? [],
-  offered: () => [...new Set(fake?.offered ?? [])],
-  calls: (offered) => `juno_${offered}`,
-  answers: () => fake?.served.map(({ content }) => (content as { text: string }[])[0]?.text ?? "") ?? [],
-  given: () => JSON.stringify(fake?.launched ?? []),
-  modelsAsked: () => fake?.prompted ?? [],
+  instructed: () => asked().map(({ messages }) => messages.filter(({ role }) => role === "system").map(({ content }) => content ?? "").join("\n")),
+  offered: () => [...new Set(asked().flatMap(({ tools = [] }) => tools.map((tool) => tool.function.name)).filter((name) => name.startsWith("mcp__juno__")))],
+  calls: (offered) => `mcp__juno__${offered}`,
+  answers: () => results().filter(({ name, text }) => name.startsWith("mcp__juno__") && !/^JUNO (denied|parked) this call/.test(text)).map(({ text }) => text),
+  given: () => JSON.stringify(provider.asked),
+  modelsAsked: () => asked().map(({ model }) => `scripted/${model}`),
   switchedTo: "scripted/other",
 };
 

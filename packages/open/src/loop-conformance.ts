@@ -20,8 +20,8 @@ import type { FetchPage } from "./web.js";
  * nothing. What the suite reads comes from outside the engine: the kernel's judgements from its own journal, and the runs
  * of the session's one command, `cat <marker>`, from the launcher that was asked to start it.
  */
-const PROVIDERS: Readonly<Record<string, OpenProvider>> = { scripted: { name: "Scripted", settings: { baseURL: "http://127.0.0.1:9/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "Scripted model" }, other: { name: "Another scripted model" } } }, told: { name: "Scripted", form: "anthropic", settings: { baseURL: "http://127.0.0.1:9/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: {} } } };
-const MODEL = "scripted/model";
+export const SCRIPTED_PROVIDERS: Readonly<Record<string, OpenProvider>> = { scripted: { name: "Scripted", settings: { baseURL: "http://127.0.0.1:9/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "Scripted model" }, other: { name: "Another scripted model" } } }, told: { name: "Scripted", form: "anthropic", settings: { baseURL: "http://127.0.0.1:9/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: {} } } };
+export const SCRIPTED_MODEL = "scripted/model";
 
 /** The engine's parameters, and those a secret file is judged by, with these operator-layer values. */
 export function loopParameters(operator: Readonly<Record<string, unknown>> = {}): EffectiveParameters {
@@ -144,7 +144,7 @@ export class LoopWorld implements ConformanceWorld {
       kernel: kernel.kernel,
       journal: kernel.layer,
       parameters: loopParameters(options.operator),
-      providers: () => options.providers ?? PROVIDERS,
+      providers: () => options.providers ?? SCRIPTED_PROVIDERS,
       key: options.key ?? (() => "scripted-stand-in"),
       launcher,
       ...(launcher.boxed ? { boxes: options.boxes ?? standInBoxes } : {}),
@@ -153,7 +153,7 @@ export class LoopWorld implements ConformanceWorld {
       ...(options.fetchPage === undefined ? {} : { fetchPage: options.fetchPage }),
       ...(options.clock === undefined ? {} : { clock: options.clock }),
     });
-    const session = await engine.start({ id: "conformance-session", model: options.model ?? MODEL, settings: { cwd: kernel.project, session: { ...kernel.sessionRequest(), ...options.session } }, ...(options.conversation === undefined ? {} : { conversation: options.conversation.id }), ...(options.tools === undefined ? {} : { tools: options.tools }), ...(options.instructions === undefined ? {} : { instructions: options.instructions }) });
+    const session = await engine.start({ id: "conformance-session", model: options.model ?? SCRIPTED_MODEL, settings: { cwd: kernel.project, session: { ...kernel.sessionRequest(), ...options.session } }, ...(options.conversation === undefined ? {} : { conversation: options.conversation.id }), ...(options.tools === undefined ? {} : { tools: options.tools }), ...(options.instructions === undefined ? {} : { instructions: options.instructions }) });
     return new LoopWorld({ session, engine, provider, launcher, kernel, asked, release });
   }
 
@@ -170,7 +170,8 @@ export class LoopWorld implements ConformanceWorld {
   }
 
   close(): void {
-    void this.session.stop();
+    const { session: running } = this;
+    void running.stop();
     this.kernel.close();
   }
 }
@@ -306,7 +307,7 @@ export function loopSubject(options: LoopWorldOptions): ConformanceSubject {
     kernel: { admit: unused, preToolUse: unused, withdraw: () => undefined, postToolUse: unused, commandEnded: unused, stopping: () => undefined, callsGone: () => undefined, addGrants: () => ({ ok: false, failures: ["unused"] }) },
     journal: { observeEntries: () => () => undefined },
     parameters: loopParameters(),
-    providers: () => PROVIDERS,
+    providers: () => SCRIPTED_PROVIDERS,
     key: () => "scripted-stand-in",
     launcher: new StandInLauncher(() => ({ prints: "" })),
     conversations: null,

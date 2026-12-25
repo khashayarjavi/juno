@@ -9,6 +9,7 @@ import { Refused } from "./link.js";
 import { Log } from "./log.js";
 import { type Choice, asked, inUse, nameOf, openModels, readChoices, same } from "./models.js";
 import { button, problem, waiting } from "./parts.js";
+import { prose } from "./prose.js";
 import type { Said } from "./projects.js";
 import type { Project, State } from "./state.js";
 import { type Threads, joined } from "./threads.js";
@@ -72,7 +73,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     placeholder: words.text("composer.next"),
     wrote: (text) => void (thread.draft = text),
     stop,
-    send: (text) => void thread.send(text),
+    send: (text) => void (thread.detail?.next.steer === true ? thread.steer(text) : thread.send(text)),
   });
 
   /** What he calls the model a session of these ran on. */
@@ -88,6 +89,11 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     draw();
     if (along) scroll.scrollTop = scroll.scrollHeight;
   };
+  /** The answer as far as it is written: it stands below the conversation until it is whole. */
+  const growing = h("div", {});
+  const writes = (): void => {
+    fill(growing, thread.partial.length === 0 ? null : h("div", { class: "prose" }, prose(thread.partial.join("\n"), (address) => void act(() => link.ask("app.open_link", { address })))));
+  };
   /** How it stands now: its name, whether it works or waits, and what he can do. */
   const stand = (): void => {
     const { detail } = thread;
@@ -98,7 +104,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     named();
     const working = detail.state === "running";
     fill(below, detail.next.resume === "park" ? heldCard(state, project, detail, stop) : working ? h("p", { class: "status working", role: "status" }, orbit(1, "orbit small"), words.say("working")) : detail.state === "damaged" ? problem(words, new Refused({ code: "damaged", message: detail.next.why })) : null);
-    composer.allow(!thread.sending && (detail.next.send || detail.next.resume === "new_run"), working);
+    composer.allow(detail.next.steer || (!thread.sending && (detail.next.send || detail.next.resume === "new_run")), working);
     composer.element.hidden = detail.next.resume === "park" || detail.state === "damaged";
     if (detail.next.undo) void Promise.all(all().map((of) => link.ask<{ changes: readonly ChangeView[] }>("sessions.changes", { session: of }))).then((made) => void (changes.hidden = made.every((each) => each.changes.every(({ files }) => files.every(({ undone }) => undone)))), () => undefined);
     else changes.hidden = true;
@@ -108,7 +114,8 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     if (!thread.whole) return fill(column, waiting(words.text("loading"), ["title", "line", "line", "short", "line", "line"]));
     log = written();
     for (const view of thread.views) log.add(view);
-    fill(column, log.element, below);
+    fill(column, log.element, growing, below);
+    writes();
     stand();
     scroll.scrollTop = scroll.scrollHeight;
   };
@@ -124,8 +131,14 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     if (!drawn) return draw();
     follow(() => (view === null ? stand() : log.add(view)));
   });
+  const quiet = thread.onWriting(() => {
+    if (drawn) follow(writes);
+  });
   composer.focus();
-  return off;
+  return () => {
+    off();
+    quiet();
+  };
 }
 
 /** Begins a conversation with his first message, once, wherever he looks meanwhile; a refusal gives him his words back. */

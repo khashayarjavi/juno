@@ -11,7 +11,7 @@ import { ContentScanner, type GrantStore, type Restriction, checkpointIgnore, gr
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
 import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, wants } from "./records.js";
 import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
@@ -240,6 +240,8 @@ export type SessionBrief = { readonly title: string | null; /** Its place in the
   readonly wants: ReturnType<typeof wants>; readonly at_work: boolean; readonly doing: { readonly tool: string; readonly target: string | null } | null };
 
 export type Watcher = (entry: NoteEntry) => void;
+/** Hears the words so far of an answer that is still being written; "" once it stands in the conversation, or is gone. */
+export type PartialWatcher = (text: string) => void;
 
 export class SessionManager {
   readonly #options: ManagerOptions;
@@ -248,6 +250,7 @@ export class SessionManager {
   readonly #live = new Map<string, EngineSession>();
   readonly #stopAsked = new Set<string>();
   readonly #watchers = new Map<string, Set<Watcher>>();
+  readonly #partials = new Map<string, Set<PartialWatcher>>();
   /** Drafts waiting for the operator's signature, one per project id; held in memory only (sign again after a restart). */
   readonly #drafts = new Map<string, Draft & { readonly id: string; readonly expiresAt: Date }>();
 
@@ -779,7 +782,12 @@ export class SessionManager {
   detail(id: string, screen?: Screen): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null; readonly fix: ParkFix | null } & SessionBrief {
     const view = this.session(id);
     const fix = this.#fix(view);
-    return { ...view, ...this.#brief(view, sessionsOf(this.#index)), next: continuation(view), offer: parkOffer(view, this.#remedy(view)), fix: fix === null || fix.value === null || screen === undefined ? fix : { ...fix, shown: SCREENS[screen].one(fix.value) } };
+    return { ...view, ...this.#brief(view, sessionsOf(this.#index)), next: continuation(view, this.#hears(id)), offer: parkOffer(view, this.#remedy(view)), fix: fix === null || fix.value === null || screen === undefined ? fix : { ...fix, shown: SCREENS[screen].one(fix.value) } };
+  }
+
+  /** Whether the session's engine takes his words while its model works (contract 1.6). */
+  #hears(id: string): boolean {
+    return this.#live.get(id)?.steer !== undefined;
   }
 
   /** Every session, or a project's, as a list shows it (D-1003): with its title and what it used. */
@@ -1130,7 +1138,7 @@ export class SessionManager {
       const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
       this.#plugins?.open(run, { project: project.id, given: this.#workOf(id), write: (note) => this.#write(id, note) });
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
-      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
+      const started = await engine.start({ id: run, conversation: id, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
@@ -1274,7 +1282,12 @@ export class SessionManager {
    */
   async send(id: string, text: string, skill: string | null = null): Promise<SessionView> {
     const view = this.session(id);
-    const allowed = continuation(view);
+    const allowed = continuation(view, this.#hears(id));
+    // Contract 1.6 (D-757): what he writes while the model works reaches it with its next turn, where its engine can.
+    if (allowed.steer && skill === null && text.trim() !== "" && this.#live.get(id)?.steer?.(text) === true) {
+      this.#write(id, { type: "service_input", text });
+      return this.#view(id);
+    }
     if (!allowed.send) throw new ServiceError("refused", `the input is refused: ${allowed.why}`);
     const room = this.#roomLeft();
     if (room?.stops === true) throw new ServiceError("refused", room.says);
@@ -1520,7 +1533,11 @@ export class SessionManager {
       }
       written = Math.max(written, events.length);
     };
-    const unobserve = live.observe?.(flush) ?? null;
+    const partial = this.#partial(id, live);
+    const unobserve = live.observe?.(() => {
+      flush();
+      partial.look();
+    }) ?? null;
     let outcome: Pick<EngineOutcome, "state" | "reason" | "goes_on">;
     try {
       outcome = await call();
@@ -1528,11 +1545,41 @@ export class SessionManager {
       outcome = { state: "failed", reason: `the engine failed: ${error instanceof Error ? error.message : String(error)}` };
     } finally {
       unobserve?.();
+      partial.end();
     }
     flush();
     this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason, ...(outcome.goes_on === true ? { goes_on: true as const } : {}) });
     if (this.#stopAsked.delete(id)) this.#settleStopped(id);
     if (!holdsRun(this.#view(id))) this.#endRun(id);
+  }
+
+  /**
+   * The words of an answer that is being written, for whoever watches the session now (D-757): never journalled, for the
+   * whole text is; told at most once in `service.view.partial_ms`, the newest words last.
+   */
+  #partial(id: string, live: EngineSession): { readonly look: () => void; readonly end: () => void } {
+    let told = "";
+    let timer: NodeJS.Timeout | null = null;
+    const tell = (text: string): void => {
+      if (text === told) return;
+      told = text;
+      for (const watcher of this.#partials.get(id) ?? []) watcher(text);
+    };
+    const now = (): string => live.partial?.() ?? "";
+    return {
+      look: () => {
+        // The text stands in the conversation now, so its beginnings go at once.
+        if (now() === "") return tell("");
+        timer ??= setTimeout(() => {
+          timer = null;
+          tell(now());
+        }, this.#parameters().read(SERVICE_VIEW_PARTIAL_MS));
+      },
+      end: () => {
+        if (timer !== null) clearTimeout(timer);
+        tell("");
+      },
+    };
   }
 
   /**
@@ -1569,13 +1616,17 @@ export class SessionManager {
   }
 
   /** Tells `watcher` of every note written to the session from now on; returns its removal. */
-  watch(id: string, watcher: Watcher): () => void {
+  watch(id: string, watcher: Watcher, partial?: PartialWatcher): () => void {
     this.session(id);
+    const partials = this.#partials.get(id) ?? new Set<PartialWatcher>();
+    if (partial !== undefined) partials.add(partial);
+    this.#partials.set(id, partials);
     const set = this.#watchers.get(id) ?? new Set<Watcher>();
     set.add(watcher);
     this.#watchers.set(id, set);
     return () => {
       set.delete(watcher);
+      if (partial !== undefined) partials.delete(partial);
     };
   }
 

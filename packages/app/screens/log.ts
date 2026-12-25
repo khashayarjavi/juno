@@ -76,6 +76,8 @@ export class Log {
   readonly #folder: string;
   readonly #open: OpenLink;
   #calls: CallLine[] = [];
+  /** The model's list of steps, as it is now. */
+  #steps: HTMLElement | null = null;
   readonly #name: (session: number, model: string) => string;
   /** What the conversation written now runs on, and which of those he sees as one it is. */
   #model = "";
@@ -144,6 +146,14 @@ export class Log {
       case "outcome":
         if (view.state === "failed" || view.state === "refused") this.#note("bad", h("span", {}, words.say("turn.failed"), " "), view.reason !== null && h("span", { class: "soft", dir: "auto" }, reasonWords(words, view.reason)));
         if (view.state === "stopped" && !this.#left) this.#note("quiet", words.say("turn.stopped"));
+        return;
+      case "notice":
+        return this.#note("quiet", h("span", { dir: "auto" }, view.lines.join("\n")));
+      case "todos":
+        // One list, always as it is now and where he looks: below what was done last.
+        this.#steps?.remove();
+        this.#steps = view.steps.length === 0 ? null : h("ul", { class: "todo", aria: { label: words.text("steps") } }, view.steps.map(({ text, state }) => h("li", { class: state }, h("span", { class: "mark", title: words.text(`step.${state}`), role: "img", aria: { label: words.text(`step.${state}`) } }, state === "completed" && icon("check")), h("span", { dir: "auto" }, text))));
+        if (this.#steps !== null) this.element.append(this.#steps);
         return;
       case "interruption":
         return this.#note("quiet", words.say("turn.interrupted"));

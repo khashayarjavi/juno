@@ -1,5 +1,6 @@
 import { type Clock, machineClock } from "./clock.js";
 import { type Answer, type Asked, type Form, StreamFailure } from "./forms/form.js";
+import { failureKind } from "../../engine/src/index.js";
 import { type Send, events } from "./send.js";
 import { WORDS, notice } from "./words.js";
 
@@ -26,7 +27,8 @@ export class AskFailed extends Error {
   constructor(code: string | number | null, said: string, refused: boolean) {
     super(said);
     this.code = code;
-    this.refused = refused;
+    // A model the key has no use of, or a key that is none, is not there a minute later either.
+    this.refused = refused || ["payment", "sign_in", "model"].includes(failureKind({ code, said }) ?? "");
     const lower = said.toLowerCase();
     this.overflow = WORDS.overflow.some((words) => lower.includes(words)) || code === 413;
   }

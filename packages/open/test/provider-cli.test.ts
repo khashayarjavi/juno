@@ -90,7 +90,7 @@ describe("Increment 1.8 item 4: juno provider add (D-551)", () => {
   });
 
   // proves D-551: the shipped presets read, each over https
-  it("ships presets for OpenRouter, Groq and Gemini", () => {
-    expect(Object.keys(readPresets()).sort()).toEqual(["gemini", "groq", "openrouter"]);
+  it("ships presets for three free providers and two paid ones", () => {
+    expect(Object.keys(readPresets()).sort()).toEqual(["anthropic", "gemini", "gemini-paid", "groq", "openrouter"]);
   });
 });

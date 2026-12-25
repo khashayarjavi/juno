@@ -95,6 +95,7 @@ The engine started a run (created).
   service.tools.call_minutes = 15  (defaults)
   service.tools.sensitivity = "internal"  (defaults)
   service.view.diff_lines = 60  (defaults)
+  service.view.partial_ms = 80  (defaults)
   service.view.title_characters = 80  (defaults)
   supervision.digest.max_batch = 10  (defaults)
   supervision.digest.minute_of_day = 1080  (defaults)

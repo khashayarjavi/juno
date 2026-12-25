@@ -109,10 +109,15 @@ import { SCREENS, type Screen } from "./view.js";
  * screen beside it (`shown`). A tool whose name no request can carry is refused. A package's waiting
  * version says what would hold its own programs (`holds`).
  *
+ * Version 1.22 (Phase 3A Increment 3A.9; D-757), additive: a watched session also says `{ "stream", "partial": [lines] }`, the
+ * words so far of an answer that is still being written, empty once they stand in the conversation; `sessions.show`'s `next`
+ * says whether he may write while the model works (`steer`), which `sessions.send` then takes; a session's history has the
+ * views `notice` (what the engine tells him while it works) and `todos` (the model's list of steps).
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.21.0";
+export const SERVICE_API_VERSION = "1.22.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -463,7 +468,7 @@ export class ServiceApiServer {
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
         const session = text("session");
-        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry], screen)[0] ?? null })));
+        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry], screen)[0] ?? null }), (text) => send({ stream: watch, partial: text === "" ? [] : SCREENS[screen ?? "terminal"].lines(text) })));
         return { watch };
       }
       case "sessions.unwatch": {
@@ -576,6 +581,8 @@ export type ServiceClient = {
   readonly request: (op: string, args?: Record<string, unknown>, v?: number) => Promise<Record<string, unknown>>;
   /** Called with every streamed entry, and its view (version 1.1). */
   readonly onStream: (listener: (stream: string, entry: unknown, view: unknown) => void) => void;
+  /** Called with the lines so far of an answer that is still being written; none once it stands in the conversation (version 1.22). */
+  readonly onPartial: (listener: (stream: string, lines: readonly string[]) => void) => void;
   /** Called once when the connection ends, whoever ended it (D-1003). */
   readonly onClose: (listener: () => void) => void;
   readonly close: () => void;
@@ -593,6 +600,7 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
     let next = 0;
     const waiting = new Map<string, (answer: Record<string, unknown>) => void>();
     const listeners: ((stream: string, entry: unknown, view: unknown) => void)[] = [];
+    const partials: ((stream: string, lines: readonly string[]) => void)[] = [];
     const ends: (() => void)[] = [];
     let ended = false;
     socket.on("error", (error) => {
@@ -652,12 +660,17 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
                 socket.write(`${JSON.stringify({ v, id, op, args })}\n`);
               }),
             onStream: (listener) => listeners.push(listener),
+            onPartial: (listener) => partials.push(listener),
             onClose: (listener) => {
               if (ended) listener();
               else ends.push(listener);
             },
             close: () => socket.end(),
           });
+          continue;
+        }
+        if (typeof message["stream"] === "string" && Array.isArray(message["partial"])) {
+          for (const listener of partials) listener(message["stream"], message["partial"] as readonly string[]);
           continue;
         }
         if (typeof message["stream"] === "string") {

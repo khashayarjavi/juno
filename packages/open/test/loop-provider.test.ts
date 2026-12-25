@@ -85,6 +85,13 @@ describe("3A.9: providers that misbehave", () => {
     expect(JSON.stringify([outcome, world.session.events()])).not.toContain("scripted-stand-in");
   });
 
+  // proves D-757 with D-663: a model the key has no free use of answers as a limit does; it is not waited for
+  it("waits for no model that needs payment", async () => {
+    const { world, clock } = await open([{ refuses: { status: 429, says: JSON.stringify([{ error: { code: 429, message: "Quota exceeded for metric: free_tier_requests, limit: 0, model: m", status: "RESOURCE_EXHAUSTED" } }]) } }]);
+    expect(await world.session.send("hi")).toMatchObject({ state: "failed", reason: expect.stringContaining("needs payment") as unknown });
+    expect(waits(clock)).toEqual([]);
+  });
+
   // proves D-757: a conversation near what the model takes is shortened before it is sent, and he sees it
   it("shortens a long conversation, and says so", async () => {
     const long = "word ".repeat(6_000);

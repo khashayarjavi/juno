@@ -169,6 +169,15 @@
   .note.bad { padding: var(--space-3) var(--space-4); border-radius: var(--corner-base); background: var(--refused-soft); color: var(--ink); }
   .note.bad > span + span { margin-inline-start: var(--space-2); }
 
+  .todo { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-radius: var(--corner-base); background: var(--surface); list-style: none; font: var(--type-label); font-family: var(--family); font-weight: 400; overflow-wrap: anywhere; }
+  .todo li { display: grid; grid-template-columns: 1.25rem 1fr; align-items: start; gap: var(--space-2); }
+  .todo .mark { display: grid; place-items: center; inline-size: 1rem; block-size: 1rem; margin-block-start: 0.1rem; border: 1.5px solid var(--line-strong); border-radius: var(--corner-round); }
+  .todo .completed { color: var(--ink-soft); }
+  .todo .completed .mark { border-color: transparent; }
+  .todo .in_progress { font-weight: 600; }
+  .todo .in_progress .mark { border-color: var(--accent); background: var(--accent-soft); }
+  .todo .cancelled { color: var(--ink-soft); text-decoration: line-through; }
+
   .prose { display: grid; gap: var(--space-3); max-inline-size: var(--space-line); overflow-wrap: anywhere; }
   .prose > *, .prose li > * { min-inline-size: 0; }
   .prose :is(p, li, h3, h4, blockquote, td, th):dir(rtl), .his :dir(rtl) { font-family: var(--family-farsi); line-height: 1.9; }

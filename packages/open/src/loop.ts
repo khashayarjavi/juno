@@ -9,10 +9,8 @@ import { type Clock, machineClock } from "./clock.js";
 import { Commands, ownShell } from "./commands.js";
 import { Conversation, type Message } from "./conversation.js";
 import { CallFailed } from "./files.js";
-import { anthropicForm } from "./forms/anthropic.js";
 import type { Answer, Asked, Effort, Form, Offered, Sampling } from "./forms/form.js";
-import { geminiForm } from "./forms/gemini.js";
-import { openAiForm } from "./forms/openai.js";
+import { FORM_NAMES, formNamed } from "./forms/forms.js";
 import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONTEXT_TOKENS, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
 import { OpenProvider } from "./providers-file.js";
 import { type Read, readCall, writtenCalls } from "./repair.js";
@@ -33,8 +31,6 @@ import { WORDS, filled, notice, ofCall } from "./words.js";
  * back. Calls run one after another, in the order the model wrote them.
  */
 export const LOOP_ENGINE_VERSION = "1.0.0";
-
-const FORMS: Readonly<Record<string, Form>> = Object.freeze({ openai: openAiForm, anthropic: anthropicForm, gemini: geminiForm });
 
 /** The kernel, as this engine reaches it (`MediatedSessions` satisfies it). */
 export interface LoopKernel {
@@ -84,7 +80,7 @@ export function providerWay(id: string, provider: OpenProvider, key: (name: stri
   const refuse = (why: string): never => {
     throw new EngineError(`the provider ${id} cannot be asked: ${why}`);
   };
-  const form = FORMS[provider.form ?? "openai"] ?? refuse(`JUNO does not know the form ${JSON.stringify(provider.form)}; it knows ${Object.keys(FORMS).join(", ")}`);
+  const form = formNamed(provider.form) ?? refuse(`JUNO does not know the form ${JSON.stringify(provider.form)}; it knows ${FORM_NAMES.join(", ")}`);
   const base = typeof settings["baseURL"] === "string" ? URL.parse(settings["baseURL"]) : null;
   if (base === null || !["https:", "http:"].includes(base.protocol) || base.username !== "" || base.password !== "" || base.search !== "" || base.hash !== "") return refuse("its settings give no plain https address (baseURL)");
   const secrets: string[] = [];
@@ -548,9 +544,9 @@ class LoopSession implements EngineSession {
   /** One call of the model: judged, done and answered. */
   async #call(read: Read): Promise<Called> {
     const { tool, input, refused } = await this.#asking(read);
-    this.#report({ type: "tool_call", call: read.id, tool: read.name, input: { tool, fields: input } });
+    this.#report({ type: "tool_call", call: read.id, tool, input: { tool, fields: input } });
     if (refused !== null) {
-      this.#report({ type: "tool_blocked", call: read.id, tool: read.name, reason: refused });
+      this.#report({ type: "tool_blocked", call: read.id, tool, reason: refused });
       this.#answered(read, refused, true);
       return null;
     }
@@ -589,7 +585,7 @@ class LoopSession implements EngineSession {
       return "parked";
     }
     if (decision.decision === "deny") {
-      if (!this.#kernelDenied) this.#report({ type: "tool_blocked", call: read.id, tool: read.name, reason: decision.reason });
+      if (!this.#kernelDenied) this.#report({ type: "tool_blocked", call: read.id, tool, reason: decision.reason });
       const unknown = known.some(({ name }) => name === read.name) ? [] : [ofCall("unknown", { tool: read.name, tools: known.map(({ name }) => name).join(", ") })];
       this.#answered(read, [ofCall("denied", { reason: decision.reason }), ...unknown].join("\n"), true);
       return nobodys ? "wrong" : null;
