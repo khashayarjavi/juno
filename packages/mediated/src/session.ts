@@ -50,7 +50,7 @@ import {
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { RunTool, type SkillReading } from "../../service/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
-import { JournalIntegrityError, canonicalJson, operatorPath } from "../../journal/src/index.js";
+import { JournalIntegrityError, canonicalJson, operatorPath, operatorText } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
@@ -61,6 +61,9 @@ import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unc
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
 import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange, trueChange } from "./captures.js";
+
+/** The files of an undo as they stand before it: each path's hash (null: not there), and every content by its hash. */
+type Standing = { readonly held: ReadonlyMap<string, string | null>; readonly contents: ReadonlyMap<string, Buffer> };
 
 /**
  * Mediated mode C: a Claude Code session governed through its hooks (spec §4.3, §2.3.2, §2.2.2, §7.8; build plan Slice
@@ -1317,15 +1320,21 @@ export class MediatedSessions {
     try {
       // D-685: a file somebody else changed since is never overwritten unasked. What JUNO left there is the record's; the
       // program that puts the files back compares it once more, in the step that changes them.
-      const since = ask.anyway === true ? [] : await this.#since(plan.files);
-      if (typeof since === "string") return settle("refused", `JUNO could not read the files as they are now, so it cannot tell whether somebody changed them since: ${since}`, [], []);
+      const standing = await this.#standing(plan.files);
+      if (typeof standing === "string") return settle("refused", `JUNO could not read the files as they are now, so it can keep nothing of what they hold, and changed nothing: ${standing}`, [], []);
+      const since = ask.anyway === true ? [] : this.#since(plan.files, standing);
       if (since.length > 0) return settle("refused", sinceText(since), [], [], since);
+      // B-594: what every file holds is on the disk, in JUNO's store, before the first one is changed; and the program that
+      // changes them takes exactly those bytes away and no others.
+      try {
+        for (const bytes of standing.contents.values()) store.put(bytes, { flushed: true });
+      } catch (error: unknown) {
+        return settle("refused", `JUNO could not keep what the files hold now, so it changed nothing: ${operatorText(error instanceof Error ? error.message : String(error))}`, [], []);
+      }
       const roots = [...new Set(plan.files.map((file) => file.root))];
       for (const root of roots) {
         const files = plan.files.filter((file) => file.root === root);
-        const answer = await this.#kept.put(root, files.map((file) => ({ path: file.path.slice(root.length + 1), sha256: file.to, ...(ask.anyway === true || file.now === undefined ? {} : { now: file.now }) })), (hash) => store.get(hash));
-        // Every file's replaced bytes are kept, a part-way failure's too, so an undo loses nothing it moved (D-547).
-        for (const bytes of (answer.contents ?? new Map<string, Buffer>()).values()) store.put(bytes);
+        const answer = await this.#kept.put(root, files.map((file) => ({ path: file.path.slice(root.length + 1), sha256: file.to, now: standing.held.get(file.path) ?? null })), (hash) => store.get(hash));
         const putBack = new Set<string>();
         for (const entry of answer.put ?? []) {
           const file = files.find((candidate) => candidate.path === `${root}/${entry.path}`);
@@ -1336,8 +1345,9 @@ export class MediatedSessions {
         done.push(...plan.parts.filter((part) => part.root === root && putBack.has(part.path)).map(({ session, call_seq, path }) => ({ session, call_seq, path })));
         if (!answer.ok) {
           const outcome = answer.changed || done.length > 0 ? "failed" : "refused";
-          const moved = [...(answer.contents ?? new Map<string, Buffer>()).keys()].filter((hash) => !restored.some((entry) => entry.replaced === hash));
-          return settle(outcome, moved.length === 0 ? answer.reason : `${answer.reason}; the bytes of a file moved out of the way and not put back are kept as ${moved.join(", ")}`, done, restored);
+          // What a file moved out of the way and not put back held is in the store: the name it has there is said.
+          const moved = answer.changed ? files.flatMap((file) => (putBack.has(file.path) ? [] : (standing.held.get(file.path) ?? []))) : [];
+          return settle(outcome, moved.length === 0 ? answer.reason : `${answer.reason}; what each file not put back held is kept as ${[...new Set(moved)].join(", ")}`, done, restored);
         }
       }
       return settle("undone", null, done, restored);
@@ -1371,26 +1381,32 @@ export class MediatedSessions {
     return deny(ASKER_GONE);
   }
 
+  /** An undo's files as they stand: each one's hash (null: not there) and every content; or why one cannot be read. */
+  async #standing(files: readonly PlannedFile[]): Promise<Standing | string> {
+    const held = new Map<string, string | null>();
+    const contents = new Map<string, Buffer>();
+    for (const root of new Set(files.map((file) => file.root))) {
+      const read = await this.#kept?.files(root, files.filter((file) => file.root === root).map((file) => file.path.slice(root.length + 1)));
+      if (read === undefined || !read.ok) return read?.reason ?? "this service keeps no change";
+      for (const file of read.files) held.set(`${root}/${file.path}`, file.sha256);
+      for (const [hash, bytes] of read.contents) contents.set(hash, bytes);
+    }
+    return { held, contents };
+  }
+
   /**
    * D-685: which of an undo's files somebody else changed after JUNO did, or between two of its changes, with the lines
-   * that differ; or why a file cannot be read. Empty: each holds what JUNO's own record says.
+   * that differ. Empty: each holds what JUNO's own record says.
    */
-  async #since(files: readonly PlannedFile[]): Promise<readonly SinceView[] | string> {
+  #since(files: readonly PlannedFile[], standing: Standing): readonly SinceView[] {
     const store = this.#checkpoints?.store;
-    const found: SinceView[] = [];
-    for (const root of new Set(files.map((file) => file.root))) {
-      const own = files.filter((file) => file.root === root);
-      const read = await this.#kept?.files(root, own.map((file) => file.path.slice(root.length + 1)));
-      if (read === undefined || !read.ok) return read?.reason ?? "this service keeps no change";
-      for (const file of own) {
-        const held = read.files.find((candidate) => `${root}/${candidate.path}` === file.path)?.sha256 ?? null;
-        if (file.now !== undefined && held === file.now && !file.between) continue;
-        const bytes = (hash: string | null): Buffer | null => (hash === null ? Buffer.alloc(0) : (read.contents.get(hash) ?? (store?.has(hash) === true ? store.get(hash) : null)));
-        const [left, now] = [file.now === undefined ? null : bytes(file.now), bytes(held)];
-        found.push({ path: file.path, known: file.now !== undefined, removed: held === null, lines: left === null || now === null || held === file.now ? null : changedLines(left, now) });
-      }
-    }
-    return found;
+    return files.flatMap((file): SinceView[] => {
+      const held = standing.held.get(file.path) ?? null;
+      if (file.now !== undefined && held === file.now && !file.between) return [];
+      const bytes = (hash: string | null): Buffer | null => (hash === null ? Buffer.alloc(0) : (standing.contents.get(hash) ?? (store?.has(hash) === true ? store.get(hash) : null)));
+      const [left, now] = [file.now === undefined ? null : bytes(file.now), bytes(held)];
+      return [{ path: file.path, known: file.now !== undefined, removed: held === null, lines: left === null || now === null || held === file.now ? null : changedLines(left, now) }];
+    });
   }
 
   /** D-685: what a change left in its files, kept and journalled once its call has answered, before an undo can start. */

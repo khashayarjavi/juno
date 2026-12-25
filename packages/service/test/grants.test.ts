@@ -60,6 +60,8 @@ let protection: Protection;
 const MEDIUM: Protection = { level: "medium", how: "an account of its own holds every AI program", why: null };
 const BASIC: Protection = { level: "basic", how: "only JUNO's own judgement of every call holds an AI's program", why: "the sandbox did not start" };
 
+let free: number;
+
 async function start(): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
   grants = new GrantStore(TEST_ANCHOR);
@@ -74,6 +76,7 @@ async function start(): Promise<void> {
     clock: () => now,
     models: scriptModels(),
     protection,
+    room: () => ({ free, path: join(dir, "journal") }),
   });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
@@ -126,6 +129,7 @@ beforeEach(async () => {
   base = [];
   levels = shipped().map((level) => onThisSystem(level, programOf));
   protection = MEDIUM;
+  free = 100e9;
   server = null;
   client = null;
   await start();
@@ -292,6 +296,23 @@ describe("Increment 1.3 items 1 and 2: `project add` drafts a grant from a level
     const refused = await refusal("grants.draft", { name: "app", path: join(work, "app"), trust: "bad" });
     expect(refused.message).toMatch(/npm test \| sh/);
     expect(refused.message).toMatch(/make all/);
+  });
+});
+
+describe("D-750: the journal's drive", () => {
+  // proves D-750: JUNO warns, wherever a project's state is shown, before the journal's drive is full; and nearly full, it
+  // takes no new message, so that what is under way can still be recorded
+  it("warns before the drive is full, and starts nothing new when it nearly is", async () => {
+    const shown = async (): Promise<string | null> => (await ok<{ grant_status: { warning: string | null } }>("projects.show", { project: "app" })).grant_status.warning;
+    await addProject("edit");
+    const session = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    expect(await shown()).toBeNull();
+    free = 1.5e9;
+    expect(await shown()).toBe(`Only 1.5 GB is free on the drive that holds JUNO's journal (${join(dir, "journal")}). When it is full, JUNO can do nothing: make room there.`);
+    await ok("sessions.send", { session: session.id, text: "hello" });
+    free = 100e6;
+    expect(await shown()).toContain("JUNO starts nothing new until there is more");
+    expect(await refusal("sessions.send", { session: session.id, text: "hello" })).toMatchObject({ code: "refused", message: expect.stringContaining("Only 100 MB is free") });
   });
 });
 

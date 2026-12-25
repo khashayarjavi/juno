@@ -60,7 +60,7 @@ export function engineBoxes(exchange: string, parameters: EffectiveParameters, r
     const also = readable(cwd);
     return {
       home,
-      confines: ({ read, keep, address }) => ({ home, write: [cwd], read: [...also, ...read], refuse, keep: [...keptIn(cwd, repositories, parameters), ...keep], address }),
+      confines: ({ read, write = [], keep, address }) => ({ home, write: [cwd, ...write], read: [...also, ...read], refuse, keep: [...keptIn(cwd, repositories, parameters), ...keep], address }),
       renewed: () => (isDeepStrictEqual(readable(cwd), also) ? Promise.resolve(null) : box(cwd, home, remove)),
       remove,
     };

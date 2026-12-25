@@ -794,7 +794,7 @@ const hashOf = (data) => (data === null ? null : createHash("sha256").update(dat
  * against its hash, and every file there now a regular file with one name in a folder the runner may change. `now`: the
  * content JUNO's own record says the file holds; a file that holds anything else was changed by somebody else since, and
  * nothing is changed (`touched` names each such file; D-685). Without `now`, whatever is there is replaced. Then each file
- * as it stands is read (its bytes are answered, so nothing is lost) and replaced; where two spellings are one file, the
+ * as it stands is read and replaced; its bytes are answered unless `now` named them, for JUNO keeps those first (B-594); where two spellings are one file, the
  * files to remove first, so a name that only changed its letter case comes back. Answers `{ put, contents }`.
  */
 export function putFiles(rootFd, items, content, options = {}) {
@@ -856,7 +856,7 @@ export function putFiles(rootFd, items, content, options = {}) {
         const now = readOne(parent.fd, name, path);
         if (changedSince(index, now)) throw new Refusal(`${JSON.stringify(path)} was changed while it was put back`);
         const was = hashOf(now);
-        if (was !== null) replaced.set(was, now);
+        if (was !== null && items[index].now === undefined) replaced.set(was, now);
         if (system.fixed || want === null) {
           if (now !== null) unlinkSync(at(parent.fd, name));
           if (want !== null) writeNew(parent.fd, name, bytes.get(want));

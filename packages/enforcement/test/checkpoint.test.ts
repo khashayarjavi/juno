@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -50,6 +51,20 @@ describe("checkpoint of a reversible workspace (§2.2.2, D-136)", () => {
     expect(manifest.find((entry) => entry.path === "link")).toMatchObject({ target: "notes.txt" });
     for (const entry of manifest) if (entry.type === "file") expect(store.get(entry.sha256).length).toBeGreaterThan(0);
     expect(manifest.some((entry) => entry.path.includes("outside"))).toBe(false);
+  });
+
+  // proves B-594: what the store says it keeps, it keeps whole: a part that a full disk or a lost power left under the
+  // name is replaced, and nothing but whole contents is ever left there
+  it("replaces a part it finds under a content's name", () => {
+    const bytes = Buffer.from("the whole of it\n");
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    for (const flushed of [false, true]) {
+      rmSync(join(dir, "checkpoints", hash), { force: true });
+      writeFileSync(join(dir, "checkpoints", hash), "the wh", { mode: 0o400 });
+      expect(store.put(bytes, { flushed })).toBe(hash);
+      expect(store.get(hash).equals(bytes)).toBe(true);
+    }
+    expect(readdirSync(join(dir, "checkpoints"))).toEqual([hash]);
   });
 
   // proves §2.2.2 with §2.7.1 C4: a workspace root that is a symlink is refused, never followed

@@ -8254,6 +8254,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 >
 > Start with 3A.0, the proof. Its limit of 3 build days holds. Facts from the director's reading of 2026-12-23; check each at its source before you rely on it:
 > - His PC: Windows 11 26H1, x64, build 28000.2956. MXC's table asks for 28000.2804 for process isolation (he has it) and 28000.3086 for session isolation (he does not).
+>
+> *Corrected 2026-12-24 by his PC itself (D-748): build 28000.2956 answers "PSEC is not enabled". On 26H1 process isolation needs KB5124006 (28000.3086) or later, whatever the table says.*
 > - GitHub's free Windows 11 machine is ARM64 (windows-11-arm, seen at 26200.9974). The free x64 machines are Windows Server. So real Windows 11 on x64 is NOT PROVEN until it runs on his PC.
 > - MXC 1.0's Node library asks for Node 24 or later; JUNO runs on Node 22. Propose the answer and its cost.
 > - An older MXC README said lists of allowed hosts were not enforced on Windows; newer documents describe a proxy enforced by the system. Test it by attack: a confined program reaches only the address JUNO named, and no other by name, by IP address, over IPv6, through DNS, or on loopback or the local network.
@@ -8752,3 +8754,79 @@ Windows lets nobody replace a file, or rename a folder, that another program rea
 ## D-746 — JUNO itself makes and deletes nothing below a held program's folders (autopilot ruling)
 
 3A.7's sixth review: every Claude box shares one folder of its own, and `juno doctor` starts one from another process, so JUNO cannot know that no held program is alive there. Tried on Windows 11: a held program can rename `AppData\Local`, and where the person may make links (developer mode), put a link to a folder outside in its place; JUNO's clearing away would then have deleted what it leads to. So JUNO makes only folders right in the box's own folder, one name at a time, and deletes none. What lies deeper the bridge makes and takes away inside the box, with no more rights than the program it holds. A box that is cut off leaves that small folder behind.
+
+## D-747 — The director's rulings of 2026-12-25: what is accepted, the fixes, 3B, main, publishing
+
+> Director: a new thread. Read CLAUDE.md, STATE.md, docs/state-3b.md and this. Record it as D-numbers. 3A.5 to 3A.8 and 3B.0 to 3B.6 are accepted. The operator's weekly limit is short: be sparing, one PR at a time.
+>
+> STEP 1. FIXES, one PR into phase-3a. The kernel is open for a and b only.
+> 0. Apply JUNO-kernel-spec-0.7.1.patch from Context with git am, word for word. SHA-256 2ff7c0ba4faebe0e15991a71043155652c0110c313fb28c0c3f34eb276d58128. Correct the version where CLAUDE.md names it. The doctor says whether anchors are kept only here or also off this machine.
+> a. B-693, the freeze.
+> b. B-594: an undo never loses the operator's own bytes. Keep them first, or refuse.
+> c. B-691: each project's box has a home of its own, or nothing one project writes can steer another. Keep Claude's sign-in working. Attack it on all three systems.
+> d. Free space (his C: was full and npm's raw error was all he saw): Setup, updates and the proof check every drive they write to before they change anything, and say how much is needed and where. JUNO warns before the journal's drive runs out.
+> e. Setup finds the protection level BEFORE it installs. Where it is not Strong it says that JUNO would start no AI here and what to do ("Windows' sandbox is off. Install the Windows updates, then run this again"), and changes nothing unless he still wants it.
+> f. The facts from his PC, 2026-12-24, build 28000.2956: "PSEC is not enabled". 26H1 needs KB5124006 (28000.3086) or later; correct D-673 and every place that names 2804.
+> Take in #166 with its wrong line corrected.
+>
+> STEP 2. phase-3b into phase-3a. Every job runs, the six that stood aside too. Carry 3B's decisions, backlog and state into the main files, keeping their numbers.
+> RULINGS: Vazirmatn may ship under OFL-1.1, that font only, with its licence. unicode-ident is accepted. B-1030: yes. D-1021 is accepted. B-661: after his try.
+>
+> STEP 3. The merge into main is ordered, once 1 and 2 are done and every job is green on the exact head.
+> Publishing: allowed, as the one exception to D-260. One workflow, on pushes to main only; write rights in the publishing job alone; it publishes only what the green jobs of that same commit built, with its sums. The download carries the licence text of every part in it (Node.js, OpenCode, MXC, the Rust and npm parts, the font); a test proves none is missing.
+> Then set JUNO up from the real public address on clean Windows, macOS and Linux machines in CI.
+>
+> STEP 4. For his week of real work on a web shop. Each off until he approves it for that project, in plain words that say what it opens:
+> - B-616: a project's commands may reach the package registries he allows, and nothing else, so that npm install works.
+> - B-615: he may name a file, such as .env, that the project's own server may read. No AI ever reads it.
+>
+> STEP 5. Level Medium on Windows, needed by NS-9: a separate low-privilege account, one administrator prompt at setup. Prove it with every attack of 3A.0's table, the network included, on Windows 11 and Windows Server x64. At most 2 build days. Report the table; do not merge the driver.
+>
+> The merge gate is unchanged. Park what blocks and go on. STOP after step 5 and post "Report for the director", NOT PROVEN first. If the limit runs out earlier, report after the last whole step.
+
+## D-748 — What the operator's PC is (facts, 2026-12-24)
+
+Windows 11 26H1, x64, build 28000.2956. Windows answers "PSEC is not enabled": MXC's process isolation does not run there. On 26H1 it needs KB5124006 (28000.3086) or later. Microsoft's table, which D-668's note quoted, says 28000.2804 and is wrong. His C: drive was full, and npm's raw error was all he saw.
+
+## D-749 — JUNO works on any system as it is (the operator's word under NS-9; the director's order of 2026-12-25)
+
+> Director: this changes the order. The operator, 2026-12-25, under NS-9: "juno shouldn't need it to be updated, it should work on any os of anykind ... the issue of windows has to be fixed outside my computer and no computer with any os should have problem installing juno". Record as D-numbers. Never ask him to update his system or to run a proof.
+>
+> Finish STEP 1, but not its item e: that is replaced by B below. Then do A and B BEFORE steps 2 and 3. They replace step 5. Steps 2, 3 and 4 follow as written.
+>
+> A. SETUP SURVIVES A BAD NETWORK. His cut npm off twice over (EIDLETIMEOUT, registry.npmjs.org).
+> - Every download resumes where it stopped, tries again with growing pauses, keeps what it has checked, and says in plain words how far it is. Running Setup again goes on, never from zero.
+> - It uses the system's own proxy settings.
+> - Claude's programs are a part of their own: if they do not come, JUNO installs, works with other models, and goes on fetching them later by itself.
+> - One whole file for each system can be fetched by browser and set up with no internet, Claude's programs apart.
+> - Test it on a network that is slow, drops often, stalls without closing, has no DNS for a while, and stands behind a proxy.
+>
+> B. WINDOWS: A LADDER, TRIED FROM THE TOP AT EACH START. Setup always succeeds; the level only decides how much JUNO asks.
+> 1. MXC, where it is on.
+> 2. JUNO's own AppContainer driver: the system's own calls, no capability, no network, the bridge over standard input and output as now (D-675); no administrator. Settle at the source and by test: that Claude Code, OpenCode, Node.js, PowerShell and git run in it; the rights it needs on the project's folder, given to the box's own SID alone, said to him before, and taken back after a crash too; secret files refused, also after a renamed folder; the time for a large node_modules. MXC dropped its own such fallback as unreliable: find out why, and avoid the cause.
+> 3. A separate low-privilege account, one administrator prompt, only if 2 fails there and he wants it.
+> 4. Basic, which must WORK (architecture §5.6; today no engine starts, which contradicts it). Engines run. An edit in the project goes by his grant. Every command waits for his yes, word for word, or for a grant that names it exactly. No third-party server or plugin, and nothing unattended. The key that approves is never usable by an AI's command without his own confirmation in the system's window; if that cannot be had, say so and stop there with the options. The screen says plainly that at this level Windows does not hold a command he allows.
+> Every attack of 3A.0's table runs on levels 1, 2 and 3, and the result decides the name, Strong or Medium; never call a level more than its attacks show.
+> Prove it on Windows Server 2022 and 2025 x64, and on Windows 11 ARM64 with MXC on and with it switched off. State what no free machine can show, Windows 10 among it.
+>
+> C. THE SAME PROMISE ELSEWHERE. On Linux and macOS too, a machine with no sandbox gets a working Basic, never a JUNO that starts no AI. A clean-machine test for each level on each system: Setup, a real edit on each engine with a scripted model, a denied call, undo, uninstall.
+>
+> Limits: A 1 build day, B 4, C 1. If 2 does not hold, go on with 3 and 4 and say so. No PR waits for the operator. STOP and report after step 3.
+
+Read with D-747: step 1's item e is not built; A, B and C stand between step 1 and step 2, and take step 5's place. The proof of 3A.0 is not changed any more, since nobody is asked to run it: of step 1's item d, its part for the proof falls away.
+
+## D-750 — The room on a drive is looked at first (autopilot ruling, D-747 step 1 item d)
+
+One function asks a drive how much this person may still write, on every system (`packages/platform/src/room.ts`). Setup, `juno setup` and the update ask before they change anything, and say how much must be free, on the drive of which folder, and how much is. All they write is in JUNO's own folder: npm's cache was in the person's own, perhaps on another drive, and is now beside the download and taken away with it. `make pack` measures what each download takes at most (its archive, unpacked, and its copy), for the two setup scripts and for `juno.json`. JUNO warns from 2 GB free on its journal's drive (`service.room.warn_mb`), and below 256 MB (`service.room.stop_mb`) it takes no new message, so that the work under way can still be recorded to its end.
+
+## D-751 — JUNO makes its journal's folders one at a time (autopilot ruling, B-693)
+
+Node 22's own way of making a folder with those above it never returns below a folder that is held open and was deleted. JUNO makes each folder itself, and fails at once where the one above is gone. A record makes only the folder of its own task and of its content: on Windows, where a journal is reached by its name, a journal that was deleted would else have been begun anew without a word. The test runs in a program of its own: on the old code it is ended by its hang guard.
+
+## D-752 — An undo keeps every byte first (autopilot ruling, B-594; it replaces D-547's order)
+
+Before the first file changes, JUNO reads all the undo's files as they stand, writes what they hold into its store and flushes it to the disk. Where one cannot be read or kept (too large for a checkpoint, a full disk), the undo is refused and nothing is changed, also when he said to undo it anyway. The program that then changes the files is told exactly which bytes it may take away: a file changed in between refuses the undo. A content is written beside its place in the store and then takes it, so a full disk leaves no part under a content's name, and one that an earlier JUNO left is replaced.
+
+## D-753 — Each project's box of Claude has a home of its own (autopilot ruling, B-691)
+
+The home, with Claude Code's settings and conversations, is `projects/<sixteen letters of the project's path, hashed>` in JUNO's folder for Claude, so nothing a program leaves there reaches another project. A real task on a scratch project gets a home that goes with it, and so does a look at the sign-in. Only the sign-in is shared: Claude Code keeps it in a folder named by `CLAUDE_SECURESTORAGE_CONFIG_DIR`, which holds nothing else. Claude Code renews it itself, so it must be able to write there (B-617 stays). On macOS the folders a box may write can no longer be moved or replaced themselves. OpenCode's boxes had a home for each project already. `steering-acceptance.ts` leaves every file that git, a shell, Node.js, npm, Claude Code or OpenCode would read, from one project's box, and looks for each from the next one, through both real engines on all three systems. With one shared home it finds 36.

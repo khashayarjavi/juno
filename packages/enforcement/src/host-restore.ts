@@ -547,7 +547,7 @@ export class SealedChanges {
   /**
    * Puts `files` back under `root`, each file's bytes from `content` (a null hash removes the file), and answers what each
    * replaced, with its bytes. A file given with `now` must still hold exactly that (D-685): otherwise nothing is changed,
-   * and `touched` names it. `changed` on a failure: whether the folder may differ from before (D-230's reading).
+   * and `touched` names it. Its bytes are not answered: who names them holds them already (B-594). `changed` on a failure: whether the folder may differ from before (D-230's reading).
    */
   async put(root: string, files: readonly (KeptFile & { readonly now?: string | null })[], content: (hash: string) => Buffer): Promise<{ readonly ok: true; readonly put: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly changed: boolean; readonly reason: string; readonly touched?: readonly string[]; readonly put?: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents?: ReadonlyMap<string, Buffer> }> {
     const contents: Record<string, string> = {};
@@ -557,18 +557,19 @@ export class SealedChanges {
       return { ok: false, changed: false, reason: `${operatorText(error instanceof Error ? error.message : String(error))}; nothing was changed` };
     }
     const answer = await this.#sealed.run("put", root, { files, contents });
+    const held = (entry: { readonly path: string; readonly replaced: string | null }, answered: ReadonlyMap<string, Buffer>): boolean => entry.replaced === null || answered.has(entry.replaced) || files.some((file) => file.path === entry.path && file.now === entry.replaced);
     if ("notLaunched" in answer) return { ok: false, changed: false, reason: answer.notLaunched };
     if ("refused" in answer) return { ok: false, changed: false, reason: answer.refused.join("; "), touched: answer.touched ?? [] };
     if ("error" in answer) return { ok: false, changed: true, reason: `${answer.error} (the files may be part put back)` };
     if ("stopped" in answer) {
       const moved = decoded(answer.contents);
       if (moved === null) return { ok: false, changed: true, reason: `${answer.stopped}; the content it answered does not match its hash` };
-      return { ok: false, changed: true, reason: answer.stopped, put: answer.put.filter((entry) => entry.replaced === null || moved.has(entry.replaced)), contents: moved };
+      return { ok: false, changed: true, reason: answer.stopped, put: answer.put.filter((entry) => held(entry, moved)), contents: moved };
     }
     if ("failed" in answer) return { ok: false, changed: true, reason: answer.failed };
     if (!("put" in answer)) return { ok: false, changed: true, reason: "the sealed copy context gave no answer" };
     const replaced = decoded(answer.contents);
-    if (replaced === null || !answer.put.every((entry) => entry.replaced === null || replaced.has(entry.replaced))) return { ok: false, changed: true, reason: "the sealed copy context answered content that does not match its hash" };
+    if (replaced === null || !answer.put.every((entry) => held(entry, replaced))) return { ok: false, changed: true, reason: "the sealed copy context answered content that does not match its hash" };
     return { ok: true, put: answer.put, contents: replaced };
   }
 }

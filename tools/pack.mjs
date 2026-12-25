@@ -69,6 +69,7 @@ async function pack(target) {
     for (const each of readdirSync(join(root, "opencode"))) if (/^opencode/.test(each)) chmodSync(join(root, "opencode", each), 0o755);
   }
   await run("chmod", ["-R", "go-w", root]);
+  const unpacked = readdirSync(root, { recursive: true, withFileTypes: true }).reduce((all, each) => all + (each.isFile() ? statSync(join(each.parentPath, each.name)).size : 0), 0);
   const archive = join(OUT, `${target}.tar.gz`);
   await run("tar", ["-czf", archive, "--owner=0", "--group=0", "-C", root, ...readdirSync(root)], whole);
   const sha256 = sum(archive);
@@ -77,16 +78,18 @@ async function pack(target) {
   renameSync(archive, join(OUT, file));
   rmSync(scratch, { recursive: true });
   process.stdout.write(`${file}: ${Math.round(statSync(join(OUT, file)).size / 1e6)} MB\n`);
-  return [target, { file, sha256 }];
+  // What fetching it and putting it in place take at most (D-750): it is unpacked, and then copied to its place.
+  return [target, { file, sha256, room: statSync(join(OUT, file)).size + 2 * unpacked }];
 }
 
 rmSync(OUT, { recursive: true, force: true });
 const targets = Object.fromEntries(await Promise.all((asked.length === 0 ? Object.keys(plan.targets) : asked).map(pack)));
 writeFileSync(join(OUT, "juno.json"), `${JSON.stringify({ version, targets }, null, 2)}\n`);
 const size = Math.max(...Object.values(targets).map(({ file }) => Math.ceil(statSync(join(OUT, file)).size / 1e7) * 10));
+const room = Math.ceil(Math.max(...Object.values(targets).map((target) => target.room)) / 1e7) * 10;
 for (const name of ["juno-setup.cmd", "juno-setup.sh"]) {
   const text = readFileSync(join("scripts", "setup", name), "utf8")
-    .replace(/@(FROM|SIZE|FILE-([a-z0-9-]+)|SUM-([a-z0-9-]+))@/g, (_all, what, file, sha) => (what === "FROM" ? from : what === "SIZE" ? String(size) : file !== undefined ? (targets[file]?.file ?? "none") : (targets[sha]?.sha256 ?? "none")));
+    .replace(/@(FROM|SIZE|ROOM|FILE-([a-z0-9-]+)|SUM-([a-z0-9-]+))@/g, (_all, what, file, sha) => (what === "FROM" ? from : what === "SIZE" ? String(size) : what === "ROOM" ? String(room) : file !== undefined ? (targets[file]?.file ?? "none") : (targets[sha]?.sha256 ?? "none")));
   // A command file with Unix's line ends is not read right.
   writeFileSync(join(OUT, name), name.endsWith(".cmd") ? text.replace(/\r?\n/g, "\r\n") : text, { mode: 0o755 });
 }

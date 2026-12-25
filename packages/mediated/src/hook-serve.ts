@@ -2,7 +2,7 @@ import { temporaryFolder } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type FoundConfinement, endBoxes, folderRemoved, platform } from "../../platform/src/index.js";
+import { type FoundConfinement, endBoxes, folderRemoved, freeRoom, platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { SIDE_EFFECTS, type SideEffect, WorkFolders, isHostPath } from "../../contracts/src/index.js";
 import {
@@ -505,6 +505,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
         trust: { levels: () => trustLevels, grants, workspace: folders, checkCommand: fixedCommandRefusal, anchorText },
         protection,
+        room: () => ({ free: freeRoom(journal), path: journal }),
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).
         models: () => models,
         // Phase 1 Increment 1.7 (D-547): the kernel's changes of each engine run (kept before each write and edit, D-546),

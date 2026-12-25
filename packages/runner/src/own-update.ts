@@ -8,7 +8,7 @@ import { defineParameter } from "../../config/src/index.js";
 import type { ProgramResult } from "../../mediated/src/index.js";
 import type { PlatformPlaces, PlatformSetup } from "../../platform/src/index.js";
 import { base } from "./own-setup.js";
-import { platform } from "../../platform/src/index.js";
+import { freeRoom, platform, roomRefusal } from "../../platform/src/index.js";
 
 /**
  * How a JUNO installed for one person brings itself up to date (Phase 3A Increment 3A.7; D-734). While JUNO is open, a
@@ -45,7 +45,7 @@ export const UPDATE_PARAMETERS = Object.freeze([UPDATE_AUTOMATIC, UPDATE_CHECK_H
 /** `release.json` in a packed JUNO: which JUNO it is, and where newer ones are. A JUNO built by hand has none, and never updates itself. */
 export const Release = z.strictObject({ version: z.string().regex(/^[0-9a-f]{40}$/), from: z.url({ protocol: /^https$/ }) });
 /** `juno.json` where JUNO is published: the newest version, and its download for each kind of machine. */
-export const Published = z.object({ version: z.string().regex(/^[0-9a-f]{40}$/), targets: z.record(z.string(), z.object({ file: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/), sha256: z.string().regex(/^[0-9a-f]{64}$/) })) });
+export const Published = z.object({ version: z.string().regex(/^[0-9a-f]{40}$/), targets: z.record(z.string(), z.object({ file: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/), sha256: z.string().regex(/^[0-9a-f]{64}$/), /** How many bytes fetching it and putting it in place take, at most; a list from before D-750 has none. */ room: z.int().positive().optional() })) });
 
 const Remembered = z.object({ checked: z.iso.datetime().optional(), tried: z.string().optional() });
 type Remembered = z.output<typeof Remembered>;
@@ -80,6 +80,8 @@ export type UpdateIo = {
   run(program: string, argv: readonly string[]): Promise<ProgramResult>;
   readonly now: () => number;
   readonly pid: number;
+  /** How many bytes are free where `path` is or would be made. */
+  room?(path: string): number;
 };
 
 /** The one place JUNO's update reaches the network: only the addresses under the release's own `from` are asked for (`fetchUpdate`). */
@@ -103,6 +105,8 @@ export async function fetchUpdate(io: UpdateIo, asked: boolean): Promise<"none" 
   if (published.version === here.version || (!asked && published.version === remembered(at).tried)) return "none";
   const target = published.targets[setup.target];
   if (target === undefined) throw new Error(`the newest JUNO has no download for this kind of computer (${setup.target})`);
+  const refused = roomRefusal([{ path: next, bytes: target.room ?? 0 }], io.room ?? freeRoom);
+  if (refused !== null) throw new Error(`${refused}. Nothing was changed`);
   const coming = `${next}.${String(io.pid)}`;
   const archive = `${coming}.tar.gz`;
   try {

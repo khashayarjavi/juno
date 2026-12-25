@@ -40,6 +40,14 @@ setup() {
     macos-x64) file=@FILE-macos-x64@ expected=@SUM-macos-x64@ ;;
     macos-arm64) file=@FILE-macos-arm64@ expected=@SUM-macos-arm64@ ;;
   esac
+  # Room first, before anything is changed.
+  on=$juno
+  while [ ! -d "$on" ]; do on=$(dirname "$on"); done
+  free=$(df -Pk "$on" 2>/dev/null | awk 'END { for (i = 2; i <= NF; i++) if ($i ~ /%$/) { print int($(i - 1) * 1024 / 1000000); exit } }')
+  case "$free" in
+    "" | *[!0-9]*) ;;
+    *) [ "$free" -ge @ROOM@ ] || stop "There is not enough free space: @ROOM@ MB must be free on the drive that holds $juno, and $free MB is. Nothing was changed. Make room there, then open JUNO Setup again." ;;
+  esac
   next="$juno/next"
   mkdir -p "$juno"
   chmod 700 "$juno"

@@ -17,8 +17,8 @@ import type { MediatedSessions } from "./session.js";
 export type EngineBox = {
   /** A folder of the box's own, its programs' home. */
   readonly home: string;
-  /** What the box may use: the project, its own folder, `own.read`; `own.keep` it reads and never changes. */
-  confines(own: { readonly read: readonly string[]; readonly keep: readonly string[]; readonly address: () => Duplex }): Confines;
+  /** What the box may use: the project, its own folder, `own.read` and `own.write`; `own.keep` it reads and never changes. */
+  confines(own: { readonly read: readonly string[]; readonly write?: readonly string[]; readonly keep: readonly string[]; readonly address: () => Duplex }): Confines;
   /** The same folder in a box made anew, where what a box here may read is no longer what this one may; else null. */
   renewed(): Promise<EngineBox | null>;
   /** Removes the folder, once nothing of the box is alive. */

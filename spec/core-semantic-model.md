@@ -1,7 +1,7 @@
 # JUNO — Core Semantic Model
 
-**Version:** 0.7.0
-**Supersedes:** v0.6.1
+**Version:** 0.7.1
+**Supersedes:** v0.7.0
 **Status:** Implementation baseline. Written to be implementable by a coding agent working from this document alone.
 **Reading note:** This document is the memory of the project. Build sessions are irregular; assume no session remembers the previous one. Anything not written here does not exist.
 
@@ -9,7 +9,11 @@
 
 ## 0. Frame
 
-### 0.0 Changed in 0.7.0
+### 0.0 Changed in 0.7.1
+
+**Anchors need no account, key or network (2026-12-25; the operator's NS-9; Phase 3A's ruling P3A-R7; D-699).** §3.4.1: each anchor is kept on this machine before a call goes on, and no call waits for a network. The copy off the host is an option the operator turns on. What this gives up is written there. Nothing else changed.
+
+### 0.0.1 Changed in 0.7.0
 
 **A consolidation, not a redesign (2026-12-11).** Slice 2 shipped (Increments 1–10, plan `docs/plans/slice-2-build-plan.md`, acceptance §5 passed in CI). Building it required rulings the spec did not contain: the operator's rulings on the Slice 2 plan (S2-1 to S2-17: D-276 to D-292, with D-305, D-306 and D-311) and later operator rulings (D-413 among them), the director's rulings (D-456, D-457, D-460), and the autopilot rulings that settled what the spec left open. **This version writes into the spec what was built and ruled. It adds no behaviour that Slice 2 does not already have** (D-460, the last ruling it records, merged before it). Where the build read the spec restrictively, the restrictive reading is now the text. D-numbers refer to the build's `DECISIONS.md`.
 
@@ -593,9 +597,9 @@ Structural, not procedural: journal storage lives outside the capability namespa
 
 The console reads through it. Task-held authority can never name it. **Its name and every record JUNO keeps for itself begin `juno.` (v0.7.0, D-299); no capability id whose first segment is `juno`, and no grant record selector equal to `juno` or beginning with `juno.`, is accepted; each is refused where it is parsed.** Read authority over the journal is a property of the **principal and the Surface** (§3.6, `journal_read`), not of any running task — so a task can never read its siblings' trajectories, and the console can read everything.
 
-**Anchored head (v0.6, C1).** The hash chain detects partial edits, not a wholesale rewrite by something that can write journal storage and recompute every hash — any process on a shared host with root or container-runtime access. The journal's head hash is therefore **copied off the host at intervals**, to an append-only destination the host cannot rewrite. A rewrite then contradicts an anchor the attacker cannot reach.
+**Anchored head (v0.6, C1).** The hash chain detects partial edits, not a wholesale rewrite by something that can write journal storage and recompute every hash — any process on a shared host with root or container-runtime access. The journal's head hash is therefore **anchored: signed, written and flushed to a place of its own on this machine, before the call it covers goes on** *(v0.7.1)*. A journal that contradicts any of its anchors stops every session. **No call waits for a network.** Where the operator names an off-host place, the kept anchors are also copied there in the background, to an append-only destination the host cannot rewrite; a rewrite then contradicts an anchor the attacker cannot reach.
 
-**Who signs, and what counts as off-host (v0.6.1, V6-4).** The operator key never enters the runner, so the runner cannot use it. Each anchor is signed with a separate **journal key** held by the runner; the signature only proves which runner wrote the anchor. **The protection comes from the copy, not the signature:** an attacker who steals the journal key can sign a new head but cannot rewrite anchors already off the host. *Off the host* means a destination whose history the host's credentials cannot rewrite: for v1, a **public** git repository whose history is protected against force-push and deletion, pushed to by a credential scoped to that repository alone. An anchor holds only a hash, a sequence number, a time and a signature, so publishing it reveals nothing, and anyone can check that history was not rewritten. *(Amended 2026-11-03, V61-1: a free account cannot protect a private repository's branches, so "private" and "cannot force-push" could not both hold.)* In tests, a separate container exposing an append-only interface and holding its own volume stands in for it. The interval bounds how much recent history an attacker could still rewrite; it is recorded in the journal. *Residual: a compromised host can stop JUNO or withhold new entries. It can no longer fake past ones or fake permission.*
+**Who signs, and what counts as off-host (v0.6.1, V6-4).** The operator key never enters the runner, so the runner cannot use it. Each anchor is signed with a separate **journal key** held by the runner; the signature only proves which runner wrote the anchor. **Against someone who controls the runner's own account, the protection comes from the off-host copy, not the signature:** an attacker who steals the journal key can sign a new head but cannot rewrite anchors already off the host. *Off the host* means a destination whose history the host's credentials cannot rewrite. It is an option *(v0.7.1)*; where it is used, it is a **public** git repository whose history is protected against force-push and deletion, pushed to by a credential scoped to that repository alone. An anchor holds only a hash, a sequence number, a time and a signature, so publishing it reveals nothing, and anyone can check that history was not rewritten. *(Amended 2026-11-03, V61-1: a free account cannot protect a private repository's branches, so "private" and "cannot force-push" could not both hold.)* In tests, a separate container exposing an append-only interface and holding its own volume stands in for it. An off-host place that cannot be reached is said once, and work goes on; one whose history contradicts the anchors kept here stops every session. *Residual with an off-host copy: a compromised host can stop JUNO, withhold new entries, and rewrite what was not yet copied. It cannot fake what was copied, or fake permission. Residual without one (v0.7.1): the anchors kept here show an edit by anything that cannot also write them. No AI's program can: the confinement keeps it from the journal, its key and its anchors (architecture §5.6). A program that runs as the operator himself could rewrite all three. JUNO says which of the two holds on this machine.*
 
 #### 3.4.2 Trajectory entry
 

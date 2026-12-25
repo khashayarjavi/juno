@@ -80,9 +80,11 @@ export type JournalVerdict =
 
 const L = INSTALL_LAYOUT;
 
-/** What the doctor adds of the copies in the public repository (P3A-R7): how many it lacks and since when; JUNO works on either way. */
+/** Where the anchors are kept, here alone or also off this computer (kernel spec 0.7.1); and how many the public repository lacks, since when (P3A-R7): JUNO works on either way. */
 function copiesText(copies: { readonly uncopied: number; readonly since: string | null } | null | undefined): string {
-  if (copies === undefined || copies === null || copies.uncopied === 0) return "";
+  if (copies === undefined) return "";
+  if (copies === null) return "; the anchors are kept on this computer only";
+  if (copies.uncopied === 0) return "; a copy of every anchor is in your public repository too";
   return `; ${String(copies.uncopied)} anchor(s) not yet copied to your public repository, the oldest from ${copies.since ?? "an unknown time"}: JUNO copies them when it can reach it, and works meanwhile`;
 }
 

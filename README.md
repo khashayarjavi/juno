@@ -22,7 +22,7 @@ That means:
 | L4 Capabilities | Typed tools with field roles, adapters, conformance suites | Typed tools for coding, each with a typed definition by which the kernel judges every call before it runs: read, search, write, edit, patch (engine `open` only), shell, to-do list, web fetch and web search. |
 | L3 Models | Providers, model profiles, a router | A router and a model catalogue; Claude on the operator's plan; free models through Groq, OpenRouter or Google Gemini with his own key. |
 | L2 Engines | `claude-sdk`, `open`, `native`, `guest` | `claude-sdk` (Claude through the Claude Agent SDK on the operator's plan) and `open` (any model through OpenCode's server) work in the terminal app, both held by the system's own sandbox, and with every tool call judged by the kernel. `native` (JUNO's own sealed loop) passes the same conformance suite and is not offered in the terminal app yet. The guest modes govern Claude Code (hooks) and MCP (gateway). |
-| L1 Kernel | Grants, parks, provenance, the injection boundary, the journal, locks, budgets, secret detection | **Built** (Slices 1 and 2; spec v0.7.0). |
+| L1 Kernel | Grants, parks, provenance, the injection boundary, the journal, locks, budgets, secret detection | **Built** (Slices 1 and 2; spec v0.7.1). |
 | L0 Service | One service per journal, the Service API, configuration, the Parameter Registry, events, stores | One service per journal, the versioned Service API, layered configuration, the Parameter Registry, the event stream; one-line setup and updates by itself. |
 
 The full design is in `spec/architecture.md`; the order of work is in `spec/roadmap.md`.
