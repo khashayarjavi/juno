@@ -1,0 +1,25 @@
+name: try
+on: push
+permissions:
+  contents: read
+jobs:
+  container:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+      - run: cp -r scratch/ac "$USERPROFILE/ac" && cd "$USERPROFILE/ac" && cargo build --release
+      - run: mkdir -p "$USERPROFILE/claude" && cp packages/claude-sdk/program/package*.json "$USERPROFILE/claude/" && npm ci --prefix "$USERPROFILE/claude" --ignore-scripts --no-audit --no-fund
+      - run: cd "$USERPROFILE/ac" && node outside.mjs "$(cygpath -w "$(ls -d "$USERPROFILE"/claude/node_modules/@anthropic-ai/claude-code-*/claude.exe)")"

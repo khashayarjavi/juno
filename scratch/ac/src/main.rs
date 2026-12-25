@@ -1,0 +1,172 @@
+#![cfg_attr(not(windows), allow(unused))]
+// Usage: juno-box <request>, whose lines are `<key> <value>`: name, cwd, env (many), write (many), read (many),
+// refuse (many), keep (many), word (many); or juno-box --undo <request>.
+#[cfg(not(windows))]
+fn main() {}
+
+#[cfg(windows)]
+fn main() {
+    std::process::exit(imp::run());
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::{null, null_mut};
+    use std::time::Instant;
+    use windows_sys::Win32::Foundation::*;
+    use windows_sys::Win32::Security::Authorization::*;
+    use windows_sys::Win32::Security::Isolation::*;
+    use windows_sys::Win32::Security::*;
+    use windows_sys::Win32::Storage::FileSystem::*;
+    use windows_sys::Win32::System::Console::*;
+    use windows_sys::Win32::System::JobObjects::*;
+    use windows_sys::Win32::System::Threading::*;
+
+    fn wide(text: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(text).encode_wide().chain([0]).collect()
+    }
+    fn fail(what: &str, code: u32) -> ! {
+        eprintln!("juno-box: {what}: {code:#x}");
+        std::process::exit(125)
+    }
+
+    /// Changes what `sid` may do with `path` and all below it. Grants come after refusals, as Windows wants them.
+    unsafe fn set(path: &str, sid: PSID, mode: ACCESS_MODE, rights: u32, below: bool) -> u32 {
+        let name = wide(path);
+        let (mut old, mut held): (*mut ACL, PSECURITY_DESCRIPTOR) = (null_mut(), null_mut());
+        let said = unsafe { GetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), &mut old, null_mut(), &mut held) };
+        if said != 0 {
+            return said;
+        }
+        let entry = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: rights,
+            grfAccessMode: mode,
+            grfInheritance: if below { SUB_CONTAINERS_AND_OBJECTS_INHERIT } else { NO_INHERITANCE },
+            Trustee: TRUSTEE_W { pMultipleTrustee: null_mut(), MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE, TrusteeForm: TRUSTEE_IS_SID, TrusteeType: TRUSTEE_IS_UNKNOWN, ptstrName: sid as *mut u16 },
+        };
+        let mut new: *mut ACL = null_mut();
+        let said = unsafe { SetEntriesInAclW(1, &entry, old, &mut new) };
+        if said != 0 {
+            return said;
+        }
+        let said = unsafe { SetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), new, null()) };
+        unsafe {
+            LocalFree(new as _);
+            LocalFree(held as _);
+        }
+        said
+    }
+
+    fn quoted(word: &str) -> String {
+        if !word.is_empty() && !word.contains([' ', '\t', '"']) {
+            return word.into();
+        }
+        let (mut out, mut slashes) = (String::from("\""), 0);
+        for sign in word.chars() {
+            if sign == '\\' {
+                slashes += 1;
+                continue;
+            }
+            out.push_str(&"\\".repeat(if sign == '"' { slashes * 2 + 1 } else { slashes }));
+            slashes = 0;
+            out.push(sign);
+        }
+        out.push_str(&"\\".repeat(slashes * 2));
+        out.push('"');
+        out
+    }
+
+    pub fn run() -> i32 {
+        let mut args: Vec<String> = std::env::args().skip(1).collect();
+        let undo = args.first().is_some_and(|word| word == "--undo");
+        if undo {
+            args.remove(0);
+        }
+        let text = std::fs::read_to_string(&args[0]).expect("the request");
+        let all = |key: &str| -> Vec<String> { text.lines().filter_map(|line| line.strip_prefix(key).and_then(|rest| rest.strip_prefix(' ')).map(String::from)).collect() };
+        let one = |key: &str| all(key).pop().unwrap_or_default();
+        let name = wide(&one("name"));
+        unsafe {
+            let mut sid: PSID = null_mut();
+            let made = CreateAppContainerProfile(name.as_ptr(), name.as_ptr(), name.as_ptr(), null(), 0, &mut sid);
+            if made < 0 {
+                let known = DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid);
+                if known < 0 {
+                    fail("no container", made as u32);
+                }
+            }
+            let started = Instant::now();
+            let change = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
+            let look = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+            let write_only = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | DELETE | FILE_DELETE_CHILD;
+            for (key, mode, rights) in [("write", GRANT_ACCESS, change), ("read", GRANT_ACCESS, look), ("look", GRANT_ACCESS, FILE_READ_ATTRIBUTES | FILE_TRAVERSE | FILE_LIST_DIRECTORY | SYNCHRONIZE), ("keep", DENY_ACCESS, write_only), ("refuse", DENY_ACCESS, FILE_ALL_ACCESS)] {
+                for path in all(key) {
+                    let at = Instant::now();
+                    let said = set(&path, sid, if undo { REVOKE_ACCESS } else { mode }, rights, key != "look");
+                    eprintln!("  {key} {path}: {said} in {} ms", at.elapsed().as_millis());
+                }
+            }
+            eprintln!("  rights in {} ms", started.elapsed().as_millis());
+            if undo {
+                return DeleteAppContainerProfile(name.as_ptr());
+            }
+
+            let job = CreateJobObjectW(null(), null());
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits as *const _ as _, size_of_val(&limits) as u32);
+
+            let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid, Capabilities: null_mut(), CapabilityCount: 0, Reserved: 0 };
+            let mut handles: Vec<HANDLE> = vec![];
+            let mut start: STARTUPINFOEXW = std::mem::zeroed();
+            start.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+            start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            for (which, to) in [(STD_INPUT_HANDLE, 0), (STD_OUTPUT_HANDLE, 1), (STD_ERROR_HANDLE, 2)] {
+                let handle = GetStdHandle(which);
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+                if !handles.contains(&handle) {
+                    handles.push(handle);
+                }
+                match to {
+                    0 => start.StartupInfo.hStdInput = handle,
+                    1 => start.StartupInfo.hStdOutput = handle,
+                    _ => start.StartupInfo.hStdError = handle,
+                }
+            }
+            let mut size = 0usize;
+            InitializeProcThreadAttributeList(null_mut(), 3, 0, &mut size);
+            let mut room = vec![0u8; size];
+            let list = room.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST;
+            InitializeProcThreadAttributeList(list, 3, 0, &mut size);
+            for (what, value, length) in [
+                (PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities as *const _ as *const c_void, size_of_val(&capabilities)),
+                (PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles.as_ptr() as *const c_void, handles.len() * size_of::<HANDLE>()),
+                (PROC_THREAD_ATTRIBUTE_JOB_LIST, &job as *const _ as *const c_void, size_of::<HANDLE>()),
+            ] {
+                if UpdateProcThreadAttribute(list, 0, what as usize, value, length, null_mut(), null()) == 0 {
+                    fail("an attribute", GetLastError());
+                }
+            }
+            start.lpAttributeList = list;
+            let mut line = wide(&all("word").iter().map(|word| quoted(word)).collect::<Vec<_>>().join(" "));
+            let mut block: Vec<u16> = vec![];
+            let mut names = all("env");
+            names.sort_by_key(|each| each.to_uppercase());
+            for each in names {
+                block.extend(wide(&each));
+            }
+            block.push(0);
+            let cwd = wide(&one("cwd"));
+            let mut process: PROCESS_INFORMATION = std::mem::zeroed();
+            if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 1, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, block.as_ptr() as _, cwd.as_ptr(), &start.StartupInfo, &mut process) == 0 {
+                fail("the program did not start", GetLastError());
+            }
+            WaitForSingleObject(process.hProcess, INFINITE);
+            let mut code = 0u32;
+            GetExitCodeProcess(process.hProcess, &mut code);
+            code as i32
+        }
+    }
+}
