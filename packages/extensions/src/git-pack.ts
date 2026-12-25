@@ -28,6 +28,9 @@ export async function breathe(signal: AbortSignal): Promise<void> {
 /** So many small steps are done in a moment nobody notices; then others have their turn. */
 export const STEPS = 16_384;
 
+/** Nothing in a pack is this large: a number that goes on beyond it was not written by git. */
+const LARGEST = 2 ** 45;
+
 const broken = (): PackageRefusal => new PackageRefusal("the project's files did not arrive as git writes them");
 
 export class GitPack {
@@ -85,6 +88,7 @@ export class GitPack {
     const type = (byte >> 4) & 7;
     let size = byte & 15;
     for (let scale = 16; byte >= 128; scale *= 128) {
+      if (scale > LARGEST) throw broken();
       byte = this.#byte(at++);
       size += (byte & 127) * scale;
     }
@@ -96,6 +100,7 @@ export class GitPack {
       byte = this.#byte(at++);
       let back = byte & 127;
       while (byte >= 128) {
+        if (back > LARGEST) throw broken();
         byte = this.#byte(at++);
         back = (back + 1) * 128 + (byte & 127);
       }
@@ -184,6 +189,7 @@ export class GitPack {
     const size = (): number => {
       let [byte, value, scale] = [next(), 0, 1];
       for (; ; byte = next(), scale *= 128) {
+        if (scale > LARGEST) throw broken();
         value += (byte & 127) * scale;
         if (byte < 128) return value;
       }

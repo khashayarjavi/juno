@@ -3,7 +3,7 @@ import { URL } from "node:url";
 import { type GitObject, GitPack, STEPS, breathe } from "./git-pack.js";
 import type { PackageLimits } from "./parameters.js";
 import { PackageRefusal } from "./refusal.js";
-import { type PackageTree, type TreeEntry, pathRefusal } from "./tree.js";
+import { PATH_MAX, type PackageTree, type TreeEntry, pathRefusal } from "./tree.js";
 
 /**
  * A package from an https git address, pinned to one commit (plan item 2). JUNO asks the server itself, in git's own
@@ -63,6 +63,9 @@ const END = "0000";
 const PART = "0001";
 const line = (text: string): string => `${(Buffer.byteLength(text) + 5).toString(16).padStart(4, "0")}${text}\n`;
 
+/** How often a project's server may send JUNO on to another address: git's own bound (`http.followRedirects`), which its servers know. */
+const REDIRECTS = 20;
+
 /** Gives `take` each line of an answer in its own bytes, null where a part of it ends. None is kept: a small answer may unpack to millions of lines. */
 async function eachLine(answer: Buffer, signal: AbortSignal, take: (line: Buffer | null) => void): Promise<void> {
   // Reading a line's words costs by its length, so both are counted: how many lines, and how many bytes in them.
@@ -115,9 +118,11 @@ class GitServer {
     const seen = new Set<string>();
     for (;;) {
       seen.add(this.#url);
+      if (seen.size > REDIRECTS + 1) throw new PackageRefusal(`the server sends JUNO on more than ${String(REDIRECTS)} times`);
       const response = await this.#call(`${this.#url}${ASKED}`, { method: "GET", headers: { "user-agent": "git/juno", "git-protocol": "version=2" }, redirect: "manual", signal: this.#signal });
       const to = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
       if (to !== null) {
+        await response.body?.cancel();
         const next = new URL(to, `${this.#url}${ASKED}`);
         if (next.protocol !== "https:" || next.username !== "" || next.password !== "" || !next.href.endsWith(ASKED)) throw new PackageRefusal("the server sends JUNO to an address that is not a git project's");
         this.#url = next.href.slice(0, -ASKED.length);
@@ -205,7 +210,8 @@ async function filesOf(pack: GitPack, commit: string, limits: PackageLimits, sig
       if (space - at > 6) throw new PackageRefusal("JUNO could not read the project's list of files as git wrote it");
       // Some old programs wrote a folder's number with a zero before it.
       const mode = tree.toString("latin1", at, space).replace(/^0+/, "");
-      const name = tree.toString("utf8", space + 1, end);
+      // No more of a name is made into letters than shows that it is too long.
+      const name = tree.toString("utf8", space + 1, Math.min(end, space + 1 + 4 * PATH_MAX));
       // A name is one folder's own: with a `/` in it, two lists could show one path.
       if (name === "" || name.includes("/")) throw new PackageRefusal("it holds a file whose name git does not allow");
       const [path, oid] = [`${folder.path}${name}`, tree.toString("hex", end + 1, end + 1 + length)];

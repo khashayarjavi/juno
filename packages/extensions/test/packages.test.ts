@@ -599,6 +599,14 @@ describe("Increment 2.1: the sources (item 2)", () => {
     expect(await take(sends("https://git.example/moved/info/refs?service=git-upload-pack"))).toBe(first);
     for (const to of ["http://git.example/moved/info/refs?service=git-upload-pack", "https://me:x@git.example/moved/info/refs?service=git-upload-pack", "https://git.example/login"]) expect(await take(sends(to))).toMatch(/not a git project's/);
     expect(await take(sends(`${ADDRESS}/info/refs?service=git-upload-pack`))).toMatch(/round in a circle/);
+    // Each address longer than the one before: none comes twice.
+    let asked = 0;
+    const on: GitCall = () => {
+      asked += 1;
+      return Promise.resolve(new Response(null, { status: 302, headers: { location: `${"b".repeat(100)}/info/refs?service=git-upload-pack` } }));
+    };
+    expect(await take(on)).toMatch(/sends JUNO on more than 20 times/);
+    expect(asked).toBe(21);
   });
 
   // proves D-759: a list of folders that names itself over and over is no way to keep JUNO busy
