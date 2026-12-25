@@ -8821,7 +8821,7 @@ One function asks a drive how much this person may still write, on every system 
 
 ## D-751 — JUNO makes its journal's folders one at a time (autopilot ruling, B-693)
 
-Node 22's own way of making a folder with those above it never returns below a folder that is held open and was deleted. JUNO makes each folder itself, and fails at once where the one above is gone. The test runs in a program of its own: on the old code it is ended by its hang guard.
+Node 22's own way of making a folder with those above it never returns below a folder that is held open and was deleted. JUNO makes each folder itself, and fails at once where the one above is gone. A record makes only the folder of its own task and of its content: on Windows, where a journal is reached by its name, a journal that was deleted would else have been begun anew without a word. The test runs in a program of its own: on the old code it is ended by its hang guard.
 
 ## D-752 — An undo keeps every byte first (autopilot ruling, B-594; it replaces D-547's order)
 
