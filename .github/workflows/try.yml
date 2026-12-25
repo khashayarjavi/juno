@@ -1,0 +1,77 @@
+name: try
+on: push
+permissions:
+  contents: read
+jobs:
+  net:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$USERPROFILE/t"
+          echo "TEMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+          echo "TMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+      - run: npx vitest run packages/runner/test/own-download.test.ts packages/runner/test/setup-script.test.ts packages/runner/test/own-setup.test.ts --reporter=verbose
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: make build
+      - run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"
+      - run: |
+          mkdir build/pack/certificate
+          cd build/pack/certificate
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=JUNO test authority" -keyout authority.key -out authority.pem
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=api.anthropic.com" -keyout key.pem -out request.pem
+          echo "subjectAltName=DNS:api.anthropic.com" > names
+          openssl x509 -req -in request.pem -CA authority.pem -CAkey authority.key -days 2 -extfile names -out certificate.pem
+          rm authority.key request.pem names
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: juno
+          path: build/pack
+          retention-days: 1
+          compression-level: 0
+  clean:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: juno
+          path: juno-download
+      - if: runner.os != 'Windows'
+        run: bash scripts/clean-machine/run.sh "$PWD/juno-download"
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: scripts\clean-machine\run.cmd "%CD%\juno-download" ${{ matrix.os == 'windows-latest' && 'basic' || '' }}
