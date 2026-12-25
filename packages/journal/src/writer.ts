@@ -8,7 +8,7 @@ import {
 import { putBlob } from "./blobs.js";
 import { contentAddress } from "./canonical.js";
 import { type ChainFailure, type ChainHead, encodeEntry, encodeHead, entryHash, verifyChain } from "./chain.js";
-import { appendDurably, ensureDir, isNotFound, readOptional, replaceDurably } from "./files.js";
+import { appendDurably, ensureDir, ensureWithin, isNotFound, readOptional, replaceDurably } from "./files.js";
 import { blobsDir, entriesFile, headFile, journalRoot, taskDir, tasksDir } from "./layout.js";
 
 /**
@@ -96,7 +96,7 @@ export class JournalWriter {
 
     // The blob first, so no entry ever names a payload that was not stored.
     putBlob(this.root, payload);
-    ensureDir(taskDir(this.root, taskId));
+    ensureWithin(taskDir(this.root, taskId));
     const line = encodeEntry(entry);
     appendDurably(entriesFile(this.root, taskId), line);
     const head: ChainHead = { task_id: taskId, seq: entry.seq, hash: entryHash(entry) };
