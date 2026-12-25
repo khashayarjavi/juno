@@ -213,9 +213,15 @@ function passOf(tool: string, input: Readonly<Record<string, unknown>>): string 
 const changerOf = (program: number, input: HookInput): string => `${String(program)}/${input.agent_id ?? ""}`;
 
 /** THE rule whether a session's own list of tools lets a call through (D-413); a patch is both a write and an edit. */
-function withinTools(tools: readonly string[] | undefined, tool: string): boolean {
-  return tools === undefined || tools.includes(tool) || (tool === "Patch" && tools.includes("Write") && tools.includes("Edit"));
+export function withinTools(tools: readonly string[] | undefined, tool: string): boolean {
+  return tools === undefined || tools.includes(tool) || (tool === "Patch" && tools.includes("Write") && tools.includes("Edit")) || (COMMAND_TOOLS.includes(tool) && tools.includes("Bash"));
 }
+
+/** D-757: the calls that look at, or end, a command of the session's own that runs on. */
+export const COMMAND_TOOLS: readonly string[] = Object.freeze(["BashOutput", "KillBash"]);
+
+/** What a call that was allowed holds until it ends (§3.3): `holder` is its own, or that of the running command it rides on (D-757). */
+type HeldCall = { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; readonly holder: string; after_result?: true; readonly changer?: string };
 
 /** Claude Code's hook input, the fields JUNO reads (hooks reference, read 2026-11-05, D-139). */
 export const HookInput = z.object({
@@ -295,6 +301,11 @@ type Session = {
   readonly files: Map<string, FilesRoot>;
   /** D-558: each shell command handed out and not yet reported, by its tool_use_id: what each workspace held before it ran. */
   readonly shells: Map<string, { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }>;
+  /**
+   * D-757: the commands that run on after their result, whose end the engine tells (`commandEnded`), by the id the model
+   * has for them. `since`: how many changes the session had made when it started.
+   */
+  readonly commands: Map<string, { readonly call_seq: number; readonly tool_use_id: string | null; readonly reads: Sensitivity; readonly since: number; running: boolean }>;
 };
 
 /**
@@ -538,7 +549,7 @@ export class MediatedSessions {
    * arrives keeps them until its session ends (§6.4: TTL expiry, or a stop for good, releases all locks), never past it.
    * A write run in the background, whose end JUNO can never see, is denied.
    */
-  readonly #held = new Map<string, Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true; readonly changer?: string }>>();
+  readonly #held = new Map<string, Map<number, HeldCall>>();
   readonly #registries = new Map<string, { registry: CapabilityRegistry; boundary: EnforcementBoundary }>();
   /** Sessions whose admission was refused and journalled: task id → the refused request's name map (D-152). */
   readonly #refused = new Map<string, ReadonlyMap<string, string>>();
@@ -759,7 +770,7 @@ export class MediatedSessions {
     const resumed = this.#layer.resume(record.id, hookLimits(request, task.budget), { now: () => this.#clock().getTime() });
     if (resumed === null) throw new MediatedError(`the journal holds no admission of ${record.id}`);
     this.#registries.set(record.id, built);
-    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, passes: new Map(), reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map() });
+    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, passes: new Map(), reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map(), commands: new Map() });
   }
 
   /**
@@ -957,7 +968,7 @@ export class MediatedSessions {
         ...(origin.grantFiles === undefined ? {} : { grant_files: [...origin.grantFiles] }),
       },
     });
-    const session: Session = { task, request, governed, floor: "public", pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map() };
+    const session: Session = { task, request, governed, floor: "public", pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map(), commands: new Map() };
     this.#sessions.set(id, session);
     for (const checkpoint of checkpoints) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, { type: "checkpoint", ...checkpoint });
     for (const listing of listings) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, listing);
@@ -983,7 +994,7 @@ export class MediatedSessions {
   }
 
   /** Judges one PreToolUse (D-141). Never throws on bad input: anything it cannot judge is denied. */
-  async preToolUse(raw: unknown, { guest = null, asker }: { readonly guest?: number | null; readonly asker?: AbortSignal | undefined } = {}): Promise<HookDecision> {
+  async preToolUse(raw: unknown, { guest = null, asker, watched = false }: { readonly guest?: number | null; readonly asker?: AbortSignal | undefined; /** D-757: whoever asks sees a command that runs on to its end, and says so (`commandEnded`). */ readonly watched?: boolean } = {}): Promise<HookDecision> {
     const gone = (): boolean => asker?.aborted === true;
     // §2.7.1 D5 (D-151, D-152): a Bash command string is the call's one instruction value, so it is judged first, from
     // the least of the input that names it, before the rest of the input is read and before the session's state, the
@@ -1056,6 +1067,7 @@ export class MediatedSessions {
     if (unclear !== null) return this.#reject(session, unclear, input.tool_name, undefined, input.tool_use_id);
     const skill = await this.#skillCall(session, input);
     if (skill !== null) return skill;
+    if (COMMAND_TOOLS.includes(input.tool_name)) return this.#commandCall(session, input);
 
     const mapped = served === undefined ? await this.#map(session, input) : await this.#serverCall(session, served, input);
     if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name, undefined, input.tool_use_id);
@@ -1088,18 +1100,18 @@ export class MediatedSessions {
       // §3.3 (D-445, review round 3 F2): a command Claude Code runs in the background has a result when it has started,
       // never when it has ended, so JUNO could not hold its locks for exactly as long as it runs: one that changes
       // anything is denied, with that reason.
-      if (resources.length > 0 && input.tool_name === "Bash" && input.tool_input["run_in_background"] === true) {
+      if (!watched && resources.length > 0 && input.tool_name === "Bash" && input.tool_input["run_in_background"] === true) {
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: input.tool_name, resources, held_by: [], why: "runs_in_background" });
         return deny("JUNO denied this command: it would change files while running in the background, and JUNO cannot see when a background command ends, so it cannot hold its locks for as long as it runs (§3.3, D-445). Run it in the foreground");
       }
-      const locked = lockForCall(this.#locks, this.#callHolder(id, verdict.call_seq), resources);
+      const { holder, locked } = this.#lock(session, verdict.call_seq, resources);
       if (!locked.ok) {
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: input.tool_name, resources, held_by: locked.blockers });
         return deny(lockDeniedText(locked.blockers, { prefix: this.#locks.holder(""), ends: this.#ownLockEnds(locked.blockers) }));
       }
       if (resources.length > 0) {
-        const calls = this.#held.get(id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true; readonly changer?: string }>();
-        calls.set(verdict.call_seq, { resources, tool_use_id: input.tool_use_id ?? null, ...(guest !== null && KEPT_TOOLS.has(input.tool_name) ? { changer: changerOf(guest, input) } : {}) });
+        const calls = this.#held.get(id) ?? new Map<number, HeldCall>();
+        calls.set(verdict.call_seq, { resources, tool_use_id: input.tool_use_id ?? null, holder, ...(guest !== null && KEPT_TOOLS.has(input.tool_name) ? { changer: changerOf(guest, input) } : {}) });
         this.#held.set(id, calls);
         this.#sweepWhileHeld();
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
@@ -1243,7 +1255,7 @@ export class MediatedSessions {
    * D-558: after a shell command's result, each workspace captured before it is listed again, the files that moved are read, and THE
    * change (`shellChange`, `trueChange`) is journalled as the command's `change`, undoable file by file like an edit's.
    */
-  async #captureAfter(session: Session, shell: { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }): Promise<void> {
+  async #captureAfter(session: Session, shell: { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }, others: ReadonlySet<string> = new Set()): Promise<void> {
     const changed: ChangeFile[] = [];
     const failed: { path: string; why: string }[] = [];
     for (const [root, before] of shell.before) {
@@ -1256,7 +1268,7 @@ export class MediatedSessions {
       const moved = shellChange(root, before, listed.files);
       const there = new Set(listed.files.map(({ path }) => path));
       const read = await this.#kept?.files(root, moved.map(({ path }) => path.slice(root.length + 1)).filter((path) => before.files.has(path) && there.has(path)));
-      const change = trueChange(root, moved, read?.ok === true ? read.files : []);
+      const change = trueChange(root, moved, read?.ok === true ? read.files : []).filter((file) => !others.has(file.path));
       // A file the command changed is kept again at the next capture: its fingerprint is no longer the one kept.
       for (const file of change) files?.known.delete(file.path.slice(root.length + 1));
       changed.push(...change);
@@ -1304,7 +1316,7 @@ export class MediatedSessions {
     };
     if (newest === undefined) return { outcome: "refused", reason: "this session has made no change JUNO kept", parts: [], restored: [] };
     if (this.#kept === undefined || this.#checkpoints === undefined) return settle("refused", "this service has no checkpoint store, so it kept no change", [], []);
-    const busy = held.find(({ session }) => session.pending.size > 0);
+    const busy = held.find(({ session }) => session.pending.size > 0 || [...session.commands.values()].some(({ running }) => running));
     if (busy !== undefined) return settle("refused", "a call of this session has not reported its result yet, so a change may still be running; undo once the turn has ended", [], []);
     const plan = undoPlan(held.map(({ run, session }) => ({ session: run, changes: session.changes })), asked);
     if (!plan.ok) return settle("refused", plan.reason, [], []);
@@ -1430,7 +1442,7 @@ export class MediatedSessions {
   }
 
   /** Journals a PostToolUse or PostToolUseFailure result against the call JUNO authorized (plan item 8). */
-  async postToolUse(raw: unknown): Promise<{ readonly recorded: boolean }> {
+  async postToolUse(raw: unknown, { runs = null, ended = false }: { /** D-757: the command runs on, under this id; `commandEnded` says when it is over. */ readonly runs?: string | null; /** D-757: whoever ran the command has seen its end, whatever its words are. */ readonly ended?: boolean } = {}): Promise<{ readonly recorded: boolean }> {
     const parsed = HookInput.safeParse(raw);
     if (!parsed.success || parsed.data.hook_event_name === "PreToolUse") return { recorded: false };
     const input = parsed.data;
@@ -1440,7 +1452,10 @@ export class MediatedSessions {
     const key = input.tool_use_id ?? "";
     // D-558: a shell command's change is listed before its call stops counting as running, so no undo slips between.
     const shell = session.shells.get(key);
-    if (shell !== undefined) {
+    const started = session.pending.get(key);
+    const goesOn = runs !== null && input.tool_name === "Bash" && started?.call_seq != null;
+    if (goesOn) session.commands.set(runs, { call_seq: started.call_seq ?? 0, tool_use_id: input.tool_use_id ?? null, reads: started.reads, since: session.changes.length, running: true });
+    if (shell !== undefined && !goesOn) {
       session.shells.delete(key);
       await this.#captureAfter(session, shell);
     }
@@ -1473,7 +1488,8 @@ export class MediatedSessions {
     // missing before is matched by its tool_use_id. U1 (review round 4, restrictive): a shell command's result that
     // mentions the background anywhere may be one moved to the background while it ran, whose end JUNO cannot see; its
     // locks are kept until its session ends.
-    if (!(input.tool_name === "Bash" && mentionsBackground(input.tool_response ?? input.error ?? null))) this.#unlock(session, call?.call_seq ?? null, input.tool_use_id ?? null);
+    if (goesOn) return { recorded: true };
+    if (ended || !(input.tool_name === "Bash" && mentionsBackground(input.tool_response ?? input.error ?? null))) this.#unlock(session, call?.call_seq ?? null, input.tool_use_id ?? null);
     else {
       // Its result has arrived: only its session's end releases it now, and a denial it causes says so (review rounds 5
       // and 6: found as every release finds it, a late result included).
@@ -1481,6 +1497,55 @@ export class MediatedSessions {
       if (kept !== undefined) kept[1].after_result = true;
     }
     return { recorded: true };
+  }
+
+  /**
+   * D-757: nothing of the command `command` of this session is alive any more: what it changed is journalled, so it can be
+   * undone, and it lets go of what it held. A file another call of the session changed meanwhile is that call's.
+   */
+  async commandEnded(sessionId: string, command: string): Promise<void> {
+    const session = this.#sessions.get(`session-${sessionId}`);
+    const ran = session?.commands.get(command);
+    if (session === undefined || ran?.running !== true) return;
+    try {
+      const key = ran.tool_use_id ?? `call-${String(ran.call_seq)}`;
+      const shell = session.shells.get(key);
+      session.shells.delete(key);
+      if (shell !== undefined && !this.#closed && this.#layer.writable) {
+        await this.#captureAfter(session, shell, new Set(session.changes.slice(ran.since).flatMap((change) => change.files.map((file) => file.path))));
+        await this.#keepAfter(session, ran.call_seq);
+      }
+    } finally {
+      ran.running = false;
+      this.#unlock(session, ran.call_seq, ran.tool_use_id);
+    }
+  }
+
+  /**
+   * §3.3: one call's locks. Where only a running command of the same session is in the way (D-757), the call rides on that
+   * command's lock: the session's own work goes on beside its own command, and to every other session the project stays
+   * locked until both have ended.
+   */
+  #lock(session: Session, callSeq: number, resources: readonly Resource[]): { readonly holder: string; readonly locked: ReturnType<typeof lockForCall> } {
+    const own = this.#callHolder(session.task.id, callSeq);
+    const locked = lockForCall(this.#locks, own, resources);
+    if (locked.ok || locked.blockers.length !== 1) return { holder: own, locked };
+    const running = new Set([...session.commands.values()].flatMap((command) => (command.running ? [command.call_seq] : [])));
+    const under = [...(this.#held.get(session.task.id) ?? [])].find(([seq, held]) => running.has(seq) && held.holder === locked.blockers[0])?.[1].holder;
+    return under === undefined ? { holder: own, locked } : { holder: under, locked: lockForCall(this.#locks, under, resources) };
+  }
+
+  /** D-757: a look at a command of the session's own that runs on, or its end: nothing else is read or changed by it. */
+  #commandCall(session: Session, input: HookInput): HookDecision {
+    const refuse = (reason: string): HookDecision => this.#reject(session, reason, input.tool_name, undefined, input.tool_use_id);
+    const { bash_id: id, ...rest } = input.tool_input;
+    if (typeof id !== "string" || Object.keys(rest).length > 0) return refuse(`malformed_call: ${input.tool_name} takes bash_id alone`);
+    const command = session.commands.get(id);
+    if (command === undefined) return refuse("this session has no such command");
+    session.governed.clearRejections();
+    const seq = this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "command_look", call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null, command: command.call_seq, reads: command.reads });
+    session.pending.set(input.tool_use_id ?? `command-${String(seq)}`, { call_seq: null, reads: command.reads });
+    return { decision: "none" };
   }
 
   /**
@@ -1519,17 +1584,17 @@ export class MediatedSessions {
         this.#noteUnlessBroken(session, { type: "locks_not_retaken", call_seq: seq, resources: call.resources, held_by: locked.blockers });
         continue;
       }
-      const calls = this.#held.get(record.id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true; readonly changer?: string }>();
+      const calls = this.#held.get(record.id) ?? new Map<number, HeldCall>();
       const toolUseId = toolUse.get(seq) ?? null;
       const resulted = resultSeqs.has(seq) || (toolUseId !== null && resultIds.has(toolUseId));
-      calls.set(seq, { resources: call.resources, tool_use_id: toolUseId, ...(resulted ? { after_result: true as const } : {}) });
+      calls.set(seq, { resources: call.resources, tool_use_id: toolUseId, holder: this.#callHolder(record.id, seq), ...(resulted ? { after_result: true as const } : {}) });
       this.#held.set(record.id, calls);
       this.#sweepWhileHeld();
     }
   }
 
   /** D-445 (review round 6, D-413): THE way a call's held locks are found: by its call_seq, else by its tool_use_id. */
-  #heldCall(sessionId: string, callSeq: number | null, toolUseId: string | null): [number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true; readonly changer?: string }] | undefined {
+  #heldCall(sessionId: string, callSeq: number | null, toolUseId: string | null): [number, HeldCall] | undefined {
     const calls = this.#held.get(sessionId);
     if (calls === undefined) return undefined;
     return [...calls.entries()].find(([seq, held]) => (callSeq !== null ? seq === callSeq : toolUseId !== null && held.tool_use_id === toolUseId));
@@ -1642,7 +1707,7 @@ export class MediatedSessions {
       try {
         if (session !== undefined) this.#noteUnlessBroken(session, { type: "locks_released", call_seq: seq, resources: held.resources, session_ended: why });
       } finally {
-        unlockCall(this.#locks, this.#callHolder(id, seq));
+        unlockCall(this.#locks, held.holder);
       }
     }
   }
@@ -1675,7 +1740,8 @@ export class MediatedSessions {
     try {
       this.#noteUnlessBroken(session, { type: "locks_released", call_seq: seq, resources: held.resources });
     } finally {
-      unlockCall(this.#locks, this.#callHolder(id, seq));
+      // The last of those under one lock lets go of it (D-757).
+      if (![...calls.values()].some(({ holder }) => holder === held.holder)) unlockCall(this.#locks, held.holder);
     }
   }
 

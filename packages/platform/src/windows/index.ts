@@ -14,7 +14,7 @@ import { BASIC, foundBox } from "../box/boxed.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
 import { mxcProgram, windowsBoxer } from "./box.js";
-import { powershellCommand } from "./command.js";
+import { powershellCommand, powershellRun } from "./command.js";
 
 /**
  * The Windows driver (Phase 3A Increment 3A.2; D-682, D-683). Windows has no "never through a link" for a program like
@@ -345,7 +345,7 @@ export const windows: Platform = Object.freeze({
     searchPath: `${system()};${root}`,
     find: (name: string, written: string) => (win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
     npm: () => npmProgram([".cmd"], env("PATH") ?? env("Path"), ";"),
-    commandShell: { name: "PowerShell", program: win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), write: powershellCommand },
+    commandShell: { name: "PowerShell", program: win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), write: powershellCommand, run: powershellRun },
   }),
   service: {
     unit: "juno",

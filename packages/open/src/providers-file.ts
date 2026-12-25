@@ -9,7 +9,7 @@ import { parseJsonc } from "../../config/src/index.js";
  */
 
 /** One provider, in OpenCode's own configuration terms (its `providers` entries), as the operator configures it. */
-export const OpenProvider = z.object({ name: z.string().optional(), package: z.string().optional(), settings: z.record(z.string(), z.unknown()).optional(), models: z.record(z.string(), z.unknown()) });
+export const OpenProvider = z.object({ name: z.string().optional(), package: z.string().optional(), /** How it is asked: openai (the form most speak), anthropic or gemini. */ form: z.string().optional(), settings: z.record(z.string(), z.unknown()).optional(), models: z.record(z.string(), z.unknown()) });
 export type OpenProvider = z.infer<typeof OpenProvider>;
 
 const KEY_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;

@@ -62,3 +62,16 @@ function rebuildWith(program: string, argv: readonly string[], read: (text: stri
   if (!back.ok || back.program !== program || back.argv.length !== argv.length || back.argv.some((argument, index) => argument !== argv[index])) return null;
   return command;
 }
+
+/**
+ * The program and words of a command JUNO allowed, for an engine that starts it itself, without any shell (D-757): the
+ * rebuilt text read back as it was judged. Where the system's own shell is another, that shell is started on the text its
+ * driver wrote. Null: it does not read back.
+ */
+export function judgedCommand(text: string, shell: Shell = platform().programs.commandShell): { readonly program: string; readonly argv: readonly string[] } | null {
+  if (shell !== null) return { program: shell.program, argv: shell.run(text) };
+  const program = text.split(" ", 1)[0] ?? "";
+  if (!PROGRAM_PATH.test(program)) return null;
+  const read = readFixedCommand(text, program);
+  return read.ok ? { program, argv: read.argv } : null;
+}

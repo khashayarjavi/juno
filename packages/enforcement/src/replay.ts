@@ -50,8 +50,9 @@ export function journalledCall(entry: TrajectoryEntry, payload: unknown): CallJu
   if (entry.kind !== "note") return null;
   const type = field(payload, "type");
   if (type === "gateway_call") return { kind: "gateway_call" };
-  // Phase 2 Increment 2.2: a skill's file, which the hook service judged and allowed itself.
-  if (type === "skill_read") return { kind: "skill_read" };
+  // Phase 2 Increment 2.2, and D-757: a skill's file, or a look at the session's own running command, which the hook
+  // service judged and allowed itself.
+  if (type === "skill_read" || type === "command_look") return { kind: "skill_read" };
   if (type === "rejection" && !judged) return { kind: "rejection" };
   if (type === "result_missing") return { kind: "result_missing" };
   // D-445: the outcome of a judged call: allowed, then denied at once for a lock another task holds (not a call of its own).

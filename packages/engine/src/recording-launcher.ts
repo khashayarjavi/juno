@@ -70,6 +70,11 @@ export class StandInProcess extends EventEmitter implements AgentProcess {
     return true;
   }
 
+  /** The program ends by itself. */
+  exit(code: number): void {
+    this.#exit(code, null);
+  }
+
   #exit(code: number | null, signal: NodeJS.Signals | null): void {
     if (this.exitCode !== null || this.signalCode !== null) return;
     this.exitCode = code;
