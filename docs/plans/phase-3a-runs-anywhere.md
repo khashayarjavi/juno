@@ -1,6 +1,6 @@
 # Phase 3A: runs anywhere — plan
 
-**Phase:** 3A of `spec/roadmap.md`. **Time box:** 5 weeks from its first commit. **Layers:** L0, L1, L2, L5, L8.
+**Phase:** 3A of `spec/roadmap.md`. **Time box:** 5 weeks from its first commit. **Layers:** L0, L1, L2, L3, L4, L5, L8.
 **Written by:** the director, 2026-12-23. **Starts:** when the director says so, after the operator's Phase 2 try succeeds.
 
 **Goal:** JUNO installs and works on Windows, macOS and Linux with nothing installed first (NS-9, P9; architecture §5.6).
