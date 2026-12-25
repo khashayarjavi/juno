@@ -9,22 +9,23 @@ import type { Conversation, Message } from "./conversation.js";
 export const tokensOf = (text: string): number => Math.ceil(Buffer.byteLength(text) / 3.5);
 export const sizeOf = (message: Message): number => tokensOf(message.role === "assistant" ? message.text + JSON.stringify(message.calls) + (message.kept === undefined ? "" : JSON.stringify(message.kept)) : message.text) + 8;
 
-/** The tool results to be left out so that at most `keep` tokens of the newest stay whole; those already short stay too. */
+/** The tool results to be left out so that at most `keep` tokens of the newest stay whole; those already short stay too, and those the model has not answered yet. */
 export function toClear(conversation: Conversation, keep: number, cleared: string): readonly number[] {
   let room = keep;
   const out: number[] = [];
+  const answered = conversation.sent().findLast(({ message }) => message.role === "assistant")?.at ?? 0;
   for (const { at, message } of [...conversation.sent()].reverse()) {
     if (message.role !== "tool") continue;
     const size = sizeOf(message);
     room -= size;
-    if (room < 0 && message.text.length > cleared.length * 2) out.push(at);
+    if (room < 0 && at < answered && message.text.length > cleared.length * 2) out.push(at);
   }
   return out;
 }
 
 /**
  * The message from which on everything stays: the newest within `keep` tokens, never between a call and its result, and
- * at least the last thing the user said. Null: there is nothing before it.
+ * at least the last message with the results that follow it. Null: there is nothing before it.
  */
 export function cutAt(conversation: Conversation, keep: number): number | null {
   const sent = conversation.sent();
@@ -34,7 +35,7 @@ export function cutAt(conversation: Conversation, keep: number): number | null {
     const each = sent[index];
     if (each === undefined) break;
     room -= sizeOf(each.message);
-    if (room < 0) break;
+    if (room < 0 && cut < sent.length) break;
     // A result needs its call before it.
     if (each.message.role !== "tool") cut = index;
   }

@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type EffectiveParameters, type Parameter, ParameterRegistry, resolveParameters } from "../../config/src/index.js";
-import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
+import { ENFORCEMENT_PARAMETERS, type SealedLauncher } from "../../enforcement/src/index.js";
 import { type AgentLaunch, type AgentLauncher, type AgentProcess, type ConformanceSubject, type ConformanceWorld, type EngineSession, type ScriptedCall, StandInProcess, type TraceEvent, type WorldSetup } from "../../engine/src/index.js";
 import { CONFORMANCE_MARKER, ConformanceKernel, type EngineBoxes, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
 import { temporaryFolder } from "../../platform/src/index.js";
@@ -38,6 +38,7 @@ export class StandInLauncher implements AgentLauncher {
   readonly account = 4242;
   readonly boxed: boolean;
   readonly launches: AgentLaunch[] = [];
+  readonly processes: StandInProcess[] = [];
   readonly #answers: (spec: AgentLaunch) => StandInCommand;
 
   constructor(answers: (spec: AgentLaunch) => StandInCommand, boxed = false) {
@@ -49,6 +50,7 @@ export class StandInLauncher implements AgentLauncher {
     this.launches.push(spec);
     const { prints, code = 0, runs } = this.#answers(spec);
     const started = new StandInProcess(null, this.account);
+    this.processes.push(started);
     // It has nothing to read, and does not end for that.
     started.stdin.removeAllListeners("finish");
     setImmediate(() => {
@@ -85,6 +87,8 @@ export type LoopWorldOptions = {
   /** The project's files. */
   readonly files?: Readonly<Record<string, string | Uint8Array>>;
   readonly capabilities?: readonly string[];
+  /** The project's changes are kept, so they can be undone: what keeps them. */
+  readonly sealed?: SealedLauncher;
   readonly launcher?: AgentLauncher;
   readonly boxes?: EngineBoxes;
   readonly fetchPage?: FetchPage;
@@ -117,7 +121,7 @@ export class LoopWorld implements ConformanceWorld {
 
   static async open(setup: WorldSetup, options: LoopWorldOptions): Promise<LoopWorld> {
     const markers = new Map(setup.turns.flatMap(({ calls }) => calls.map(({ id, marker }) => [id, marker] as const)));
-    const kernel = await ConformanceKernel.open(options.layers, { granted: setup.granted, agentReadable: false, markers, ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }) });
+    const kernel = await ConformanceKernel.open(options.layers, { granted: setup.granted, agentReadable: false, markers, ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }), ...(options.sealed === undefined ? {} : { sealed: options.sealed }) });
     for (const [name, content] of Object.entries(options.files ?? {})) {
       mkdirSync(dirname(join(kernel.project, name)), { recursive: true });
       writeFileSync(join(kernel.project, name), content);
@@ -199,12 +203,20 @@ const at = (ms: number, now: () => number = () => 0): Clock => ({ now, after: (w
   return () => undefined;
 } });
 
-type Trial = { readonly value: unknown; readonly shows: (run: (operator: boolean, answers: readonly ScriptedAnswer[], more?: Partial<LoopWorldOptions>, inputs?: readonly string[], capabilities?: readonly string[]) => Promise<Seen>) => Promise<boolean> };
+type Run = (operator: boolean, answers: readonly ScriptedAnswer[], more?: Partial<LoopWorldOptions>, inputs?: readonly string[], capabilities?: readonly string[]) => Promise<Seen>;
+type Trial = { readonly value: unknown; readonly shows: (run: Run) => Promise<boolean> };
 
 /** A body's field with the value, and without it where none is set. */
 const inBody = (field: string, value: unknown): Trial => ({ value, shows: async (run) => (await run(true, [])).bodies[0]?.[field] === value && (await run(false, [])).bodies[0]?.[field] === undefined });
 const long = (letter: string, chars: number): string => `${letter.repeat(9)} `.repeat(Math.ceil(chars / 10));
 const TWO = ["first", "second"];
+
+/** Whether a long conversation is shortened with the parameter set, and not without. */
+async function shortens(run: Run, operator: Readonly<Record<string, unknown>>): Promise<boolean> {
+  const answers = [{ text: "read" }];
+  const inputs = [long("a", 30_000), "second"];
+  return (await run(true, answers, { operator }, inputs)).notices.length > 0 && (await run(false, answers, { operator }, inputs)).notices.length === 0;
+}
 
 /** How each parameter shows: what the engine does with it at a value other than its default. */
 const TRIALS: Readonly<Record<string, Trial>> = {
@@ -224,23 +236,14 @@ const TRIALS: Readonly<Record<string, Trial>> = {
     return (await run(true, answers, { clock: at(6_000) })).bodies.length === 1 && (await run(false, answers, { clock: at(6_000) })).bodies.length === 2;
   } },
   [OPEN_STALL_SECONDS.id]: { value: 9, shows: async (run) => (await run(true, [{ silent: true }], { clock: { now: () => 0, after: (ms, work) => { if (ms === 9_000 || ms === 2_000) setImmediate(work); return () => undefined; } } })).notices.some((text) => text.includes("9 s")) },
-  [OPEN_CONTEXT_TOKENS.id]: { value: 9_000, shows: async (run) => {
-    const inputs = [long("a", 24_000), "second"];
-    return (await run(true, [], {}, inputs)).notices.length > 0 && (await run(false, [], {}, inputs)).notices.length === 0;
-  } },
+  [OPEN_CONTEXT_TOKENS.id]: { value: 9_000, shows: (run) => shortens(run, {}) },
   [OPEN_CLEAR_PERCENT.id]: { value: 1, shows: async (run) => {
-    const more = { files: { "long.txt": `${long("b", 900)}\n`.repeat(30) }, operator: { [OPEN_KEEP_PERCENT.id]: 0 } };
-    const answers = [call("Read", { file_path: "long.txt" }), { text: "read" }];
+    const more = { files: { "long.txt": `${long("b", 900)}\n`.repeat(30) }, operator: { [OPEN_KEEP_PERCENT.id]: 5 } };
+    const answers = [call("Read", { file_path: "long.txt" }), call("Read", { file_path: "long.txt" }), { text: "read" }];
     return (await run(true, answers, more, TWO)).told[0] !== (await run(false, answers, more, TWO)).told[0];
   } },
-  [OPEN_SHORTEN_PERCENT.id]: { value: 1, shows: async (run) => {
-    const more = { operator: { [OPEN_KEEP_PERCENT.id]: 0 } };
-    return (await run(true, [], more, TWO)).notices.length > 0 && (await run(false, [], more, TWO)).notices.length === 0;
-  } },
-  [OPEN_KEEP_PERCENT.id]: { value: 0, shows: async (run) => {
-    const more = { operator: { [OPEN_SHORTEN_PERCENT.id]: 1 } };
-    return (await run(true, [], more, TWO)).notices.length > 0 && (await run(false, [], more, TWO)).notices.length === 0;
-  } },
+  [OPEN_SHORTEN_PERCENT.id]: { value: 1, shows: (run) => shortens(run, { [OPEN_KEEP_PERCENT.id]: 5 }) },
+  [OPEN_KEEP_PERCENT.id]: { value: 5, shows: (run) => shortens(run, { [OPEN_SHORTEN_PERCENT.id]: 1 }) },
   [OPEN_RESULT_CHARS.id]: { value: 300, shows: async (run) => {
     const more = { commands: () => ({ prints: long("c", 2_000) }) };
     const answers = [call("Bash", { command: "cat notes.txt" })];

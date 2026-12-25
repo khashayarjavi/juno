@@ -4,8 +4,8 @@ import { WORDS, ofCall } from "./words.js";
 /**
  * What a weak model writes wrongly (Phase 3A Increment 3A.9): THE reading of a model's calls (D-413). A form that has only
  * one meaning is put right: broken JSON around whole values, another common name for a tool or a field, a number written as
- * text, a call written as text. What has none is sent back to the model with what is wrong, and never runs. A tool or a
- * field nobody knows goes on as it is: the kernel refuses it (P4).
+ * text, a call written as text. What has none is sent back to the model with what is wrong, and never runs. A
+ * field nobody knows goes on as it is: the kernel refuses it (P4), and the model is told what it has.
  */
 export type Read = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>>; /** It was put right. */ readonly repaired: boolean; /** Why it cannot run, for the model; null when the kernel may be asked. */ readonly wrong: string | null };
 

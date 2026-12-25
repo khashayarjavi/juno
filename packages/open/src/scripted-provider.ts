@@ -8,6 +8,7 @@ export type ScriptedAnswer = {
   readonly text?: string;
   /** `input`: an object, the very words a weak model wrote, or what it makes of the question. */
   readonly calls?: readonly { readonly id: string; readonly name: string; readonly input: unknown }[];
+  /** What it says it counted; left out: it counts nothing, as some servers do. */
   readonly usage?: { readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number };
   /** The answer waits for this. */
   readonly held?: () => Promise<void>;
@@ -55,7 +56,7 @@ async function* pieces(texts: readonly string[]): AsyncGenerator<Uint8Array> {
 }
 
 /** One answer as the events of its stream, as OpenAI's chat completions write them. */
-export function streamed({ text = "", calls = [], usage = { tokens_in: 1, tokens_out: 1, tokens_cached: 0 }, cut, end }: ScriptedAnswer): readonly string[] {
+export function streamed({ text = "", calls = [], usage = { tokens_in: 0, tokens_out: 0, tokens_cached: 0 }, cut, end }: ScriptedAnswer): readonly string[] {
   const event = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`;
   const chunk = (delta: unknown, finish: string | null, more: Readonly<Record<string, unknown>> = {}): string => event({ id: "scripted", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }], ...more });
   const words = text.match(/[\s\S]{1,12}/g) ?? [];

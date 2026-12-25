@@ -47,6 +47,8 @@ export class Conversation {
   #from = 0;
   #summary: string | null = null;
   #unkept = 0;
+  /** Whether the file's last line is known to be whole. */
+  #whole = false;
   readonly #cleared = new Set<number>();
 
   /** `file`: where it is kept; null: only in memory (a trial's). */
@@ -91,9 +93,10 @@ export class Conversation {
     const fd = platform().files.open(this.#file, "add", 0o600);
     try {
       // A line that was cut off by the end of an earlier JUNO is closed first, so this one is read whole.
-      const cut = fstatSync(fd).size > 0 && !readFileSync(this.#file).subarray(-1).equals(Buffer.from("\n"));
+      const cut = !this.#whole && fstatSync(fd).size > 0 && !readFileSync(this.#file).subarray(-1).equals(Buffer.from("\n"));
       writeSync(fd, `${cut ? "\n" : ""}${JSON.stringify(line)}\n`);
       fsyncSync(fd);
+      this.#whole = true;
     } finally {
       closeSync(fd);
     }

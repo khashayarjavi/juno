@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { EngineRegistry, runConformance } from "../../engine/src/index.js";
 import { testLayers } from "./open-conformance.js";
 import { loopSubject } from "../src/loop-conformance.js";

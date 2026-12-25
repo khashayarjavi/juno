@@ -33,6 +33,8 @@ export type ToolsOptions = {
   readonly server: () => Promise<ToolServer | null>;
   /** Nothing of a command that ran on is alive any more. */
   readonly commandOver: (id: string) => void;
+  /** How many letters of one result the model has room for. */
+  readonly room?: () => number;
 };
 
 const word = (input: Input, field: string): string | null => (typeof input[field] === "string" ? input[field] : null);
@@ -47,14 +49,17 @@ export class Tools {
   readonly #scanner: ContentScanner;
   /** The files of the project its box refuses, as last looked through; null: there is no box, and each name is judged anew. */
   #refused: ReadonlySet<string> | null = null;
-  readonly #output: number;
 
   constructor(options: ToolsOptions) {
     this.#options = options;
     this.#cwd = realPlace(options.cwd);
     this.#files = new ProjectFiles([this.#cwd]);
     this.#scanner = new ContentScanner(loadSecretPatterns(), { parameters: options.service });
-    this.#output = options.parameters.read(OPEN_RESULT_CHARS);
+  }
+
+  /** How much of a result a model is told: what he set, and never more than the model has room for. */
+  get #output(): number {
+    return Math.min(this.#options.parameters.read(OPEN_RESULT_CHARS), this.#options.room?.() ?? Number.POSITIVE_INFINITY);
   }
 
   /** Looks through the project for what no AI may have, as it is now. */

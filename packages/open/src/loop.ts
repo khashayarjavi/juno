@@ -150,8 +150,13 @@ export class LoopEngine implements Engine {
   }
 }
 
+/** English and code have three to four letters a token (`tokensOf`); the lower one, so that a result surely fits. */
+const LETTERS_A_TOKEN = 3;
+
 /** Why the calls after one did not run. */
 type Halt = "parked" | "stopped" | null;
+/** What became of a call; `wrong`: it named a tool nobody knows. */
+type Called = Halt | "wrong";
 
 class LoopSession implements EngineSession {
   readonly id: string;
@@ -208,6 +213,8 @@ class LoopSession implements EngineSession {
       clock,
       fetchPage: options.fetchPage ?? pageFetcher(),
       server: () => this.#toolServer(),
+      // As much as stays whole when the conversation is shortened, at three letters a token.
+      room: () => Math.floor(((this.#context(this.#engine.model(this.#model), this.#model) * this.#parameters.read(OPEN_KEEP_PERCENT)) / 100) * LETTERS_A_TOKEN),
       commandOver: (id) => {
         this.#ends = this.#ends.then(() => options.kernel.commandEnded(this.id, id)).catch(() => undefined);
       },
@@ -398,12 +405,16 @@ class LoopSession implements EngineSession {
       }
       if (reads.some(({ wrong: why }) => why !== null)) this.#notice(notice("sent_back", { model: this.#model }));
       else if (written !== null || reads.some(({ repaired }) => repaired)) this.#notice(notice("repaired", { model: this.#model }));
-      wrong = reads.every(({ wrong: why }) => why !== null) ? wrong + 1 : 0;
+      let right = false;
       let halt: Halt = last ? "stopped" : null;
       for (const read of reads) {
-        if (halt === null) halt = await this.#call(read);
-        else this.#answered(read, ofCall("not_reached"), true);
+        if (halt === null) {
+          const called = await this.#call(read);
+          if (called !== "wrong") halt = called;
+          right ||= called !== "wrong" && read.wrong === null;
+        } else this.#answered(read, ofCall("not_reached"), true);
       }
+      wrong = right ? 0 : wrong + 1;
       if (halt !== null) return null;
       if (wrong > this.#parameters.read(OPEN_REPAIRS)) return notice("gave_up", { model: this.#model, times: wrong });
     }
@@ -486,11 +497,16 @@ class LoopSession implements EngineSession {
     return Math.ceil((beside + this.#conversation.sent().reduce((sum, { message }) => sum + sizeOf(message), 0) + tokensOf(this.#conversation.summary ?? "")) * this.#ratio);
   }
 
+  /** How many tokens the model takes, by what is known of it and what its provider's refusals taught. */
+  #context(model: { readonly provider: string; readonly id: string } | null, by: string): number {
+    const known = (model === null ? null : this.#options.context?.(model.provider, model.id)) ?? this.#parameters.read(OPEN_CONTEXT_TOKENS);
+    return this.#learnt?.model === by ? Math.min(known, this.#learnt.tokens) : known;
+  }
+
   /** Shortens the conversation where it nears what the model takes: older results first, then its beginning. */
   async #makeRoom(model: { readonly provider: string; readonly id: string }, by: string, beside: number, say: (messages: readonly Message[]) => Promise<Answer>): Promise<void> {
     const parameters = this.#parameters;
-    const known = this.#options.context?.(model.provider, model.id) ?? parameters.read(OPEN_CONTEXT_TOKENS);
-    const context = this.#learnt?.model === by ? Math.min(known, this.#learnt.tokens) : known;
+    const context = this.#context(model, by);
     const share = (percent: number): number => (context * percent) / 100;
     const keep = share(parameters.read(OPEN_KEEP_PERCENT)) / this.#ratio;
     const from = (): number => this.#conversation.sent()[0]?.at ?? this.#conversation.length;
@@ -530,7 +546,7 @@ class LoopSession implements EngineSession {
   }
 
   /** One call of the model: judged, done and answered. */
-  async #call(read: Read): Promise<Halt> {
+  async #call(read: Read): Promise<Called> {
     const { tool, input, refused } = await this.#asking(read);
     this.#report({ type: "tool_call", call: read.id, tool: read.name, input: { tool, fields: input } });
     if (refused !== null) {
@@ -552,28 +568,31 @@ class LoopSession implements EngineSession {
   }
 
   /** THE door: nothing of a call is done but what the kernel allowed for it. */
-  async #judged(read: Read, tool: string, input: Readonly<Record<string, unknown>>): Promise<Halt> {
+  async #judged(read: Read, tool: string, input: Readonly<Record<string, unknown>>): Promise<Called> {
     const { kernel } = this.#options;
     const { signal } = this.#abort;
     const about = { session_id: this.id, tool_name: tool, tool_use_id: read.id, cwd: this.#settings.cwd };
     const asked = { ...about, hook_event_name: "PreToolUse", tool_input: input };
     this.#kernelDenied = false;
+    const known = await this.#offered();
+    const nobodys = !WORDS.tools.some(({ name }) => name === read.name) && !known.some(({ name }) => name === read.name);
     const decision = await kernel.preToolUse(asked, { asker: signal, watched: true });
     if (this.#stopping) {
       if (decision.decision !== "deny") kernel.withdraw(asked);
       this.#answered(read, ofCall("stopped"), true);
       return "stopped";
     }
+    // The kernel parks a tool nobody knows, and nobody can approve one: the model wrote a wrong name, and is told so.
+    if (nobodys) this.#parked = null;
     if (this.#parked !== null) {
       this.#answered(read, ofCall("parked", { reason: this.#parked }), true);
       return "parked";
     }
     if (decision.decision === "deny") {
       if (!this.#kernelDenied) this.#report({ type: "tool_blocked", call: read.id, tool: read.name, reason: decision.reason });
-      const known = await this.#offered();
       const unknown = known.some(({ name }) => name === read.name) ? [] : [ofCall("unknown", { tool: read.name, tools: known.map(({ name }) => name).join(", ") })];
       this.#answered(read, [ofCall("denied", { reason: decision.reason }), ...unknown].join("\n"), true);
-      return null;
+      return nobodys ? "wrong" : null;
     }
     const judged = decision.decision === "allow" ? decision.updatedInput : input;
     let done: { readonly text: string; readonly failed: boolean; readonly runs?: string };

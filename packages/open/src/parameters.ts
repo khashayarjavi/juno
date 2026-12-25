@@ -249,7 +249,7 @@ export const OPEN_SHORTEN_PERCENT = defineParameter({
 export const OPEN_KEEP_PERCENT = defineParameter({
   id: "engine.open.keep_percent",
   type: "integer",
-  range: { min: 0, max: 90 },
+  range: { min: 5, max: 90 },
   default: 25,
   unit: "percent",
   scope: ["operator", "project", "agent", "session", "request"],
