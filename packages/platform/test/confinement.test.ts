@@ -407,6 +407,20 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     expect([readdirSync(other), readdirSync(join(other, "Packages")), readdirSync(shop)]).toEqual([["Packages"], ["own"], []]);
   });
 
+  // proves D-760 item 9: PowerShell, which may look at no folder above the project, starts a judged command there all the same
+  it.runIf(platform().system === "Windows")("runs a judged command in PowerShell, in the project", { timeout: 90_000 }, async () => {
+    const [project, home] = [join(folder, "project"), join(folder, "home")];
+    for (const each of [project, home]) mkdirSync(each);
+    const shell = platform().programs.commandShell;
+    const text = shell?.write(process.execPath, ["-p", "process.cwd()"]) ?? "";
+    const one = found.start?.({ program: shell?.program ?? "", args: [...(shell?.run(text) ?? [])], cwd: project, env: {}, home: "private" }, { home, write: [project], read: [], refuse: [], keep: [], address: null });
+    if (one === undefined) throw new Error("unreachable");
+    let said = "";
+    for (const stream of [one.stdout, one.stderr]) stream?.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    await one.gone;
+    expect(said.trim()).toBe(project);
+  });
+
   // proves the same where nothing can hold the link in its place: no program is started
   it.runIf(platform().system !== "macOS")("starts nothing where the kept path at the top of the project is a link", () => {
     const [shop, outside] = [join(folder, "shop"), join(folder, "outside")];
