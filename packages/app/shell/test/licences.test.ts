@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -22,10 +23,19 @@ describe("the window's parts (D-1015)", () => {
   it("have licences JUNO takes", async () => {
     expect(taken("(MIT OR Apache-2.0) AND Unicode-3.0")).toBe(false);
     expect(taken("Zlib OR Apache-2.0 OR MIT")).toBe(true);
+    const met: Record<string, string> = {};
     for (const system of SYSTEMS) {
       const all = await crates(system);
       expect(all.length, system).toBeGreaterThan(20);
       expect(all.filter((line) => !COMPILER_ONLY.includes(line.split(" ")[0] ?? "")).filter((line) => !taken((line.split("|")[1] ?? "").replace(" (*)", ""))), system).toEqual([]);
+      for (const line of all) {
+        // JUNO's own two, the window and its stand-in, are named with their folder.
+        const read = /^(\S+) v([^ |]+)(?: \(proc-macro\))?\|(.*?)(?: \(\*\))?$/.exec(line.replace(" (*)|", "|"));
+        if (read !== null) met[`${read[1] ?? ""} ${read[2] ?? ""}`] = read[3] ?? "";
+      }
     }
+    // D-759: each is on JUNO's one list of outside things, as it is.
+    const listed = JSON.parse(readFileSync(new URL("../../../../docs/outside.json", import.meta.url), "utf8")) as { readonly window_parts: Readonly<Record<string, string>> };
+    expect(met).toEqual(listed.window_parts);
   });
 });

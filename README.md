@@ -25,7 +25,7 @@ That means:
 | L1 Kernel | Grants, parks, provenance, the injection boundary, the journal, locks, budgets, secret detection | **Built** (Slices 1 and 2; spec v0.7.1). |
 | L0 Service | One service per journal, the Service API, configuration, the Parameter Registry, events, stores | One service per journal, the versioned Service API, layered configuration, the Parameter Registry, the event stream; one-line setup and updates by itself. |
 
-The full design is in `spec/architecture.md`; the order of work is in `spec/roadmap.md`.
+Every outside thing JUNO uses, with its licence and how to replace it, is in `docs/outside.json`. The full design is in `spec/architecture.md`; the order of work is in `spec/roadmap.md`.
 
 ## What works today
 

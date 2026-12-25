@@ -19,6 +19,14 @@
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
 
+## Phase 3A, Increment 3A.10: the dependency list (D-759; in work)
+
+**NOT PROVEN:** the check reads the code, so a program whose name is put together while JUNO runs would escape it.
+
+**Done:** `docs/outside.json` names every outside thing, and CI fails on one that is missing. Packages come from a git address without git, on every system; tried by hand on GitHub and GitLab. Each clean machine sets JUNO up without Claude first, and works in it to the uninstall.
+
+**For the director:** npm, in the download since 3A.7, is under Artistic-2.0, which rule 13 does not name (D-759 item 5).
+
 ## Phase 3A, after 3A.8: the fixes (D-747 to D-753)
 
 **NOT PROVEN:** Claude's shared sign-in. Every project's box still reads and may change that one file, since Claude Code itself renews it there, so a program could spoil the sign-in for the others, or send it through Claude's own address (B-617). The variable that keeps the sign-in apart from the rest is not in Claude Code's documents; the pinned version honours it, and the real program is tested with it on every change.
