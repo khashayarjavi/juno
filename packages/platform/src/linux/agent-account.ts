@@ -63,6 +63,8 @@ export interface AgentLauncher {
   readonly account: number;
   /** Whether it starts each process in a box of the system's own: then every launch says what the box may use, and `JUNO_ADDRESS` in it is the one way out. */
   readonly boxed: boolean;
+  /** Whether anything but JUNO's judgement keeps a process from what it may not have. At level Basic nothing does (spec/architecture.md §5.6): an engine then keeps the program's own file tools from the secret files itself. */
+  readonly holds: boolean;
   /** The one program of its list through which it starts any other, where it starts a list alone: that program's path, then the other's words. */
   readonly through?: string;
   launch(spec: AgentLaunch): AgentProcess;
@@ -110,6 +112,7 @@ export function agentAccountLauncher(options: { readonly socket: string; readonl
   return {
     account: options.account,
     boxed: false,
+    holds: true,
     through: "/usr/bin/env",
     launch: (spec) => new LaunchedProcess(open(options.socket), spec, (pid) => isolationRefusal(processUids(pid), options.account, service)),
   };

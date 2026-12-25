@@ -62,6 +62,7 @@ type Extensions = {
 export class PlainLauncher implements AgentLauncher {
   readonly account = process.getuid?.() ?? 0;
   readonly boxed = false;
+  readonly holds = true;
   readonly launches: AgentLaunch[] = [];
 
   launch(spec: AgentLaunch): AgentProcess {

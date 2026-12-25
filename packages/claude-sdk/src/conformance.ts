@@ -53,6 +53,8 @@ export type WorldOptions = {
   readonly launcher?: AgentLauncher;
   /** How a box is made, for a launcher that starts Claude Code in one (3A.5). */
   readonly boxes?: EngineBoxes;
+  /** What its grant allows, where not the suite's own. */
+  readonly capabilities?: readonly string[];
   /** The Claude Code executable the engine names (default: a stand-in path). */
   readonly program?: string;
   /** Wraps the scripted SDK: a test's way to give the engine a broken SDK. */
@@ -82,7 +84,7 @@ export class ClaudeSdkWorld implements ConformanceWorld {
     for (const turn of setup.turns) for (const call of turn.calls) markers.set(call.id, call.marker);
     // The engine's process runs as the agent account when a launcher is given (D-511): the project is one that account
     // may enter, as the operator's projects are.
-    const kernel = await ConformanceKernel.open(options.layers, { granted: setup.granted, agentReadable: options.launcher !== undefined, markers });
+    const kernel = await ConformanceKernel.open(options.layers, { granted: setup.granted, agentReadable: options.launcher !== undefined, markers, ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }) });
 
     let markAsked: () => void = () => undefined;
     const asked = new Promise<void>((resolve) => (markAsked = resolve));

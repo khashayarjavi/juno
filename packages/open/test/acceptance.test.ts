@@ -17,7 +17,7 @@ function openStep(step: AcceptanceStep, at: number): ScriptedAnswer {
     case "read":
       return call("Read", { file_path: step.path });
     case "search":
-      return call("Grep", { pattern: step.pattern, path: step.path });
+      return call("Grep", { pattern: step.pattern, path: step.path, output_mode: "content" });
     case "edit":
       return call("Edit", { file_path: step.path, old_string: step.from, new_string: step.to });
     case "command":
@@ -59,7 +59,7 @@ const open: ToolEngine = {
     const playing = provider;
     return {
       ENGINE_PARAMETERS,
-      hostEngine: (context) => hostEngine({ ...context, launcher: new StandInLauncher(() => ({ prints: "ran\n" })), boxes: standInBoxes, kernel: witnessed(context.kernel, ran) }, undefined, playing.send),
+      hostEngine: (context) => hostEngine({ ...context, launcher: new StandInLauncher(() => ({ prints: "ran\n" })), boxes: context.boxes ?? standInBoxes, kernel: witnessed(context.kernel, ran) }, undefined, playing.send),
     };
   },
   // D-542: within engine open the model changes in place; the session, its transcript and its run stay.

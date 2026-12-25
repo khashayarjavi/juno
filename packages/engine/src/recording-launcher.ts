@@ -13,13 +13,15 @@ import { IsolationError } from "../../platform/src/index.js";
 export class RecordingLauncher implements AgentLauncher {
   readonly account = 4242;
   readonly boxed: boolean;
+  readonly holds: boolean;
   readonly launches: AgentLaunch[] = [];
   readonly processes: StandInProcess[] = [];
   refuse: string | null = null;
 
   /** `boxed`: it is told what a box may use, as the launcher of a system's own box is (3A.5). */
-  constructor(options: { readonly boxed?: boolean } = {}) {
+  constructor(options: { readonly boxed?: boolean; readonly holds?: boolean } = {}) {
     this.boxed = options.boxed ?? false;
+    this.holds = options.holds ?? true;
   }
 
   launch(spec: AgentLaunch): AgentProcess {

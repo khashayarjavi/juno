@@ -243,7 +243,7 @@ pub fn give(asked: &Asked, sid: PSID) -> Said<()> {
             // What the person may not read, a container of theirs may not either; and nothing is held where nothing lies.
             let Some(_held) = in_place(path)? else { continue };
             let rules = Rules::of(path)?;
-            if rules.alone() && rules.gives(sid, true) == rights {
+            if rules.alone() && rules.gives(sid, true) == rights && rules.gives(everybody, true) == 0 {
                 continue;
             }
             ledger.add(path, Some(rules.written()?))?;
