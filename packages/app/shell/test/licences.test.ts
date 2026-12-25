@@ -80,8 +80,14 @@ describe("the parts of JUNO's own programs (D-1015, D-760)", () => {
     expect(() => packagesIn(folder)).toThrow(/@b\/c 2\.0\.0 brings no text/);
     writeFileSync(join(folder, "a", "node_modules", "@b", "c", "LICENCE.md"), "Do as you like.");
     expect(packagesIn(folder).map(({ name, text }) => [name, /Copyright \(c\) A Maker\n\nPermission is hereby granted/.test(text) || text])).toEqual([["a", true], ["@b/c", "Do as you like."]]);
+    // So does what a package brings along of another maker, in a folder with a licence of its own.
+    mkdirSync(join(folder, "a", "deps", "pty"), { recursive: true });
+    writeFileSync(join(folder, "a", "deps", "pty", "LICENSE"), "As its maker says.");
+    expect(packagesIn(folder).map(({ name }) => name)).toEqual(["a", "a/deps/pty", "@b/c"]);
     // A crate that brings somebody's compiled part whose terms nobody looked up stops it too.
     writeFileSync(join(folder, "a", "loader.LIB"), "");
+    expect(broughtBy("a", "1.0.0", folder)).toEqual([]);
+    writeFileSync(join(folder, "a", "loader.LIB"), "code");
     expect(() => broughtBy("a", "1.0.0", folder)).toThrow(/a 1\.0\.0 brings a compiled part/);
     expect(broughtBy("windows_x86_64_msvc", "0.42.2", folder)).toEqual([]);
     rmSync(folder, { recursive: true });

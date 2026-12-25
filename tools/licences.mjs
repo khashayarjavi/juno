@@ -6,8 +6,8 @@
 //
 // writes what one of JUNO's own programs is compiled from, with each text, for `make pack` to put beside the others.
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import process from "node:process";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -46,6 +46,17 @@ export function textOf({ name, version, licence, by }, folder) {
 }
 
 /**
+ * The folders within a package that have a licence of their own: another maker's part that it brings along.
+ * @param {string} folder
+ * @returns {string[]}
+ */
+const within = (folder) =>
+  readdirSync(folder, { withFileTypes: true }).filter((each) => each.isDirectory() && each.name !== "node_modules").flatMap(({ name }) => {
+    const at = join(folder, name);
+    return [...(readdirSync(at, { withFileTypes: true }).some((each) => each.isFile() && OWN_FILE.test(each.name) && !/\.[cm]?[jt]s$/.test(each.name)) ? [at] : []), ...within(at)];
+  });
+
+/**
  * Every package in a folder of packages, and in theirs.
  * @param {string} folder
  * @returns {Licenced[]}
@@ -58,7 +69,7 @@ export function packagesIn(folder) {
     if (!existsSync(join(at, "package.json"))) return [];
     const said = JSON.parse(readFileSync(join(at, "package.json"), "utf8"));
     const by = typeof said.author === "string" ? said.author : (said.author?.name ?? "");
-    return [textOf({ name: said.name, version: said.version, licence: typeof said.license === "string" ? said.license : "", by }, at), ...packagesIn(join(at, "node_modules"))];
+    return [textOf({ name: said.name, version: said.version, licence: typeof said.license === "string" ? said.license : "", by }, at), ...within(at).map((part) => textOf({ name: [said.name, ...relative(at, part).split(sep)].join("/"), version: said.version, licence: "", by }, part)), ...packagesIn(join(at, "node_modules"))];
   });
 }
 
@@ -70,7 +81,7 @@ export function packagesIn(folder) {
  * @returns {Licenced[]}
  */
 export function broughtBy(name, version, folder) {
-  if (NAMES_ONLY.test(name) || !readdirSync(folder, { recursive: true }).some((file) => COMPILED.test(String(file)))) return [];
+  if (NAMES_ONLY.test(name) || !readdirSync(folder, { recursive: true, withFileTypes: true }).some((file) => file.isFile() && COMPILED.test(file.name) && statSync(join(file.parentPath, file.name)).size > 0)) return [];
   const part = BROUGHT.get(`${name} ${version}`);
   if (part === undefined) throw new Error(`${name} ${version} brings a compiled part of somebody's: find whose it is and its terms, and name it in tools/licences.mjs`);
   return [textOf(part, join(STANDARD, part.texts))];
