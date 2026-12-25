@@ -1,6 +1,6 @@
+import { lookup } from "node:dns";
 import { request } from "node:https";
-import { type BlockList, connect, isIP } from "node:net";
-import { connect as secured } from "node:tls";
+import { type BlockList, type LookupFunction, isIP } from "node:net";
 import { OWN_NETWORKS } from "../../engine/src/index.js";
 import { CallFailed } from "./files.js";
 import { ofCall } from "./words.js";
@@ -21,14 +21,25 @@ export const pageFetcher = (own: BlockList = OWN_NETWORKS, ca?: string): FetchPa
   return page.moved === null ? page : { ...page, moved: URL.parse(page.moved, url.href)?.href ?? null };
 };
 
+const NEARER = "that name leads to an address of this computer or its own network, which JUNO does not read for an AI";
+const isOwn = (own: BlockList, address: string): boolean => own.check(address, isIP(address) === 6 ? "ipv6" : "ipv4");
+
 const once = (url: URL, own: BlockList, most: number, signal: AbortSignal, ca?: string): Promise<Page> =>
   new Promise((resolve, reject) => {
     const host = url.hostname.replace(/^\[|\]$/g, "");
-    const refused = (error: NodeJS.ErrnoException): Error => (error.code === "ERR_IP_BLOCKED" || (error instanceof AggregateError && error.errors.some((each: NodeJS.ErrnoException) => each.code === "ERR_IP_BLOCKED")) ? new CallFailed(ofCall("failed", { why: "that name leads to an address of this computer or its own network, which JUNO does not read for an AI" })) : error);
-    // Only a plain socket reads `blockList`, once the name was looked up, for each address it tries: TLS goes over that one.
-    const line = connect({ host, port: Number(url.port === "" ? 443 : url.port), blockList: own });
-    line.on("error", (error) => reject(refused(error)));
-    const options = { method: "GET", signal, headers: { accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.1", "accept-encoding": "identity", "user-agent": "JUNO" }, createConnection: () => secured({ socket: line, host, ...(isIP(host) === 0 ? { servername: host } : {}), ...(ca === undefined ? {} : { ca }) }) };
+    const nearer = (): CallFailed => new CallFailed(ofCall("failed", { why: NEARER }));
+    if (isIP(host) !== 0 && isOwn(own, host)) return reject(nearer());
+    // The line goes to one of the addresses this answers with and to no other, so a name cannot lead elsewhere a moment later.
+    const judged: LookupFunction = (name, asked, answer) => {
+      lookup(name, { ...asked, all: true }, (error, found) => {
+        const [first] = found ?? [];
+        if (error !== null || first === undefined) answer(error ?? new Error(`${name} has no address`), "", 0);
+        else if (found.some(({ address }) => isOwn(own, address))) answer(nearer(), "", 0);
+        else if (asked.all === true) answer(null, found);
+        else answer(null, first.address, first.family);
+      });
+    };
+    const options = { method: "GET", signal, agent: false, lookup: judged, headers: { accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.1", "accept-encoding": "identity", "user-agent": "JUNO" }, ...(ca === undefined ? {} : { ca }) };
     const call = request(url, options, (answer) => {
       const status = answer.statusCode ?? 0;
       const to = status >= 300 && status < 400 ? (answer.headers.location ?? null) : null;
@@ -45,10 +56,7 @@ const once = (url: URL, own: BlockList, most: number, signal: AbortSignal, ca?: 
       answer.on("end", done);
       answer.on("error", reject);
     });
-    call.on("error", (error) => {
-      line.destroy();
-      reject(refused(error));
-    });
+    call.on("error", reject);
     call.end();
   });
 
