@@ -716,6 +716,9 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-710 | 2026-12-25 | 3A.9 (D-757) | L8 | A local server (Ollama, llama.cpp, LM Studio) is reached through the providers file only: a preset and a screen are wanted. |
 | B-711 | 2026-12-25 | 3A.9 (D-757) | L3 | On the installation with accounts, a command that timed out and left a program alive keeps its turn waiting until that program ends or he stops it. |
 | B-712 | 2026-12-25 | 3A.9 (D-757) | L3 | Gemini's and Anthropic's own forms are not proven against the real servers: no paid key is used in tests. |
+| B-720 | 2026-12-25 | 3A.9's review | L3 | JUNO's own engine: `Grep` runs its pattern in JUNO's own thread, so a slow one can hold the service for `engine.open.search_seconds`; a file that a running command and an edit both change is journalled as the edit's alone; his words sent in the moment a turn settles wait for the next one. |
+| B-721 | 2026-12-25 | 3A.9's review | L3 | Repairs: two names of one field, or two JSON objects in one call, resolve to one of them without a word to the model (the kernel judges the one that is used); a call quoted inside prose counts as a call. |
+| B-722 | 2026-12-25 | 3A.9's review | L3 | Some small numbers of the loop (three shortenings, shares of 0.8 and 0.9) and many sentences a model is told stand in code; they belong in the registry and in `words`. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 

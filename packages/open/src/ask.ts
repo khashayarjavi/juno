@@ -1,6 +1,6 @@
 import { type Clock, machineClock } from "./clock.js";
 import { type Answer, type Asked, type Form, StreamFailure } from "./forms/form.js";
-import { failureKind } from "../../engine/src/index.js";
+import { failureKind, withoutSecrets } from "../../engine/src/index.js";
 import { type Send, events } from "./send.js";
 import { WORDS, notice } from "./words.js";
 
@@ -9,7 +9,7 @@ import { WORDS, notice } from "./words.js";
  * its limit or cut off. A free tier's wait is waited out and said; one longer than the user allows ends the turn at once.
  */
 export type Limits = { readonly retries: number; readonly retrySeconds: number; readonly waitSeconds: number; readonly stallSeconds: number };
-export type To = { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly model: string };
+export type To = { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly model: string; /** What of it is never shown, whatever the provider repeats. */ readonly secrets: readonly string[] };
 export type Told = {
   /** The words that came so far of this answer; "" when it begins anew. */
   readonly partial: (text: string) => void;
@@ -145,7 +145,7 @@ export async function ask(to: To, asked: Asked, send: Send, limits: Limits, sign
       const seconds = named ?? Math.min(limits.retrySeconds * 2 ** tries, limits.waitSeconds);
       if (seconds > limits.waitSeconds) throw error;
       const why = error.code === 429 || error.code === "RESOURCE_EXHAUSTED" || String(error.code).startsWith("rate_limit") ? "limit" : typeof error.code === "number" || AGAIN.has(error.code ?? "") ? "busy" : "line";
-      told.notice(named !== null || why !== "line" ? notice("waiting", { model: to.model, seconds: Math.ceil(seconds), why: notice(why) }) : notice("again", { model: to.model, why: error.message.slice(0, 200) }));
+      told.notice(named !== null || why !== "line" ? notice("waiting", { model: to.model, seconds: Math.ceil(seconds), why: notice(why) }) : notice("again", { model: to.model, why: withoutSecrets(error.message, to.secrets).slice(0, 200) }));
       await pause(seconds, signal, clock);
     }
   }
