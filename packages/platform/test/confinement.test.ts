@@ -39,7 +39,7 @@ const unheld: Boxer = unheldBoxer(() => ({ PATH: process.env["PATH"] ?? "", Syst
 
 describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
   // proves architecture §5.6 "Basic must work" (D-760): a program Windows refuses to run is not counted on
-  it("sees whether the system runs a program at all", async () => {
+  it.runIf(platform().system === "Windows")("sees whether the system runs a program at all", async () => {
     const folder = mkdtempSync(join(tmpdir(), "juno-runs-"));
     writeFileSync(join(folder, "juno-box.exe"), "no program");
     expect([await runs(platform().programs.git), await runs(join(folder, "juno-box.exe")), await runs(join(folder, "none.exe"))]).toEqual([true, false, false]);
