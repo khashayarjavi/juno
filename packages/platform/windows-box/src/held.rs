@@ -148,7 +148,15 @@ pub fn run(asked: Asked) -> Said<i32> {
             }
         }
         // No capability: no network, no library of the person's, no device.
-        let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid.unwrap_or(null_mut()), Capabilities: null_mut(), CapabilityCount: 0, Reserved: 0 };
+        let mut caps: Vec<SID_AND_ATTRIBUTES> = vec![];
+        if asked.env.iter().any(|each| each == "JUNO_TRY=caps") {
+            for name in ["isolatedWin32-volumeRootMinimal", "isolatedWin32-profilesRootMinimal", "isolatedWin32-userProfileMinimal"] {
+                let (mut groups, mut many, mut sids, mut count) = (null_mut(), 0u32, null_mut(), 0u32);
+                let good = DeriveCapabilitySidsFromName(wide(name).as_ptr(), &mut groups, &mut many, &mut sids, &mut count);
+                for at in 0..count { let each = *sids.add(at as usize); let mut said = null_mut(); ConvertSidToStringSidW(each, &mut said); let mut end = 0; while *said.add(end) != 0 { end += 1 }; eprintln!("cap {name} {good} {}", String::from_utf16_lossy(std::slice::from_raw_parts(said, end))); caps.push(SID_AND_ATTRIBUTES { Sid: each, Attributes: 4 }); }
+            }
+        }
+        let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid.unwrap_or(null_mut()), Capabilities: if caps.is_empty() { null_mut() } else { caps.as_mut_ptr() }, CapabilityCount: caps.len() as u32, Reserved: 0 };
         let mut attributes: Vec<(u32, *const c_void, usize)> = vec![
             (PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles.as_ptr() as _, handles.len() * size_of::<HANDLE>()),
             (PROC_THREAD_ATTRIBUTE_JOB_LIST, &job as *const _ as _, size_of::<HANDLE>()),

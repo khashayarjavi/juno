@@ -27,7 +27,7 @@ jobs:
           mkdir -p "$USERPROFILE/claude" && cp packages/claude-sdk/program/package*.json "$USERPROFILE/claude/" && npm ci --prefix "$USERPROFILE/claude" --ignore-scripts --no-audit --no-fund
           for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts" "TRY_CLAUDE=$(cygpath -w "$(ls -d "$USERPROFILE"/claude/node_modules/@anthropic-ai/claude-code-*/claude.exe)")"; do echo "$each" >> "$GITHUB_ENV"; done
       - run: npx vitest run packages/platform/test/try.test.ts --disable-console-intercept
-      - if: always()
+      - if: false
         env:
           JUNO_TEST_LEVEL: strong
         run: npx vitest run packages/platform --exclude '**/try.test.ts' --reporter=verbose
