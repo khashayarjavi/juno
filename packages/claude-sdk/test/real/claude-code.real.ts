@@ -8,10 +8,10 @@ import { Door } from "../../../engine/src/index.js";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
 import { parametersWith } from "../../../config/test/index.js";
 import { boxLauncher, platform } from "../../../platform/src/index.js";
-import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine, signIn } from "../../src/index.js";
-import { claudeFolders, claudeInBox } from "../../src/engine.js";
+import { claudeFolders, claudeInBox, projectHome, signInFolder } from "../../src/engine.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
 
 /**
@@ -162,7 +162,7 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
         if (launcher === null) throw new Error("the engine is not hosted yet");
         const [program, words] = [given("JUNO_REAL_CLAUDE"), ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND]];
         // In the box of JUNO's own Claude Code it finds the very same folders, and only the model it is given here.
-        const started = launcher.launch(HostingWorld.box === null ? { program, args: words, cwd: project, env, home: "account" } : { program, args: words, cwd: project, env: { ...claudeInBox(settingsHome()), ...env }, home: "private", confines: { home: settingsHome(), write: [project], read: [program], refuse: [], keep: [], address: new Door({}).open } });
+        const started = launcher.launch(HostingWorld.box === null ? { program, args: words, cwd: project, env, home: "account" } : { program, args: words, cwd: project, env: { ...claudeInBox(settingsHome(project), signInFolder(claudeHome())), ...env }, home: "private", confines: { home: settingsHome(project), write: [project, signInFolder(claudeHome())], read: [program], refuse: [], keep: [], address: new Door({}).open } });
         started.stdin.end();
         const said: Buffer[] = [];
         for await (const chunk of started.stdout) said.push(chunk as Buffer);
@@ -184,8 +184,9 @@ function heardBy(kernel: EngineHostContext["kernel"], heard: (input: Record<stri
     postToolUse: (raw: unknown, ...more: []) => (say(raw, "PostToolUse"), postToolUse.call(kernel, raw, ...more)),
   });
 }
-/** Where Claude Code keeps its settings and sign-in in JUNO's box. */
-const settingsHome = (): string => realpathSync.native(given("JUNO_REAL_CLAUDE_HOME"));
+const claudeHome = (): string => given("JUNO_REAL_CLAUDE_HOME");
+/** Where Claude Code keeps its settings in the box of a project. */
+const settingsHome = (project: string): string => realpathSync.native(projectHome(claudeHome(), project));
 
 /** The kernel, which judges a read of `name` only once nobody waits for the answer any more. */
 function slowFor(kernel: EngineHostContext["kernel"], name: string): EngineHostContext["kernel"] {
@@ -268,6 +269,10 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
   // proves architecture §5.6 (3A.5) on the real program, where the system holds it: a program its allowed command starts
   // gets at nothing outside the project, at no secret file, at git's settings, at no other program, port or host
   it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("holds what an allowed command starts", () => runAttackAcceptance(claude), GUARD);
+
+  // proves B-691 on the real program, where the system holds it: what one project's allowed command leaves in every place
+  // it may write is nowhere in another project's box; and both are signed in by the one sign-in
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("lets nothing one project writes reach another", () => runSteeringAcceptance(claude), GUARD);
 
   // proves D-712 on the real program, where the system holds it: its own sign-in runs in the box, shows the person an
   // address and takes what is pasted. No login: it reaches no address, so any code fails, and it says so and ends
@@ -491,7 +496,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       told.push(JSON.stringify(request));
       return { text: "done" };
     }, async ({ client, project, session, byHand }) => {
-      const memory = join(HostingWorld.box === null ? "/home/juno-agent/.claude" : claudeFolders(settingsHome())[0], "projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+      const memory = join(HostingWorld.box === null ? "/home/juno-agent/.claude" : claudeFolders(settingsHome(project))[0], "projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory");
       mkdirSync(memory, { recursive: true });
       writeFileSync(join(memory, "MEMORY.md"), `- [marker](marker.md): ${remembered}\n`);
       await byHand();

@@ -17,6 +17,14 @@ if not defined FILE goto processor
 if not exist "%TOOLS%\curl.exe" goto old
 if not exist "%TOOLS%\tar.exe" goto old
 
+rem Room first, before anything is changed. `dir` ends with how many bytes are free; the last six digits off, it is in MB.
+set "FREE="
+for /f "tokens=3" %%F in ('dir /-c /a "%LOCALAPPDATA%" 2^>nul') do set "FREE=%%F"
+echo(%FREE%| "%TOOLS%\findstr.exe" /r /x "[0-9][0-9]*" >nul || goto room
+set "MB=%FREE:~0,-6%"
+if not defined MB set "MB=0"
+if %MB% LSS @ROOM@ goto full
+:room
 if exist "%JUNO%\next" rmdir /s /q "%JUNO%\next"
 if not exist "%JUNO%" mkdir "%JUNO%"
 mkdir "%JUNO%\next" || goto failed
@@ -37,6 +45,10 @@ echo JUNO runs on PCs with an x64 or ARM64 processor, and this one is %ARCH%. No
 goto stopped
 :old
 echo JUNO needs Windows 11, or Windows 10 of version 1809 or later. Nothing was changed.
+goto stopped
+:full
+echo There is not enough free space: @ROOM@ MB must be free on drive %LOCALAPPDATA:~0,2%, and %MB% MB is. Nothing was changed.
+echo Make room there, then open JUNO Setup again.
 goto stopped
 :unfetched
 echo JUNO could not be fetched. Check the internet connection and try again. Nothing was changed.

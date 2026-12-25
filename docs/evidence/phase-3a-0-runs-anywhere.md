@@ -48,7 +48,7 @@ On Windows a refused path has the same hole: rename a folder above it and the ru
 | An administrator is needed | no: the same results as an ordinary person | no | once, to set the machine up: `bubblewrap`, `slirp4netns`, `iproute2`, `nftables`, `/dev/net/tun`, and Ubuntu 24.04's rule against private worlds |
 | Added to JUNO's download | 8 to 13 MB (MXC's program for one system) | the same | the same |
 
-**Versions** (Microsoft's table, read 2026-12-23). Windows 11 26H1: process isolation from 28000.2804, session isolation from 28000.3086. 25H2: from 26200.9278. The operator's PC (28000.2956, as the director gives it) has the first and not the second. Session isolation cannot limit the network at all, so JUNO does not want it.
+**Versions** (Microsoft's table, read 2026-12-23). Windows 11 26H1: process isolation from 28000.2804, session isolation from 28000.3086. 25H2: from 26200.9278. **The table is wrong for 26H1** (the operator's PC, 2026-12-24): build 28000.2956 answers "PSEC is not enabled", so it has neither; process isolation too needs KB5124006 (28000.3086) or later (D-748). Session isolation cannot limit the network at all, so JUNO does not want it.
 
 **Levels.** Strong: the sandbox above. Medium, a separate low account: not tried here; it needs an administrator once. Basic, the kernel alone: always there.
 

@@ -11,6 +11,7 @@ import { windows } from "./windows/index.js";
 
 export { placesUnder, temporaryFolder } from "./places.js";
 export { folderRemoved, sealedFolderRemoved } from "./removed.js";
+export { type RoomNeeded, freeRoom, roomRefusal, roomText } from "./room.js";
 export {
   type ApprovalWay,
   type ApproverPrograms,

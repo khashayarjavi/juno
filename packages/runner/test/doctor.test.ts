@@ -181,6 +181,17 @@ describe("Increment 1.11 item 3: the doctor's journal check, with entries waitin
     expect(said.text).toContain("7. The journal and its anchors: OK. every record verifies, and agrees with its anchors; 5 anchor(s) not yet copied to your public repository, the oldest from 2026-12-23T08:00:00.000Z");
   });
 
+  // proves kernel spec 0.7.1 (section 3.4.1): the doctor says whether the anchors are kept only here, or also off this computer
+  it("says whether the anchors are kept only here or also off this computer", async () => {
+    const said = async (copies: { uncopied: number; since: null } | null): Promise<string> => {
+      const io = machine();
+      io.journal = () => Promise.resolve({ kind: "verified" as const, waiting: 0, copies });
+      return (await report(io)).text;
+    };
+    expect(await said(null)).toContain("agrees with its anchors; the anchors are kept on this computer only.");
+    expect(await said({ uncopied: 0, since: null })).toContain("agrees with its anchors; a copy of every anchor is in your public repository too.");
+  });
+
   // proves item 3: "stop using JUNO" only for a real mismatch; entries waiting too long are a PROBLEM without it
   it("says to stop using JUNO only for a real mismatch", async () => {
     const overdue = machine();

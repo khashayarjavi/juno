@@ -1242,6 +1242,26 @@
                 }
               }
             },
+            "room": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "stop_mb": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576,
+                  "description": "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way. Governance: operator. Layers: operator. Unit: MB.",
+                  "default": 256
+                },
+                "warn_mb": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576,
+                  "description": "JUNO warns you when less than this is free on the drive that holds its journal. Governance: operator. Layers: operator. Unit: MB.",
+                  "default": 2048
+                }
+              }
+            },
             "run": {
               "type": "object",
               "additionalProperties": false,
@@ -1412,6 +1432,20 @@
           ],
           "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
           "default": "internal"
+        },
+        "service.room.stop_mb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576,
+          "description": "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way. Governance: operator. Layers: operator. Unit: MB.",
+          "default": 256
+        },
+        "service.room.warn_mb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576,
+          "description": "JUNO warns you when less than this is free on the drive that holds its journal. Governance: operator. Layers: operator. Unit: MB.",
+          "default": 2048
         },
         "service.run.internet_sensitivity": {
           "enum": [
@@ -2915,6 +2949,26 @@
                   }
                 }
               },
+              "room": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "stop_mb": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1048576,
+                    "description": "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way. Governance: operator. Layers: operator. Unit: MB.",
+                    "default": 256
+                  },
+                  "warn_mb": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1048576,
+                    "description": "JUNO warns you when less than this is free on the drive that holds its journal. Governance: operator. Layers: operator. Unit: MB.",
+                    "default": 2048
+                  }
+                }
+              },
               "run": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3085,6 +3139,20 @@
             ],
             "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
             "default": "internal"
+          },
+          "service.room.stop_mb": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576,
+            "description": "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way. Governance: operator. Layers: operator. Unit: MB.",
+            "default": 256
+          },
+          "service.room.warn_mb": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576,
+            "description": "JUNO warns you when less than this is free on the drive that holds its journal. Governance: operator. Layers: operator. Unit: MB.",
+            "default": 2048
           },
           "service.run.internet_sensitivity": {
             "enum": [

@@ -1,7 +1,7 @@
 import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { type AbsolutePath, WorkPath, parseAtBoundary } from "../../contracts/src/index.js";
@@ -238,12 +238,24 @@ export class CheckpointStore {
     return this.#dir;
   }
 
-  put(bytes: Buffer): string {
+  /**
+   * Keeps `bytes` whole, or throws: they are written beside their place and then take it, so a full disk leaves no part
+   * under the name, and one an earlier JUNO left there is replaced (B-594). `flushed`: they are on the disk when this answers.
+   */
+  put(bytes: Buffer, { flushed = false }: { readonly flushed?: boolean } = {}): string {
     const hash = createHash("sha256").update(bytes).digest("hex");
+    const path = join(this.#dir, hash);
+    // A part is shorter than the whole. (Every read compares the bytes with the name: `get`.)
+    const there = lstatSync(path, { throwIfNoEntry: false });
+    if (!flushed && there?.isFile() === true && there.size === bytes.length) return hash;
+    const beside = `${path}.${randomBytes(8).toString("hex")}`;
     try {
-      writeFileSync(join(this.#dir, hash), bytes, { flag: "wx", mode: 0o400 });
+      writeFileSync(beside, bytes, { flag: "wx", mode: 0o400, flush: flushed });
+      platform().files.replace(beside, path);
+      if (flushed) platform().files.syncFolder(this.#dir);
     } catch (error: unknown) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      rmSync(beside, { force: true });
+      throw error;
     }
     return hash;
   }

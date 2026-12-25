@@ -20,8 +20,8 @@ const native = (...places) => {
 
 // The sign-in Claude Code keeps, with scripted words: no login.
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-claude-home-")));
-mkdirSync(join(home, ".claude"));
-writeFileSync(join(home, ".claude", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "scripted-no-login", refreshToken: "scripted-no-login", expiresAt: 4102444800000, scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } }), { mode: 0o600 });
+mkdirSync(join(home, "sign-in"));
+writeFileSync(join(home, "sign-in", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "scripted-no-login", refreshToken: "scripted-no-login", expiresAt: 4102444800000, scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } }), { mode: 0o600 });
 
 const env = {
   ...process.env,

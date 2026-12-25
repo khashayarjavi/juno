@@ -40,8 +40,8 @@ else throw new Error("usage: drive.mjs before | after <folder> [basic]");
 
 /** Claude Code's own sign-in, with scripted words: no login. */
 function signedIn() {
-  mkdirSync(at("engines", "home", ".claude"), { recursive: true, mode: 0o700 });
-  writeFileSync(at("engines", "home", ".claude", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "scripted-no-login", refreshToken: "scripted-no-login", expiresAt: 4102444800000, scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } }), { mode: 0o600 });
+  mkdirSync(at("engines", "home", "sign-in"), { recursive: true, mode: 0o700 });
+  writeFileSync(at("engines", "home", "sign-in", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "scripted-no-login", refreshToken: "scripted-no-login", expiresAt: 4102444800000, scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } }), { mode: 0o600 });
 }
 
 /** Before JUNO Setup: what a person would bring. Claude is signed in with scripted words, and JUNO keeps the approval key. */

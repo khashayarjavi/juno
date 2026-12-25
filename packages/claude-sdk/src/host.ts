@@ -1,10 +1,12 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
+import { basename } from "node:path";
 import { HostAddress } from "../../contracts/src/index.js";
 import { z } from "zod";
 import { Door } from "../../engine/src/index.js";
 import type { EngineHostContext, HostedEngine, SignInContext } from "../../mediated/src/index.js";
 import { claudeSdkSubject } from "./conformance.js";
-import { ClaudeSdkEngine, claudeFolders, claudeInBox } from "./engine.js";
+import { ownFolder } from "../../platform/src/index.js";
+import { ClaudeSdkEngine, claudeFolders, claudeInBox, signInFolder } from "./engine.js";
 import { CLAUDE_SDK_HOSTS, CLAUDE_SDK_PARAMETERS } from "./parameters.js";
 import { loadClaudeSdk } from "./sdk.js";
 
@@ -13,8 +15,8 @@ import { loadClaudeSdk } from "./sdk.js";
  * operator's own install (`sdk`, its `sdk.mjs`; R1, D-506: never a dependency), and the Claude Code program it starts
  * (`program`, root-owned), started as the agent account through its launcher, where the operator signed Claude Code in.
  *
- * Where the system's own sandbox holds Claude Code (level Strong; Phase 3A Increment 3A.5), `home` is the folder it keeps
- * from run to run, its sign-in in it: only a Claude Code of JUNO's, in its box, reads it there.
+ * Where the system's own sandbox holds Claude Code (level Strong; Phase 3A Increment 3A.5), `home` is JUNO's folder
+ * for it: the sign-in, which only a Claude Code of JUNO's reads there, in its box, and a home for each project (B-691).
  */
 export const ClaudeSdkHostSettings = z.strictObject({ sdk: HostAddress, program: HostAddress, home: HostAddress.optional() });
 
@@ -34,8 +36,8 @@ export async function hostEngine(context: EngineHostContext): Promise<HostedEngi
   const { boxes, launcher } = context;
   if (launcher.boxed && (boxes === undefined || home === undefined)) throw new Error(NO_HOME);
   const sdk = await loadClaudeSdk(file);
-  const on: HostedEngine["on"] = (kernel, journal) => new ClaudeSdkEngine({ sdk, kernel, journal, parameters: context.parameters, launcher, program, ...(boxes === undefined || home === undefined ? {} : { box: { made: boxes, home } }) });
-  return { engine: on(context.kernel, context.journal), on, subject: claudeSdkSubject({ layers: context.layers }) };
+  const engine = (kernel: EngineHostContext["kernel"], journal: EngineHostContext["journal"], scratch: boolean): ClaudeSdkEngine => new ClaudeSdkEngine({ sdk, kernel, journal, parameters: context.parameters, launcher, program, ...(boxes === undefined || home === undefined ? {} : { box: { made: boxes, home, scratch } }) });
+  return { engine: engine(context.kernel, context.journal, false), on: (kernel, journal) => engine(kernel, journal, true), subject: claudeSdkSubject({ layers: context.layers }) };
 }
 
 /**
@@ -51,10 +53,12 @@ export const signedIn = async (context: Omit<SignInContext, "input" | "output">)
 async function auth(what: "login" | "status", { settings, parameters, launcher }: Omit<SignInContext, "input" | "output">, person: Pick<SignInContext, "input" | "output"> | null): Promise<number> {
   const { program, home: folder } = settingsIn(settings);
   if (folder === undefined) throw new Error(NO_HOME);
-  for (const each of claudeFolders(folder)) mkdirSync(each, { recursive: true, mode: 0o700 });
-  const home = realpathSync.native(folder);
+  // A home of its own, which no project's box is given: what a project leaves beside the sign-in says nothing here.
+  const home = realpathSync.native(ownFolder(folder, "at-sign-in"));
+  for (const each of claudeFolders(home)) ownFolder(home, basename(each));
+  const signIn = signInFolder(folder);
   const door = new Door({ hosts: parameters.read(CLAUDE_SDK_HOSTS).split(" ") });
-  const child = launcher.launch({ program, args: ["auth", what], cwd: home, env: claudeInBox(home), home: "private", confines: { home, write: [], read: [program], refuse: [], keep: [], address: door.open } });
+  const child = launcher.launch({ program, args: ["auth", what], cwd: home, env: claudeInBox(home, signIn), home: "private", confines: { home, write: [signIn], read: [program], refuse: [], keep: [], address: door.open } });
   for (const said of [child.stdout, child.stderr]) {
     if (person === null) said?.resume();
     else said?.pipe(person.output, { end: false });

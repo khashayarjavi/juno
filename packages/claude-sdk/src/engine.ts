@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
 import { z } from "zod";
@@ -107,8 +107,12 @@ export type ClaudeSdkEngineOptions = {
   readonly launcher: AgentLauncher;
   /** The absolute path of the Claude Code executable the SDK starts: one the launcher's configuration lists. */
   readonly program: string;
-  /** Where the launcher holds each program in a box (level Strong; 3A.5): how one is made, and the folder Claude Code keeps from run to run, its sign-in in it. */
-  readonly box?: { readonly made: EngineBoxes; readonly home: string };
+  /**
+   * Where the launcher holds each program in a box (level Strong; 3A.5): how one is made, and JUNO's folder for Claude
+   * Code, with the sign-in and a home for each project in it. `scratch`: the projects are made for a moment, and their
+   * homes go with their sessions.
+   */
+  readonly box?: { readonly made: EngineBoxes; readonly home: string; readonly scratch?: boolean };
 };
 
 /** What Claude Code calls the tool that runs commands on this system, for what the kernel's table calls `Bash` (D-706). */
@@ -122,7 +126,7 @@ const TOOLS_SERVICE = "tools";
 /** The variable that holds JUNO's address in the box: the SDK tells Claude Code of its tool servers over its input, where no address is put in. */
 const DOOR_VARIABLE = "JUNO_DOOR";
 /** One Claude Code at work in a box: JUNO's one address of it, and what the box may use. */
-type Boxed = { readonly door: Door; readonly made: EngineBox };
+type Boxed = { readonly door: Door; readonly made: EngineBox; readonly signIn: string };
 
 /** The host a WebFetch asks; null when its address cannot be read, or is not TLS (then nothing is opened for it). */
 function hostOf(url: unknown): string | null {
@@ -165,17 +169,29 @@ export class ClaudeSdkEngine implements Engine {
   }
 }
 
-/** Claude Code's own folders in its box: its settings, its sign-in and its conversations; what it writes for a while. */
+/**
+ * The one folder every project's Claude Code shares: the sign-in, and nothing else that any of them reads (B-691). A
+ * project's box has a home of its own for all the rest, so nothing one project writes there reaches another.
+ */
+export const signInFolder = (folder: string): string => realpathSync.native(ownFolder(folder, "sign-in"));
+
+/** The home of the project at `cwd` in JUNO's folder for Claude Code: the same one each time, and no other project's. */
+export function projectHome(folder: string, cwd: string): string {
+  const name = createHash("sha256").update(realpathSync.native(cwd)).digest("hex").slice(0, 16);
+  return ownFolder(ownFolder(folder, "projects"), name);
+}
+
+/** Claude Code's own folders in its box: its settings and its conversations; what it writes for a while. */
 export const claudeFolders = (home: string): readonly [string, string] => [join(home, ".claude"), join(home, "tmp")];
 
 /**
- * What Claude Code is told in a box, beside what it is told everywhere: its folders, JUNO's address as its web proxy, no
+ * What Claude Code is told in a box, beside what it is told everywhere: its folders, where its sign-in is, JUNO's address as its web proxy, no
  * updates of itself and nothing sent that its work does not need. Where the system's shell is PowerShell, that tool is on.
  */
-export function claudeInBox(home: string): Readonly<Record<string, string>> {
+export function claudeInBox(home: string, signIn: string): Readonly<Record<string, string>> {
   const [settings, temporary] = claudeFolders(home);
   return {
-    ...{ CLAUDE_CONFIG_DIR: settings, CLAUDE_CODE_TMPDIR: temporary },
+    ...{ CLAUDE_CONFIG_DIR: settings, CLAUDE_SECURESTORAGE_CONFIG_DIR: signIn, CLAUDE_CODE_TMPDIR: temporary },
     ...{ [DOOR_VARIABLE]: "JUNO_ADDRESS", HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "localhost,127.0.0.1,::1" },
     ...{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" },
     ...(platform().programs.commandShell === null ? {} : { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1" }),
@@ -220,6 +236,8 @@ class ClaudeSdkSession implements EngineSession {
   /** The box of the running Claude Code; null: the launcher makes none. The hosts it opened for calls that still run. */
   #box: Boxed | null = null;
   readonly #hosts = new Map<string, () => void>();
+  /** The home of a project that is there for a moment, for all of this session's runs. */
+  #scratch: EngineBox | null = null;
   /** Resolves once nothing of any Claude Code this session started is alive (D-669). */
   #gone: Promise<unknown> = Promise.resolve();
   #stopping = false;
@@ -406,9 +424,11 @@ class ClaudeSdkSession implements EngineSession {
     if (box === undefined) throw new EngineError("engine claude-sdk is told to hold Claude Code in a sandbox and not how one is made");
     const connect = this.#tools?.connect;
     const door = new Door({ hosts: parameters.read(CLAUDE_SDK_HOSTS).split(" "), ...(connect === undefined ? {} : { services: { [TOOLS_SERVICE]: connect } }) });
-    const made = await box.made(this.#settings.cwd, box.home);
+    const { cwd } = this.#settings;
+    if (box.scratch === true) this.#scratch ??= await box.made(cwd);
+    const made = await box.made(cwd, this.#scratch?.home ?? projectHome(box.home, cwd));
     for (const folder of claudeFolders(made.home)) ownFolder(made.home, basename(folder));
-    return { door, made };
+    return { door, made, signIn: signInFolder(box.home) };
   }
 
   #sdkOptions(abort: AbortController, resumed: string | null): SdkOptions {
@@ -459,8 +479,8 @@ class ClaudeSdkSession implements EngineSession {
   #spawn(spawn: SdkSpawnOptions, keyAllowed: boolean): SdkSpawnedProcess {
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(spawn.env)) if (value !== undefined && !API_KEY_VARIABLES.includes(name) && !AGENT_RESERVED_VARIABLES.includes(name)) env[name] = value;
-    if (this.#box !== null) Object.assign(env, claudeInBox(this.#box.made.home));
-    const confines = this.#box === null ? {} : { confines: this.#box.made.confines({ read: [this.#options.program], keep: [], address: this.#box.door.open }) };
+    if (this.#box !== null) Object.assign(env, claudeInBox(this.#box.made.home, this.#box.signIn));
+    const confines = this.#box === null ? {} : { confines: this.#box.made.confines({ read: [this.#options.program], write: [this.#box.signIn], keep: [], address: this.#box.door.open }) };
     const started = this.#options.launcher.launch({ program: spawn.command, args: spawn.args, cwd: spawn.cwd ?? this.#settings.cwd, env, ...confines, ...(keyAllowed ? {} : { remove: API_KEY_VARIABLES }), home: "account" });
     this.#gone = Promise.all([this.#gone, started.gone]);
     if (spawn.signal.aborted) started.kill("SIGTERM");
@@ -681,7 +701,10 @@ class ClaudeSdkSession implements EngineSession {
     this.#options.kernel.stopping(this.id);
     this.#gone
       .then(() => this.#queue)
-      .then(() => this.#options.kernel.callsGone(this.id))
+      .then(() => {
+        this.#scratch?.remove();
+        this.#options.kernel.callsGone(this.id);
+      })
       // A release that fails is the kernel's to have journalled; the stop is over either way.
       .catch(() => undefined);
   }

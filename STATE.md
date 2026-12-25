@@ -2,18 +2,18 @@
 
 **Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
-**Main** took the director's Part 1 (PR #147, D-698 to D-703, merge commit 40bc5f6) and is frozen again (D-671).
-**Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a` (merged, #148); the rulings on #139 (merged), #140 (merged) and #141 (merged); then 3A.5 to 3A.8, all merged into `phase-3a` on 2026-12-24. **The STOP is the merge of `phase-3a` into `main`**, never without the director's word. The report for the director comes next, then his word.
-**While all of 3A waits** on CI or a review: level Medium on Windows (parked until the director's message about it arrives; its merge waits for his reading). Phase 3B is another thread's, on `phase-3b`.
+**Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
+**Main** took the director's Part 1 (PR #147, merge commit 40bc5f6) and stays frozen until step 3 below.
+**Order of work** (D-747, changed by D-749): step 1, the fixes, one pull request into `phase-3a`; then A, Setup survives a bad network (1 build day); B, Windows' ladder of protection levels (4); C, the same promise on Linux and macOS (1); then step 2, `phase-3b` into `phase-3a`, with every job; step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
+**Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
-## For the director (Phase 3A)
+## Phase 3A, after 3A.8: the fixes (D-747 to D-753)
 
-The eight points before were answered on 2026-12-23 (D-698).
+**NOT PROVEN:** Claude's shared sign-in. Every project's box still reads and may change that one file, since Claude Code itself renews it there, so a program could spoil the sign-in for the others, or send it through Claude's own address (B-617). The variable that keeps the sign-in apart from the rest is not in Claude Code's documents; the pinned version honours it, and the real program is tested with it on every change.
 
-1. **Kernel spec §3.4.1 needs your patch** (you send it, D-725; it holds up nothing) after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
-2. **Level Medium on Windows:** the message D-725's item 5a names has not reached this thread.
-3. **The merge of `phase-3a` into `main`,** and with it the publishing of the downloads: the operator chose to wait for that merge (2026-12-24), and it takes one workflow that may write releases, an exception to D-260.
-4. **B-691:** Claude's boxes share one home, so a program of one project can leave a git setting there that runs a command in another project's box. Proposed as the first fix of what comes next.
+**Done:** kernel specification 0.7.1 is in, and the doctor says whether anchors are kept only on this computer or also off it. JUNO no longer freezes when its journal's folder is deleted (B-693). An undo keeps the operator's bytes on the disk before it changes the first file, or refuses (B-594). Each project's box has a home of its own (B-691), attacked through both real engines. Setup and updates check the room on the drive first and say how much is needed and where, and JUNO warns before its journal's drive is full.
+
+**Parameters added:** `service.room.warn_mb`, `service.room.stop_mb`.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -409,7 +409,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 ### Phase 3A, Increment 3A.7: setup, PR #160
 - **PR:** [khashayarjavi/juno#160](https://github.com/khashayarjavi/juno/pull/160), merged into `phase-3a` 2026-12-24 as `8ef5a7f79cf8ade0fce148a3f298e86fefc2df68`, pinned to head `4f5643ccefee50af76e223ca6831df5c77d452ce`, branch `claude/phase-3a-7-setup`.
 - Reviewer: MERGE on 4e90be0 (round 7; the operator allowed the rounds after the fifth), confirmed on 4f5643c, nothing blocking.
-- CI on the head: verify run 51626873081 (two Mac jobs on later attempts), proof 51626873163, north-star 51626873018 and 51627036590, all 34 checks green. On `phase-3a` for the merge commit: verify run 51647932225, not green: one Linux job hung twice, from a fault that is older than this increment (B-693) and that 3A.8's split of a test keeps out of the way; the job is green on the next merge commit.
+- CI on the head: verify run 51626873081 (two Mac jobs on later attempts), proof 51626873163, north-star 51626873018 and 51627036590, all 34 checks green. On `phase-3a` for the merge commit: verify run 51647932225, not green: one Linux job hung twice, from a fault that is older than this increment (B-693); the job was green on the next merge commit by chance: 3A.8's split of a test did not keep the fault away. It is fixed in D-751.
 
 ### Phase 3A, Increment 3A.6: tool servers and plugins, PR #159
 - **PR:** [khashayarjavi/juno#159](https://github.com/khashayarjavi/juno/pull/159), merged into `phase-3a` 2026-12-24 as `93670218549633d5ab793f2015f86922b45d4697`, pinned to head `8c0744682afa0cfcbfcc4681c9e95a5c6eb11f6b`, branch `claude/phase-3a-6-servers`.

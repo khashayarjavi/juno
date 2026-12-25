@@ -10,8 +10,8 @@ import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineS
 import { ContentScanner, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
-import { type ProtectionLevel, platform } from "../../platform/src/index.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB } from "./parameters.js";
 import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView, toolTarget } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
@@ -78,6 +78,8 @@ export type ManagerOptions = {
   readonly base: () => readonly LayerInput[];
   /** How strongly this machine holds an AI's program, as found at this start (Phase 3A Increment 3A.4); without it, what the platform gives before it is asked to try. */
   readonly protection?: Protection;
+  /** How many bytes are free where the journal is, and where that is; without it, JUNO warns of nothing. */
+  readonly room?: () => { readonly free: number; readonly path: string };
   /** A new session's id; random unless a test gives its own. */
   readonly newId?: () => string;
   /**
@@ -642,7 +644,19 @@ export class SessionManager {
   /** THE status of a project's grant now (plan item 3), with the warning days the operator configured. */
   grantStatus(id: string): GrantStatus {
     this.#trust();
-    return grantStatus(this.project(id), this.#now(), this.#parameters().read(PROJECT_GRANT_WARN_DAYS));
+    const status = grantStatus(this.project(id), this.#now(), this.#parameters().read(PROJECT_GRANT_WARN_DAYS));
+    const room = this.#roomLeft();
+    return room === null ? status : { ...status, warning: status.warning === null ? room.says : `${room.says} ${status.warning}` };
+  }
+
+  /** THE judgement of the free space on the journal's drive (D-750): null while there is enough; else what to say, and whether new work still starts. */
+  #roomLeft(): { readonly says: string; readonly stops: boolean } | null {
+    if (this.#options.room === undefined) return null;
+    const { free, path } = this.#options.room();
+    const parameters = this.#parameters();
+    const stops = free < parameters.read(SERVICE_ROOM_STOP_MB) * 1e6;
+    if (!stops && free >= parameters.read(SERVICE_ROOM_WARN_MB) * 1e6) return null;
+    return { stops, says: `Only ${roomText(free)} is free on the drive that holds JUNO's journal (${path}). ${stops ? "JUNO starts nothing new until there is more" : "When it is full, JUNO can do nothing"}: make room there.` };
   }
 
   /** The service's own effective parameters now (below any project), read through the registry. */
@@ -1154,6 +1168,8 @@ export class SessionManager {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.send) throw new ServiceError("refused", `the input is refused: ${allowed.why}`);
+    const room = this.#roomLeft();
+    if (room?.stops === true) throw new ServiceError("refused", room.says);
     this.#agentStillOn(view);
     const live = this.#live_(id);
     const named = skill === null ? null : this.#namedSkill(view, skill);

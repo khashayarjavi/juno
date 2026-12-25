@@ -33,6 +33,20 @@ scratch=$(mktemp -d)
 tar -xzf "$pack"/juno-"$target"-*.tar.gz -C "$scratch" node/node
 "$scratch/node/node" "$here/drive.mjs" before
 
+# A drive without room: the same Setup, asking for more than any machine has, changes nothing and says how much is needed
+# and where (D-750).
+sed -E 's/-ge [0-9]+ \]/-ge 2000000000 ]/' "$pack/juno-setup.sh" >"$scratch/full.sh"
+if echo yes | sh "$scratch/full.sh" >"$scratch/full.txt" 2>&1; then
+  echo "Setup went on without room" >&2
+  exit 1
+fi
+cat "$scratch/full.txt"
+grep -q "There is not enough free space: .* on the drive that holds $juno, and [0-9][0-9]* MB is. Nothing was changed" "$scratch/full.txt"
+if [ -e "$juno" ]; then
+  echo "Setup without room made $juno" >&2
+  exit 1
+fi
+
 echo yes | sh "$pack/juno-setup.sh"
 "$scratch/node/node" "$here/drive.mjs" after "$pack/certificate"
 

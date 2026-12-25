@@ -189,7 +189,7 @@ describe("macOS's profile", () => {
   // proves 3A.0's finding (D-676) and D-723: the folders above a refused file cannot be moved, and its last word is the refusal
   it("pins every folder above a refused file, up to the project's own, and lets none be copied whole", () => {
     const text = profile(50_000, { write: ["/p"], read: [], refuse: ["/p/a/b/.env"], keep: [] });
-    expect(text.split("\n").slice(-3)).toEqual(['(deny file-read* file-write* (subpath "/p/a/b/.env"))', '(deny file-clone (literal "/p/a/b") (literal "/p/a") (literal "/p"))', '(deny file-write-unlink (literal "/p/a/b") (literal "/p/a") (literal "/p"))']);
+    expect(text.split("\n").slice(-3)).toEqual(['(deny file-read* file-write* (subpath "/p/a/b/.env"))', '(deny file-clone (literal "/p/a/b") (literal "/p/a") (literal "/p"))', '(deny file-write-unlink (literal "/p") (literal "/p/a/b") (literal "/p/a"))']);
   });
 });
 
@@ -197,7 +197,7 @@ describe("macOS's profile, for what may be read and never changed", () => {
   // proves B-557: a kept path is refused in any letter case, there or not, and the folders above it stay where they are
   it("refuses a change of a kept path, however its letters are written", () => {
     const lines = profile(50_000, { write: ["/p"], read: [], refuse: [], keep: ["/p/.git/hooks"] }).split("\n").slice(-2);
-    expect(lines).toEqual(['(deny file-write* (regex #"^/[pP]/\\.[gG][iI][tT]/[hH][oO][oO][kK][sS](/|$)"))', '(deny file-write-unlink (literal "/p/.git") (literal "/p"))']);
+    expect(lines).toEqual(['(deny file-write* (regex #"^/[pP]/\\.[gG][iI][tT]/[hH][oO][oO][kK][sS](/|$)"))', '(deny file-write-unlink (literal "/p") (literal "/p/.git"))']);
   });
 });
 

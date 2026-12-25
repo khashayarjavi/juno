@@ -59,7 +59,8 @@ const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/
 export function profile(port: number, files: { readonly write: readonly string[]; readonly read: readonly string[]; readonly refuse: readonly string[]; readonly keep: readonly string[] }): string {
   // A refused or kept file stays where it is: no folder above it in a folder the program may change can be moved or removed.
   const inside = (roots: readonly string[], paths: readonly string[]): string[] => [...new Set(paths.flatMap((path) => above(path).filter((folder) => roots.some((open) => folder === open || folder.startsWith(`${open}/`)))))];
-  const pinned = inside(files.write, [...files.refuse, ...files.keep]);
+  // And so does each of those folders itself: a link in its place would open what it leads to, to the next box (B-691).
+  const pinned = [...new Set([...files.write, ...inside(files.write, [...files.refuse, ...files.keep])])];
   // The disk copies a whole folder in one step (clonefile) and asks of no file in it: none that holds a refused file is.
   const whole = inside([...files.write, ...files.read], files.refuse);
   return [

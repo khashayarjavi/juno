@@ -1,5 +1,5 @@
 import { platform } from "../../platform/src/index.js";
-import { closeSync, fsyncSync, mkdirSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 /**
@@ -32,8 +32,27 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
+/**
+ * Makes `path` and the folders above it that are missing, one at a time. Node's own way of making them all (`recursive`)
+ * never returns for a path below a held folder that was deleted meanwhile, so JUNO froze for good (B-693): here it fails.
+ */
 export function ensureDir(path: string): void {
-  mkdirSync(path, { recursive: true, mode: 0o700 });
+  if (made(path)) return;
+  const above = dirname(path);
+  if (above !== path) ensureDir(above);
+  if (!made(path)) throw Object.assign(new Error(`ENOENT: the folder ${path} cannot be made: the folder it belongs in is gone`), { code: "ENOENT" });
+}
+
+/** Makes one folder, or finds it there; false when the folder above it is missing. */
+function made(path: string): boolean {
+  try {
+    mkdirSync(path, { mode: 0o700 });
+    return true;
+  } catch (error: unknown) {
+    if (isNotFound(error)) return false;
+    if (statSync(path, { throwIfNoEntry: false })?.isDirectory() === true) return true;
+    throw error;
+  }
 }
 
 export function fsyncDir(path: string): void {

@@ -357,5 +357,33 @@ export const PROJECT_SERVER_LINES = defineParameter({
   doc: "How many of the last lines a project's web server printed JUNO shows.",
 });
 
+/** From how much free space on the journal's drive JUNO warns (D-750): without room for its journal, JUNO does nothing. */
+export const SERVICE_ROOM_WARN_MB = defineParameter({
+  id: "service.room.warn_mb",
+  type: "integer",
+  range: { min: 0, max: 1_048_576 },
+  default: 2_048,
+  unit: "MB",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "JUNO warns you when less than this is free on the drive that holds its journal.",
+});
+
+/** Below this JUNO starts no new work, so that what is under way can still be recorded to its end. */
+export const SERVICE_ROOM_STOP_MB = defineParameter({
+  id: "service.room.stop_mb",
+  type: "integer",
+  range: { min: 0, max: 1_048_576 },
+  default: 256,
+  unit: "MB",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "When less than this is free on the drive that holds JUNO's journal, JUNO takes no new message, so that it can still record the work under way.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_HOSTS, PROJECT_SERVER_START_SECONDS, PROJECT_SERVER_LINES]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_HOSTS, PROJECT_SERVER_START_SECONDS, PROJECT_SERVER_LINES, SERVICE_ROOM_WARN_MB, SERVICE_ROOM_STOP_MB]);

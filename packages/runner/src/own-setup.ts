@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ProgramResult } from "../../mediated/src/index.js";
-import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, folderRemoved, sealedFolderRemoved, platform } from "../../platform/src/index.js";
+import { type FoundConfinement, type PlatformPlaces, type PlatformSetup, type SetupFile, folderRemoved, freeRoom, roomRefusal, sealedFolderRemoved, platform } from "../../platform/src/index.js";
 import { withApprovalKey } from "./approval-key.js";
 import type { Talk } from "./own-desk.js";
 import { makeOwnFolders } from "./own-service.js";
@@ -38,6 +38,8 @@ export type SetupIo = {
   signIn(): Promise<number>;
   /** Offers to bring over what an earlier JUNO on this computer holds (own-move.ts); null where there is none. */
   readonly move: (() => Promise<unknown>) | null;
+  /** How many bytes are free where `path` is or would be made. */
+  room?(path: string): number;
   now(): Date;
 };
 
@@ -66,12 +68,27 @@ export async function runSetup(args: readonly string[], io: SetupIo): Promise<nu
   }
 }
 
+/** What Claude's programs take at most while they come (measured 2026-12-25: 680 MB unpacked, and 200 MB as they are fetched). */
+const CLAUDE_BYTES = 900e6;
+
+/** How much a folder holds, in bytes. */
+const held = (folder: string): number => readdirSync(folder, { recursive: true, withFileTypes: true }).reduce((sum, each) => sum + (each.isFile() ? statSync(join(each.parentPath, each.name)).size : 0), 0);
+
+/** Stops before anything is changed when the drive has no room for it (D-750). All of it is written in JUNO's own folder. */
+function roomChecked(io: SetupIo, claude: boolean): void {
+  const root = base(io.places);
+  const parts = io.from === root ? 0 : PARTS.filter((part) => existsSync(join(io.from, part))).reduce((sum, part) => sum + held(join(io.from, part)), 0);
+  const refused = roomRefusal([{ path: root, bytes: parts + (claude ? CLAUDE_BYTES : 0) }], io.room ?? freeRoom);
+  if (refused !== null) throw new SetupStopped(`${refused}. Nothing was changed. Make room there, then open JUNO Setup again.`);
+}
+
 /** Puts a downloaded update in place. Exit 1: not now, and the JUNO that is there goes on. */
 async function updated(io: SetupIo): Promise<number> {
   if (await io.busy()) {
     io.talk.say("A newer JUNO is ready. JUNO puts it in place the next time you open it and no AI is at work.");
     return 1;
   }
+  roomChecked(io, claudeWanted(io, false) !== null);
   io.talk.say("Putting the newer JUNO in place...");
   // Whatever comes of it, this download is not tried again.
   rememberTried(io.places, join(io.from, "app"));
@@ -97,6 +114,7 @@ async function settled(io: SetupIo): Promise<number> {
     if (answer === null) throw new SetupStopped("Nothing was changed.");
     claude = answer === "yes";
   }
+  roomChecked(io, claudeWanted(io, claude) !== null);
   if (administrator !== null) {
     for (const [program = "", ...argv] of administrator.steps) {
       const ran = await io.run(program, argv);
@@ -208,26 +226,36 @@ export function claudeIn(folder: string): { readonly sdk: string; readonly progr
   return program === undefined ? null : { sdk, program };
 }
 
+const LOCK = "package-lock.json";
+
+/** Where the JUNO that is coming names the versions of Claude's programs, when they are to be fetched; null when not: he wants none and has none, or has these. */
+function claudeWanted({ places: at, from }: SetupIo, wanted: boolean): string | null {
+  const folder = claudeFolder(at);
+  const named = join(from, "app", "dist", "claude-sdk", "program");
+  const had = claudeIn(folder) !== null;
+  if ((!wanted && !had) || !existsSync(named)) return null;
+  return had && readFileSync(join(folder, LOCK), "utf8") === readFileSync(join(named, LOCK), "utf8") ? null : named;
+}
+
 /** Fetches Claude's programs at the versions this JUNO names, when they are wanted or were there; what is there stays until then. */
 async function fetchClaude(io: SetupIo, wanted: boolean): Promise<void> {
   const { places: at, talk } = io;
   const folder = claudeFolder(at);
-  const named = join(at.code, "dist", "claude-sdk", "program");
+  const named = claudeWanted(io, wanted);
+  if (named === null) return;
   const had = claudeIn(folder) !== null;
-  if ((!wanted && !had) || !existsSync(named)) return;
-  const lock = "package-lock.json";
-  if (had && readFileSync(join(folder, lock), "utf8") === readFileSync(join(named, lock), "utf8")) return;
   talk.say("Fetching Claude's programs from Anthropic (about 300 MB)...");
   const coming = `${folder}.coming`;
   rmSync(coming, { recursive: true, force: true });
   mkdirSync(coming, { mode: 0o700 });
-  for (const file of ["package.json", lock]) cpSync(join(named, file), join(coming, file));
-  const ran = await io.run(at.node, [join(dirname(at.node), "node_modules", "npm", "bin", "npm-cli.js"), "ci", "--prefix", coming, "--ignore-scripts", "--no-audit", "--no-fund"]);
+  for (const file of ["package.json", LOCK]) cpSync(join(named, file), join(coming, file));
+  const ran = await io.run(at.node, [join(dirname(at.node), "node_modules", "npm", "bin", "npm-cli.js"), "ci", "--prefix", coming, "--cache", join(coming, "cache"), "--ignore-scripts", "--no-audit", "--no-fund"]);
   if (ran.code !== 0 || claudeIn(coming) === null) {
     rmSync(coming, { recursive: true, force: true });
     talk.say(`Claude's programs could not be fetched: ${lastLines(ran)}\n${had ? "Claude stays as it was." : "JUNO goes on without Claude. Run `juno setup` to try again."}`);
     return;
   }
+  rmSync(join(coming, "cache"), { recursive: true, force: true });
   // The SDK brings a second Claude Code of its own, which JUNO never starts.
   const vendor = join(coming, "node_modules", "@anthropic-ai");
   for (const name of readdirSync(vendor)) if (name.startsWith("claude-agent-sdk-")) rmSync(join(vendor, name), { recursive: true, force: true });

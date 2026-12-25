@@ -21,6 +21,22 @@ mkdir "%TEMP%\juno-first" || exit /b 1
 for %%A in ("%PACK%\juno-%TARGET%-*.tar.gz") do tar.exe -xzf "%%A" -C "%TEMP%\juno-first" node/node.exe || exit /b 1
 "%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" before || exit /b 1
 
+rem A drive without room: the same Setup, asking for more than any machine has, changes nothing and says how much is needed
+rem and where (D-750).
+powershell.exe -NoProfile -Command "[IO.File]::WriteAllText(\"$env:TEMP\juno-full.cmd\", ([IO.File]::ReadAllText(\"$env:PACK\juno-setup.cmd\") -replace 'LSS \d+ goto full', 'LSS 2000000000 goto full'))" || exit /b 1
+(echo yes)| cmd /d /c "%TEMP%\juno-full.cmd" > "%TEMP%\juno-full.txt" 2>&1
+if not errorlevel 1 (
+  echo Setup went on without room
+  type "%TEMP%\juno-full.txt"
+  exit /b 1
+)
+type "%TEMP%\juno-full.txt"
+findstr.exe /r /c:"There is not enough free space: .* on drive [A-Z]:, and [0-9][0-9]* MB is. Nothing was changed" "%TEMP%\juno-full.txt" >nul || exit /b 1
+if exist "%JUNO%" (
+  echo Setup without room made %JUNO%
+  exit /b 1
+)
+
 (echo yes)| cmd /d /c "%PACK%\juno-setup.cmd" || exit /b 1
 for %%L in ("%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPROFILE%\Desktop\JUNO.lnk") do if not exist %%L (
   echo Setup made no %%L
