@@ -1,0 +1,33 @@
+name: try
+on: push
+permissions:
+  contents: read
+jobs:
+  container:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - working-directory: packages/platform/windows-box
+        run: cargo test --locked && cargo build --release --locked && mkdir -p "$USERPROFILE/parts" "$USERPROFILE/t" && cp target/release/juno-box.exe "$USERPROFILE/parts/" && ls -l "$USERPROFILE/parts"
+      - run: |
+          mkdir -p "$USERPROFILE/claude" && cp packages/claude-sdk/program/package*.json "$USERPROFILE/claude/" && npm ci --prefix "$USERPROFILE/claude" --ignore-scripts --no-audit --no-fund
+          for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts" "TRY_CLAUDE=$(cygpath -w "$(ls -d "$USERPROFILE"/claude/node_modules/@anthropic-ai/claude-code-*/claude.exe)")"; do echo "$each" >> "$GITHUB_ENV"; done
+      - run: npx vitest run packages/platform/test/try.test.ts --disable-console-intercept
+      - if: always()
+        env:
+          JUNO_TEST_LEVEL: strong
+        run: npx vitest run packages/platform --exclude '**/try.test.ts' --reporter=verbose
