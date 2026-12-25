@@ -1,6 +1,6 @@
 import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -53,7 +53,7 @@ export const SESSION_STATES = [...ENGINE_STATES, "interrupted", "damaged"] as co
 export type SessionState = (typeof SESSION_STATES)[number];
 
 /** Commands and web addresses he always allows in one project, each exactly as written (D-764). */
-const OwnAllowed = z.strictObject({ commands: z.array(z.string().min(1).max(4096)), web: z.array(z.string().min(1).max(4096)) });
+const OwnAllowed = z.strictObject({ commands: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), web: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)) });
 export type OwnAllowed = z.infer<typeof OwnAllowed>;
 
 /** The notes the service writes (each a journal note's payload; their types are placed in `ENTRY_PLACEMENT`). */

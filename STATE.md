@@ -13,6 +13,8 @@ The director's order of 2026-12-25, limit 6 build days from that day: nine items
 
 **Item 1, held commands (D-764): built, in review.** Tried with the real Claude Code and JUNO's own engine on Linux. NOT PROVEN yet: on Windows, in JUNO's own container.
 
+**For the director:** the kernel specification (§8.3) says a command written by a model that parks at `integrity_floor` is never overridable. His signature on exactly that command now opens it, on the director's order (D-764), as it has opened a listed command since D-521. No Override does. The text of §8.3 could say so.
+
 ## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal merged, #174)
 
 **NOT PROVEN:** a real provider on the internet: none is asked in the tests. Gemini's and Anthropic's own forms, for paid keys, are tested on scripted answers only.

@@ -9132,7 +9132,7 @@ A program JUNO starts reaches it through a port of this machine that JUNO's own 
 
 On his PC, at level Strong, an AI asked for `node --version` and then `env`. No trust level lists either, so all he could do was stop. Now every held command and every held web address is answered in one of three ways, in the app and in the terminal: "Allow once" (his signed approval of exactly this text in exactly this folder, used once), "Always allow in this project" (the same, added to the project's own approval, which he signs), and "No, go on without it" (the call does not run, the model is told he said no, and the work goes on). What JUNO never allows offers the last one too, beside the stop.
 
-What stays closed, whatever is signed: a path outside the project; a program no AI may run (D-131), wherever in the text it is started; a text that names a file with secrets (P3A-R3); a text too long to show whole (over 4096 characters). The box holds an allowed command as it holds every other one.
+What stays closed, whatever is signed: a tool's path outside the project; a command that starts a program no AI may run (D-131), also behind another program such as `timeout` or `sh -c`; a text that names a file with secrets (P3A-R3), also with quotes, escapes or a pattern such as `.en*`; a text too long to show whole (over 4096 characters). A path outside the project inside a command's own text is his to read before he signs, as with every fixed command since D-521: the box keeps the command from it, and at level Basic, which has no box, the approval says that it may reach everything he may. A name put together only while the command runs is not seen; there too the box is what holds (B-750).
 
 Rulings the order left open (autopilot rulings):
 

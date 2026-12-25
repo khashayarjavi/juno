@@ -1,4 +1,4 @@
-import type { TrajectoryEntry } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, type TrajectoryEntry } from "../../contracts/src/index.js";
 import { type EngineEvent, type ParkTarget, kernelDecisionOf } from "../../engine/src/index.js";
 import { ASKER_GONE } from "./hosted-calls.js";
 import { journalledCall } from "../../enforcement/src/index.js";
@@ -52,7 +52,7 @@ function saysOf(judged: Record<string, unknown>): string | null {
 }
 
 /** One character more than an approval holds, so that a text cut here is known to be too long for one. */
-const SHOWN = 4_097;
+const SHOWN = GRANT_TARGET_CHARACTERS + 1;
 
 /**
  * What a park needs allowed, when its journal entry names it (D-522, D-764): the command or the web address of the call,

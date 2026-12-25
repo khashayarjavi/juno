@@ -138,6 +138,12 @@ describe("D-764: what runs for a command his signature names exactly", () => {
     ["cd a && FOO=1 /usr/bin/ssh host | tee x", ["cd", "ssh", "tee"]],
     ["env -i 'ssh' host", ["env", "ssh"]],
     ["C:\\Windows\\System32\\OpenSSH\\SSH.EXE host", ["ssh"]],
+    ["timeout 5 ssh host", ["ssh"]],
+    ["env -u X ssh host", ["ssh"]],
+    ["find . -exec ssh {} +", ["ssh"]],
+    ["bash -c 'cd a; ssh host'", ["ssh"]],
+    ["ss\\h host", ["ssh"]],
+    ["s`sh host", ["ssh"]],
     ["echo $(ssh host) `scp a b`", ["echo", "ssh", "scp"]],
   ])("reads the programs %j starts", (text, names) => {
     expect(commandStarts(text)).toEqual(expect.arrayContaining(names));

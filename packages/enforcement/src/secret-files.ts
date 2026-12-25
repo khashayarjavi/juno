@@ -89,10 +89,11 @@ export const SECRET_FILE_PARAMETERS = Object.freeze([IMPORT_SECRET_NAMES, IMPORT
 const secretFileDefaults = (): EffectiveParameters => EffectiveParameters.defaults(new ParameterRegistry(SECRET_FILE_PARAMETERS));
 
 /** The name rule's patterns: what is named like a secret, and what such a name does not make one (D-596). */
-export type NameRules = { readonly secret: readonly RegExp[]; readonly ordinary: readonly RegExp[] };
+export type NameRules = { readonly secret: readonly RegExp[]; readonly ordinary: readonly RegExp[]; readonly names: readonly string[] };
 
 export function nameRules(effective: EffectiveParameters = secretFileDefaults()): NameRules {
-  return { secret: namePatterns(effective.read(IMPORT_SECRET_NAMES)), ordinary: namePatterns(`${effective.read(IMPORT_TEMPLATE_NAMES)} ${effective.read(IMPORT_SOURCE_NAMES)}`) };
+  const secret = effective.read(IMPORT_SECRET_NAMES);
+  return { secret: namePatterns(secret), names: secret.split(" ").map((pattern) => pattern.replaceAll("*", "")), ordinary: namePatterns(`${effective.read(IMPORT_TEMPLATE_NAMES)} ${effective.read(IMPORT_SOURCE_NAMES)}`) };
 }
 
 /**
@@ -116,6 +117,24 @@ export function nameVerdict(path: string, rules: NameRules): "secret" | "read" |
   const named = (part: string, patterns: readonly RegExp[]): boolean => patterns.some((pattern) => pattern.test(part));
   if (!parts.some((part) => named(part, rules.secret))) return "clear";
   return named(parts.at(-1) ?? "", rules.ordinary) ? "read" : "secret";
+}
+
+/**
+ * The first word of a command's text that names a file as a secret is named (D-764), or null: read as it stands, with the
+ * quotes and escapes of a shell taken away, and, for a word with a shell's pattern in it, where that pattern may mean such a
+ * name. A pattern that begins with `*` means the ordinary files too (`*.json`), so it is left to the box, which keeps the
+ * secret ones from it.
+ */
+export function secretWord(text: string, rules: NameRules): string | null {
+  const words = [text, text.replace(/[\\'"`^]/g, "")].flatMap((each) => each.split(/[\s|&;<>(){}`$'"=,:]+/)).filter((word) => word !== "");
+  return words.find((word) => nameVerdict(word, rules) === "secret" || word.split(/[\\/]/).some((part) => mayMean(part, rules.names))) ?? null;
+}
+
+function mayMean(part: string, names: readonly string[]): boolean {
+  if (!/[*?[]/.test(part) || part.startsWith("*")) return false;
+  const source = part.replace(/\[[!^]?\]?[^\]]*\]|[*?]|[^*?[]+|\[/g, (piece) => (piece === "*" ? ".*" : piece === "?" ? "." : /^\[.+\]$/.test(piece) ? "." : piece.replace(/[.+^${}()|[\]\\/-]/g, "\\$&")));
+  const pattern = new RegExp(`^${source}$`, "is");
+  return names.some((name) => pattern.test(name));
 }
 
 /** THE content rule (D-596): JUNO's own secret detection (spec §1.4, D-291) on a file's text; what it cannot read through holds one. A package's files are judged by it too (Phase 2 Increment 2.1). */

@@ -76,3 +76,4 @@ export { INCOMPAT_CASEFOLD, SUPERBLOCK_OFFSET, SUPERBLOCK_SIZE, type SuperblockI
 export { startTimeOfStat } from "./linux/processes.js";
 export { accountInGroup } from "./linux/accounts.js";
 export { makePipe } from "./linux/liveness.js";
+export { BY_NAME, PROGRAM_STARTERS } from "./starting.js";

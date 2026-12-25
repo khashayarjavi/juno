@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
-import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, type WorkFolders, isHostPath } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, Grant, Integrity, SIDE_EFFECTS, Sensitivity, type WorkFolders, isHostPath } from "../../contracts/src/index.js";
 import { type CheckpointIgnore, FIXED_COMMAND_CAPABILITY } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
 import { type OwnAllowed, type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, grantCommand } from "./records.js";
@@ -248,8 +248,6 @@ export type ParkFix = {
 
 /** The parks that say only that his approval is missing: his signature on exactly this opens them, and no other. */
 const APPROVAL_MISSING: readonly (string | null)[] = ["awaiting_grant", "integrity_floor"];
-/** The longest text one approval holds (`EnumeratedTarget`). */
-const APPROVAL_CHARACTERS = 4_096;
 
 /** THE fix of a park (D-413; Increment 1.3 item 4, D-522), or null when it names nothing JUNO knows how to allow. */
 export function parkFix(view: SessionView, project: ProjectView, levels: readonly TrustLevel[]): ParkFix | null {
@@ -261,7 +259,7 @@ export function parkFix(view: SessionView, project: ProjectView, levels: readonl
   /** A command or an address: exactly this, by his approval alone (D-764). */
   const exactly = (what: "command" | "address", value: string, level: TrustLevel | undefined): ParkFix => {
     const [work] = project.grant?.grant.resource_scope.flatMap((selector) => (selector.kind === "path" ? [selector.prefix] : [])) ?? [];
-    const why = target?.never ?? (value.length > APPROVAL_CHARACTERS ? `it is longer than ${String(APPROVAL_CHARACTERS)} characters, which is more than one approval can hold` : undefined);
+    const why = target?.never ?? (value.length > GRANT_TARGET_CHARACTERS ? `it is longer than ${String(GRANT_TARGET_CHARACTERS)} characters, which is more than one approval can hold` : undefined);
     if (why !== undefined) return { what, value, way: "none", level: null, ...no, why };
     const once = APPROVAL_MISSING.includes(view.reason);
     const always = once && work !== undefined && (target?.cwd === undefined || target.cwd === work);

@@ -49,6 +49,6 @@ export function powershellAsWritten(text: string): string {
  * writes as XML where nobody watches it.
  */
 export function powershellRun(text: string): readonly string[] {
-  const script = `$ProgressPreference='SilentlyContinue'; ${text}; exit $LASTEXITCODE`;
+  const script = `$ProgressPreference='SilentlyContinue'; ${text}\nexit $LASTEXITCODE`;
   return ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
 }

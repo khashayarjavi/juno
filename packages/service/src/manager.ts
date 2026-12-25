@@ -4,7 +4,7 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { GRANT_TARGETS, type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
+import { GRANT_TARGETS, GRANT_TARGET_CHARACTERS, type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, type HeldAnswer, NeedsNewRun } from "../../engine/src/index.js";
 import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
@@ -378,7 +378,8 @@ export class SessionManager {
     const levels = this.#options.trust?.levels();
     const level = levels?.find((candidate) => candidate.name === project.trust);
     if (project.grant === null || level === undefined) return null;
-    return grantPlainWords(project.grant.grant, level, project.path, checkpointIgnore(this.#parameters()));
+    const own = project.grant.access.own;
+    return grantPlainWords(project.grant.grant, level, project.path, checkpointIgnore(this.#parameters()), own === undefined ? undefined : { now: own, before: own });
   }
 
   // Grants (Phase 1 Increment 1.3; D-519, D-520).
@@ -608,7 +609,7 @@ export class SessionManager {
     const held = target?.field === "input" ? (this.#tools?.approved(project.id) ?? []).find(({ tool }) => tool.capability === view.park?.tool || `${DOOR_TOOL_PREFIX}${tool.offered}` === view.park?.tool) : undefined;
     const own = fix?.once === true && fix.what !== "call" ? fix.what : null;
     if (target === null || (held === undefined && own === null) || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call he can approve by itself`);
-    if (target.value.length > 4_096) throw new ServiceError("refused", "what that call was given is longer than 4096 characters, which is more than one approval can hold");
+    if (target.value.length > GRANT_TARGET_CHARACTERS) throw new ServiceError("refused", "what that call was given is longer than 4096 characters, which is more than one approval can hold");
     const parameters = this.#parameters();
     const made = { principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) };
     const grant = draftCallGrant(held === undefined ? { ...made, sensitivity: sessionSensitivity(project), ...(own === "command" ? { capability: FIXED_COMMAND_CAPABILITY, exactly: [{ field: "command", value: target.value }, { field: "cwd", value: target.cwd ?? work }] } : { capability: WEB_CAPABILITY, exactly: [{ field: "url", value: target.value }] }) } : { ...made, sensitivity: this.#toolSensitivity(), capability: held.tool.capability, exactly: [target] });

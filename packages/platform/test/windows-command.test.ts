@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { platform } from "../src/index.js";
-import { STANDS, powershellAsWritten, powershellCommand } from "../src/windows/command.js";
+import { STANDS, powershellAsWritten, powershellCommand, powershellRun } from "../src/windows/command.js";
 
 const NODE = "C:\\Program Files\\nodejs\\node.exe";
 const NPM = "C:\\Program Files\\nodejs\\npm.cmd";
@@ -71,5 +71,8 @@ describe.runIf(shell !== null)("the same, run by the shell itself", () => {
   // proves D-764: a text he approved word for word is handed on as it stands, standing in the project like any other
   it("hands a text he approved on unchanged", () => {
     expect(powershellAsWritten("Get-ChildItem | Select-Object -First 3")).toBe(`${STANDS}Get-ChildItem | Select-Object -First 3`);
+    // A remark at its end takes nothing of what JUNO adds with it.
+    const [, encoded = ""] = /-EncodedCommand (\S+)$/.exec(powershellRun("node a.js # last").join(" ")) ?? [];
+    expect(Buffer.from(encoded, "base64").toString("utf16le")).toMatch(/node a\.js # last\nexit \$LASTEXITCODE$/);
   });
 });

@@ -46,6 +46,7 @@ import {
   enforcementDefaults,
   nameRules,
   nameVerdict,
+  secretWord,
 } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { RunTool, type SkillReading } from "../../service/src/index.js";
@@ -1215,9 +1216,8 @@ export class MediatedSessions {
     const barred = commandStarts(command).find((name) => FIXED_BARRED_PROGRAMS.has(name));
     if (barred !== undefined) return `no AI may run ${barred}`;
     if (session.request.provider_clearance === "secret") return null;
-    const rules = nameRules(this.#parameters());
-    const file = command.split(/[\s|&;<>(){}`$'"=,:]+/).find((word) => word !== "" && nameVerdict(word, rules) === "secret");
-    return file === undefined ? null : `${file} is named like a file that holds secrets, and JUNO gives no AI such a file`;
+    const file = secretWord(command, nameRules(this.#parameters()));
+    return file === null ? null : `${file} is named like a file that holds secrets, and JUNO gives no AI such a file`;
   }
 
   /** What he is shown, and may allow, of a held command or web address (D-764): its whole text, and where a command would run. */

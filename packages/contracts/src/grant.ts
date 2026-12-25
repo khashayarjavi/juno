@@ -85,6 +85,10 @@ export const ISSUANCES = ["interactive", "preissued"] as const;
 export const Issuance = z.enum(ISSUANCES);
 export type Issuance = z.infer<typeof Issuance>;
 
+/** How many exact targets one grant may name, and how long one of them may be. */
+export const GRANT_TARGETS = 256;
+export const GRANT_TARGET_CHARACTERS = 4096;
+
 /**
  * One exact value an `untrusted` target field may take for an `external` or `irreversible` effect (§3.2
  * `enumerated_targets`, §2.2.2). It names the target field it is for, and counts for that field only; the value is
@@ -92,12 +96,10 @@ export type Issuance = z.infer<typeof Issuance>;
  */
 export const EnumeratedTarget = z.strictObject({
   field: z.string().regex(/^[a-z_][a-z0-9_]*$/, "must name an interface field"),
-  value: z.union([z.string().min(1).max(4096), z.number(), z.boolean()]),
+  value: z.union([z.string().min(1).max(GRANT_TARGET_CHARACTERS), z.number(), z.boolean()]),
 });
 export type EnumeratedTarget = z.infer<typeof EnumeratedTarget>;
 
-/** How many exact targets one grant may name. */
-export const GRANT_TARGETS = 256;
 
 /**
  * The longest signature a grant may carry, in base64 characters (D-573). Not a tunable: it is the format's size. An

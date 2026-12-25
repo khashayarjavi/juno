@@ -1171,13 +1171,26 @@ describe("D-764: a held command is his to allow, exactly as it is (the operator'
   // proves D-764 with D-131 and P3A-R3: no signature opens a program no AI may run, nor a file that holds a secret, and the
   // park says why
   it("keeps closed what JUNO never allows, whatever is signed", async () => {
-    const never = ["ssh host", "ls && ssh-keygen -y", "FOO=1 /usr/bin/ssh host", "env ssh host", "sudo -n ssh-add", "powershell -c ls", "cmd.exe /c dir", 'echo "$(ssh host)"', "cat .env", "node -e \"require('fs').readFileSync('.env')\"", "cat < config/.env.production", "cp .env /tmp/x"];
+    const never = ["ssh host", "ls && ssh-keygen -y", "FOO=1 /usr/bin/ssh host", "env ssh host", "sudo -n ssh-add", "powershell -c ls", "cmd.exe /c dir", 'echo "$(ssh host)"', "cat .env", "node -e \"require('fs').readFileSync('.env')\"", "cat < config/.env.production", "cp .env /tmp/x", "cat .en*", "cat [.]env", "cat .e\\nv", "head .e\"n\"v", "cat .??v", "cat id_r?a"];
     for (const [index, command] of never.entries()) {
       sessions.addGrants(HELD, [once(`n${String(index)}`, command)]);
       expect(await ask("Bash", { command }), command).toMatchObject({ decision: "deny" });
     }
     const said = held().filter((park) => typeof park["never"] === "string").map((park) => park["command"]);
     expect(said).toEqual(expect.arrayContaining(never.filter((command) => command !== "cat .env")));
+  });
+
+  // proves D-764: an ordinary pattern of files is no secret's name, so he may allow it (the box keeps the secret ones)
+  it("lets him allow a command on many ordinary files", async () => {
+    for (const [index, command] of ["prettier --check *.json", "rm -rf dist/*", "cat src/a?.ts"].entries()) {
+      await ask("Bash", { command });
+      expect(last()?.["never"], command).toBeUndefined();
+      expect(last(), command).toMatchObject({ command });
+      sessions.addGrants(HELD, [once(`g${String(index)}`, command)]);
+      const asked = pre("Bash", { command }, { session_id: HELD });
+      expect(await sessions.preToolUse(asked), command).toMatchObject({ decision: "allow" });
+      await sessions.postToolUse(post(asked, "done"));
+    }
   });
 
   // proves D-764: a web address waits with the whole of it, also where no grant opens any, and his signature opens that one

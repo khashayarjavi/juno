@@ -247,7 +247,7 @@ class LoopSession implements EngineSession {
       if (!added.ok) throw new EngineError(`the kernel refused the grants: ${added.failures.join("; ")}`);
     }
     const { answered } = parsed.data;
-    const words = answered === undefined ? filled(WORDS.resume, { reason: this.#parked ?? "parked" }) : filled(WORDS.answered[answered.answer], { call: answered.call ?? WORDS.answered.that_call });
+    const words = answered === undefined ? filled(WORDS.resume, { reason: this.#parked ?? "parked" }) : filled(WORDS.answered[answered.answer], { call: answered.call === null ? WORDS.answered.that_call : JSON.stringify(answered.call) });
     this.#parked = null;
     return this.#run(words);
   }

@@ -364,7 +364,7 @@ class ClaudeSdkSession implements EngineSession {
     }
     // The program may have been interrupted before it told the model why its call did not run: the resume says it (D-700).
     const { answered } = parsed.data;
-    const prompt = answered === undefined ? PROMPTS.resume.replace("{reason}", () => this.#parked ?? "parked") : PROMPTS[`resume_${answered.answer}`].replace("{call}", () => answered.call ?? PROMPTS.that_call);
+    const prompt = answered === undefined ? PROMPTS.resume.replace("{reason}", () => this.#parked ?? "parked") : PROMPTS[`resume_${answered.answer}`].replace("{call}", () => (answered.call === null ? PROMPTS.that_call : JSON.stringify(answered.call)));
     this.#parked = null;
     return this.#run(prompt);
   }
