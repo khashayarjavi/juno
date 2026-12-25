@@ -73,6 +73,7 @@ build:
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	cp packages/platform/src/linux/agent-launcher.mjs dist/platform/src/linux/agent-launcher.mjs
 	cp packages/platform/src/box/bridge.mjs packages/platform/src/box/relay.mjs dist/platform/src/box/
+	cp packages/platform/src/windows/node-start.mjs dist/platform/src/windows/
 	cp packages/platform/src/linux/bwrap.apparmor dist/platform/src/linux/bwrap.apparmor
 	for program in packages/*/program; do cp -R "$$program" "dist/$${program#packages/}"; done
 	cp packages/platform/src/macos/warden.pl dist/platform/src/macos/warden.pl

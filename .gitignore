@@ -19,3 +19,5 @@ Thumbs.db
 
 # What the window of the desktop app is compiled into (packages/app/shell).
 /packages/app/shell/target/
+# And JUNO's own program that holds others on Windows.
+/packages/platform/windows-box/target/

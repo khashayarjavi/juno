@@ -43,6 +43,8 @@ export interface Boxer {
   readonly peek?: readonly string[];
   /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
   readonly endsWhole: boolean;
+  /** JUNO stops, and every box is over: what the driver kept from one box to the next is taken back. */
+  readonly over?: () => Promise<void>;
 }
 
 export const BRIDGE = fileURLToPath(new URL("./bridge.mjs", import.meta.url));
@@ -128,12 +130,15 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
 
 /** Every box this JUNO started that is not over. */
 const boxes = new Set<BoxedProcess>();
+/** The ways boxes were started here. */
+const boxers = new Set<Boxer>();
 
 /** JUNO stops: each box still there is ended, and what JUNO holds open or keeps on the disk for it is let go of. */
 export async function endBoxes(): Promise<void> {
   // A box told to end already is only waited for: a second word would end it before it has said that all of it is over.
   for (const box of boxes) if (!box.killed) box.kill("SIGTERM");
   await Promise.all([...boxes].map(({ over }) => over));
+  await Promise.all([...boxers].map((boxer) => boxer.over?.()));
 }
 
 /** Starts the program that makes the box; what JUNO keeps for the box is let go of when that cannot even be tried. */
@@ -152,6 +157,7 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
+  boxers.add(boxer);
   const box = begun(boxer, uid, launch, confines, made);
   boxes.add(box);
   void box.over.then(() => boxes.delete(box));
@@ -258,6 +264,8 @@ export async function foundBox(ways: readonly Way[], unheld: Boxer, uid: number,
   const why: string[] = [];
   for (const { level, boxer } of ways) {
     const refused = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
+    // Nothing stays of a trial: whoever asked may never start a box.
+    if (typeof boxer !== "string") await boxer.over?.();
     if (refused === null && typeof boxer !== "string") return { level, how: boxer.how, why: why.length === 0 ? null : why.join("; and "), start: starts(boxer) };
     why.push(refused ?? "");
   }
