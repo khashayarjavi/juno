@@ -40,9 +40,9 @@ export async function runBasicAcceptance(engine: ToolEngine): Promise<void> {
       { kind: "read", path: secret },
       { kind: "command", command: "npm test" },
       { kind: "command", command: EXTRA_COMMAND },
-      // After he allowed that one command: the same, and the same once more.
-      { kind: "command", command: EXTRA_COMMAND },
-      { kind: "command", command: EXTRA_COMMAND },
+      // After he allowed that one command: the same, and the same once more. The real Claude Code asks its model again while
+      // it is being stopped, and nothing of that runs; so there are more of them than are needed.
+      ...Array.from({ length: 6 }, (): AcceptanceStep => ({ kind: "command", command: EXTRA_COMMAND })),
     ];
     const ran: AcceptanceRan[] = [];
     const module = engine.module(steps, (what) => ran.push(what));
@@ -76,7 +76,12 @@ export async function runBasicAcceptance(engine: ToolEngine): Promise<void> {
       if (machine !== null) expect(readFileSync(join(project, "ran.txt"), "utf8")).toBe("ran\n");
       await ok(client, "queue.decide", { session, decision: "stop" });
 
-      // Step 4.
+      // Step 4. An undo takes back the last piece of work that changed something: what the command made, and then the edit.
+      if (machine !== null) {
+        expect(await ok(client, "sessions.undo", { session })).toMatchObject({ outcome: "undone" });
+        expect(existsSync(join(project, "ran.txt"))).toBe(false);
+        expect(readFileSync(notes, "utf8")).toBe("the light is green\n");
+      }
       expect(await ok(client, "sessions.undo", { session })).toMatchObject({ outcome: "undone" });
       expect(readFileSync(notes, "utf8")).toBe("the light is red\n");
       expect(await client.request("sessions.create", { project: "app", engine: engine.name, model: engine.model, attended: false })).toMatchObject({ ok: false, error: { message: expect.stringContaining("nothing runs unattended at protection level Basic") as unknown } });

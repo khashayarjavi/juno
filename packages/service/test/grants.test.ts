@@ -419,7 +419,7 @@ describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §
     expect(draft.says.slice(-3)).toEqual([
       "Protection: Basic. Here only JUNO's own judgement of every call holds an AI's program.",
       "It is not stronger because the sandbox did not start.",
-      "So every command waits for your yes, unless your grant names it exactly, and this computer does not hold a command you allow: it can reach whatever you can. No tool server or plugin of others runs, and nothing runs while you are away.",
+      "So every command waits for your yes, unless your grant names it exactly, and this computer does not hold a command you allow: it can reach whatever you can, JUNO's own files among it. No tool server or plugin of others runs, and nothing runs while you are away.",
     ]);
     await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
     expect(await shown()).toEqual({ level: "basic", says: draft.says.slice(-3), refusal: null });
