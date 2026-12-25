@@ -118,7 +118,21 @@ mod imp {
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits as *const _ as _, size_of_val(&limits) as u32);
 
-            let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid, Capabilities: null_mut(), CapabilityCount: 0, Reserved: 0 };
+            let mut held: Vec<SID_AND_ATTRIBUTES> = vec![];
+            for each in all("capability") {
+                let (mut groups, mut many, mut sids, mut count): (*mut PSID, u32, *mut PSID, u32) = (null_mut(), 0, null_mut(), 0);
+                let said = DeriveCapabilitySidsFromName(wide(&each).as_ptr(), &mut groups, &mut many, &mut sids, &mut count);
+                eprintln!("  capability {each}: {said} {count}");
+                for index in 0..count as usize {
+                    let mut text: *mut u16 = null_mut();
+                    ConvertSidToStringSidW(*sids.add(index), &mut text);
+                    let mut end = 0;
+                    while *text.add(end) != 0 { end += 1; }
+                    eprintln!("    {}", String::from_utf16_lossy(std::slice::from_raw_parts(text, end)));
+                    held.push(SID_AND_ATTRIBUTES { Sid: *sids.add(index), Attributes: 4 });
+                }
+            }
+            let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid, Capabilities: held.as_mut_ptr(), CapabilityCount: held.len() as u32, Reserved: 0 };
             let mut handles: Vec<HANDLE> = vec![];
             let mut start: STARTUPINFOEXW = std::mem::zeroed();
             start.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
