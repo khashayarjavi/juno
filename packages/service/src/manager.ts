@@ -251,6 +251,8 @@ export class SessionManager {
   readonly #stopAsked = new Set<string>();
   readonly #watchers = new Map<string, Set<Watcher>>();
   readonly #partials = new Map<string, Set<PartialWatcher>>();
+  /** What those watchers were told last of an answer that is still being written. */
+  readonly #growing = new Map<string, string>();
   /** Drafts waiting for the operator's signature, one per project id; held in memory only (sign again after a restart). */
   readonly #drafts = new Map<string, Draft & { readonly id: string; readonly expiresAt: Date }>();
 
@@ -1558,11 +1560,11 @@ export class SessionManager {
    * whole text is; told at most once in `service.view.partial_ms`, the newest words last.
    */
   #partial(id: string, live: EngineSession): { readonly look: () => void; readonly end: () => void } {
-    let told = "";
     let timer: NodeJS.Timeout | null = null;
     const tell = (text: string): void => {
-      if (text === told) return;
-      told = text;
+      if (text === (this.#growing.get(id) ?? "")) return;
+      if (text === "") this.#growing.delete(id);
+      else this.#growing.set(id, text);
       for (const watcher of this.#partials.get(id) ?? []) watcher(text);
     };
     const now = (): string => live.partial?.() ?? "";
@@ -1615,11 +1617,15 @@ export class SessionManager {
     return (this.#sessions.get(id) ?? []).filter((entry) => entry.seq >= from).slice(0, limit);
   }
 
-  /** Tells `watcher` of every note written to the session from now on; returns its removal. */
+  /** Tells `watcher` of every note written to the session from now on, and `partial` of an answer that is being written now; returns its removal. */
   watch(id: string, watcher: Watcher, partial?: PartialWatcher): () => void {
     this.session(id);
     const partials = this.#partials.get(id) ?? new Set<PartialWatcher>();
-    if (partial !== undefined) partials.add(partial);
+    if (partial !== undefined) {
+      partials.add(partial);
+      const growing = this.#growing.get(id);
+      if (growing !== undefined) partial(growing);
+    }
     this.#partials.set(id, partials);
     const set = this.#watchers.get(id) ?? new Set<Watcher>();
     set.add(watcher);

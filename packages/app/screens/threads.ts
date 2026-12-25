@@ -36,6 +36,7 @@ export class Thread {
   #asked = 0;
   readonly #link: Link;
   readonly #turned: () => void;
+  readonly #before: Map<string, readonly string[]>;
   readonly #early: EntryView[] = [];
   readonly #listeners = new Set<(view: EntryView | null) => void>();
   readonly #writing = new Set<() => void>();
@@ -43,8 +44,10 @@ export class Thread {
   /** The conversations this one goes on from, the last one first: to him they are one. */
   before: readonly Detail[] = [];
 
-  constructor(link: Link, id: string, turned: () => void) {
+  /** `before`: what came of an answer for a watch nobody here knew yet. */
+  constructor(link: Link, id: string, turned: () => void, before: Map<string, readonly string[]>) {
     this.#link = link;
+    this.#before = before;
     this.id = id;
     this.#turned = turned;
   }
@@ -71,6 +74,8 @@ export class Thread {
     this.views.length = 0;
     try {
       this.watch ??= (await this.#link.ask<{ watch: string }>("sessions.watch", { session: this.id })).watch;
+      this.partial = this.#before.get(this.watch) ?? this.partial;
+      this.#before.delete(this.watch);
       this.views.push(...(await this.#past(this.id)));
       const newest = this.views.at(-1)?.seq ?? -1;
       await this.refresh();
@@ -173,12 +178,19 @@ export class Threads {
   readonly #link: Link;
   readonly #turned: () => void;
   readonly #open = new Map<string, Thread>();
+  /** The words of an answer may come before the watch they are for is known here. */
+  readonly #before = new Map<string, readonly string[]>();
 
   constructor(link: Link, turned: () => void) {
     this.#link = link;
     this.#turned = turned;
     link.onEvent((event: BridgeEvent) => {
-      if (event.kind === "partial") for (const thread of this.#open.values()) if (thread.watch === event.watch) thread.writes(event.lines);
+      if (event.kind === "partial") {
+        const thread = [...this.#open.values()].find(({ watch }) => watch === event.watch);
+        if (thread === undefined && event.lines.length === 0) this.#before.delete(event.watch);
+        else if (thread === undefined) this.#before.set(event.watch, event.lines);
+        else thread.writes(event.lines);
+      }
       if (event.kind !== "entry" || event.view === null) return;
       for (const thread of this.#open.values()) if (thread.watch === event.watch) thread.heard(event.view as EntryView);
     });
@@ -190,7 +202,7 @@ export class Threads {
       if (known.lost !== null) void known.open();
       return known;
     }
-    const thread = new Thread(this.#link, id, this.#turned);
+    const thread = new Thread(this.#link, id, this.#turned, this.#before);
     this.#open.set(id, thread);
     void thread.open();
     return thread;
