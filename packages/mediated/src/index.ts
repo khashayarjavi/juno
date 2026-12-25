@@ -26,4 +26,4 @@ export { judgedCommand } from "./rebuild.js";
 export { type PatchOperation, readPatch } from "./patch.js";
 export { CLAUDE_CODE_TOOLS, COMMAND_TOOLS, FIXED_BARRED_PROGRAMS, FIXED_COMMAND_CAPABILITY, FixedProgram, type HookDecision, MediatedSessions, PathMap, SUPPORTED_TOOLS, SessionRequest, fixedCommandRefusal, fixedProgramRefusals, withinTools } from "./session.js";
 export { type EngineBox, type EngineBoxes, type EngineHostContext, type EngineHostModule, type HostedEngine, type ModelsFile, type SignInContext } from "./engine-host.js";
-export { runBoundedProgram, runMachineProgram, runProgramWithInput, startMachineProgram, type ProgramResult } from "./machine-programs.js";
+export { runMachineProgram, runProgramWithInput, startMachineProgram, type ProgramResult } from "./machine-programs.js";

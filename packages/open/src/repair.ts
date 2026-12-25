@@ -184,6 +184,7 @@ function without(text: string, { opens, closes, last }: (typeof WRITTEN)[number]
     if (end < start + opens.length) return kept + text.slice(at);
     // With a list the end belongs to the words; with a tag it does not.
     const words = text.slice(start + opens.length, last ? end + closes.length : end).trim();
+    if (last && !words.startsWith("[")) return kept + text.slice(at);
     const after = end + closes.length;
     kept += text.slice(at, take(words) ? start : after);
     at = after;

@@ -181,8 +181,8 @@ const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/reach.ts", "open/s
 // Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
 // with the package (D-509).
 
-/** Phase 2 Increment 2.4: the remote tool servers' client, which reaches only the https address its package names, on the request function its host gives it; held to that by packages/extensions/test/mcp-http.test.ts. */
-const TOOL_SERVER_FILES: ReadonlySet<string> = new Set(["extensions/mcp/http.ts", "extensions/host.ts"]);
+/** Phase 2 Increment 2.4: the remote tool servers' client, which reaches only the https address its package names, on the request function its host gives it; held to that by packages/extensions/test/mcp-http.test.ts. So is the git address of a package (D-759), by packages/extensions/test/packages.test.ts. */
+const TOOL_SERVER_FILES: ReadonlySet<string> = new Set(["extensions/mcp/http.ts", "extensions/host.ts", "extensions/git.ts"]);
 
 /** Phase 3A Increment 3A.4 (D-688): JUNO tries a sandbox at every start, on decoys of its own on the loopback. */
 const TRIAL_FILE = "platform/box/boxed.ts";

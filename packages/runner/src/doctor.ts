@@ -15,8 +15,8 @@ import { INSTALL_LAYOUT } from "./layout.js";
  * did one real task in the running service, with his own model: a file read, edited, and the edit undone, in a scratch
  * folder. `--problems` leaves the real tasks out.
  *
- * The checks, in order: (1) what holds the AIs' programs; (2) the service; (3) OpenCode; (4) the program that keeps and
- * undoes files; (5) Claude; (6) each configured provider key's reachability; (7) the journal and its anchors; (8) how he
+ * The checks, in order: (1) what holds the AIs' programs; (2) the service; (3) the program that keeps and undoes files; (4)
+ * Claude; (5) each configured provider key's reachability; (6) the journal and its anchors; (7) how he
  * approves. A later check that depends on an earlier one says so instead of running.
  */
 
@@ -201,13 +201,13 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
     return { ok: true, says: `running, with the engines ${engines.length === 0 ? "(none)" : engines.join(", ")}` };
   });
 
-  // 4. The program JUNO keeps and undoes files with (P3A-R4, D-684).
+  // 3. The program JUNO keeps and undoes files with (P3A-R4, D-684).
   await check("The program that keeps and undoes your files", async () => {
     const refused = await io.sealed();
     return refused === null ? { ok: true, says: "it kept a scratch folder" } : { ok: false, problem: `it did not run: ${refused}`, fix: AGAIN };
   });
 
-  // 5. Claude: its programs, its sign-in, and a real task.
+  // 4. Claude: its programs, its sign-in, and a real task.
   await check(CLAUDE_CHECK, async () => {
     const settings = file === null ? null : claudeSettings(file);
     if (settings === null) return { ok: true, says: "not set up; `juno setup` adds it when you want it", absent: true };
@@ -215,7 +215,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
     return (await io.signedIn()) ? proven("claude-sdk", "Claude Code is signed in") : { ok: false, problem: "Claude Code is not signed in", fix: "`juno claude-login`, and follow what it asks" };
   });
 
-  // 6. Each configured provider key: its provider's address answers it.
+  // 5. Each configured provider key: its provider's address answers it.
   await check(KEYS_CHECK, async () => {
     const reached = await io.providers();
     if (reached === null) return { ok: true, says: "engine open is not part of this copy of JUNO, so it has no providers", absent: true };
@@ -225,7 +225,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
     return proven("open", reached.map((provider) => `${provider.name}: ${provider.detail}`).join("; "));
   });
 
-  // 7. The journal, verified against its anchors.
+  // 6. The journal, verified against its anchors.
   await check("The journal and its anchors", async () => {
     const found = await io.journal({ journal: L.journal, anchors: L.anchors, key: join(L.journalKey, JOURNAL_KEY_PUBLIC_FILE) });
     // D-570: entries waiting for their anchor within the window are normal; only a real mismatch says to stop.
@@ -233,7 +233,7 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
     if (found.kind === "overdue") return { ok: false, problem: `the journal verifies, but ${found.why}`, fix: `make sure this PC's disk is not full; ${commandText(serviceLogCommand())} shows why anchoring fails. nothing written so far contradicts its anchors, and JUNO anchors the rest once it can` };
     return { ok: false, problem: `the journal does not verify: ${found.why}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints` };
   });
-  // 8. How the operator approves (the director's ruling of 2026-12-22; D-586).
+  // 7. How the operator approves (the director's ruling of 2026-12-22; D-586).
   await check("How you approve", async () => {
     const { setting, now } = await io.approval();
     if (now === null || now === "other") return { ok: false, problem: "this JUNO has no approval key, so you cannot approve anything", fix: AGAIN };

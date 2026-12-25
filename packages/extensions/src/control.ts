@@ -3,7 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type PluginConnection, RESTRICT_POINT, type ToolConnection, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
 import { type Definition, documentText, readDefinition } from "./definition.js";
-import { type GitPrograms, fetchPackage } from "./git.js";
+import { type GitCall, fetchPackage } from "./git.js";
 import { type PluginHost, connectPlugin } from "./plugin.js";
 import { type Manifest, asksOf, groupedAsks, notYet, pluginPoints } from "./manifest.js";
 import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, membersOf, packageFolders, sha256 } from "./package.js";
@@ -43,7 +43,7 @@ export type ExtensionsOptions = {
   /** Why the values a package brings may not be set at that layer, each in plain words; empty when they may. */
   readonly values: (layer: "agent" | "session", source: string, values: Readonly<Record<string, unknown>>) => readonly string[];
   readonly secret: SecretCheck;
-  readonly git: GitPrograms;
+  readonly git: GitCall;
   /** What starts and reaches tool servers, and keeps their keys (Phase 2 Increment 2.4). */
   readonly servers: ServerHost;
   /** What starts plugins, their bounds and their order (Phase 2 Increment 2.5). */
@@ -462,7 +462,7 @@ export class Extensions implements ExtensionControl {
   }
 
   async #download(address: string): Promise<Opened> {
-    const { tree, commit, url, folder } = await fetchPackage(address, this.#store.inbox, this.#options.limits(), this.#options.git, this.#stop.signal);
+    const { tree, commit, url, folder } = await fetchPackage(address, this.#options.limits(), this.#options.git, this.#stop.signal);
     return { tree, source: { kind: "git", place: folder === "" ? url : `${url} (${folder})`, commit }, within: folder, fallback: url.split("/").at(-1)?.replace(/\.git$/, "") ?? "", done: () => tree.close() };
   }
 

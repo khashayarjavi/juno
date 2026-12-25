@@ -19,7 +19,7 @@ set "TARGET=windows-x64"
 if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "TARGET=windows-arm64"
 mkdir "%TEMP%\juno-first" || exit /b 1
 for %%A in ("%PACK%\juno-%TARGET%-*.tar.gz") do tar.exe -xzf "%%A" -C "%TEMP%\juno-first" node/node.exe || exit /b 1
-"%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" before || exit /b 1
+"%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" before alone || exit /b 1
 
 rem A drive without room: the same Setup, asking for more than any machine has, changes nothing and says how much is needed
 rem and where (D-750).
@@ -37,6 +37,12 @@ for %%P in ("%JUNO%\app" "%JUNO%\next") do if exist %%P (
   exit /b 1
 )
 
+rem First without any program of Claude's (NS-10): JUNO is whole with its own engine alone.
+(echo no)| cmd /d /c "%PACK%\juno-setup.cmd" || exit /b 1
+"%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" %~2 alone || exit /b 1
+call :gone || exit /b 1
+
+"%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" before || exit /b 1
 (echo yes)| cmd /d /c "%PACK%\juno-setup.cmd" || exit /b 1
 for %%L in ("%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPROFILE%\Desktop\JUNO.lnk") do if not exist %%L (
   echo Setup made no %%L
@@ -50,9 +56,14 @@ if not "%ERRORLEVEL%"=="2" (
 )
 "%TEMP%\juno-first\node\node.exe" "%HERE%drive.mjs" after "%PACK%\certificate" %~2 || exit /b 1
 
+call :gone || exit /b 1
+exit /b 0
+
+:gone
 for %%L in ("%JUNO%" "%LOCALAPPDATA%\Microsoft\WindowsApps\juno.cmd" "%APPDATA%\Microsoft\Windows\Start Menu\Programs\JUNO.lnk" "%USERPROFILE%\Desktop\JUNO.lnk") do if exist %%L (
   echo The uninstall left %%L:
   dir %%L
   exit /b 1
 )
 echo JUNO is gone, and left nothing.
+exit /b 0

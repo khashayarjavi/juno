@@ -5,7 +5,7 @@
 #
 #   sudo bash scripts/rootless/agent-launcher.sh <node bin folder> [<program> ...]
 #
-# Each extra <program> (an absolute path to a root-owned file, such as a real OpenCode or Claude Code for the proofs of
+# Each extra <program> (an absolute path to a root-owned file, such as a real Claude Code for the proofs of
 # docs/evidence/phase-1-isolation.md) is added to the programs the launcher may start; CI names none.
 #
 #  1. the agent account, juno-agent: password locked, no supplementary group, no login shell;

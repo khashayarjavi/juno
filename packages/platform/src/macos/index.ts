@@ -116,8 +116,6 @@ export const macos: Platform = Object.freeze({
     hash: "/usr/bin/sha256sum",
     list: "/usr/bin/ls",
     print: "/bin/cat",
-    limit: null,
-    refuse: "/usr/bin/false",
     containers: "docker",
     searchPath: "/usr/bin:/bin",
     find: (name: string, written: string) => foundProgram(name, written, [""]),

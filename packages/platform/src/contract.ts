@@ -166,10 +166,6 @@ export interface PlatformPrograms {
   readonly list: string;
   /** Prints a file. */
   readonly print: string;
-  /** Runs another program with a limit on the size of the files it makes; null where the system has none. */
-  readonly limit: string | null;
-  /** Answers "no" to whatever it is asked: in place of a program that would ask for a login. */
-  readonly refuse: string;
   /** The container program, for who wants one (P3A-R4): found through the search path. */
   readonly containers: string;
   /** The search path JUNO's own programs get, and nothing else of the caller's. */

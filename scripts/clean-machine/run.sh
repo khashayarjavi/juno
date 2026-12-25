@@ -31,7 +31,7 @@ case "$(uname -s)-$(uname -m)" in
 esac
 scratch=$(mktemp -d)
 tar -xzf "$pack"/juno-"$target"-*.tar.gz -C "$scratch" node/node
-"$scratch/node/node" "$here/drive.mjs" before
+"$scratch/node/node" "$here/drive.mjs" before alone
 
 # A drive without room: the same Setup, asking for more than any machine has, changes nothing and says how much is needed
 # and where (D-750).
@@ -47,6 +47,23 @@ if [ -e "$juno/app" ] || [ -e "$juno/next" ]; then
   exit 1
 fi
 
+gone() {
+  for left in "$juno" "$HOME/.local/bin/juno" "$HOME/.local/share/applications/juno.desktop" "$HOME/Applications/JUNO.command" "$HOME/Applications/JUNO.app"; do
+    if [ -e "$left" ]; then
+      echo "the uninstall left $left:" >&2
+      ls -la "$left" >&2
+      exit 1
+    fi
+  done
+  echo "JUNO is gone, and left nothing."
+}
+
+# First without any program of Claude's (NS-10): JUNO is whole with its own engine alone.
+echo no | sh "$pack/juno-setup.sh"
+"$scratch/node/node" "$here/drive.mjs" after "$pack/certificate" alone
+gone
+
+"$scratch/node/node" "$here/drive.mjs" before
 echo yes | sh "$pack/juno-setup.sh"
 
 # JUNO opens in its own window by a click on it, and a second click opens no second one (Phase 3B, D-1021). A machine
@@ -69,12 +86,4 @@ if [ "$(uname -s)" = Darwin ]; then
   kill "$one"
 fi
 "$scratch/node/node" "$here/drive.mjs" after "$pack/certificate"
-
-for left in "$juno" "$HOME/.local/bin/juno" "$HOME/.local/share/applications/juno.desktop" "$HOME/Applications/JUNO.command" "$HOME/Applications/JUNO.app"; do
-  if [ -e "$left" ]; then
-    echo "the uninstall left $left:" >&2
-    ls -la "$left" >&2
-    exit 1
-  fi
-done
-echo "JUNO is gone, and left nothing."
+gone

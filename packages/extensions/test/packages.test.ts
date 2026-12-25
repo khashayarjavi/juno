@@ -1,5 +1,5 @@
 import { GIT, KEEPS_MODES, modeKept } from "../../../test/support/programs.js";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,12 +8,13 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateRawSync } from "node:zlib";
-import { platform } from "../../platform/src/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal, serverIdentity } from "../../service/src/index.js";
-import { type FixtureFile, noPlugins, noServers } from "../src/conformance.js";
-import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, groupedAsks, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
+import { type FixtureFile, noGit, noPlugins, noServers } from "../src/conformance.js";
+import { Extensions, type GitCall, asksOf, groupedAsks, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
+import { fetchPackage } from "../src/git.js";
 import { packFolder } from "../src/zip-made.js";
+import { ADDRESS, servedFrom } from "./git-server.js";
 import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, values, writeFiles } from "./support.js";
 
 /** Phase 2 Increment 2.1: packages and the store. */
@@ -22,7 +23,7 @@ let dir: string;
 let root: string;
 let entries: NoteEntry[];
 let extensions: Extensions;
-let git: GitPrograms;
+let git: GitCall;
 
 const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
 const open = (limits = LIMITS): Extensions => new Extensions({ root, journal, limits: () => limits, values, secret, git, servers: noServers(root), plugins: noPlugins() });
@@ -53,7 +54,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-extensions-"));
   root = join(dir, "store");
   entries = [];
-  git = SYSTEM_GIT;
+  git = noGit;
   extensions = open();
 });
 
@@ -477,9 +478,6 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
   });
 });
 
-/** Fetching needs the system's own bound on what a program writes; where there is none (Windows), JUNO fetches nothing. */
-const fetches = it.runIf(platform().programs.limit !== null);
-
 describe("Increment 2.1: the sources (item 2)", () => {
   const run = async (...args: string[]): Promise<string> => (await promisify(execFile)(GIT, ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } })).stdout.trim();
   const commit = async (files: readonly FixtureFile[]): Promise<string> => {
@@ -491,23 +489,22 @@ describe("Increment 2.1: the sources (item 2)", () => {
   beforeEach(async () => {
     writeFiles(join(dir, "origin"), [{ path: ".keep", content: "" }]);
     await run("init", "-q", "-b", "main");
-    // The one stand-in: the https address is read from a folder of this machine (no test reaches the network).
-    git = { ...SYSTEM_GIT, options: ["-c", `url.file://${join(dir, "origin")}.insteadOf=https://git.example/me/skills`, "-c", "protocol.file.allow=always"] };
+    git = servedFrom(join(dir, "origin"));
     await extensions.close();
     extensions = open();
   });
 
-  fetches("installs from a git address at the named commit, never a later one", async () => {
+  it("installs from a git address at the named commit, never a later one", async () => {
     const first = await commit([SKILL]);
     await commit([{ ...SKILL, content: `${String(SKILL.content)}Later.\n` }]);
     const pinned = await extensions.install({ address: `https://git.example/me/skills#${first}` });
     expect(pinned).toMatchObject({ outcome: "installed", package: { name: "small", source: { kind: "git", place: "https://git.example/me/skills", commit: first } } });
-    const newest = await extensions.install({ address: "https://git.example/me/skills" });
+    const newest = await extensions.install({ address: ADDRESS });
     expect(newest).toMatchObject({ outcome: "upgraded", changes: { changed: ["SKILL.md"] }, package: { source: { commit: await run("rev-parse", "HEAD") } } });
     expect(readdirSync(join(root, "inbox"))).toEqual([]);
   });
 
-  fetches("offers a choice when the place holds several packages, naming the ones it cannot install", async () => {
+  it("offers a choice when the place holds several packages, naming the ones it cannot install", async () => {
     await commit([{ path: "skills/one/SKILL.md", content: "---\nname: one\ndescription: First.\n---\n" }, { path: "skills/one/a.md", content: "a" }, { path: "skills/two/SKILL.md", content: "---\nname: two\n---\n" }, { path: "bad/juno-package.json", content: "{}" }]);
     const asked = await extensions.install({ address: "https://git.example/me/skills#main" });
     if (asked.outcome !== "choose") throw new Error("no choice was asked");
@@ -518,47 +515,42 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await expect(extensions.install({ offer: asked.offer, path: "skills/two" })).rejects.toThrow(/no longer open/);
   });
 
-  fetches("offers no more packages than its bound", async () => {
+  it("offers no more packages than its bound", async () => {
     await commit([{ path: "one/SKILL.md", content: "a" }, { path: "two/SKILL.md", content: "b" }]);
     extensions = open({ ...LIMITS, choices: 1 });
-    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/2 packages there, more than 1 \(the parameter extensions\.max_choices\)/);
+    await expect(extensions.install({ address: ADDRESS })).rejects.toThrow(/2 packages there, more than 1 \(the parameter extensions\.max_choices\)/);
   });
 
-  fetches("refuses links and other projects inside a git package as in a zip file", async () => {
+  it("refuses links and other projects inside a git package as in a zip file", async () => {
     await commit([SKILL]);
     symlinkSync("../../etc/passwd", join(dir, "origin", "link"));
     await commit([]);
-    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/link link leaves the package/);
+    await expect(extensions.install({ address: ADDRESS })).rejects.toThrow(/link link leaves the package/);
   });
 
-  fetches("says plainly when there is no such commit or project", async () => {
+  it("says plainly when there is no such commit or project", async () => {
     await commit([SKILL]);
     await expect(extensions.install({ address: "https://git.example/me/skills#nowhere" })).rejects.toThrow(/no commit, branch or tag named nowhere/);
     await expect(extensions.install({ address: `https://git.example/me/skills#${"a".repeat(40)}` })).rejects.toThrow(/could not fetch it/);
   });
 
-  fetches("stops a download larger than its bound", async () => {
+  it("stops a download larger than its bound", async () => {
     await commit([SKILL, { path: "big.bin", content: Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * index * 7919) % 251)) }]);
     extensions = open({ ...LIMITS, sourceBytes: 4_096 });
-    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/larger than|could not fetch/);
+    await expect(extensions.install({ address: ADDRESS })).rejects.toThrow(/larger than|could not fetch/);
     expect(readdirSync(join(root, "inbox"))).toEqual([]);
   });
 
   // proves the service's own stop never waits for the network: a fetch that would never end is ended by close()
-  fetches("ends a running download when the service stops", async () => {
-    const endless = join(dir, "endless-git");
-    writeFileSync(endless, `#!/bin/sh\n: > ${join(dir, "started")}\nexec /usr/bin/tail -f /dev/null\n`, { mode: 0o755 });
-    // Told by the system when git has started.
-    const started = new Promise<void>((resolve) => {
-      const watcher = watch(dir, (_event, name) => {
-        if (name !== "started") return;
-        watcher.close();
-        resolve();
-      });
+  it("ends a running download when the service stops", async () => {
+    let begun = (): void => undefined;
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    git = (_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("ended")));
+      begun();
     });
-    git = { ...SYSTEM_GIT, git: endless };
     extensions = open();
-    const fetching = expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/JUNO stopped while it was fetching it/);
+    const fetching = expect(extensions.install({ address: ADDRESS })).rejects.toThrow(/JUNO stopped while it was fetching it/);
     await started;
     await extensions.close();
     await fetching;
@@ -566,11 +558,99 @@ describe("Increment 2.1: the sources (item 2)", () => {
     extensions = open();
   });
 
-  // proves D-682: where nothing bounds what a fetch writes, JUNO fetches nothing, and says what to do instead
-  it("fetches nothing where it cannot bound what is written", async () => {
-    const without = new Extensions({ root: join(dir, "without"), journal, limits: () => LIMITS, values, secret, git: { ...git, prlimit: null }, servers: noServers(root), plugins: noPlugins() });
-    await expect(without.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/cannot yet bound what fetching an address writes .* Give it the package's folder/);
-    await without.close();
+  // proves D-759: JUNO reads what a git server sends as git itself does: files kept as changes to others, folders in
+  // folders, a tag's commit, and a project whose sums are the longer ones
+  it("reads every file of a commit as git wrote it", async () => {
+    const long = Array.from({ length: 4_000 }, (_, index) => `line ${String(index)} of a long text\n`);
+    const files = [SKILL, { path: "a/b/c/one.txt", content: long.join("") }, { path: "a/b/two.txt", content: long.with(2_000, "another line\n").join("") }, { path: "a/three.txt", content: `${long.join("")}and more\n` }, { path: "a/empty.txt", content: "" }, { path: "a/\u0628.txt", content: "\u0628" }];
+    for (const sums of ["sha1", "sha256"]) {
+      rmSync(join(dir, "origin", ".git"), { recursive: true });
+      await run("init", "-q", "-b", "main", `--object-format=${sums}`);
+      const oid = await commit([...files, { path: "which.txt", content: sums }]);
+      await run("tag", "-a", "v1", "-m", "one");
+      // Each file is kept as what it changes in another, where that is shorter.
+      await run("repack", "-a", "-d", "-q");
+      const { tree, commit: found } = await fetchPackage(`${ADDRESS}#v1`, LIMITS, git, new AbortController().signal);
+      expect(found).toBe(oid);
+      const read = await tree.read(tree.entries);
+      expect(Object.fromEntries(tree.entries.map(({ path }, index) => [path, read[index]?.toString("utf8")]))).toEqual({ ".keep": "", "which.txt": sums, ...Object.fromEntries(files.map(({ path, content }) => [path, content])) });
+      expect(tree.entries.map(({ size }) => size)).toEqual(read.map(({ length }) => length));
+    }
+  });
+
+  // proves D-759: what stands under a commit's name is that commit's, whatever the server sends; and a server that sends
+  // JUNO elsewhere is followed only to another https address of a git project
+  it("takes nothing but what was asked for", async () => {
+    const [first, second] = [await commit([SKILL]), await commit([{ path: "more.txt", content: "more" }])];
+    const honest = servedFrom(join(dir, "origin"));
+    const take = async (call: GitCall, address = `${ADDRESS}#${first}`): Promise<string> => fetchPackage(address, LIMITS, call, new AbortController().signal).then(({ commit: oid }) => oid, (error: unknown) => (error as Error).message);
+    const changed = (change: (answer: Buffer) => Buffer): GitCall => async (url, init) => {
+      const answer = await honest(url, init);
+      return init.method === "GET" ? answer : new Response(new Uint8Array(change(Buffer.from(await answer.arrayBuffer()))));
+    };
+    expect(await take(honest)).toBe(first);
+    expect(await take((url, init) => honest(url, { ...init, ...(init.body === undefined ? {} : { body: init.body.replace(first, second) }) }))).toContain(`there is no commit ${first}`);
+    expect(await take(changed((answer) => answer.subarray(0, answer.length - 40)))).toMatch(/as a git server does/);
+    expect(await take(changed((answer) => Buffer.from(answer.toString("latin1").replace("PACK", "KCAP"), "latin1")))).toMatch(/did not arrive as git writes them/);
+    expect(await take(() => Promise.resolve(new Response("<html>")))).toMatch(/as a git server does/);
+    expect(await take(() => Promise.resolve(new Response("", { status: 401 })))).toMatch(/no project that anyone may read there \(the server answered 401\)/);
+    expect(await take(() => Promise.resolve(new Response("", { status: 429 })))).toMatch(/: the server answered 429$/);
+    const sends = (to: string): GitCall => (url, init) => (url.startsWith(ADDRESS) ? Promise.resolve(new Response(null, { status: 301, headers: { location: to } })) : honest(url.replace("https://git.example/moved", ADDRESS), init));
+    expect(await take(sends("https://git.example/moved/info/refs?service=git-upload-pack"))).toBe(first);
+    for (const to of ["http://git.example/moved/info/refs?service=git-upload-pack", "https://me:x@git.example/moved/info/refs?service=git-upload-pack", "https://git.example/login"]) expect(await take(sends(to))).toMatch(/not a git project's/);
+    expect(await take(sends(`${ADDRESS}/info/refs?service=git-upload-pack`))).toMatch(/round in a circle/);
+    // Each address longer than the one before: none comes twice.
+    let asked = 0;
+    const on: GitCall = () => {
+      asked += 1;
+      return Promise.resolve(new Response(null, { status: 302, headers: { location: `${"b".repeat(100)}/info/refs?service=git-upload-pack` } }));
+    };
+    expect(await take(on)).toMatch(/sends JUNO on more than 20 times/);
+    expect(asked).toBe(21);
+  });
+
+  // proves D-759: a list of folders that names itself over and over is no way to keep JUNO busy
+  it("stops at a project that shows more files than its bound", async () => {
+    await commit([SKILL]);
+    let tree = await run("rev-parse", "HEAD^{tree}");
+    for (let depth = 0; depth < 4; depth += 1) {
+      await run("read-tree", "--empty");
+      for (let index = 0; index < 8; index += 1) await run("read-tree", `--prefix=${String(index)}/`, tree);
+      tree = await run("write-tree");
+    }
+    const oid = await run("commit-tree", tree, "-m", "many");
+    await run("reset", "-q", "--soft", oid);
+    await expect(fetchPackage(ADDRESS, { ...LIMITS, sourceFiles: 1_000 }, git, new AbortController().signal)).rejects.toThrow(/more than 1000 files/);
+  });
+
+  // proves the review's findings of 3A.10 (D-759): a server's few bytes that unpack to millions of lines hold nobody up, one
+  // folder's list is bounded as many are, and the time to read the files has an end too
+  // Were they read in one go, the answer would be judged before the stop is heard.
+  it.each([
+    ["a million empty lines", "0004".repeat(1_000_000)],
+    ["a hundred long lines of spaces", `fff0${" ".repeat(0xfff0 - 4)}`.repeat(100)],
+  ])("lets others work, and stops, when a server sends %s", async (_what, answer) => {
+    const stop = new AbortController();
+    const lines: GitCall = () => {
+      setImmediate(() => stop.abort());
+      return Promise.resolve(new Response(answer));
+    };
+    await expect(fetchPackage(ADDRESS, LIMITS, lines, stop.signal)).rejects.toThrow(/JUNO stopped while it was fetching it/);
+  });
+  it("refuses folders in folders as it lists them, before their paths can fill the memory", async () => {
+    await commit([{ path: `${"d/".repeat(64)}x`, content: "x" }]);
+    await expect(fetchPackage(ADDRESS, LIMITS, git, new AbortController().signal)).rejects.toThrow(/more than 64 folders deep/);
+  });
+  it("counts the files of one folder as it reads them", async () => {
+    await commit(Array.from({ length: 1_200 }, (_, index) => ({ path: `one/${String(index)}.txt`, content: "x" })));
+    await expect(fetchPackage(ADDRESS, { ...LIMITS, sourceFiles: 500 }, git, new AbortController().signal)).rejects.toThrow(/more than 500 files/);
+  });
+  it("gives the reading of the files a time of its own", async () => {
+    await commit([SKILL]);
+    let asked = 0;
+    const limits = { ...LIMITS, get fetchMs() { return (asked += 1) === 1 ? LIMITS.fetchMs : 0; } };
+    const { tree } = await fetchPackage(ADDRESS, limits, git, new AbortController().signal);
+    await expect(tree.read(tree.entries)).rejects.toThrow(/reading its files took longer than/);
   });
 
   it("reads only https addresses without a login, and never repeats a login", () => {
