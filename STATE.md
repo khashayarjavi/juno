@@ -21,7 +21,7 @@
 
 **NOT PROVEN:** a second publication over the first: the archives of the JUNO before, the moved tag, and an installed JUNO that updates itself from the public address (B-745).
 
-**Done:** `main` publishes JUNO at `https://github.com/khashayarjavi/juno/releases/tag/next` after every test is green, by one job that alone may write, with the licence text of every part in each download. Clean machines then set it up from there: Linux and Windows on both processors; the Mac got no machine in three tries.
+**Done:** `main` publishes JUNO at `https://github.com/khashayarjavi/juno/releases/tag/next` after every test is green, by one job that alone may write, with the licence text of every part in each download. Clean machines then set it up from there: Linux on both processors, macOS, Windows Server 2025, and Windows 11 on ARM64.
 
 **For the owner:** JUNO itself has no licence (D-761 item 7).
 
@@ -466,7 +466,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 - **PR:** [khashayarjavi/juno#180](https://github.com/khashayarjavi/juno/pull/180), merged into `main` 2026-12-25 as `d469d02a06cbb2e06819389780f8bdc7094dd320`, pinned to head `3f74c365706266148b470732258109f1f138e231`, branch `claude/into-main-17982159199162`. It took the place of #179 (D-762).
 - **CI on the head:** `verify` 51818649001 and GitHub's code scan, all 54 checks green (four Mac jobs GitHub had not started were run again).
-- **CI on `main`:** `publish` 51831746606: every test green (three Mac jobs run again), published, then set up from the public address on four of five clean machines; the Mac's job got no machine in three tries and is asked for again. The code scan 51831712366, green.
+- **CI on `main`:** `publish` 51831746606: every test green (three Mac jobs run again), published, then set up from the public address on all five clean machines (the Mac at the sixth attempt, once GitHub had one free). The run is green. The code scan 51831712366, green.
 - **Review:** MERGE on `phase-3a` as a whole (3821db96), and a look at each of the three commits after it; the last on `3f74c365`. The rest is B-744 to B-746.
 - **On `phase-3a` before it:** 51813544319 for #177 red at Basic on Windows Server 2025, the fault D-763 mends; 51813598611 for #178, nothing red, four Mac jobs got no machine.
 
