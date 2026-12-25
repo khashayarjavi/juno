@@ -94,7 +94,7 @@ jobs:
 
       - name: The real programs, held and driven through JUNO
         if: ${{ !cancelled() }}
-        run: node scripts/native/real-programs.mjs "$USERPROFILE/programs" "$USERPROFILE/parts" packages/claude-sdk --reporter=verbose -t "holds what an allowed"
+        run: node scripts/native/real-programs.mjs "$USERPROFILE/programs" "$USERPROFILE/parts" packages/claude-sdk --reporter=verbose -t "holds what|nothing one project|stopped session|end to end"
 
   # Phase 3A Increment 3A.12 (D-760): level Basic, where nothing holds a program an AI starts, on each system. Its sandbox is
   # out of reach here: not installed on Linux and Windows, and on macOS the whole test already runs inside one, for macOS
