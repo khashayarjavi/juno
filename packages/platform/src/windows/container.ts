@@ -25,6 +25,11 @@ const run = promisify(execFile);
 /** Where JUNO's own program is in the folder of the parts JUNO brings. */
 export const containerProgram = (parts: string): string => win32.join(parts, "juno-box.exe");
 
+/** Whether Windows runs `program` at all: Smart App Control may refuse one it does not know. Without words juno-box does nothing, and says how it is used. */
+export async function runs(program: string): Promise<boolean> {
+  return run(program, [], { ...maker(), windowsHide: true }).then(() => true, (error: { readonly code?: unknown }) => typeof error.code === "number");
+}
+
 /** libuv's own flag: no other program may open the file while it is held. Windows alone has it. */
 const ALONE = 0x10000000;
 const SIGN = "alive";
@@ -117,7 +122,8 @@ export function containerBoxer(program: string, ledgers: string): Boxer {
         for (const path of kept) undo.push(stand(path));
         const node = win32.dirname(process.execPath);
         const nothing = win32.join(plain(home)["TEMP"] ?? home, "juno-nothing");
-        const settings = { ...plain(home), NODE_OPTIONS: started([...roots, node, ...read]), ...given };
+        // PowerShell looks for its own commands in the person's folders first, and gives up where it may not.
+        const settings = { ...plain(home), NODE_OPTIONS: started([...roots, node, ...read]), PSModulePath: win32.join(plain(home)["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "Modules"), ...given };
         const asked = request(home, {
           name, ledger: win32.join(ledger, `${name}.jsonl`), cwd, words, nothing,
           env: Object.entries(settings).map(([variable, value]) => `${variable}=${value}`),
@@ -149,9 +155,9 @@ function watching(paths: readonly string[]): BoxKeeper {
   };
 }
 
-/** Level Basic on Windows: the job alone, which ends everything a program started with it; where even JUNO's own program may not run, Windows' own command ends what it still can. */
-export function windowsUnheld(program: string): Boxer {
-  if (existsSync(program)) {
+/** Level Basic on Windows: the job alone, which ends everything a program started with it; without `program`, where Windows runs none of JUNO's own, Windows' own command ends what it still can. */
+export function windowsUnheld(program: string | null): Boxer {
+  if (program !== null) {
     return {
       how: UNHELD,
       endsWhole: true,

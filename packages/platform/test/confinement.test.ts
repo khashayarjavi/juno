@@ -14,6 +14,7 @@ import { markedProcesses } from "../src/linux/agent-launcher.mjs";
 import type { AgentProcess } from "../src/linux/agent-account.js";
 import { WARDEN, profile } from "../src/macos/box.js";
 import { keptOnWindows } from "../src/windows/box.js";
+import { runs } from "../src/windows/container.js";
 import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
 
 let folder: string;
@@ -37,6 +38,14 @@ const open: Boxer = { how: "nothing", endsWhole: true, sharesLoopback: false, bo
 const unheld: Boxer = unheldBoxer(() => ({ PATH: process.env["PATH"] ?? "", SystemRoot: process.env["SystemRoot"] ?? "" }), (mark) => Promise.resolve(markedProcesses(mark)));
 
 describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
+  // proves architecture §5.6 "Basic must work" (D-760): a program Windows refuses to run is not counted on
+  it("sees whether the system runs a program at all", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "juno-runs-"));
+    writeFileSync(join(folder, "juno-box.exe"), "no program");
+    expect([await runs(platform().programs.git), await runs(join(folder, "juno-box.exe")), await runs(join(folder, "none.exe"))]).toEqual([true, false, false]);
+    await folderRemoved(folder);
+  });
+
   // proves P9 (nothing is claimed that was not tried) and, in CI, that the machine's level is the one it is there for
   it("says the level, how and why, and no more than it tried", () => {
     if (EXPECTED !== undefined) expect(found).toMatchObject({ level: EXPECTED });
