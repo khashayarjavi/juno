@@ -1,5 +1,5 @@
 /**
- * What a Node.js program in JUNO's own Windows box hears before it starts (D-760): box.ts reads this file and hands it on
+ * What a Node.js program in JUNO's own Windows box hears before it starts (D-760): container.ts reads this file and hands it on
  * as text, since a program there could not load it.
  *
  * Node.js looks at each folder above a file to know the file's real name, from the drive on. Windows lets a container look
@@ -14,7 +14,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const binding = process.binding("fs");
 const plain = (path) => String(path).replace(/^\\\\\?\\/, "").replace(/\\+$/, "").toLowerCase();
-const roots = (process.env.JUNO_BOX_ROOTS ?? "").split(";").filter((each) => each !== "");
+/** The folders the box may use: container.ts writes them here. */
+const roots = [];
 const above = new Set();
 for (const root of roots) for (let at = dirname(root); ; at = dirname(at)) {
   above.add(plain(at));

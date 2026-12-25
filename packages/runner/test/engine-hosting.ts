@@ -143,7 +143,8 @@ export class HostingWorld {
     const io: HookServeIo = {
       host: ordinaryHost(),
       filesystem: systemFilesystemIo(),
-      ...(HostingWorld.box === null ? {} : { confinement: () => Promise.resolve(HostingWorld.box as FoundConfinement) }),
+      // With stand-ins for every program, no test hangs on what the machine it runs on can hold.
+      ...(HostingWorld.box === null && accounts !== null ? {} : { confinement: () => Promise.resolve(HostingWorld.box ?? { level: "strong", how: "a test's stand-in holds it", why: null, start: null }) }),
       runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
       sealed: unsealedLauncher,
       anchoring: this.anchoring ?? testAnchoring({ sink: this.anchors, journalKey: this.journalKey }),
