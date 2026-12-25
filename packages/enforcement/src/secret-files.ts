@@ -131,10 +131,34 @@ export function secretWord(text: string, rules: NameRules): string | null {
 }
 
 function mayMean(part: string, names: readonly string[]): boolean {
-  if (!/[*?[]/.test(part) || part.startsWith("*")) return false;
-  const source = part.replace(/\[[!^]?\]?[^\]]*\]|[*?]|[^*?[]+|\[/g, (piece) => (piece === "*" ? ".*" : piece === "?" ? "." : /^\[.+\]$/.test(piece) ? "." : piece.replace(/[.+^${}()|[\]\\/-]/g, "\\$&")));
-  const pattern = new RegExp(`^${source}$`, "is");
-  return names.some((name) => pattern.test(name));
+  return /[*?[]/.test(part) && !part.startsWith("*") && names.some((name) => shellMatches(part.toLowerCase(), name.toLowerCase()));
+}
+
+/**
+ * Whether a shell's pattern may mean `name`; a `[...]` counts as any one character. No regular expression: the pattern is
+ * a model's text, and many `*` in one would hold JUNO up for ever. It goes back only to the last `*`, so it takes at most
+ * as many steps as the two are long, multiplied, and it cannot throw.
+ */
+function shellMatches(pattern: string, name: string): boolean {
+  /** Where the piece of the pattern at `at` ends. */
+  const next = (at: number): number => {
+    const close = pattern[at] === "[" ? pattern.indexOf("]", at + 2) : -1;
+    return close === -1 ? at + 1 : close + 1;
+  };
+  let [at, read, star, from] = [0, 0, -1, 0];
+  while (read < name.length) {
+    const end = next(at);
+    if (pattern[at] === "*") {
+      [star, from, at] = [at, read, at + 1];
+    } else if (at < pattern.length && (pattern[at] === "?" || end > at + 1 || pattern[at] === name[read])) {
+      [at, read] = [end, read + 1];
+    } else if (star !== -1) {
+      from += 1;
+      [at, read] = [star + 1, from];
+    } else return false;
+  }
+  while (pattern[at] === "*") at += 1;
+  return at === pattern.length;
 }
 
 /** THE content rule (D-596): JUNO's own secret detection (spec §1.4, D-291) on a file's text; what it cannot read through holds one. A package's files are judged by it too (Phase 2 Increment 2.1). */

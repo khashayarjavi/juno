@@ -609,7 +609,7 @@ export class SessionManager {
     const held = target?.field === "input" ? (this.#tools?.approved(project.id) ?? []).find(({ tool }) => tool.capability === view.park?.tool || `${DOOR_TOOL_PREFIX}${tool.offered}` === view.park?.tool) : undefined;
     const own = fix?.once === true && fix.what !== "call" ? fix.what : null;
     if (target === null || (held === undefined && own === null) || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call he can approve by itself`);
-    if (target.value.length > GRANT_TARGET_CHARACTERS) throw new ServiceError("refused", "what that call was given is longer than 4096 characters, which is more than one approval can hold");
+    if (target.value.length > GRANT_TARGET_CHARACTERS) throw new ServiceError("refused", `what that call was given is longer than ${String(GRANT_TARGET_CHARACTERS)} characters, which is more than one approval can hold`);
     const parameters = this.#parameters();
     const made = { principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) };
     const grant = draftCallGrant(held === undefined ? { ...made, sensitivity: sessionSensitivity(project), ...(own === "command" ? { capability: FIXED_COMMAND_CAPABILITY, exactly: [{ field: "command", value: target.value }, { field: "cwd", value: target.cwd ?? work }] } : { capability: WEB_CAPABILITY, exactly: [{ field: "url", value: target.value }] }) } : { ...made, sensitivity: this.#toolSensitivity(), capability: held.tool.capability, exactly: [target] });
