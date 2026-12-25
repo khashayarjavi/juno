@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { temporaryFolder } from "../../platform/src/index.js";
+import { platform, temporaryFolder } from "../../platform/src/index.js";
 import { unsealedLauncher } from "../../enforcement/test/index.js";
 import type { EngineEvent } from "../../engine/src/index.js";
 import { LoopWorld, type LoopWorldOptions } from "../src/loop-conformance.js";
@@ -160,6 +160,57 @@ describe("3A.9: commands", () => {
     expect(killed).toContain("It has ended.");
     expect(unknown).toContain("no such command");
     expect(world.launcher).toMatchObject({ processes: [{ killed: true }, { killed: true }] });
+  });
+});
+
+describe("3A.9: the kernel and a command that runs on (D-757)", () => {
+  const id = ({ body }: { body: Readonly<Record<string, unknown>> }): unknown => ({ bash_id: /bash_[0-9a-f]+/.exec(JSON.stringify(body["messages"]))?.[0] ?? "" });
+  type Note = { readonly type: string; readonly files?: readonly { readonly path: string }[] };
+  /** The session's own notes in the journal, from now on. */
+  const notesOf = (world: LoopWorld): readonly Note[] => {
+    const notes: Note[] = [];
+    world.kernel.layer.observeEntries((entry, bytes) => {
+      if (entry.kind === "note") notes.push(JSON.parse(Buffer.from(bytes).toString("utf8")) as Note);
+    });
+    return notes;
+  };
+  const undo = (world: LoopWorld, count: number): Promise<{ readonly outcome: string }> => world.kernel.kernel.undo(["conformance-session"], { count, file: null }, "operator:test");
+
+  // proves D-757: the session's own edit goes on beside its running command; each change is journalled as its own, and both are undone
+  it("journals what a running command changed when it ends, apart from the edits made meanwhile", async () => {
+    const world = await open([
+      calls(["Bash", { command: "make build", run_in_background: true }]),
+      calls(["Edit", { file_path: "notes.txt", old_string: "notes", new_string: "edited" }]),
+      calls(["KillBash", id]),
+      { text: "done" },
+    ], { capabilities: [...ALL, "cc.bash.write"], session: { checkpoint: "files", name_map: [{ name: "make", program: platform().programs.print, side_effect: "write" }] }, commands: () => {
+      writeFileSync(join(world.kernel.project, "built.txt"), "built\n");
+      return { prints: "building\n", runs: true };
+    } });
+    const notes = notesOf(world);
+    expect(await world.session.send("build")).toMatchObject({ state: "ended" });
+    expect([read(world, "notes.txt"), read(world, "built.txt")]).toEqual(["edited\n", "built\n"]);
+    const changes = notes.flatMap(({ type, files }) => (type === "change" ? [(files ?? []).map(({ path }) => basename(path))] : []));
+    expect(changes).toEqual([["notes.txt"], ["built.txt"]]);
+    expect(await undo(world, 2)).toMatchObject({ outcome: "undone" });
+    expect(read(world, "notes.txt")).toBe("notes\n");
+    expect(existsSync(join(world.kernel.project, "built.txt"))).toBe(false);
+  });
+
+  // proves D-757 with P4: only the session's own commands can be looked at or ended, and nothing else can be asked with it
+  it("lets a model see no command but its own", async () => {
+    const world = await open([calls(["BashOutput", { bash_id: "bash_ffffffffffff" }], ["KillBash", { bash_id: "bash_ffffffffffff" }])]);
+    await world.session.send("look");
+    expect(told(world).every((text) => text.includes("this session has no such command"))).toBe(true);
+    expect(of(world, "tool_decision").map(({ decision }) => decision)).not.toContain("allow");
+  });
+
+  // proves D-757 with §3.3: an ended command holds nothing any more, so another session works in the project
+  it("lets go of the project once the command has ended with its turn", async () => {
+    const world = await open([calls(["Bash", { command: "make serve", run_in_background: true }]), { text: "started" }], { capabilities: [...ALL, "cc.bash.write"], session: { checkpoint: "files", name_map: [{ name: "make", program: platform().programs.print, side_effect: "write" }] }, commands: () => ({ prints: "listening\n", runs: true }) });
+    const notes = notesOf(world);
+    await world.session.send("serve");
+    expect(notes.map(({ type }) => type).filter((type) => type.startsWith("lock"))).toEqual(["locked", "locks_released"]);
   });
 });
 
