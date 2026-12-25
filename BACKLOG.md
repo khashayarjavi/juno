@@ -727,6 +727,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-726 | 2026-12-25 | #172's review | L8 | The 60 s guard of `packages/app/browser/vitest.config.ts` stands without its arithmetic (D-471). |
 | B-727 | 2026-12-25 | #172's review | L0 | `scripts/check-removal.sh` fails in a git worktree. |
 | B-728 | 2026-12-25 | 3A.9's third review | L3 | `loop.ts` `#judged`: for a tool name nobody knows, a park is let go of whatever its reason: clear only the park for the unknown tool. Nothing is allowed by it. A test that changes a key in the middle of a turn and reads the reason the turn ends with is wanted too. |
+| B-729 | 2026-12-25 | 3A.9's fourth review | L3 | `packages/open/test/web.test.ts`: a lookup a test can give, to try a name with both a public and an own address, and that the name is looked up once. |
+| B-730 | 2026-12-25 | 3A.9's fourth review | L3 | `OWN_NETWORKS` (`packages/open/src/door.ts`) leaves out the rare IPv4-translated range `::ffff:0:0:0/96`, which matters only on a network that routes it. |
 
 ## Phase 3B (carried from its own file, B-1000 on)
 
