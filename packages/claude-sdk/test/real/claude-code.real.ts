@@ -69,7 +69,7 @@ function atItsAddress(context: EngineHostContext): EngineHostContext {
 
 type Result = { readonly name: string; readonly input: Readonly<Record<string, unknown>>; readonly error: boolean; readonly text: string };
 
-/** What Claude Code told the model of each call, in order: the call, and its result's text. */
+/** What Claude Code told the model of each call since this start of the service, in order: the call, and its result's text; the conversation brings the earlier ones along (D-766). */
 function results(): Result[] {
   const calls = new Map<string, Pick<Result, "name" | "input">>();
   const seen = new Map<string, Result>();
@@ -84,7 +84,8 @@ function results(): Result[] {
       }
     }
   }
-  return [...seen.values()];
+  const earlier = new Set((requests[0]?.messages ?? []).flatMap(({ content }) => (typeof content === "string" ? [] : content.map((block) => block.tool_use_id))));
+  return [...seen].flatMap(([id, result]) => (earlier.has(id) ? [] : [result]));
 }
 
 const claude: ToolEngine = {
