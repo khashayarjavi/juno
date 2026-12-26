@@ -38,7 +38,7 @@ beforeEach(() => {
   writeFileSync(join(project, "page.html"), "the shop");
   for (const name of ["on", "another"]) writeFileSync(join(store, name, "SKILL.md"), `the skill ${name}`);
   on = [join(store, "on")];
-  boxes = engineBoxes(join(folder, "exchange"), parameters, "strong", (cwd) => (cwd === project ? on : []));
+  boxes = engineBoxes(join(folder, "exchange"), parameters, { level: "strong" }, (cwd) => (cwd === project ? on : []));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -83,7 +83,7 @@ describe("the box of a program at work in a project (3A.5)", () => {
     mkdirSync(led, { recursive: true });
     symlinkSync(led, link, "junction");
     const refused = async (): Promise<readonly string[]> => {
-      const box = await engineBoxes(join(folder, "exchange"), parameters, "strong")(project);
+      const box = await engineBoxes(join(folder, "exchange"), parameters, { level: "strong" })(project);
       box.remove();
       return box.confines(own).refuse;
     };
@@ -140,7 +140,7 @@ describe("the box of a program at work in a project (3A.5)", () => {
     writeFileSync(his, "[user]\n\tname = -Mona\n");
     vi.stubEnv("GIT_CONFIG_GLOBAL", his);
     const at = async (level: "strong" | "basic"): Promise<string | undefined> => {
-      const box = await engineBoxes(join(folder, "exchange"), parameters, level)(project);
+      const box = await engineBoxes(join(folder, "exchange"), parameters, { level })(project);
       box.remove();
       return box.confines(own).variables?.["GIT_CONFIG_GLOBAL"];
     };

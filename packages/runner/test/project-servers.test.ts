@@ -62,7 +62,7 @@ beforeEach(() => {
   writeFileSync(join(project.path, "page.html"), "the shop");
   writeFileSync(join(project.path, ".env"), "PAY_KEY=decoy");
   parameters = EffectiveParameters.defaults(serviceRegistry([]));
-  servers = new BoxedProjectServers({ launcher: held ? boxLauncher(found, platform().accounts.self.acting) : standIn, box: (cwd, files) => serverBox(join(folder, "exchange"), parameters, cwd, files), parameters });
+  servers = new BoxedProjectServers({ launcher: held ? boxLauncher(found, platform().accounts.self.acting) : standIn, box: (cwd, files) => serverBox(join(folder, "exchange"), parameters, found, cwd, files), parameters });
 });
 afterEach(async () => {
   await servers.stop(project.id);
@@ -119,7 +119,7 @@ describe("a project's own web server (3A.5)", () => {
     const { address, files } = await servers.start(named, "dev");
     expect(files).toEqual([".env"]);
     expect(await asked(address ?? "")).toMatchObject({ secret: "PAY_KEY=decoy", other: expect.stringMatching(/^E(?:PERM|ACCES)$/) as unknown, wrote: expect.stringMatching(/^E(?:PERM|ACCES|ROFS)$/) as unknown });
-    const ai = await engineBoxes(join(folder, "exchange"), parameters, "strong")(project.path);
+    const ai = await engineBoxes(join(folder, "exchange"), parameters, found)(project.path);
     expect(ai.confines({ read: [], keep: [], address: () => { throw new Error("no way out"); } }).refuse).toContain(join(project.path, ".env"));
     ai.remove();
     // Taken away again, it ends the server that has it, and the next one starts without.

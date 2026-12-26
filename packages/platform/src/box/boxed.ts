@@ -260,7 +260,7 @@ export type Way = {
   readonly level: Exclude<ProtectionLevel, "basic">;
   readonly boxer: Boxer | string;
   /** What holds a program at work in a folder that `boxer` serves badly, once it has withstood the same trial (D-773). */
-  readonly beside?: { readonly boxer: Boxer; readonly serves: (cwd: string) => boolean; readonly how: string };
+  readonly beside?: { readonly boxer: Boxer; readonly serves: (cwd: string, closed: readonly string[]) => Promise<boolean>; readonly how: string };
 };
 
 /**
@@ -277,9 +277,14 @@ export async function foundBox(ways: readonly Way[], unheld: Boxer, uid: number,
     if (typeof boxer !== "string") await boxer.over?.();
     if (refused === null && typeof boxer !== "string") {
       const other = beside !== undefined && (await boxRefusal(beside.boxer, uid, scratch)) === null ? beside : null;
-      await beside?.boxer.over?.();
-      const start: FoundConfinement["start"] = (launch, confines) => startBoxed(other?.serves(launch.cwd) === true ? other.boxer : boxer, uid, launch, confines);
-      return { level, how: other === null ? boxer.how : `${boxer.how}. ${other.how}`, why: level === "strong" ? null : why.join("; and "), start };
+      // What it could not take back now, it takes back when JUNO starts again: the first box holds all the same.
+      await beside?.boxer.over?.().catch(() => undefined);
+      const weaker = level === "strong" ? null : why.join("; and ");
+      if (other === null) return { level, how: boxer.how, why: weaker, start: starts(boxer) };
+      // Decided before anything starts there; a folder nobody asked about is served by the first.
+      const served = new Set<string>();
+      const ready = async (cwd: string, closed: readonly string[]): Promise<void> => void (await other.serves(cwd, closed) ? served.add(cwd) : served.delete(cwd));
+      return { level, how: `${boxer.how}. ${other.how}`, why: weaker, ready, start: (launch, confines) => startBoxed(served.has(launch.cwd) ? other.boxer : boxer, uid, launch, confines) };
     }
     why.push(refused ?? "");
   }

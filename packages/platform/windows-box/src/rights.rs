@@ -222,6 +222,21 @@ impl Ledger {
     }
 }
 
+/// Whether the person may give a container rights on `path`: the disk keeps rights, and these are theirs to change. As
+/// `give`, it passes over what is not there, or what the person may not read.
+pub fn may(path: &str) -> Said<()> {
+    let Some(_held) = in_place(path)? else { return Ok(()) };
+    Rules::of(path)?;
+    unsafe {
+        let handle = CreateFileW(wide(path).as_ptr(), READ_CONTROL | WRITE_DAC, FILE_SHARE_READ | FILE_SHARE_WRITE, null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null_mut());
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(format!("Windows lets you change no rights on {path} ({})", GetLastError()));
+        }
+        CloseHandle(handle);
+    }
+    Ok(())
+}
+
 /// Gives the container what the request names, and nothing it has already.
 pub fn give(asked: &Asked, sid: PSID) -> Said<()> {
     let mut ledger = Ledger::open(&asked.ledger)?;

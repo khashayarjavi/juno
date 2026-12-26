@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { ContentScanner, isOwnFile, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import { type EngineBox, type EngineBoxes, runMachineProgram } from "../../mediated/src/index.js";
-import { folderRemoved, ledTo, platform, type ProtectionLevel } from "../../platform/src/index.js";
+import { folderRemoved, ledTo, platform, type FoundConfinement } from "../../platform/src/index.js";
 
 /** By project: what in it a secret file that is a link led to, and whether that was there when a box was last made. */
 const BehindLinks = z.record(z.string(), z.record(z.string(), z.boolean()));
@@ -46,6 +46,9 @@ function behindLinks(file: string, cwd: string, secrets: readonly string[]): rea
   return [...now].filter(([, there]) => there).map(([path]) => join(project, path));
 }
 
+/** What of the way this computer holds programs a box is made by. */
+type Held = Pick<FoundConfinement, "level" | "ready">;
+
 /** What of his own git's settings git in a box works with: who makes a commit, and the line ends he uses. None of them runs anything. */
 const HIS_GIT = ["user.name", "user.email", "core.autocrlf"] as const;
 const gitFiles = new Map<string, Promise<string | null>>();
@@ -78,11 +81,11 @@ function gitFile(exchange: string): Promise<string | null> {
  * the project's folder and one of its own, less the project's secret files (P3A-R3) and with what the operator's own
  * programs run kept as it is (B-557). Read anew for every program that is started, as the project is then.
  * `readable`: what else a box at work in a project may read, the packages on there and no others (B-426).
- * `level`: what this computer gives. At Basic nothing holds a program, so git there gets no settings of JUNO's: its own
+ * `found`: what holds programs on this computer. At Basic nothing holds a program, so git there gets no settings of JUNO's: its own
  * check of who owns a folder is then all that keeps a stranger's repository from starting a program (D-773).
  */
-export function engineBoxes(exchange: string, parameters: EffectiveParameters, level: ProtectionLevel, readable: (cwd: string) => readonly string[] = () => []): EngineBoxes {
-  return makeBox(exchange, parameters, readable, [], level !== "basic");
+export function engineBoxes(exchange: string, parameters: EffectiveParameters, found: Held, readable: (cwd: string) => readonly string[] = () => []): EngineBoxes {
+  return makeBox(exchange, parameters, readable, [], found);
 }
 
 export type ServerBox = EngineBox;
@@ -91,11 +94,11 @@ export type ServerBox = EngineBox;
  * The box of a project's own web server (D-770), made only where a box holds: an engine's, but that it reads `files`, the project's secret files he
  * named for it, and never changes them. No engine is given this: an AI's program has only `engineBoxes`.
  */
-export function serverBox(exchange: string, parameters: EffectiveParameters, cwd: string, files: readonly string[]): Promise<EngineBox> {
-  return makeBox(exchange, parameters, () => [], files, true)(cwd);
+export function serverBox(exchange: string, parameters: EffectiveParameters, found: Held, cwd: string, files: readonly string[]): Promise<EngineBox> {
+  return makeBox(exchange, parameters, () => [], files, found)(cwd);
 }
 
-function makeBox(exchange: string, parameters: EffectiveParameters, readable: (cwd: string) => readonly string[], files: readonly string[], holds: boolean): EngineBoxes {
+function makeBox(exchange: string, parameters: EffectiveParameters, readable: (cwd: string) => readonly string[], files: readonly string[], found: Held): EngineBoxes {
   const scanner = new ContentScanner(loadSecretPatterns(), { parameters });
   const box = async (cwd: string, home: string, remove: () => void): Promise<EngineBox> => {
     // One that is a link by now, or gone, stays closed: only the file he named is his server's.
@@ -103,10 +106,12 @@ function makeBox(exchange: string, parameters: EffectiveParameters, readable: (c
     const { secrets, repositories } = await lookedThrough(cwd, scanner, parameters);
     const refuse = [...new Set([...secrets.map((path) => join(cwd, path)), ...behindLinks(join(exchange, "behind-links.json"), cwd, secrets)])].filter((path) => !opened.includes(path));
     const also = readable(cwd);
-    const git = holds ? await gitFile(exchange) : null;
+    const git = found.level === "basic" ? null : await gitFile(exchange);
+    const always = (): readonly string[] => [...keptIn(cwd, repositories, parameters), ...opened];
+    await found.ready?.(cwd, [...refuse, ...always()]);
     return {
       home,
-      confines: ({ read, write = [], keep, address }) => ({ home, write: [cwd, ...write], read: [...also, ...(git === null ? [] : [git]), ...read], refuse, keep: [...keptIn(cwd, repositories, parameters), ...opened, ...keep], address, ...(git === null ? {} : { variables: { GIT_CONFIG_GLOBAL: git } }) }),
+      confines: ({ read, write = [], keep, address }) => ({ home, write: [cwd, ...write], read: [...also, ...(git === null ? [] : [git]), ...read], refuse, keep: [...always(), ...keep], address, ...(git === null ? {} : { variables: { GIT_CONFIG_GLOBAL: git } }) }),
       renewed: () => (isDeepStrictEqual(readable(cwd), also) ? Promise.resolve(null) : box(cwd, home, remove)),
       remove,
     };

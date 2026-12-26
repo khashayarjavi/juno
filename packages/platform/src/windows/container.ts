@@ -37,6 +37,16 @@ export async function runs(program: string): Promise<boolean> {
   }
 }
 
+/** Whether the person may change the rights on each of `paths` that is there, as Windows says now: not where one belongs to another account, or the disk keeps none. */
+export async function mayGive(program: string, paths: readonly string[]): Promise<boolean> {
+  try {
+    await run(program, ["--may", ...paths.filter((path) => existsSync(path)).map((path) => realpathSync.native(path))], { ...maker(), windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** libuv's own flag: no other program may open the file while it is held. Windows alone has it. */
 const ALONE = 0x10000000;
 const SIGN = "alive";
