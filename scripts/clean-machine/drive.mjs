@@ -7,12 +7,13 @@
 //   4. a skill and the invented system are installed from folders, and turned on;
 //   5. on each engine: the model opens the skill, reads and edits a file, its read of a secret file is denied, it runs the
 //      project's tests with the npm JUNO brings, one more command waits until he allows it, word for word, the edit is undone;
+//      Then, on a clean Windows, the work a shop needs (shop.mjs);
 //   6. JUNO is started again: the conversations are there, and one goes on;
 //   7. an update that is ready is put in place when JUNO is opened;
 //   8. JUNO is uninstalled: nothing of it is left, and the project is as it was.
 //
 //   <node> scripts/clean-machine/drive.mjs before [alone] | after <folder with authority.pem, key.pem and certificate.pem> [own|basic] [alone]
-// `alone`: JUNO was set up without Claude's programs, and works whole without them (NS-10; Increment 3A.10). `own`: Windows
+// `shop`: do the shop's work on Linux or macOS too, where the machine keeps its git. `alone`: JUNO was set up without Claude's programs, and works whole without them (NS-10; Increment 3A.10). `own`: Windows
 // without Microsoft's program for its sandbox, so that JUNO's own holds the AIs. `basic`: nothing holds them, and JUNO asks
 // him instead (Increment 3A.12).
 import { execFile } from "node:child_process";
@@ -26,6 +27,7 @@ import process from "node:process";
 import { Buffer } from "node:buffer";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { promisify } from "node:util";
+import { shop } from "./shop.mjs";
 
 const run = promisify(execFile);
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -37,11 +39,12 @@ const said = (text) => process.stdout.write(`${text}\n`);
 
 const [when = "", ...words] = process.argv.slice(2);
 const alone = words.includes("alone");
+const withShop = !alone && !words.includes("basic") && (windows || words.includes("shop"));
 const level = words.includes("basic") ? "basic" : "strong";
 const [given = ""] = words;
 if (when === "before") before();
 else if (when === "after") await after(resolve(given));
-else throw new Error("usage: drive.mjs before [alone] | after <folder> [own|basic] [alone]");
+else throw new Error("usage: drive.mjs before [alone] | after <folder> [own|basic] [alone] [shop]");
 
 /** Claude Code's own sign-in, with scripted words: no login. */
 function signedIn() {
@@ -126,6 +129,8 @@ async function after(made) {
   } else {
     withScriptedClaude(claude, engines, made);
   }
+  // What a person who uses git has: JUNO reads who they are when it starts.
+  if (withShop) writeFileSync(join(homedir(), ".gitconfig"), "[user]\n\tname = Mona Sample\n\temail = mona@example.com\n");
   await well(["service", "stop"]);
   await well(["up"]);
 
@@ -247,6 +252,25 @@ async function after(made) {
     said(`${engine}: used the skill, read and edited a file, was denied a secret one, ran the project's tests, ran one more command once it was allowed, and the edit was undone.`);
   }
 
+  // The machine's git is there, but on no path.
+  if (withShop) {
+    for (const [engine, model, scripted] of [["open", "scripted/model", open], ["claude-sdk", "claude", claude]]) {
+      // On another drive, as the operator's own store is.
+      const folder = join(windows && existsSync("D:\\") ? "D:\\" : homedir(), "Projects", `A small shop ${engine}`);
+      await shop({
+        folder, engine, model, scripted, talking, decisions,
+        git: windows ? join(process.env["ProgramFiles"], "Git", "cmd", "git.exe") : "/usr/bin/git",
+        add: async (place) => (await desk({ action: "add" }, place, String(trust), "yes")).project,
+        approve: (draft) => desk({ action: "approve", draft }, "yes"),
+        again: async () => {
+          await well(["service", "stop"]);
+          await well(["up"]);
+        },
+      });
+      said(`${engine}: installed a package from the registry, ran the shop's server with its secret file, edited, tested and committed, had one command allowed once and one refused, was undone and stopped, and went on after both the stop and a new start.`);
+    }
+  }
+
   // Step 6.
   await well(["service", "stop"]);
   await well(["up"]);
@@ -284,7 +308,7 @@ async function after(made) {
   if (alone) for (const folder of [project, join(homedir(), "packages")]) rmSync(folder, { recursive: true });
 }
 
-/** What the two scripted models share: a queue of steps, and all that was asked. */
+/** What the two scripted models share: a queue of steps, and all that was asked. A step that holds is told of the question, and never answers. */
 function scripted(server, reply) {
   const [steps, asked] = [[], []];
   server.on("request", (request, response) => {
@@ -294,12 +318,13 @@ function scripted(server, reply) {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
       const conversation = (body.tools ?? []).length > 0;
       if (conversation) asked.push(JSON.stringify(body.messages));
+      if (conversation && steps[0]?.hold !== undefined) return void steps.shift().hold();
       reply({ request, response, body, take: () => (conversation ? steps.shift() : undefined) ?? { text: "Done." } });
     });
   });
   return new Promise((done, failed) => {
     server.once("error", failed);
-    server.listen(0, "127.0.0.1", () => done({ port: server.address().port, play: (...more) => void steps.push(...more), asked: () => asked.join("\n"), close: () => (server.closeAllConnections(), server.close()) }));
+    server.listen(0, "127.0.0.1", () => done({ port: server.address().port, play: (...more) => void steps.push(...more), asked: () => asked.join("\n"), last: () => asked.at(-1) ?? "", close: () => (server.closeAllConnections(), server.close()) }));
   });
 }
 

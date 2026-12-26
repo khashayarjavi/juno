@@ -4,6 +4,7 @@ import { icon, orbit } from "./icons.js";
 import { look } from "./look.js";
 import { button, iconButton, problem, waiting } from "./parts.js";
 import { addProject } from "./projects.js";
+import { openProject } from "./project.js";
 import { openSettings } from "./settings.js";
 import { type Conversation, type State, lastOf } from "./state.js";
 
@@ -99,7 +100,7 @@ export class Frame {
     return [...projects.value].reverse().map(({ id, name, shown }) => {
       const mine = newest.filter((conversation) => conversation.project === id && conversation.handoff.to === null);
       return kept.holding(`project ${id}`, () => h("section", { class: "project" }), [
-        kept.keep(`project name ${id}`, [name, shown], () => h("h2", { title: shown }, icon("folder"), h("bdi", {}, name), iconButton("plus", words.text("conversation.new_in", { project: name }), () => void this.#state.go({ project: id, session: null })))),
+        kept.keep(`project name ${id}`, [name, shown], () => h("h2", { title: shown }, icon("folder"), h("bdi", {}, name), iconButton("plus", words.text("conversation.new_in", { project: name }), () => void this.#state.go({ project: id, session: null })), iconButton("settings", words.text("project.of", { project: name }), () => openProject(this.#state, id)))),
         mine.length === 0 ? kept.keep(`project empty ${id}`, null, () => h("p", { class: "soft empty" }, words.say("side.no_conversations"))) : kept.holding(`project list ${id}`, () => h("ul"), mine.map((conversation) => this.#row(conversation, conversation.id === here))),
       ]);
     });

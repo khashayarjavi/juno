@@ -7,7 +7,7 @@ import { parseJsonc } from "../../config/src/index.js";
 import { GRANT_TARGET_CHARACTERS, Grant, Integrity, SIDE_EFFECTS, Sensitivity, type WorkFolders, isHostPath } from "../../contracts/src/index.js";
 import { type CheckpointIgnore, FIXED_COMMAND_CAPABILITY } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
-import { type OwnAllowed, type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, grantCommand } from "./records.js";
+import { Reach, SearchHosts, type OwnAllowed, type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, grantCommand } from "./records.js";
 import { type RunTool, shownInput } from "./tools.js";
 
 /**
@@ -35,6 +35,10 @@ const LevelInput = z.strictObject({
   programs: z.record(ShellName, Program).default({}),
   commands: z.array(z.string().min(1).max(1_024)).max(200).default([]),
   web: z.array(z.url().max(2_048)).max(50).default([]),
+  /** The commands that may reach an address while they run, each by the words it begins with, and the addresses (D-769). */
+  reach: Reach.optional(),
+  /** The search services the words of a web search may go to, by their host names, for every model but Claude, which has its provider's (D-771). */
+  search: SearchHosts.optional(),
   reversible: z.boolean().optional(),
   data: z.strictObject({ max_sensitivity: Sensitivity, min_integrity: Integrity }).optional(),
 });
@@ -51,6 +55,8 @@ export type TrustLevel = {
   readonly programs: Readonly<Record<string, string>>;
   readonly commands: readonly string[];
   readonly web: readonly string[];
+  readonly reach: { readonly commands: readonly string[]; readonly hosts: readonly string[] };
+  readonly search: readonly string[];
   readonly reversible: boolean;
   readonly data: { readonly max_sensitivity: Sensitivity; readonly min_integrity: Integrity };
 };
@@ -91,6 +97,8 @@ export function readTrustLevels(files: readonly { readonly source: string; reado
       programs: { ...parent?.programs, ...input.programs },
       commands: [...new Set([...(parent?.commands ?? []), ...input.commands])],
       web: [...new Set([...(parent?.web ?? []), ...input.web])],
+      reach: { commands: [...new Set([...(parent?.reach.commands ?? []), ...(input.reach?.commands ?? [])])], hosts: [...new Set([...(parent?.reach.hosts ?? []), ...(input.reach?.hosts ?? [])])] },
+      search: [...new Set([...(parent?.search ?? []), ...(input.search ?? [])])],
       reversible: input.reversible ?? parent?.reversible ?? false,
       data,
     };
@@ -138,6 +146,10 @@ export type TrustAccess = {
   readonly names: readonly { readonly name: string; readonly program: string; readonly side_effect: (typeof SIDE_EFFECTS)[number] }[];
   readonly fixed_programs: readonly { readonly name: string; readonly program: string }[];
   readonly reversible: boolean;
+  /** What its commands may reach while they run (D-769); absent when that is nothing. */
+  readonly reach?: Reach | undefined;
+  /** The services its web searches may go to (D-771); absent when there is none. */
+  readonly search?: readonly string[] | undefined;
   /** What he always allows in this project beside its level (D-764); absent when that is nothing. */
   readonly own?: OwnAllowed | undefined;
 };
@@ -149,7 +161,9 @@ export function accessOf(level: TrustLevel, own?: OwnAllowed): TrustAccess {
     names: Object.entries(level.names).sort(([a], [b]) => a.localeCompare(b)).map(([name, entry]) => ({ name, program: entry.program, side_effect: entry.effect })),
     fixed_programs: Object.entries(level.programs).sort(([a], [b]) => a.localeCompare(b)).map(([name, program]) => ({ name, program })),
     reversible: level.reversible,
-    ...(own === undefined || own.commands.length + own.web.length === 0 ? {} : { own }),
+    ...(level.reach.commands.length === 0 ? {} : { reach: { commands: [...level.reach.commands], hosts: [...level.reach.hosts] } }),
+    ...(level.search.length === 0 ? {} : { search: [...level.search] }),
+    ...(own === undefined || own.commands.length + own.web.length + (own.hosts?.length ?? 0) + (own.server_files?.length ?? 0) === 0 ? {} : { own }),
   };
 }
 
@@ -209,14 +223,18 @@ export function accessMatches(grantId: string, access: TrustAccess): boolean {
  * folder, the allowlist and web addresses it names, and when it expires.
  */
 export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLevel, folder: string, ignore: CheckpointIgnore, own?: { readonly now: OwnAllowed; readonly before: OwnAllowed }): string[] {
-  const ends = own === undefined ? [] : [...own.before.commands.filter((each) => !own.now.commands.includes(each)), ...own.before.web.filter((each) => !own.now.web.includes(each))];
+  const ends = own === undefined ? [] : [...own.before.commands.filter((each) => !own.now.commands.includes(each)), ...own.before.web.filter((each) => !own.now.web.includes(each)), ...(own.before.hosts ?? []).filter((each) => own.now.hosts?.includes(each) !== true), ...(own.before.server_files ?? []).filter((each) => own.now.server_files?.includes(each) !== true)];
   return [
     `Trust level "${level.name}" for the folder ${folder} (and everything under it), and nothing outside it.`,
     ...level.says,
     ...(level.commands.length === 0 ? [] : [`The allowed commands, exactly as written: ${level.commands.join(" | ")}.`]),
     ...(level.web.length === 0 ? [] : [`The allowed web addresses: ${level.web.join(" ")}.`]),
+    ...(level.search.length === 0 ? [] : [`Where a model searches the web, the words of its search go to ${level.search.join(" or ")}: free search services of other companies, which JUNO needs no key for. JUNO tells you in the conversation which one it asks. Claude's searches go to Anthropic instead.`]),
+    ...(level.reach.commands.length === 0 ? [] : [`Once such a command is allowed, and only while it runs, a command that begins with ${level.reach.commands.join(", ")} may reach ${level.reach.hosts.join(" ")} on the internet, over an encrypted connection. The programs of the packages it installs run then too, and what they send there leaves this computer. Nothing else on the internet is opened to a command.`]),
     ...(own === undefined || own.now.commands.length === 0 ? [] : [`You also always allow these commands here, exactly as written: ${own.now.commands.map(shownInput).join(" | ")}.`]),
     ...(own === undefined || own.now.web.length === 0 ? [] : [`You also always allow these web addresses here: ${own.now.web.map(shownInput).join(" ")}.`]),
+    ...(own?.now.hosts === undefined || own.now.hosts.length === 0 ? [] : [`You also let those commands reach these addresses: ${own.now.hosts.join(" ")}.`]),
+    ...(own?.now.server_files === undefined || own.now.server_files.length === 0 ? [] : [`The project's own web server may read these secret files: ${own.now.server_files.map(shownInput).join(" | ")}. No AI and no command of an AI may. But the server runs this project's code, which an AI may have written, and such code could copy what it reads into the project, where an AI can read it: keep only keys for testing in them.`]),
     ...(ends.length === 0 ? [] : [`What you always allowed here until now ends: ${ends.map(shownInput).join(" | ")}.`]),
     ...(level.reversible
       ? [
@@ -310,14 +328,15 @@ export function parkRemedy(view: SessionView, project: ProjectView, levels: read
  * and fixed programs its level gives, and the project's folder as a reversible workspace when the level is. Empty for a
  * project with no grant, so every call parks.
  */
-export function sessionAccess(project: ProjectView): { readonly grants: readonly string[]; readonly name_map: ProjectAccess["names"]; readonly fixed_programs: ProjectAccess["fixed_programs"]; readonly reversible_workspaces: readonly string[] } {
-  const none = { grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] };
+export function sessionAccess(project: ProjectView): { readonly reach: Reach & { search: string[] }; readonly grants: readonly string[]; readonly name_map: ProjectAccess["names"]; readonly fixed_programs: ProjectAccess["fixed_programs"]; readonly reversible_workspaces: readonly string[] } {
+  const none = { reach: { commands: [], hosts: [], search: [] }, grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] };
   if (project.grant === null) return none;
   const { grant, access } = project.grant;
   // D-520: the access is what the operator signed only when the grant's id carries its hash; otherwise none (fail closed).
   if (!accessMatches(grant.id, access)) return none;
   const work = grant.resource_scope.flatMap((selector) => (selector.kind === "path" ? [selector.prefix] : []));
-  return { grants: [grant.id], name_map: access.names, fixed_programs: access.fixed_programs, reversible_workspaces: access.reversible ? work : [] };
+  const reach = { commands: access.reach?.commands ?? [], hosts: [...new Set([...(access.reach?.hosts ?? []), ...(access.own?.hosts ?? [])])], search: [...(access.search ?? [])] };
+  return { reach, grants: [grant.id], name_map: access.names, fixed_programs: access.fixed_programs, reversible_workspaces: access.reversible ? work : [] };
 }
 
 /** The values of the service's parameters a run's request is built from (D-550). */
@@ -360,6 +379,7 @@ export function runRequest(level: ProtectionLevel, project: ProjectView, session
       ],
       name_map: [...namesAt(level, access.name_map)],
       fixed_programs: [...programsAt(level, access)],
+      reach: access.reach,
       reversible_workspaces: [...access.reversible_workspaces],
       // Increment 1.10 (D-558): the project's files are kept as each is first changed, its ignored paths never.
       checkpoint: "files",

@@ -1,4 +1,4 @@
-import { type Dirent, closeSync, fstatSync, readSync, readdirSync } from "node:fs";
+import { type Dirent, closeSync, fstatSync, lstatSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
 import { platform } from "../../platform/src/index.js";
@@ -192,6 +192,16 @@ export async function isSecretFile(folder: string, path: string, effective: Effe
   } catch (error: unknown) {
     // Not there: there is nothing in it to keep.
     return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
+/** Whether `path` is a file of `folder` itself, under exactly this name, and no link leads to it or lies on the way (D-770). */
+export function isOwnFile(folder: string, path: string): boolean {
+  try {
+    const at = join(realpathSync.native(folder), path);
+    return lstatSync(at).isFile() && realpathSync.native(at) === at;
+  } catch {
+    return false;
   }
 }
 

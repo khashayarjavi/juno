@@ -1096,6 +1096,46 @@ describe("Phase 1 Increment 1.3 (D-521): commands the operator fixes run as his 
     expect(await ask(session, "fixed-1", "git status")).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/git 'status'" } });
   });
 
+  // proves D-769: only a command that begins with the words of one that may reaches the hosts, its whole words counted; an
+  // approval he brings in changes them for the calls after it, and a restarted service takes them again from the journal
+  it("lets only the commands his approval names reach its hosts", async () => {
+    const commands = ["npm install", "npm installer", "npm test"];
+    grants.add(grant("grant-reach", ["cc.bash.fixed"], { enumerated_targets: [...commands.map((value) => ({ field: "command", value })), { field: "cwd", value: "/work/project" }] }));
+    grants.add(grant("grant-reach-2", ["cc.read"]));
+    const options = { commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now };
+    const session = new MediatedSessions(options);
+    const reach = { commands: ["npm install"], hosts: ["registry.example.com"] };
+    expect(await session.admit(request({ session_id: "reach-1", grants: ["grant-reach"], fixed_programs: programs, reach, sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }] }))).toMatchObject({ admitted: true });
+    const reaches = async (by: MediatedSessions): Promise<unknown[]> => {
+      const said: unknown[] = [];
+      for (const command of commands) said.push((await ask(by, "reach-1", command) as { reaches?: unknown }).reaches);
+      return said;
+    };
+    expect(await reaches(session)).toEqual([["registry.example.com"], undefined, undefined]);
+    expect(session.addGrants("reach-1", ["grant-reach-2"], { commands: ["npm install"], hosts: ["other.example.com"] })).toMatchObject({ ok: true });
+    expect(await reaches(session)).toEqual([["other.example.com"], undefined, undefined]);
+    await layer.close();
+    layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(dir, "checkpoints"), kind: "dir" }], clock: () => now });
+    const kept = new GrantStore(TEST_ANCHOR);
+    kept.add(grant("grant-reach", ["cc.bash.fixed"], { enumerated_targets: [...commands.map((value) => ({ field: "command", value })), { field: "cwd", value: "/work/project" }] }));
+    kept.add(grant("grant-reach-2", ["cc.read"]));
+    const again = new MediatedSessions({ ...options, layer, grants: kept });
+    expect(await reaches(again)).toEqual([["other.example.com"], undefined, undefined]);
+  });
+
+  // proves D-771: an allowed web search says which services may get its words, those of his approval and no other tool's;
+  // what is not allowed names none, and the journal keeps what was said
+  it("names the services a web search may go to", async () => {
+    grants.add(grant("grant-search", ["cc.websearch", "cc.read"], { enumerated_targets: null }));
+    const session = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
+    for (const [id, given] of [["search-1", ["grant-search"]], ["search-2", []]] as const) expect(await session.admit(request({ session_id: id, grants: [...given], reach: { commands: [], hosts: [], search: ["search.example.com"] }, sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }, { id: "internet", selector: { kind: "internet" }, data_class: { sensitivity: "public", integrity: "untrusted" } }] }))).toMatchObject({ admitted: true });
+    const asked = (id: string, tool: string, input: Record<string, unknown>): Promise<HookDecision> => session.preToolUse({ ...(pre(tool, input) as Record<string, unknown>), session_id: id });
+    expect(await asked("search-1", "WebSearch", { query: "a page" })).toEqual({ decision: "none", searches: ["search.example.com"] });
+    expect(readTrajectory(journal.root, "session-search-1").map(payload).find((body) => body?.["type"] === "authorized")).toMatchObject({ searches: ["search.example.com"] });
+    expect(await asked("search-1", "WebSearch", { query: "" })).toMatchObject({ decision: "deny" });
+    expect(await asked("search-2", "WebSearch", { query: "a page" })).not.toHaveProperty("searches");
+  });
+
   // proves D-521 with §2.2.2: any text the grant does not enumerate parks, even with a fixed program's own name
   it("parks a fixed program's command the grant does not enumerate", async () => {
     grants.add(grant("grant-fixed-2", ["cc.bash.fixed"], { enumerated_targets: enumerated }));

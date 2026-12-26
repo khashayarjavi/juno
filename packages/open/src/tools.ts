@@ -30,6 +30,8 @@ export type ToolsOptions = {
   readonly commands: Commands;
   readonly clock: Clock;
   readonly fetchPage: FetchPage;
+  /** Asks one of `allowed` for a web search (D-771). */
+  readonly searchWeb: (query: string, allowed: readonly string[], signal: AbortSignal) => Promise<string>;
   readonly server: () => Promise<ToolServer | null>;
   /** Nothing of a command that ran on is alive any more. */
   readonly commandOver: (id: string) => void;
@@ -132,8 +134,8 @@ export class Tools {
     }
   }
 
-  /** Does what the kernel judged. Throws `CallFailed`, in words for the model, when it comes to nothing. */
-  async run(tool: string, input: Input, signal: AbortSignal): Promise<Done> {
+  /** Does what the kernel judged; `reaches`: the hosts it says a command, or a web search, may reach. Throws `CallFailed`, in words for the model, when it comes to nothing. */
+  async run(tool: string, input: Input, signal: AbortSignal, reaches: readonly string[] = []): Promise<Done> {
     const done = (text: string): Done => ({ text: this.#cut(text), failed: false });
     switch (tool) {
       case "Read":
@@ -159,7 +161,7 @@ export class Tools {
       case "Grep":
         return done(await this.#grep(input, signal));
       case "Bash":
-        return this.#bash(input, signal);
+        return this.#bash(input, signal, reaches);
       case "BashOutput":
       case "KillBash": {
         const id = word(input, "bash_id") ?? "";
@@ -173,6 +175,10 @@ export class Tools {
       }
       case "WebFetch":
         return done(await this.#page(input, signal));
+      case "WebSearch": {
+        const found = await this.#options.searchWeb(word(input, "query") ?? "", reaches, signal);
+        return done(found === "" ? ofCall("none_found") : found);
+      }
       case "TodoWrite":
         return done(ofCall("todos"));
       default: {
@@ -299,15 +305,15 @@ export class Tools {
     return this.#found(lines, more);
   }
 
-  async #bash(input: Input, signal: AbortSignal): Promise<Done> {
+  async #bash(input: Input, signal: AbortSignal, reaches: readonly string[]): Promise<Done> {
     const { commands } = this.#options;
     const command = word(input, "command") ?? "";
     if (input["run_in_background"] === true) {
-      const id: string = await commands.begin(command, this.#output, () => this.#options.commandOver(id));
+      const id: string = await commands.begin(command, this.#output, reaches, () => this.#options.commandOver(id));
       return { text: ofCall("started", { id }), failed: false, runs: id };
     }
     const ms = number(input, "timeout") ?? 0;
-    const { code, output, timedOut } = await commands.run(command, { ms, chars: this.#output, signal });
+    const { code, output, timedOut } = await commands.run(command, { reaches, ms, chars: this.#output, signal });
     if (signal.aborted) throw new CallFailed(ofCall("stopped"));
     const said = output.trimEnd() === "" ? ofCall("nothing_said") : output.trimEnd();
     if (timedOut) return { text: `${said}\n${ofCall("timed_out", { seconds: Math.round(ms / 1000) })}`, failed: true };

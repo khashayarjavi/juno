@@ -689,6 +689,13 @@
                   "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
                   "default": 20
                 },
+                "search_services": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$",
+                  "maxLength": 256,
+                  "description": "The search services a web search of the open engine asks, in this order, separated by spaces: the next one only where the one before gave no answer, and each only where the project's approval names it. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": "parallel exa"
+                },
                 "search_skips": {
                   "type": "string",
                   "pattern": "^[^\\s]+( [^\\s]+)*$",
@@ -998,6 +1005,13 @@
           "maximum": 3600,
           "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
           "default": 20
+        },
+        "engine.open.search_services": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$",
+          "maxLength": 256,
+          "description": "The search services a web search of the open engine asks, in this order, separated by spaces: the next one only where the one before gave no answer, and each only where the project's approval names it. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": "parallel exa"
         },
         "engine.open.search_skips": {
           "type": "string",
@@ -3632,6 +3646,13 @@
                     "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
                     "default": 20
                   },
+                  "search_services": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$",
+                    "maxLength": 256,
+                    "description": "The search services a web search of the open engine asks, in this order, separated by spaces: the next one only where the one before gave no answer, and each only where the project's approval names it. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": "parallel exa"
+                  },
                   "search_skips": {
                     "type": "string",
                     "pattern": "^[^\\s]+( [^\\s]+)*$",
@@ -3941,6 +3962,13 @@
             "maximum": 3600,
             "description": "How long one search of the open engine may take. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
             "default": 20
+          },
+          "engine.open.search_services": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$",
+            "maxLength": 256,
+            "description": "The search services a web search of the open engine asks, in this order, separated by spaces: the next one only where the one before gave no answer, and each only where the project's approval names it. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": "parallel exa"
           },
           "engine.open.search_skips": {
             "type": "string",

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostModule } from "../../../mediated/src/index.js";
-import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runBasicAcceptance, runPhase2Acceptance, runConversationAcceptance, runHeldAcceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runBasicAcceptance, runPhase2Acceptance, runConversationAcceptance, runHeldAcceptance, runInstallAcceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, hostEngine } from "../../src/index.js";
 import { ChatServer, type ChatTurn, chatText } from "./chat-server.js";
 
@@ -145,6 +145,9 @@ describe("Increment 3A.9: JUNO's own engine on the real machine", () => {
 
   // proves D-766 on the real program's own record of a conversation
   it("goes on with the conversation after a stop, a held call and a restart, and says so when its record is gone", () => runConversationAcceptance(open), GUARD);
+
+  // proves D-769: npm itself brings packages from its real registry, and nothing else of the internet is open to a command
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("lets an allowed install reach the package registry, and nothing else", () => runInstallAcceptance(open), GUARD);
 
   // proves D-764: a command no trust level lists runs once he allows it, by its own name
   it("lets him allow a held command once or always, or go on without it", () => runHeldAcceptance(open), GUARD);

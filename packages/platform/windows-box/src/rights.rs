@@ -12,7 +12,10 @@ use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::*, Isolation::*, *},
     Storage::FileSystem::*,
-    System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE},
+    System::{
+        SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE},
+        Threading::{GetCurrentProcess, OpenProcessToken},
+    },
 };
 
 pub fn wide(text: &str) -> Vec<u16> {
@@ -220,6 +223,41 @@ impl Ledger {
         self.lines.push(line);
         Ok(())
     }
+}
+
+/// Puts away, for this program alone, what lets an administrator's program open every file as a backup would: some shells
+/// hand it on to all they start, and then Windows would call every file on the computer the person's to change.
+pub fn as_anybody() -> Said<()> {
+    unsafe {
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token) == 0 {
+            return Err(format!("Windows does not say what this program may do ({})", GetLastError()));
+        }
+        let mut done = true;
+        for name in ["SeRestorePrivilege", "SeBackupPrivilege"] {
+            let mut one = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [LUID_AND_ATTRIBUTES { Luid: LUID { LowPart: 0, HighPart: 0 }, Attributes: 0 }] };
+            // Who does not have it at all has nothing to put away; that is no failure.
+            done &= LookupPrivilegeValueW(null(), wide(name).as_ptr(), &mut one.Privileges[0].Luid) != 0 && AdjustTokenPrivileges(token, 0, &one, 0, null_mut(), null_mut()) != 0;
+        }
+        let why = GetLastError();
+        CloseHandle(token);
+        if done { Ok(()) } else { Err(format!("Windows does not let this program give up its rights over every file ({why})")) }
+    }
+}
+
+/// Whether the person may give a container rights on `path`: the disk keeps rights, and these are theirs to change. As
+/// `give`, it passes over what is not there, or what the person may not read.
+pub fn may(path: &str) -> Said<()> {
+    let Some(_held) = in_place(path)? else { return Ok(()) };
+    Rules::of(path)?;
+    unsafe {
+        let handle = CreateFileW(wide(path).as_ptr(), READ_CONTROL | WRITE_DAC, FILE_SHARE_READ | FILE_SHARE_WRITE, null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null_mut());
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(format!("Windows lets you change no rights on {path} ({})", GetLastError()));
+        }
+        CloseHandle(handle);
+    }
+    Ok(())
 }
 
 /// Gives the container what the request names, and nothing it has already.

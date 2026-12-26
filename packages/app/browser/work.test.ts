@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -280,7 +280,8 @@ describe("a conversation", () => {
     await open({ settings: { "app.language": language } });
     const box = page.locator(".composer textarea");
     const hidden = (): Promise<number> => box.evaluate((area) => Math.max(area.scrollHeight - area.clientHeight, area.scrollWidth - area.clientWidth));
-    const more = page.locator(".rail .icon-button:visible");
+    // The first button beside a project's name opens a new conversation there.
+    const more = page.locator(".rail h2 .icon-button:first-of-type:visible");
     await more.first().click();
     await expect.poll(hidden).toBe(0);
     await box.fill("one\ntwo\nthree\nfour");
@@ -354,6 +355,56 @@ describe("a conversation", () => {
     await write("go on");
     await page.locator(".prose").nth(1).waitFor();
     await expect.poll(() => page.locator(".his").allInnerTexts()).toEqual(["first", "go on"]);
+  });
+});
+
+describe("what JUNO may do in a project", () => {
+  // proves D-769: he sees which addresses an installation may open, adds one and takes it away, each by his own approval;
+  // what is no address is refused in the service's words, and nothing changes without him
+  it("lets him add an address an installation may open, and take it away", async () => {
+    await stage.project("shop", "build");
+    await open();
+    await page.getByRole("button", { name: "What JUNO may do in shop" }).click();
+    const window = page.getByRole("dialog");
+    const addresses = (): Promise<string[]> => window.locator(".addresses bdi").allInnerTexts();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    const add = async (text: string): Promise<void> => {
+      await window.getByRole("textbox").fill(text);
+      await window.getByRole("button", { name: "Add it" }).click();
+    };
+    await add("not an address");
+    await window.getByRole("alert").waitFor();
+    app.driver.signs = () => null;
+    await add("files.example.com");
+    await window.getByText("it was not approved").waitFor();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    app.driver.signs = stage.sign;
+    await add("files.example.com");
+    await expect.poll(addresses).toEqual(["registry.npmjs.org", "files.example.com"]);
+    await window.getByRole("button", { name: "Remove files.example.com" }).click();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    expect(app.driver.errors).toEqual([]);
+  });
+
+  // proves D-770: he sees which files are closed to every AI, lets the project's own server read one by his approval, and
+  // takes it away; the server starts with exactly that file, and is found in his browser
+  it("lets him name a secret file his own server may read, and starts it", async () => {
+    const project = await stage.project("shop", "build");
+    writeFileSync(join(stage.folder(project), ".env"), "PAY_KEY=decoy");
+    await open();
+    await page.getByRole("button", { name: "What JUNO may do in shop" }).click();
+    const window = page.getByRole("dialog");
+    await window.getByRole("button", { name: "Let the server read .env" }).click();
+    await window.getByRole("button", { name: "Close .env to the server" }).waitFor();
+    await window.getByRole("button", { name: "Start it" }).click();
+    await window.getByRole("button", { name: "Open it in the browser" }).click();
+    await expect.poll(() => app.driver.opened).toEqual(["http://127.0.0.1:4173/"]);
+    expect(stage.servers.served).toEqual([[".env"]]);
+    await window.getByRole("button", { name: "Close .env to the server" }).click();
+    // The server that had it is ended with it.
+    await window.getByRole("button", { name: "Start it" }).waitFor();
+    await window.getByRole("button", { name: "Let the server read .env" }).waitFor();
+    expect(app.driver.errors).toEqual([]);
   });
 });
 

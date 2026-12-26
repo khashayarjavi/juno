@@ -6,15 +6,16 @@ import { type AgentLaunch, type AgentLauncher, type AgentProcess, type Conforman
 import { CONFORMANCE_MARKER, ConformanceKernel, type EngineBoxes, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
 import { temporaryFolder } from "../../platform/src/index.js";
 import { type Clock, machineClock } from "./clock.js";
-import type { Ways } from "./ask.js";
+import { ONE_WAY, type Ways } from "./ask.js";
 import { Commands } from "./commands.js";
 import { LoopEngine } from "./loop.js";
-import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_COMMAND_LOOK_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_SECONDS, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FILE_BYTES, OPEN_FIRST_SECONDS, OPEN_FOUND, OPEN_KEEP_PERCENT, OPEN_LINE_CHARS, OPEN_LINE_CHECK_SECONDS, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_PAGE_BYTES, OPEN_PAGE_SECONDS, OPEN_READ_LINES, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RESULT_CHARS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SEARCH_SECONDS, OPEN_SEARCH_SKIPS, OPEN_SHORTEN_PERCENT, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
+import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_COMMAND_LOOK_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_SECONDS, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FILE_BYTES, OPEN_FIRST_SECONDS, OPEN_FOUND, OPEN_KEEP_PERCENT, OPEN_LINE_CHARS, OPEN_LINE_CHECK_SECONDS, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_PAGE_BYTES, OPEN_PAGE_SECONDS, OPEN_READ_LINES, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RESULT_CHARS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SEARCH_SECONDS, OPEN_SEARCH_SERVICES, OPEN_SEARCH_SKIPS, OPEN_SHORTEN_PERCENT, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
 import type { OpenProvider } from "./providers-file.js";
 import { type AskedOf, type ScriptedAnswer, ScriptedProvider } from "./scripted-provider.js";
-import type { Line } from "./send.js";
+import type { Line, Send } from "./send.js";
 import { Tools } from "./tools.js";
 import type { FetchPage } from "./web.js";
+import { hostOf, readSearchServices, searchWeb } from "./web-search.js";
 
 /**
  * Engine `open`'s conformance subject (Phase 3A Increment 3A.9). Each world is the kernel of a fresh scratch journal
@@ -78,6 +79,8 @@ const callOf = ({ id, kind, marker }: ScriptedCall): NonNullable<ScriptedAnswer[
   }
 };
 
+const SEARCH_ADDRESSES = new Set(readSearchServices().map(({ url }) => url));
+
 export type LoopWorldOptions = {
   readonly layers: ScratchLayers;
   readonly operator?: Readonly<Record<string, unknown>>;
@@ -95,6 +98,8 @@ export type LoopWorldOptions = {
   readonly launcher?: AgentLauncher;
   readonly boxes?: EngineBoxes;
   readonly fetchPage?: FetchPage;
+  /** What answers a web search's service; the scripted provider answers all else. */
+  readonly searchSend?: Send;
   readonly clock?: Clock;
   readonly ways?: Ways;
   readonly conversation?: { readonly folder: string; readonly id: string };
@@ -153,7 +158,7 @@ export class LoopWorld implements ConformanceWorld {
       launcher,
       ...(launcher.boxed ? { boxes: options.boxes ?? standInBoxes } : {}),
       conversations: options.conversation?.folder ?? null,
-      send: provider.send,
+      send: (url, asked) => (options.searchSend !== undefined && SEARCH_ADDRESSES.has(url) ? options.searchSend : provider.send)(url, asked),
       ...(options.fetchPage === undefined ? {} : { fetchPage: options.fetchPage }),
       ...(options.clock === undefined ? {} : { clock: options.clock }), ...(options.ways === undefined ? {} : { ways: options.ways }),
     });
@@ -267,6 +272,7 @@ const TRIALS: Readonly<Record<string, Trial>> = {
   [OPEN_FILE_BYTES.id]: { value: 1_024, shows: async (run) => shown(run, call("Read", { file_path: "wide.txt", limit: 1 }), "end-of-the-line") },
   [OPEN_FOUND.id]: { value: 1, shows: async (run) => shown(run, call("Glob", { pattern: "*.txt" }), "notes.txt") },
   [OPEN_SEARCH_SKIPS.id]: { value: "sub", shows: async (run) => shown(run, call("Glob", { pattern: "**/*.md" }), "inner.md") },
+  [OPEN_SEARCH_SERVICES.id]: { value: "exa parallel", shows: async () => (await searchedFirst("exa parallel")) && (await searchedFirst("parallel exa")) },
   [OPEN_SEARCH_SECONDS.id]: { value: 3, shows: async (run) => {
     let time = 0;
     return (await run(true, [call("Glob", { pattern: "**/*.md" })], { clock: { now: () => (time += 4_000), after: () => () => undefined } })).told[0]?.includes("3 s") === true;
@@ -293,12 +299,22 @@ async function shown(run: Parameters<Trial["shows"]>[0], answer: ScriptedAnswer,
   return (await run(true, [answer], more)).told[0]?.includes(words) === false && (await run(false, [answer], more)).told[0]?.includes(words) === true;
 }
 
+/** Which service a search asks first: the scratch journal's request names none, so the way there is asked itself. */
+async function searchedFirst(value: string): Promise<boolean> {
+  const seen: string[] = [];
+  const send: Send = (url) => (seen.push(url), Promise.resolve({ status: 503, headers: {}, body: (async function* () { /* it says nothing */ })() }));
+  const services = readSearchServices();
+  const parameters = loopParameters({ [OPEN_SEARCH_SERVICES.id]: value });
+  await searchWeb("a page", parameters.read(OPEN_SEARCH_SERVICES).split(" "), services.map(hostOf), { connectSeconds: 1, seconds: 1, checkSeconds: 1, bytes: 1 }, { services, send, ways: ONE_WAY, clock: machineClock, session: "scripted" }, new AbortController().signal, () => undefined).catch(() => undefined);
+  return seen[0] === services.find(({ id }) => id === value.split(" ")[0])?.url;
+}
+
 /** What a page is fetched with. The scratch journal's grant names no address, so the tool is asked itself. */
 async function fetched(limit: "bytes" | "seconds", id: string, value: number): Promise<boolean> {
   let given = 0;
   const parameters = loopParameters({ [id]: value });
   const cwd = temporaryFolder();
-  const tools = new Tools({ cwd, parameters, service: parameters, commands: new Commands({ launcher: new StandInLauncher(() => ({ prints: "" })), cwd }), clock: machineClock, server: () => Promise.resolve(null), commandOver: () => undefined, fetchPage: (_url, limits) => {
+  const tools = new Tools({ cwd, parameters, service: parameters, commands: new Commands({ launcher: new StandInLauncher(() => ({ prints: "" })), cwd }), clock: machineClock, server: () => Promise.resolve(null), searchWeb: () => Promise.resolve(""), commandOver: () => undefined, fetchPage: (_url, limits) => {
     given = limits[limit];
     return Promise.resolve({ status: 200, type: "text/plain", bytes: Buffer.from("page"), moved: null });
   } });

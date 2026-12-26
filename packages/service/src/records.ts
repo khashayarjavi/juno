@@ -1,6 +1,6 @@
 import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { GRANT_TARGET_CHARACTERS, Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin, maxSensitivity } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, Grant, InternetHost, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin, maxSensitivity } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -52,8 +52,21 @@ export type ParkDecision = (typeof PARK_DECISIONS)[number];
 export const SESSION_STATES = [...ENGINE_STATES, "interrupted", "damaged"] as const;
 export type SessionState = (typeof SESSION_STATES)[number];
 
-/** Commands and web addresses he always allows in one project, each exactly as written (D-764). */
-const OwnAllowed = z.strictObject({ commands: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), web: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)) });
+/** Which commands reach which hosts while they run (D-769): a command by the words it begins with. */
+export const Reach = z.strictObject({ commands: z.array(z.string().regex(/^\S+(?: \S+)*$/).max(256)).max(64), hosts: z.array(InternetHost).max(64) });
+export type Reach = z.infer<typeof Reach>;
+
+/** The services a web search's words may go to, where the model's own provider has none (D-771). */
+export const SearchHosts = z.array(InternetHost).max(16);
+
+/** A file of a project by its path in it, with `/` between its folders. */
+export const ProjectFile = z.string().min(1).max(1024).refine((path) => !path.includes("\\") && path.split("/").every((part) => part !== "" && part !== "." && part !== ".."), "the path of a file in the project, such as .env or config/.env");
+
+/**
+ * What he always allows in one project beside its level: commands and web addresses, each exactly as written (D-764), and
+ * the hosts he added to those its level's commands may reach (D-769), and the secret files its own web server may read (D-770).
+ */
+const OwnAllowed = z.strictObject({ commands: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), web: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), hosts: z.array(InternetHost).max(64).optional(), server_files: z.array(ProjectFile).max(16).optional() });
 export type OwnAllowed = z.infer<typeof OwnAllowed>;
 
 /** The notes the service writes (each a journal note's payload; their types are placed in `ENTRY_PLACEMENT`). */
@@ -81,6 +94,10 @@ export const ServiceNote = z.discriminatedUnion("type", [
       names: z.array(z.strictObject({ name: z.string(), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) })),
       fixed_programs: z.array(z.strictObject({ name: z.string(), program: z.string() })),
       reversible: z.boolean(),
+      /** What its level lets commands reach (D-769); none in a record from before. */
+      reach: Reach.optional(),
+      /** The services its level lets a web search's words go to (D-771); none in a record from before. */
+      search: SearchHosts.optional(),
       /** What he always allows in this project beside its level, word for word (D-764); none in a record from before. */
       own: OwnAllowed.optional(),
     }),
@@ -487,6 +504,8 @@ export type GrantStatus = {
   readonly days_left: number | null;
   /** A plain warning when it is expiring or expired, with the one-step renewal. */
   readonly warning: string | null;
+  /** Whether his approval is from before its level let a command reach an address (D-769): a renewal gives that. */
+  readonly older: boolean;
 };
 
 /**
@@ -500,14 +519,19 @@ export function grantCommand(words: string): string {
   return `in JUNO, on project ${project ?? "<project>"}, type /renew`;
 }
 
+/** The secret files a project's own web server may read (D-770): those he named, while the approval that names them stands. */
+export function filesForServer({ grant }: ProjectView, now: Date): readonly string[] {
+  return grant === null || instant(grant.grant.expires_at) <= now.getTime() ? [] : (grant.access.own?.server_files ?? []);
+}
+
 /** THE status of a project's grant at `now` (D-413; plan item 3): expiring once fewer than `warnDays` days are left. */
 export function grantStatus(project: ProjectView, now: Date, warnDays: number): GrantStatus {
-  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${grantCommand(`trust ${project.id} <level>`)}` };
+  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${grantCommand(`trust ${project.id} <level>`)}`, older: false };
   const { grant } = project.grant;
   const left = instant(grant.expires_at) - now.getTime();
   const days = Math.max(0, Math.floor(left / 86_400_000));
   const renew = grantCommand(`renew ${project.id}`);
-  if (left <= 0) return { state: "expired", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: 0, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expired at ${grant.expires_at}; its sessions can do nothing until you renew it: ${renew}` };
-  if (left <= warnDays * 86_400_000) return { state: "expiring", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expires at ${grant.expires_at}, in ${String(days)} day(s). Renew it in one step: ${renew}` };
-  return { state: "valid", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: null };
+  if (left <= 0) return { state: "expired", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: 0, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expired at ${grant.expires_at}; its sessions can do nothing until you renew it: ${renew}`, older: false };
+  if (left <= warnDays * 86_400_000) return { state: "expiring", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expires at ${grant.expires_at}, in ${String(days)} day(s). Renew it in one step: ${renew}`, older: false };
+  return { state: "valid", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: null, older: false };
 }

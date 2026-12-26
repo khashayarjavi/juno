@@ -6,36 +6,36 @@ import { stripVTControlCharacters } from "node:util";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type AgentLauncher, type AgentProcess, Door } from "../../engine/src/index.js";
 import { displayLine, platform } from "../../platform/src/index.js";
-import { PROJECT_SERVER_HOSTS, PROJECT_SERVER_LINES, PROJECT_SERVER_START_SECONDS, type ProjectServerView, type ProjectServers } from "../../service/src/index.js";
-import type { engineBoxes } from "./boxes.js";
+import { PROJECT_SERVER_HOSTS, PROJECT_SERVER_LINES, PROJECT_SERVER_START_SECONDS, type ProjectServerView, type ProjectServers, type ServedProject } from "../../service/src/index.js";
+import type { ServerBox } from "./boxes.js";
 
 /**
  * A project's own web server (Phase 3A Increment 3A.5): one script of its package.json, run by npm in a box of the
- * system's own, as an AI's program is: the project's folder, no secret file, and no network but the hosts the operator
+ * system's own, as an AI's program is: the project's folder, no secret file but those he named for it (D-770), and no network but the hosts the operator
  * opened. The box listens on a loopback of its own; JUNO listens on this machine's, for the browser, and carries each
  * connection in. It ends when the operator says so, or with JUNO.
  */
 
-type Running = { readonly script: string; readonly child: AgentProcess; readonly lines: string[]; readonly heard: () => Promise<void>; state: "starting" | "running" | "ended"; address: string | null };
+type Running = { readonly script: string; readonly files: readonly string[]; readonly child: AgentProcess; readonly lines: string[]; readonly heard: () => Promise<void>; state: "starting" | "running" | "ended"; address: string | null };
 
 /** Where a web server says it listens: the first address of this machine it prints. */
 const LISTENS = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{1,5})\b/;
 
 export class BoxedProjectServers implements ProjectServers {
   readonly #launcher: AgentLauncher;
-  readonly #boxes: ReturnType<typeof engineBoxes>;
+  readonly #box: (cwd: string, files: readonly string[]) => Promise<ServerBox>;
   readonly #parameters: EffectiveParameters;
   readonly #servers = new Map<string, Running>();
   /** A project's start or stop that is not over yet: the next one waits for it. */
   readonly #changing = new Map<string, Promise<unknown>>();
 
-  constructor(options: { readonly launcher: AgentLauncher; readonly boxes: ReturnType<typeof engineBoxes>; readonly parameters: EffectiveParameters }) {
+  constructor(options: { readonly launcher: AgentLauncher; /** Makes the box of one start: of the project at `cwd`, whose secret `files` it may read. */ readonly box: (cwd: string, files: readonly string[]) => Promise<ServerBox>; readonly parameters: EffectiveParameters }) {
     this.#launcher = options.launcher;
-    this.#boxes = options.boxes;
+    this.#box = options.box;
     this.#parameters = options.parameters;
   }
 
-  start(project: { readonly id: string; readonly path: string }, script: string): Promise<ProjectServerView> {
+  start(project: ServedProject, script: string): Promise<ProjectServerView> {
     return this.#inTurn(project.id, async () => {
       if (this.#alive(project.id) === null) await this.#launch(project, script);
       return this.show(project.id) as ProjectServerView;
@@ -44,21 +44,29 @@ export class BoxedProjectServers implements ProjectServers {
 
   show(project: string): ProjectServerView | null {
     const server = this.#servers.get(project);
-    return server === undefined ? null : { project, script: server.script, alive: server.state !== "ended", address: server.address, says: [...server.lines] };
+    return server === undefined ? null : { project, script: server.script, alive: server.state !== "ended", address: server.address, says: [...server.lines], files: [...server.files] };
   }
 
   stop(project: string): Promise<void> {
-    return this.#inTurn(project, async () => {
-      const server = this.#alive(project);
-      if (server === null) return;
-      server.child.kill("SIGKILL");
-      await server.child.gone;
-      await server.heard();
-    });
+    return this.#end(project, () => true);
+  }
+
+  only(project: string, files: readonly string[]): Promise<void> {
+    return this.#end(project, (server) => server.files.some((file) => !files.includes(file)));
   }
 
   close(): void {
     for (const { child, state } of this.#servers.values()) if (state !== "ended") child.kill("SIGKILL");
+  }
+
+  #end(project: string, which: (server: Running) => boolean): Promise<void> {
+    return this.#inTurn(project, async () => {
+      const server = this.#alive(project);
+      if (server === null || !which(server)) return;
+      server.child.kill("SIGKILL");
+      await server.child.gone;
+      await server.heard();
+    });
   }
 
   #alive(project: string): Running | null {
@@ -73,11 +81,11 @@ export class BoxedProjectServers implements ProjectServers {
     return mine;
   }
 
-  async #launch(project: { readonly id: string; readonly path: string }, script: string): Promise<void> {
+  async #launch(project: ServedProject, script: string): Promise<void> {
     const parameters = this.#parameters;
     const npm = platform().programs.npm();
     if (npm === null) throw new Error("npm is not on this computer, and it runs a project's server; it comes with Node.js");
-    const box = await this.#boxes(project.path);
+    const box = await this.#box(project.path, project.files);
     const hosts = parameters.read(PROJECT_SERVER_HOSTS);
     const door = new Door({ hosts: hosts === "" ? [] : hosts.split(" ") });
     const child = this.#launcher.launch({
@@ -95,7 +103,7 @@ export class BoxedProjectServers implements ProjectServers {
       front?.close();
       box.remove();
     });
-    const server: Running = { script, child, lines: [], heard: () => over, state: "starting", address: null };
+    const server: Running = { script, files: project.files, child, lines: [], heard: () => over, state: "starting", address: null };
     this.#servers.set(project.id, server);
     const most = parameters.read(PROJECT_SERVER_LINES);
     await new Promise<void>((resolve, reject) => {

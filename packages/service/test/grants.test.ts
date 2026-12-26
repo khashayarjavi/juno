@@ -2,7 +2,7 @@ import { programOf } from "../../../test/support/programs.js";
 import { WorkFolders } from "../../contracts/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js";
 import {
+  accessOf,
   type DraftAnswer,
   INDEX_RECORD,
   PROJECT_DRAFT_MINUTES,
@@ -22,6 +23,7 @@ import {
   ServiceApiServer,
   type ServiceClient,
   SessionManager,
+  type ProjectView,
   type TrustLevel,
   TrustLevelError,
   connectService,
@@ -62,6 +64,7 @@ const BASIC: Protection = { level: "basic", how: "only JUNO's own judgement of e
 
 let free: number;
 const brought: [string, string][] = [];
+const served: (readonly string[])[] = [];
 
 async function start(): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
@@ -79,7 +82,18 @@ async function start(): Promise<void> {
     protection,
     room: () => ({ free, path: join(dir, "journal") }),
   });
-  server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
+  server = new ServiceApiServer(layer, {
+    manager,
+    parameters: () => store.current,
+    // Nothing runs here: what each start and each new approval gives a project's server is written down.
+    servers: {
+      start: ({ id, files }, script) => (served.push(files), Promise.resolve({ project: id, script, alive: true, address: null, says: [], files })),
+      only: (_id, files) => (served.push(files), Promise.resolve()),
+      show: () => null,
+      stop: () => Promise.resolve(),
+      close: () => undefined,
+    },
+  });
   await server.listen(socket);
   client = await connectService(socket);
 }
@@ -509,6 +523,85 @@ describe("D-764: what a session waits on, allowed exactly as it is, or declined 
     const again = await ok<DraftAnswer>("grants.draft", { project: "app", trust: "read" });
     expect(again.grant.enumerated_targets).toBeNull();
     expect(again.says.join(" ")).toContain("What you always allowed here until now ends: node --version | https://example.com/a.");
+  });
+
+  // proves D-769: the approval of level build names the registry and who may reach it; he adds addresses, each a host's
+  // full name, by his own signature, a renewal keeps them, and a level whose commands reach nothing takes none
+  it("names the addresses an install may reach, and lets him add more", async () => {
+    await addProject("build");
+    const shown = async (args: Record<string, unknown>): Promise<string> => (await ok<DraftAnswer>("grants.draft", { project: "app", ...args })).says.join(" ");
+    expect(await shown({})).toMatch(/begins with npm ci, npm install,[^.]* may reach registry\.npmjs\.org on the internet/);
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app", hosts: ["files.example.com"] });
+    expect(draft.says.join(" ")).toContain("You also let those commands reach these addresses: files.example.com.");
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect(await shown({})).toContain("files.example.com");
+    expect(sessionAccess((await ok<{ project: ProjectView }>("projects.show", { project: "app" })).project).reach.hosts).toEqual(["registry.npmjs.org", "files.example.com"]);
+    expect(await shown({ hosts: [] })).toContain("What you always allowed here until now ends: files.example.com.");
+    for (const host of ["https://example.com/a", "*.example.com", "10.0.0.1", "localhost", "EXAMPLE.com", ""]) expect((await refusal("grants.draft", { project: "app", hosts: [host] })).code, host).toBe("bad_request");
+    await addProject("edit", "other");
+    expect((await refusal("grants.draft", { project: "other", hosts: ["files.example.com"] })).message).toContain("no command reaches the internet");
+  });
+
+  // proves D-770: the project's own server is given exactly the secret files he named with his signature: one that is there,
+  // under its own name, no link, and kept from every AI. The approval says what such a server can do with it, a renewal
+  // keeps it, his next signature takes it away at once, and an approval that has ended gives none
+  it("lets him name the secret files his own server may read", async () => {
+    await addProject("build");
+    for (const [file, holds] of [[".env", "PAY_KEY=decoy"], ["page.html", "the shop"], ["my keys.pem", "decoy"]] as const) writeFileSync(join(work, "app", file), holds);
+    symlinkSync(join(work, "app", ".env"), join(work, "app", ".env.local"));
+    const signed = async (args: Record<string, unknown>): Promise<string> => {
+      const draft = await ok<DraftAnswer>("grants.draft", { project: "app", ...args });
+      await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+      return draft.says.join(" ");
+    };
+    const given = async (): Promise<unknown> => (await ok<{ files: string[] }>("projects.serve", { project: "app" })).files;
+    expect(await given()).toEqual([]);
+    const refused = async (file: string): Promise<string> => (await refusal("grants.draft", { project: "app", server_files: [file] })).message;
+    for (const file of ["gone.env", ".env.local"]) expect(await refused(file), file).toContain("is no file of this project");
+    expect(await refused("page.html")).toContain("reads it already");
+    for (const file of ["../other/.env", "/etc/passwd", "a//b", "a\\b", ""]) expect((await refusal("grants.draft", { project: "app", server_files: [file] })).code, file).toBe("bad_request");
+    expect(await signed({ server_files: [".env", "my keys.pem"] })).toMatch(/may read these secret files: \.env \| my keys\.pem\. No AI .* could copy what it reads/);
+    expect(await given()).toEqual([".env", "my keys.pem"]);
+    expect(await signed({ hosts: ["files.example.com"] })).toContain("may read these secret files");
+    expect(await signed({ server_files: [".env"] })).toContain("until now ends: my keys.pem");
+    expect(served.at(-1)).toEqual([".env"]);
+    await signed({ trust: "build" });
+    expect(served.at(-1)).toEqual([]);
+    await signed({ server_files: [".env"] });
+    now = new Date(now.getTime() + 400 * 86_400_000);
+    expect(await given()).toEqual([]);
+  });
+
+  // proves D-764 and D-769: JUNO's own window finds every draft that waits by its name, a project's own included, so that
+  // /approve always and /address can be approved in the terminal
+  it("answers a project's draft again to the window that asks him", async () => {
+    await addProject("build");
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app", hosts: ["files.example.com"] });
+    expect(await ok<DraftAnswer>("grants.held", { draft: draft.draft })).toEqual(draft);
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect((await refusal("grants.held", { draft: draft.draft })).code).toBe("not_found");
+  });
+
+  // proves D-769: an approval from before stands as it was signed, opens no address, and says how to have it
+  it("says when an approval is from before an install could reach the registry", async () => {
+    const { reach, search, ...rest } = levels.find(({ name }) => name === "build") as TrustLevel;
+    levels = [{ ...rest, reach: { commands: [], hosts: [] }, search: [] }];
+    await addProject("build");
+    levels = shipped();
+    const { project, grant_status: status } = await ok<{ project: ProjectView; grant_status: { warning: string } }>("projects.show", { project: "app" });
+    expect(sessionAccess(project).reach).toEqual({ commands: [], hosts: [], search: [] });
+    expect(status.warning).toContain(`from before JUNO could let npm ci reach ${reach.hosts.join(" ")}`);
+    expect(status.warning).toContain(`let every model search the web, through ${search.join(" or ")}`);
+  });
+
+  // proves D-771: every level that may search the web names the free services, says so before he approves, and the signed
+  // approval carries them to its AIs
+  it("names the search services in the approval, and gives them to the AIs", async () => {
+    expect(levels.map(({ search }) => search)).toEqual(levels.map(() => ["mcp.parallel.ai", "mcp.exa.ai"]));
+    for (const level of levels) expect(accessOf(level).search, level.name).toEqual(["mcp.parallel.ai", "mcp.exa.ai"]);
+    await addProject("read");
+    expect((await ok<{ grant_says: string[] }>("projects.show", { project: "app" })).grant_says.join(" ")).toContain("the words of its search go to mcp.parallel.ai or mcp.exa.ai");
+    expect(sessionAccess((await ok<{ project: ProjectView }>("projects.show", { project: "app" })).project).reach.search).toEqual(["mcp.parallel.ai", "mcp.exa.ai"]);
   });
 
   // proves D-764: he may go on without it, whatever stopped it; what JUNO never allows is never more than that

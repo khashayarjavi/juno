@@ -19,7 +19,7 @@ export const BRIDGE_MAJOR = 1;
  * a page cannot hand in an approval, it can only ask for the platform's own (`app.approve`, R4).
  */
 export const SCREEN_OPERATIONS = Object.freeze([
-  "projects.list", "projects.show", "profiles.list", "grants.levels", "grants.draft",
+  "projects.list", "projects.show", "projects.closed", "projects.serve", "projects.served", "projects.unserve", "profiles.list", "grants.levels", "grants.draft",
   "sessions.create", "sessions.next", "sessions.switch", "sessions.list", "sessions.show", "sessions.send", "sessions.watch", "sessions.unwatch", "sessions.stop", "sessions.resume", "sessions.changes", "sessions.undo", "sessions.history",
   "engines.list", "models.list", "providers.list", "providers.offer", "providers.add", "providers.test", "providers.remove",
   "extensions.list", "extensions.show", "extensions.install", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove",

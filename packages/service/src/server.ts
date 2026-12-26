@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { type Server, type Socket, createServer } from "node:net";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
-import { GRANT_SIGNATURE_MAX } from "../../contracts/src/index.js";
+import { GRANT_SIGNATURE_MAX, InternetHost } from "../../contracts/src/index.js";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
@@ -12,7 +12,7 @@ import type { ProjectServers } from "./project-servers.js";
 import type { ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
-import { PACKAGE_HASH, PARK_DECISIONS, type ParkDecision } from "./records.js";
+import { ProjectFile, PACKAGE_HASH, PARK_DECISIONS, type ParkDecision } from "./records.js";
 import type { EngineTasks } from "./tasks.js";
 import { TOOL_CLASSES, type ToolClass } from "./tools.js";
 import { SCREENS, type Screen } from "./view.js";
@@ -119,8 +119,14 @@ import { SCREENS, type Screen } from "./view.js";
  *
  * Version 1.23 (the operator's first use, fault 1; D-764), additive: what a session is parked on may be allowed `always` in its project
  * (`tools.draft_call`), or declined, so that the work goes on without it (`queue.decide`); `fix` says which.
+ *
+ * Version 1.24 (D-769), additive: `grants.draft` takes `hosts`, the whole list of addresses he adds to those a project's
+ * installing commands may reach; a grant's status says whether it is `older` than that.
+ *
+ * Version 1.25 (D-770), additive: `grants.draft` takes `server_files`, the whole list of secret files a project's own web
+ * server may read, and a server's view names them (`files`).
  */
-export const SERVICE_API_VERSION = "1.23.0";
+export const SERVICE_API_VERSION = "1.25.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -149,7 +155,7 @@ const OPERATIONS = {
   "projects.find": z.strictObject({ path: z.string().min(1).max(4096), screen: OnScreen }),
   "profiles.list": z.strictObject({ project: Id.optional() }),
   "grants.levels": z.strictObject({}),
-  "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
+  "grants.draft": z.union([z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }), z.strictObject({ project: Id, hosts: z.array(InternetHost).max(64) }), z.strictObject({ project: Id, server_files: z.array(ProjectFile).max(16) })]),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(GRANT_SIGNATURE_MAX) }),
   "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional(), values: Values.optional() }),
   "sessions.next": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional() }),
@@ -425,7 +431,7 @@ export class ServiceApiServer {
         return { files: await manager.closedFiles(text("project")) };
       case "projects.serve": {
         const { id, path } = manager.project(text("project"));
-        return this.#withServers((servers) => servers.start({ id, path }, args["script"] === undefined ? manager.serverScript(id) : text("script")));
+        return this.#withServers((servers) => servers.start({ id, path, files: manager.serverFiles(id) }, args["script"] === undefined ? manager.serverScript(id) : text("script")));
       }
       case "projects.served":
         return this.#options.servers?.show(manager.project(text("project")).id) ?? null;
@@ -443,14 +449,19 @@ export class ServiceApiServer {
       case "grants.levels":
         return manager.trustLevels();
       case "grants.draft":
+        if (args["server_files"] !== undefined) return manager.draftServerFiles(text("project"), args["server_files"] as string[]);
         return manager.draftGrant({
           ...(args["project"] === undefined ? {} : { project: text("project") }),
           ...(args["name"] === undefined ? {} : { name: text("name") }),
           ...(args["path"] === undefined ? {} : { path: text("path") }),
           ...(args["trust"] === undefined ? {} : { trust: text("trust") }),
+          ...(args["hosts"] === undefined ? {} : { hosts: args["hosts"] as string[] }),
         });
-      case "grants.sign":
-        return manager.signGrant(text("draft"), text("signature"));
+      case "grants.sign": {
+        const signed = manager.signGrant(text("draft"), text("signature"));
+        await this.#options.servers?.only(signed.project.id, manager.serverFiles(signed.project.id));
+        return signed;
+      }
       case "sessions.create":
         return manager.create({
           project: text("project"),

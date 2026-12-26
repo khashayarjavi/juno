@@ -15,8 +15,8 @@ import { foundBox } from "../box/boxed.js";
 import { UNHELD } from "../box/unheld.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
-import { mxcProgram, windowsBoxer } from "./box.js";
-import { containerBoxer, containerProgram, rightsTakenBack, runs, windowsUnheld } from "./container.js";
+import { GIT_PROGRAM, mxcProgram, onAnotherDrive, windowsBoxer } from "./box.js";
+import { containerBoxer, containerProgram, mayGive, rightsTakenBack, runs, windowsUnheld } from "./container.js";
 import { powershellAsWritten, powershellCommand, powershellRun } from "./command.js";
 
 /**
@@ -350,7 +350,7 @@ export const windows: Platform = Object.freeze({
     lists: () => ({ accounts: null, groups: null }),
   },
   programs: Object.freeze({
-    git: win32.join(env("ProgramFiles") ?? "C:\\Program Files", "Git", "cmd", "git.exe"),
+    git: GIT_PROGRAM,
     // Git for Windows takes this name for itself, and cannot open the empty device by its full name.
     gitNothing: "/dev/null",
     ssh: system("OpenSSH", "ssh.exe"),
@@ -359,7 +359,7 @@ export const windows: Platform = Object.freeze({
     print: system("more.com"),
     containers: "docker",
     searchPath: `${system()};${root}`,
-    find: (name: string, written: string) => (win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
+    find: (name: string, written: string) => (name === "git" && existsSync(GIT_PROGRAM) ? GIT_PROGRAM : win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
     npm: () => npmProgram([".cmd"], env("PATH") ?? env("Path"), ";"),
     commandShell: { name: "PowerShell", program: powershell(), write: powershellCommand, asWritten: powershellAsWritten, run: powershellRun },
   }),
@@ -381,7 +381,12 @@ export const windows: Platform = Object.freeze({
       const [program, own] = [mxcProgram(parts), containerProgram(parts)];
       await rightsTakenBack(own, ledgers);
       return foundBox([
-        { level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program) : "Microsoft's program that asks Windows to hold others is not installed" },
+        {
+          level: "strong",
+          boxer: here && existsSync(program) ? windowsBoxer(program) : "Microsoft's program that asks Windows to hold others is not installed",
+          // Microsoft's keeps git from every drive but Windows' own (D-773).
+          ...(here && existsSync(own) ? { beside: { boxer: containerBoxer(own, ledgers), serves: async (cwd, closed) => onAnotherDrive(cwd) && (await mayGive(own, [cwd, ...closed])), how: "A project on another drive than Windows' own is held by JUNO's own container instead, where git can work, if you may change the rights on its folder and on the files JUNO closes in it: JUNO lets that one container in, and takes it back when it stops" } } : {}),
+        },
         { level: "strong", boxer: here && existsSync(own) ? containerBoxer(own, ledgers) : "JUNO's own program that holds others is not installed" },
       ], windowsUnheld(await runs(own) ? own : null), 0, scratch);
     },

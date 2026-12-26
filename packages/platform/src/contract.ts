@@ -240,6 +240,8 @@ export interface Confines {
   readonly keep: readonly string[];
   /** JUNO's end of a connection to its one address, `JUNO_ADDRESS` in the program's words and environment; null: it has none. */
   readonly address: (() => Duplex) | null;
+  /** Variables each program there gets, unless it is started with its own of that name. */
+  readonly variables?: Readonly<Record<string, string>>;
 }
 
 export interface FoundConfinement {
@@ -249,6 +251,8 @@ export interface FoundConfinement {
   readonly why: string | null;
   /** Starts a program so held; at Basic it starts it held by nothing (D-760); null where the accounts' launchers start it (Medium). */
   readonly start: ((launch: AgentLaunch, confines: Confines) => AgentProcess) | null;
+  /** Looks at the folder programs are about to start in, and at what in it is closed or kept, where this machine has more than one way to hold them (D-773). */
+  readonly ready?: (cwd: string, closed: readonly string[]) => Promise<void>;
 }
 
 /** Where a secret is kept so that only the user's own programs under JUNO read it. */

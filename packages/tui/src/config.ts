@@ -17,7 +17,7 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
  * The app's actions, each a command may name. `add`, `sendback`, `renew` and `trust` (Increment 1.12 items 3 and 4;
  * D-576) are the desk's, which asks in this window (D-732); so is where the package of `install` lies.
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve", "server"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve", "server", "address"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -96,8 +96,12 @@ const Words = z.strictObject({
   server_ended: z.string(),
   server_none: z.string(),
   server_line: z.string(),
+  server_files: z.string(),
   grant_approved: z.string(),
   approval_now: z.string(),
+  addresses: z.string(),
+  addresses_none: z.string(),
+  addresses_level: z.string(),
   help_line: z.string(),
   not_offered: z.string(),
   undo_done: z.string(),

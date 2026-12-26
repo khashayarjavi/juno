@@ -10,6 +10,7 @@ const Text = z.string().min(1);
 const Offer = z.strictObject({ name: Text, description: Text, input: z.record(z.string(), z.unknown()) });
 const File = z.strictObject({
   system: z.array(Text),
+  who: Text,
   own_shell: Text,
   resume: Text,
   /** What he answered to a call that was held for him. */

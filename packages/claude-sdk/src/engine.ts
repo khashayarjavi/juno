@@ -63,7 +63,7 @@ export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
 
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const CLAUDE_SDK_PROMPTS_FILE = new URL("../prompts/claude-sdk.json", import.meta.url);
-const Prompts = z.strictObject({ system_append: z.string().min(1), own_shell: z.string().min(1), secret_file: z.string().min(1), secret_search: z.string().min(1), secret_search_clear: z.string().min(1), secret_search_more: z.string().min(1), secret_search_none: z.string().min(1), resume: z.string().min(1), resume_allowed: z.string().min(1), resume_declined: z.string().min(1), that_call: z.string().min(1), earlier: z.string().min(1), earlier_gone_notice: z.string().min(1) });
+const Prompts = z.strictObject({ who: z.string().min(1), system_append: z.string().min(1), own_shell: z.string().min(1), secret_file: z.string().min(1), secret_search: z.string().min(1), secret_search_clear: z.string().min(1), secret_search_more: z.string().min(1), secret_search_none: z.string().min(1), resume: z.string().min(1), resume_allowed: z.string().min(1), resume_declined: z.string().min(1), that_call: z.string().min(1), earlier: z.string().min(1), earlier_gone_notice: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${fileURLToPath(CLAUDE_SDK_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
 
 /**
@@ -529,7 +529,7 @@ class ClaudeSdkSession implements EngineSession {
       },
       // `snapshot: false` (D-660): by default Claude Code records the first instructions of a conversation and sends that
       // record for ever, so a skill, an agent, a plugin or a document that came later never reached the model.
-      systemPrompt: { type: "preset", preset: "claude_code", snapshot: false, append: [PROMPTS.system_append, platform().programs.commandShell === null ? "" : PROMPTS.own_shell, this.#instructions()].filter((text) => text !== "").join("\n\n") },
+      systemPrompt: { type: "preset", preset: "claude_code", snapshot: false, append: [PROMPTS.who.replace("{model}", () => parameters.read(CLAUDE_SDK_MODEL)), PROMPTS.system_append, platform().programs.commandShell === null ? "" : PROMPTS.own_shell, this.#instructions()].filter((text) => text !== "").join("\n\n") },
       // Claude Code's own memory across sessions is off, by its setting and by its variable (D-661): JUNO's is Phase 4.
       settings: { autoMemoryEnabled: false },
       // Nothing of the service's environment: the SDK adds only its own variables (D-511), and JUNO these two: no memory,
@@ -641,6 +641,11 @@ class ClaudeSdkSession implements EngineSession {
     this.#open.set(String(input["tool_use_id"]), input);
     const host = input["tool_name"] === "WebFetch" ? hostOf((input["tool_input"] as Readonly<Record<string, unknown>>)["url"]) : null;
     if (host !== null && this.#box !== null) this.#hosts.set(String(input["tool_use_id"]), this.#box.door.allow(host));
+    // The hosts the kernel let this one command reach (D-769), for as long as it runs.
+    if (decision.decision === "allow" && decision.reaches !== undefined && this.#box !== null) {
+      const shut = decision.reaches.map((each) => this.#box?.door.allow(each));
+      this.#hosts.set(String(input["tool_use_id"]), () => shut.forEach((each) => each?.()));
+    }
     if (decision.decision === "allow") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: decision.updatedInput } };
     // The kernel proceeded and left the call to Claude Code's own permission flow, which asks `canUseTool` (mode C, D-141).
     return {};

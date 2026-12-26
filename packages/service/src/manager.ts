@@ -4,15 +4,15 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { GRANT_TARGETS, GRANT_TARGET_CHARACTERS, type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
+import { reachOf, GRANT_TARGETS, GRANT_TARGET_CHARACTERS, type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, type HeldAnswer, NeedsNewRun } from "../../engine/src/index.js";
-import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
+import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, isOwnFile, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, everAdmitted, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, filesForServer, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, everAdmitted, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
 import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
@@ -23,7 +23,7 @@ import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
 import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, takenTools, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
-import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, WEB_CAPABILITY, draftGrant, grantPlainWords, type ParkFix, parkFix, parkRemedy } from "./trust.js";
+import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, WEB_CAPABILITY, draftGrant, grantPlainWords, type ParkFix, parkFix, parkRemedy, sessionAccess } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath, sep } from "node:path";
 
 /**
@@ -94,7 +94,7 @@ export type ManagerOptions = {
     readonly workspace: string | WorkFolders;
     readonly checkCommand: (command: string, programs: TrustAccess["fixed_programs"]) => string | null;
     /** Brings a project's new grant into a run of it that is under way (D-764). */
-    readonly bring?: (run: string, grant: string) => void;
+    readonly bring?: (run: string, grant: string, /** What its commands may reach from now on (D-769), and where its searches go (D-771). */ reach: ReturnType<typeof sessionAccess>["reach"]) => void;
     /** The trust anchor's own text, as the grant store's anchor was read from it: it names each key's approval method (D-586). */
     readonly anchorText?: string;
   };
@@ -154,7 +154,7 @@ type StartRequest = { readonly engine?: string; readonly model?: string; readonl
 type SessionValues = { readonly values?: Readonly<Record<string, unknown>> };
 /** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
 type Drafted = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly grant: Omit<Grant, "signature"> };
-type Draft = Drafted & { readonly isNew: boolean; readonly access: TrustAccess };
+type Draft = Drafted & { readonly isNew: boolean; readonly access: TrustAccess; readonly answer: DraftAnswer };
 /** A grant drafted for a tool server's tools, or for one call of one (Phase 2 Increment 2.4). */
 type ToolDraft = Drafted & { readonly approval: ToolsApproval | null };
 
@@ -432,7 +432,7 @@ export class SessionManager {
    * and folder), or an existing one (a changed level, or the same level renewed). Nothing is journalled or granted until
    * the operator's signature verifies (`signGrant`).
    */
-  draftGrant(request: { readonly project?: string; readonly name?: string; readonly path?: string; readonly trust?: string }, more: OwnAllowed = { commands: [], web: [] }): DraftAnswer {
+  draftGrant(request: { readonly project?: string; readonly name?: string; readonly path?: string; readonly trust?: string; /** The whole list of hosts he adds for this project's commands (D-769). */ readonly hosts?: readonly string[]; /** The whole list of secret files its own web server may read (D-770); `draftServerFiles` looks at them first. */ readonly server_files?: readonly string[] }, more: OwnAllowed = { commands: [], web: [] }): DraftAnswer {
     const trust = this.#trust();
     let target: Draft["project"];
     let isNew: boolean;
@@ -445,7 +445,7 @@ export class SessionManager {
       target = { id: project.id, name: project.name, path: project.path };
       isNew = false;
       before = project.grant?.access.own ?? { commands: [], web: [] };
-      if (levelName === undefined) own = { commands: [...new Set([...before.commands, ...more.commands])], web: [...new Set([...before.web, ...more.web])] };
+      if (levelName === undefined) own = { commands: [...new Set([...before.commands, ...more.commands])], web: [...new Set([...before.web, ...more.web])], ...((request.hosts ?? before.hosts ?? []).length === 0 ? {} : { hosts: [...new Set(request.hosts ?? before.hosts)] }), ...((request.server_files ?? before.server_files ?? []).length === 0 ? {} : { server_files: [...new Set(request.server_files ?? before.server_files)] }) };
       levelName ??= project.trust ?? undefined;
       if (levelName === undefined) throw new ServiceError("bad_request", `project ${project.id} has no trust level yet; name one`);
     } else {
@@ -458,6 +458,7 @@ export class SessionManager {
     const levels = trust.levels();
     const level = levels.find((candidate) => candidate.name === levelName);
     if (level === undefined) throw new ServiceError("not_found", `no trust level named ${String(levelName)} (the levels are: ${levels.map((candidate) => candidate.name).join(", ")})`);
+    if ((own.hosts?.length ?? 0) > 0 && level.reach.commands.length === 0) throw new ServiceError("refused", `at trust level "${level.name}" no command reaches the internet, so there is no address to add`);
     const targets = new Set([...level.commands, ...own.commands]).size + new Set([...level.web, ...own.web]).size;
     if (targets > GRANT_TARGETS) throw new ServiceError("refused", `project ${target.id} would always allow ${String(targets)} commands and addresses, and one approval holds ${String(GRANT_TARGETS)}; allow this one once, or pick the trust level again to begin anew`);
     const { grant, access } = draftGrant({ project: target.id, work, level, own, now: this.#now(), days: this.#parameters().read(PROJECT_GRANT_DAYS) });
@@ -467,8 +468,29 @@ export class SessionManager {
     const id = `d${randomBytes(8).toString("hex")}`;
     // D-568: a draft waits `project.draft.minutes` for its signature, then a signature for it is refused.
     const expiresAt = new Date(this.#now().getTime() + this.#parameters().read(PROJECT_DRAFT_MINUTES) * 60_000);
-    this.#drafts.set(target.id, { id, project: target, isNew, grant, access, expiresAt });
-    return { draft: id, project: target, trust: level.name, grant, says: [...grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters()), { now: own, before }), ...protectionWords(this.protection)], signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
+    const answer: DraftAnswer = { draft: id, project: target, trust: level.name, grant, says: [...grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters()), { now: own, before }), ...protectionWords(this.protection)], signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
+    this.#drafts.set(target.id, { id, project: target, isNew, grant, access, expiresAt, answer });
+    return answer;
+  }
+
+  /**
+   * Drafts the project's grant with these as the secret files its own web server may read (D-770). One he adds is a file
+   * JUNO keeps from every AI, and no link: what an AI may open needs no right, and a link could lead to another later.
+   */
+  async draftServerFiles(id: string, files: readonly string[]): Promise<DraftAnswer> {
+    const project = this.project(id);
+    const had = project.grant?.access.own?.server_files ?? [];
+    const closed = await this.closedFiles(id);
+    for (const file of files.filter((each) => !had.includes(each))) {
+      if (!isOwnFile(project.path, file)) throw new ServiceError("refused", `${shownInput(file)} is no file of this project; name one by its path in the project, such as .env`);
+      if (!closed.includes(file)) throw new ServiceError("refused", `JUNO does not keep ${shownInput(file)} from anyone, so the project's server reads it already`);
+    }
+    return this.draftGrant({ project: id, server_files: files });
+  }
+
+  /** The secret files a project's own web server may read now (D-770): none once the approval has ended. */
+  serverFiles(id: string): readonly string[] {
+    return filesForServer(this.project(id), this.#now());
   }
 
   /**
@@ -489,12 +511,13 @@ export class SessionManager {
     const grant = this.#signed(draft.grant, signature);
     if (draft.isNew) this.#newProject(this.#newProjectId(draft.project.name), draft.project.name, draft.project.path);
     const previous = this.project(draft.project.id).grant;
-    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? ""), protection: this.protection.level });
+    const { search, ...access } = draft.access;
+    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...access, names: [...access.names], fixed_programs: [...access.fixed_programs], ...(search === undefined ? {} : { search: [...search] }) }, method: approvedWith(signature, trust.anchorText ?? ""), protection: this.protection.level });
     this.#drafts.delete(draft.project.id);
     trust.grants.add(grant);
     if (previous !== null && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());
     // His other conversations of the project go on under what he just signed: what it replaced opens nothing any more.
-    for (const view of this.sessions()) if (view.project === draft.project.id && holdsRun(view)) trust.bring?.(view.runs.at(-1) ?? "", grant.id);
+    for (const view of this.sessions()) if (view.project === draft.project.id && holdsRun(view)) trust.bring?.(view.runs.at(-1) ?? "", grant.id, sessionAccess(this.project(draft.project.id)).reach);
     return { project: this.project(draft.project.id), status: this.grantStatus(draft.project.id) };
   }
 
@@ -614,10 +637,11 @@ export class SessionManager {
     const parameters = this.#parameters();
     const made = { principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) };
     const grant = draftCallGrant(held === undefined ? { ...made, sensitivity: sessionSensitivity(project), ...(own === "command" ? { capability: FIXED_COMMAND_CAPABILITY, exactly: [{ field: "command", value: target.value }, { field: "cwd", value: target.cwd ?? work }] } : { capability: WEB_CAPABILITY, exactly: [{ field: "url", value: target.value }] }) } : { ...made, sensitivity: this.#toolSensitivity(), capability: held.tool.capability, exactly: [target] });
+    const reaches = own === "command" && this.protection.level !== "basic" ? reachOf(sessionAccess(project).reach, target.value) : [];
     const says = held === undefined
       ? own === "address"
         ? ["One web address, to be opened.", `Exactly this one: ${shownInput(target.value)}`, "Whoever runs that address learns that it was opened."]
-        : ["One command, which cannot be undone as a whole.", `Exactly this one: ${shownInput(target.value)}`, `It runs in ${shownInput(target.cwd === undefined || target.cwd === work ? project.path : joinPath(project.path, relativePath(work, target.cwd)))}`, ...(this.protection.level === "basic" ? protectionWords(this.protection) : [])]
+        : ["One command, which cannot be undone as a whole.", `Exactly this one: ${shownInput(target.value)}`, `It runs in ${shownInput(target.cwd === undefined || target.cwd === work ? project.path : joinPath(project.path, relativePath(work, target.cwd)))}`, ...(reaches.length === 0 ? [] : [`While it runs it may reach ${reaches.join(" ")} on the internet, and nothing else.`]), ...(this.protection.level === "basic" ? protectionWords(this.protection) : [])]
       : [`One call of the tool ${held.tool.name} of ${held.server}, which cannot be undone.`, `With exactly this input: ${shownInput(target.value)}`];
     return this.#keepToolDraft(project, grant, null, [...says, `Once, until ${grant.expires_at}.`]);
   }
@@ -633,9 +657,9 @@ export class SessionManager {
     return answer;
   }
 
-  /** A tool draft that waits for its signature, for the Windows side to show and sign. */
+  /** A draft that waits for its signature, of a project's grant or of one call or tool, for JUNO's own window to show and have signed. */
   heldDraft(draftId: string): DraftAnswer {
-    const draft = this.#toolDrafts.get(draftId);
+    const draft = this.#toolDrafts.get(draftId) ?? [...this.#drafts.values()].find(({ id }) => id === draftId);
     if (draft === undefined || draft.expiresAt.getTime() <= this.#now().getTime()) throw new ServiceError("not_found", `no draft ${draftId} is waiting; ask for it again`);
     return draft.answer;
   }
@@ -704,8 +728,21 @@ export class SessionManager {
   grantStatus(id: string): GrantStatus {
     this.#trust();
     const status = grantStatus(this.project(id), this.#now(), this.#parameters().read(PROJECT_GRANT_WARN_DAYS));
-    const room = this.#roomLeft();
-    return room === null ? status : { ...status, warning: status.warning === null ? room.says : `${room.says} ${status.warning}` };
+    const older = this.#olderThanLevel(id);
+    const warnings = [this.#roomLeft()?.says, status.warning, older].filter((each) => typeof each === "string");
+    return { ...status, older: older !== null, warning: warnings.length === 0 ? null : warnings.join(" ") };
+  }
+
+  /** What to say of an approval from before its level opened an address to a command (D-769) or a web search (D-771): what he signed stands until he renews it. */
+  #olderThanLevel(id: string): string | null {
+    const { grant, trust } = this.project(id);
+    const level = this.#trust().levels().find(({ name }) => name === trust);
+    if (grant === null || level === undefined) return null;
+    const more = [
+      ...(grant.access.reach === undefined && level.reach.commands.length > 0 ? [`let ${level.reach.commands[0] ?? ""} reach ${level.reach.hosts.join(" ")}`] : []),
+      ...(grant.access.search === undefined && level.search.length > 0 ? [`let every model search the web, through ${level.search.join(" or ")}`] : []),
+    ];
+    return more.length === 0 ? null : `Project ${id}'s approval is from before JUNO could ${more.join(", and ")}. Renew it to allow that: ${grantCommand(`renew ${id}`)}.`;
   }
 
   /** THE judgement of the free space on the journal's drive (D-750): null while there is enough; else what to say, and whether new work still starts. */

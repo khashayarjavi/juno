@@ -69,7 +69,8 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   skill: ["skills.list", "skills.found", "extensions.install", "extensions.enable", "sessions.create", "sessions.send"],
   agent: ["agents.list", "sessions.create"],
   approve: ["tools.draft_call", "queue.decide"],
-  server: ["projects.serve", "projects.served", "projects.unserve"],
+  server: ["projects.serve", "projects.served", "projects.unserve", "projects.show", "grants.draft"],
+  address: ["projects.show", "grants.draft"],
 };
 
 /** Where the operator goes after a line: on in this project, out of the app, to the project list, or to a project. */
@@ -314,6 +315,8 @@ export class TerminalApp {
         return this.#agent();
       case "server":
         return this.#server(args);
+      case "address":
+        return this.#address(word, args);
       case "approve":
         return args.length === 0 || (args.length === 1 && args[0] === "always") ? this.#approveCall(args.length === 1) : this.#usage(word, "[always]");
       case "install": {
@@ -378,6 +381,21 @@ export class TerminalApp {
     if ((await this.#approve(draft)) === null) return "on";
     this.#print([this.#p.say("allow", always ? "call_always" : "call_approved")]);
     await this.#turn("queue.decide", { session, decision: "resume", grants: [grant.id] });
+    return "on";
+  }
+
+  /** `/address`: what an installation may open in this project (D-769); `add` and `remove` ask him to approve the project's grant with the change. */
+  async #address(word: string, [what, host, ...rest]: readonly string[]): Promise<Going> {
+    const { project: { grant } } = await this.#call<{ project: { grant: { access: { reach?: { hosts: string[] }; own?: { hosts?: string[] } } } | null } }>("projects.show", { project: this.#project.id });
+    const own = grant?.access.own?.hosts ?? [];
+    if (what === undefined) {
+      const reach = grant?.access.reach?.hosts;
+      this.#print(reach === undefined ? [this.#p.say("text", "addresses_none")] : [this.#p.say("text", "addresses_level", { hosts: reach.join(" ") }), this.#p.say("text", "addresses", { hosts: own.length === 0 ? "-" : own.join(" "), command: word })]);
+      return "on";
+    }
+    if ((what !== "add" && what !== "remove") || host === undefined || rest.length > 0) return this.#usage(word, "add|remove <address>");
+    const { draft } = await this.#call<DraftAnswer>("grants.draft", { project: this.#project.id, hosts: what === "add" ? [...own, host] : own.filter((each) => each !== host) });
+    await this.#approve(draft);
     return "on";
   }
 
@@ -544,11 +562,27 @@ export class TerminalApp {
     return "on";
   }
 
+  /** `/server file`: which of the project's secret files its own server may read (D-770); `add` and `remove` ask him to approve the project's grant with the change. */
+  async #serverFiles(word: string, [what, ...path]: readonly string[]): Promise<Going> {
+    const { project: { grant } } = await this.#call<{ project: { grant: { access: { own?: { server_files?: string[] } } } | null } }>("projects.show", { project: this.#project.id });
+    const own = grant?.access.own?.server_files ?? [];
+    if (what === undefined) {
+      this.#print([this.#p.say("text", "server_files", { files: own.length === 0 ? "-" : own.join(" | "), command: word })]);
+      return "on";
+    }
+    const file = path.join(" ");
+    if ((what !== "add" && what !== "remove") || file === "") return this.#usage(word, "file add|remove <file>");
+    const { draft } = await this.#call<DraftAnswer>("grants.draft", { project: this.#project.id, server_files: what === "add" ? [...own, file] : own.filter((each) => each !== file) });
+    await this.#approve(draft);
+    return "on";
+  }
+
   /** The project's own web server: started, looked at, or ended. */
   async #server(args: readonly string[]): Promise<Going> {
     const project = this.#project.id;
     const command = commandFor(this.#config, "server");
     const [word] = args;
+    if (word === "file") return this.#serverFiles(command, args.slice(1));
     let server = await this.#call<ProjectServerView | null>(word === "stop" ? "projects.unserve" : "projects.served", { project });
     if (word !== "stop" && server?.alive !== true) {
       this.#print([this.#p.say("dim", "server_starting", { script: word ?? server?.script ?? "" })]);
