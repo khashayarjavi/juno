@@ -57,8 +57,10 @@ function before() {
   if (!alone) signedIn();
   mkdirSync(at("settings"), { recursive: true, mode: 0o700 });
   // Setup's own real task finds no model here (verify.yml closes Anthropic's address), and need not ask for long.
+  // An installed JUNO that is opened looks for another at the public address, and that one is not this run's: step 7 lays
+  // down its own.
   // Windows' own approval window has nobody to answer it here; packages/runner/test/windows-native proves that one.
-  writeFileSync(at("settings", "operator.jsonc"), JSON.stringify({ schema: 1, parameters: { "approval.method": "kept", "doctor.task_seconds": 30 } }), { mode: 0o600 });
+  writeFileSync(at("settings", "operator.jsonc"), JSON.stringify({ schema: 1, parameters: { "approval.method": "kept", "doctor.task_seconds": 30, "update.automatic": false } }), { mode: 0o600 });
 }
 
 /** `juno <words>` as the person types it; its exit code and its words. */
