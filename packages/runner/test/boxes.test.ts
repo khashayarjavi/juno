@@ -151,6 +151,19 @@ describe("the box of a program at work in a project (3A.5)", () => {
     expect(await at("basic")).toBeUndefined();
   });
 
+  // proves D-773 item 10: before a program starts in a project, the way that holds it is asked about the project's folder and
+  // about what is closed in it, and what it said is in force before the box is there
+  it("asks the way that holds a program about the project before it makes the box", async () => {
+    writeFileSync(join(project, ".env"), "KEY=decoy");
+    const asked: [string, readonly string[]][] = [];
+    const ready = (cwd: string, closed: readonly string[]): Promise<void> => Promise.resolve(void asked.push([cwd, closed]));
+    const box = await engineBoxes(join(folder, "exchange"), parameters, { level: "strong", ready })(project);
+    const { refuse, keep } = box.confines(own);
+    box.remove();
+    expect(refuse).toContain(join(project, ".env"));
+    expect(asked).toEqual([[project, [...refuse, ...keep]]]);
+  });
+
   // proves D-773 with the system's real git: a held command changes, commits, shows and puts aside, in his name; his other
   // settings stay his; and a secret, git's hooks and settings and what lies outside are closed by every name they have
   it.runIf(held)("makes a commit in his name, and git opens nothing more", async () => {

@@ -109,29 +109,31 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
     // Measured: 7.6 s with this file and its claude-sdk/open twin sharing one CPU with a busy loop (about a third of a
     // CPU each). verify-slow holds every test process together to half of one CPU, shared by up to 4 vitest workers (an
     // eighth each): 7.6 s x (1/3) / (1/8) = 20.3 s, about 3 times that is 61 s, rounded up to 90 s.
-    // On Windows 11 ARM64 (run 51831746606, main before Increment 3A.13): 39.8 s; 3 times
-    // that is 119 s, rounded up to 120 s (D-774).
-  }, 120_000);
+    // On Windows Server 2025 (run 51906216846): 45.3 s; 3 times that is 136 s, rounded up to 140 s (D-774).
+  }, 140_000);
 
   // proves Phase 2 Increment 2.2, done when, and P2-R1, P2-R2, P2-R4, on engine claude-sdk (the steps are in
   // packages/runner/test/skill-acceptance.ts)
   it("uses a skill with a script and a reference file, whose allowed-tools gives it nothing", async () => {
     await runSkillAcceptance(claude);
     // Hang guard (D-471): two service starts with the engine's conformance suite, as above, and fewer model turns.
-  }, 90_000);
+    // On Windows Server 2025 (run 51906216846): 58.2 s; 3 times that is 175 s, rounded up to 180 s (D-774).
+  }, 180_000);
 
   // proves Phase 2 Increment 2.3, done when, on engine claude-sdk (the steps are in packages/runner/test/agent-acceptance.ts)
   it("works as an agent from a package, which gains nothing by asking for more than the grant", async () => {
     await runAgentAcceptance(claude);
     // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
-  }, 90_000);
+    // On Windows Server 2025 (run 51889732432): 45.8 s; 3 times that is 137 s, rounded up to 140 s (D-774).
+  }, 140_000);
 
   // proves Phase 2 Increment 2.4, done when, and its items 1 to 4 and 6, on engine claude-sdk (the steps are in
   // packages/runner/test/tool-acceptance.ts)
   it("uses a local and a remote tool server, each call through the kernel, each key only at its server", async () => {
     await runToolAcceptance(claude);
     // Hang guard (D-471): as the skill's above: one service start with the engine's conformance suite, fewer model turns.
-  }, 90_000);
+    // On Windows Server 2025 (run 51906216846): 30.9 s; 3 times that is 93 s, rounded up to 100 s (D-774).
+  }, 100_000);
 
   // proves Phase 2 Increment 2.5, done when, on engine claude-sdk: the monotonic rule and what each point does, in a whole session (the
   // steps are in packages/runner/test/plugin-acceptance.ts)
@@ -145,7 +147,8 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
   it("works with a system, its large document given whole when it is used and not at all where it does not fit", async () => {
     await runSystemAcceptance(claude);
     // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
-  }, 90_000);
+    // On Windows 11 ARM64 (run 51889732432): 42.0 s; 3 times that is 126 s, rounded up to 130 s (D-774).
+  }, 130_000);
 
   // proves Phase 2 Increment 2.7 item 1 on engine claude-sdk: a skill, a tool server, a restricting plugin and a system in one
   // session, across a restart, an upgrade and a step back, and nothing of them left (the steps are in
@@ -155,30 +158,32 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
     // Hang guard (D-471): four service starts, each with the engine's conformance suite. Measured: 11.7 s on
     // claude-sdk and 11.6 s on open, this file and its twin sharing one CPU with a busy loop (a third of a CPU each).
     // At an eighth, as verify-slow gives each worker: 11.7 s x (1/3) / (1/8) = 31.2 s; 3 times that is 94 s, rounded up to 120 s.
-    // On Windows 11 ARM64 (run 51831746606, main before Increment 3A.13): 63.4 s; 3 times
-    // that is 190 s, rounded up to 200 s (D-774).
-  }, 200_000);
+    // On Windows Server 2025 (run 51906216846): 82.8 s; 3 times that is 248 s, rounded up to 250 s (D-774).
+  }, 250_000);
 
   // proves D-764: what no trust level lists may be allowed once or always, or declined, and the work goes on (the steps are
   // in packages/runner/test/held-acceptance.ts)
   it("lets him allow a held command once or always, or go on without it", async () => {
     await runHeldAcceptance(claude);
     // Hang guard (D-471): as the basic one's below: one service start with the engine's conformance suite, few model turns.
-  }, 90_000);
+    // On Windows Server 2025 (run 51889732432): 67.1 s; 3 times that is 201 s, rounded up to 210 s (D-774).
+  }, 210_000);
 
   // proves D-766: a conversation goes on after a stop, a held call, a restart and the loss of the engine's own record (the
   // steps are in packages/runner/test/conversation-acceptance.ts)
   it("goes on with the conversation after a stop, a held call and a restart, and says so when its record is gone", async () => {
     await runConversationAcceptance(claude);
     // Hang guard (D-471): as the first one's above: two service starts with the engine's conformance suite, fewer model turns.
-  }, 90_000);
+    // On Windows Server 2025 (run 51906216846): 32.4 s; 3 times that is 97 s, rounded up to 100 s (D-774).
+  }, 100_000);
 
   // proves D-766, spec §3.1: what a conversation has read stays counted when it goes on after a stop and a restart (the steps
   // are in packages/runner/test/conversation-acceptance.ts)
   it("still counts what the conversation has read when it goes on", async () => {
     await runHeardAcceptance(claude);
     // Hang guard (D-471): as the one's above: two service starts with the engine's conformance suite, fewer model turns.
-  }, 90_000);
+    // On Windows Server 2025 (run 51906216846): 37.5 s; 3 times that is 112 s, rounded up to 120 s (D-774).
+  }, 120_000);
 
   // proves D-749 item B4 and architecture §5.6: level Basic works on this engine (the steps are in packages/runner/test/basic-acceptance.ts)
   it("works where nothing holds a program, and asks for each command, word for word", async () => {
