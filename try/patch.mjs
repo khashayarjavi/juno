@@ -18,7 +18,7 @@ const step = `
   const files = ["operator.jsonc", "scripted.key"].map((name) => at("settings", name)).concat(INSTALL_LAYOUT.providers, INSTALL_LAYOUT.models);
   const everything = () => talking(async (ok) => ({
     projects: (await ok("projects.list")), extensions: await ok("extensions.list", { project: "my-shop" }), conversations: (await ok("sessions.list", { project: "my-shop" })).map(({ id }) => id).sort(),
-    said: await Promise.all(sessions.map(async ({ session }) => (await ok("sessions.history", { session })).entries.map((each) => JSON.stringify(each)))),
+    said: await Promise.all(sessions.map(async ({ session }) => (await ok("sessions.history", { session })).entries)),
     settings: files.map((name) => readFileSync(name, "utf8")),
   }));
   const before = await everything();
