@@ -12,7 +12,7 @@ import type { ProjectServers } from "./project-servers.js";
 import type { ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
-import { PACKAGE_HASH } from "./records.js";
+import { PACKAGE_HASH, PARK_DECISIONS, type ParkDecision } from "./records.js";
 import type { EngineTasks } from "./tasks.js";
 import { TOOL_CLASSES, type ToolClass } from "./tools.js";
 import { SCREENS, type Screen } from "./view.js";
@@ -116,8 +116,11 @@ import { SCREENS, type Screen } from "./view.js";
  *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
+ *
+ * Version 1.23 (the operator's first use, fault 1; D-764), additive: what a session is parked on may be allowed `always` in its project
+ * (`tools.draft_call`), or declined, so that the work goes on without it (`queue.decide`); `fix` says which.
  */
-export const SERVICE_API_VERSION = "1.22.0";
+export const SERVICE_API_VERSION = "1.23.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -185,13 +188,13 @@ const OPERATIONS = {
   "tools.look": z.strictObject({ project: Id, package: Id }),
   "tools.key": z.strictObject({ project: Id, package: Id, key: Text, value: z.string().min(1).max(4096).nullable() }),
   "tools.draft": z.strictObject({ project: Id, package: Id, seen: Id, classes: z.record(z.string().min(1).max(128), z.enum([...TOOL_CLASSES, "off"])) }),
-  "tools.draft_call": z.strictObject({ session: Id }),
+  "tools.draft_call": z.strictObject({ session: Id, always: z.literal(true).optional() }),
   "grants.held": z.strictObject({ draft: Id }),
   "parameters.schema": z.strictObject({}),
   "parameters.effective": z.strictObject({ scope: z.enum(["service", ...API_LAYERS]), target: Id.optional() }),
   "parameters.set": z.strictObject({ scope: Text, target: Id, id: Text, value: z.unknown() }),
   "queue.list": z.strictObject({}),
-  "queue.decide": z.strictObject({ session: Id, decision: z.enum(["resume", "stop"]), grants: z.array(Text).max(100).optional() }),
+  "queue.decide": z.strictObject({ session: Id, decision: z.enum(PARK_DECISIONS), grants: z.array(Text).max(100).optional() }),
 } as const;
 export type Operation = keyof typeof OPERATIONS;
 export const SERVICE_OPERATIONS = Object.freeze(Object.keys(OPERATIONS).sort()) as readonly Operation[];
@@ -557,7 +560,7 @@ export class ServiceApiServer {
       case "tools.draft":
         return manager.draftTools(text("project"), text("package"), args["classes"] as Record<string, ToolClass | "off">, text("seen"));
       case "tools.draft_call":
-        return manager.draftToolCall(text("session"));
+        return manager.draftToolCall(text("session"), args["always"] === true);
       case "grants.held":
         return manager.heldDraft(text("draft"));
       case "parameters.schema":
@@ -569,7 +572,7 @@ export class ServiceApiServer {
       case "queue.list":
         return manager.queue();
       case "queue.decide":
-        return manager.decide(text("session"), args["decision"] as "resume" | "stop", grants());
+        return manager.decide(text("session"), args["decision"] as ParkDecision, grants());
     }
   }
 }

@@ -3,7 +3,7 @@
  * (spec/architecture.md §5.6; D-675). The same file serves both ends:
  *
  *   inside   `node bridge.mjs <port> <program> [words...]` starts the program, and listens on this machine's own address,
- *            at a free port when `port` is 0 (a confinement with a loopback of its own), else at that one alone.
+ *            at a free port when `port` is 0, else at that one alone (a confinement that opens no other).
  *            Each connection to it is carried out to JUNO. `JUNO_ADDRESS` in the words and in the environment becomes
  *            the address to use. It ends, and everything confined with it, when JUNO goes away.
  *            Where `JUNO_MEANT` names a list of places, it starts nothing unless each is the one JUNO meant (linux/box.ts).

@@ -1,1 +1,1 @@
-The terminal app's configuration is refused: <tmp>/tui.jsonc: keys: resume and stop need different keys
+The terminal app's configuration is refused: <tmp>/tui.jsonc: keys: the keys that answer a held call must all differ

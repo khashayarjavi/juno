@@ -503,7 +503,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         base,
         // Phase 1 Increment 1.3 (D-519, D-520): projects' grants, drafted from the trust levels over this service's
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
-        trust: { levels: () => trustLevels, grants, workspace: folders, checkCommand: fixedCommandRefusal, anchorText },
+        trust: { levels: () => trustLevels, grants, workspace: folders, checkCommand: fixedCommandRefusal, bring: (run, grant) => void sessions.addGrants(run, [grant]), anchorText },
         protection,
         room: () => ({ free: freeRoom(journal), path: journal }),
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).

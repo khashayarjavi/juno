@@ -170,8 +170,8 @@ describe("D-755: a download on a bad network", () => {
   });
   it("is waited for until it has ended", async () => {
     const lock = join(dir, "fetching.lock");
-    const holds = `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(lock)}, String(process.pid)); console.log("holds"); setInterval(() => fs.existsSync(${JSON.stringify(lock)}) || process.exit(), 20);`;
-    const child = execFile(process.execPath, ["-e", holds]);
+    const holds = 'const fs = require("node:fs"); const lock = process.argv[1]; fs.writeFileSync(lock, String(process.pid)); console.log("holds"); setInterval(() => fs.existsSync(lock) || process.exit(), 20);';
+    const child = execFile(process.execPath, ["-e", holds, lock]);
     await new Promise((resolve) => child.stdout?.once("data", resolve));
     expect(await fetchingEnded(dir)).toBe(true);
     expect(platform().processes.isRunning(child.pid ?? 0)).toBe(false);

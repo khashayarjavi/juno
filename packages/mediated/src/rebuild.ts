@@ -1,5 +1,5 @@
 import { readCommandString, readFixedCommand } from "../../enforcement/src/index.js";
-import { type PlatformPrograms, platform } from "../../platform/src/index.js";
+import { BY_NAME, PROGRAM_STARTERS, type PlatformPrograms, platform } from "../../platform/src/index.js";
 
 /**
  * What runs is what was judged (operator ruling of 2026-11-07, DECISIONS.md D-152, D-153).
@@ -50,6 +50,39 @@ export function rebuildBashCommand(program: string, argv: readonly string[], she
  */
 export function rebuildFixedCommand(program: string, argv: readonly string[], shell: Shell = platform().programs.commandShell): string | null {
   return rebuildWith(program, argv, readFixedCommand, shell);
+}
+
+/**
+ * The command that runs for a text his signature names exactly (D-764). One program and its words is rebuilt as any other,
+ * with the program where the operator's list or the machine has it. Anything else is the text as he read it, for the
+ * shell of the AI's own program: JUNO runs no shell, and an engine without one never asks for such a text.
+ */
+export function writeSignedCommand(text: string, program: string | null, shell: Shell = platform().programs.commandShell): string | null {
+  const reading = readFixedCommand(text, program ?? BY_NAME);
+  if (!reading.ok) return shell === null ? text : shell.asWritten(text);
+  if (shell === null) return rebuildFixedCommand(reading.program, program === null ? [reading.name, ...reading.argv] : reading.argv, shell);
+  const found = program ?? platform().programs.find(reading.name, reading.name);
+  return (found === null ? null : shell.write(found, reading.argv)) ?? shell.asWritten(text);
+}
+
+/**
+ * The programs a command's text starts, as far as its words say it: each one's own name, in lower case, without its folder
+ * and ending. For a rule about names only: a name put together while the command runs, or inside a file it runs, is not seen.
+ */
+export function commandStarts(text: string): readonly string[] {
+  return [text, text.replaceAll("`", "")].flatMap((each) => each.split(/[|&;<>(){}`$\n\r]+/)).flatMap((part) => {
+    const names: string[] = [];
+    let starter = false;
+    for (const word of part.replace(/['"^]/g, "").split(/\s+/)) {
+      if (word === "" || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || word.startsWith("-")) continue;
+      // `\` parts folders in one shell and quotes the next letter in the other: read both ways.
+      const read = [word.split(/[\\/]/), word.replaceAll("\\", "").split("/")].map((parts) => (parts.pop() ?? "").toLowerCase().replace(/\.(?:exe|com|cmd|bat)$/, ""));
+      names.push(...new Set(read));
+      starter ||= read.some((name) => PROGRAM_STARTERS.has(name));
+      if (!starter) break;
+    }
+    return names;
+  });
 }
 
 function rebuildWith(program: string, argv: readonly string[], read: (text: string, program: string) => ReturnType<typeof readCommandString>, shell: Shell): string | null {

@@ -1,6 +1,6 @@
 import { describe, it } from "vitest";
 import { type EngineHostModule, standInBoxes } from "../../mediated/src/index.js";
-import { type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../runner/test/index.js";
+import { type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runHeldAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, type ScriptedAnswer, ScriptedProvider, StandInLauncher, hostEngine } from "../src/index.js";
 import { scriptedProviders } from "./scripted-providers.js";
 
@@ -133,6 +133,13 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
     // At an eighth, as verify-slow gives each worker: 11.7 s x (1/3) / (1/8) = 31.2 s; 3 times that is 94 s. On Windows 11 ARM64
     // (run 51744105945): 93.7 s; 3 times that is 281 s, rounded up to 290 s.
   }, 290_000);
+
+  // proves D-764: what no trust level lists may be allowed once or always, or declined, and the work goes on (the steps are
+  // in packages/runner/test/held-acceptance.ts)
+  it("lets him allow a held command once or always, or go on without it", async () => {
+    await runHeldAcceptance(open);
+    // Hang guard (D-471): as the basic one's below: one service start with the engine's conformance suite, few model turns.
+  }, 90_000);
 
   // proves D-749 item B4 and architecture §5.6: level Basic works on this engine (the steps are in packages/runner/test/basic-acceptance.ts)
   it("works where nothing holds a program, and asks for each command, word for word", async () => {

@@ -57,7 +57,7 @@ JUNO shows the project, the action and what it may do, and you press **Approve**
 
 - **/undo** takes back the last change (**/changes** lists them). If you changed the file since, JUNO shows what differs and asks first.
 - **/trust** and a level: change how much JUNO may do in this project. **/renew** extends a project's approval, which lasts 30 days as JUNO comes.
-- **/approve** allows the one call a session waits on. **/projects**: your projects. **/help**, **/quit**.
+- When a session waits on a command or a web address, type **once** to allow exactly that once, **always** to allow exactly that in this project from now on, or **no** to go on without it. **/approve** and **/approve always** do the same. **/projects**: your projects. **/help**, **/quit**.
 
 ## If something is wrong
 

@@ -6,7 +6,7 @@ import process from "node:process";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { platform } from "../../platform/src/index.js";
-import { loadSecretPatterns, lookedThrough, ContentScanner } from "../src/index.js";
+import { loadSecretPatterns, lookedThrough, nameRules, secretWord, ContentScanner } from "../src/index.js";
 
 /** P3A-R3: what of a project a sandbox refuses, looked through file by file. */
 
@@ -57,5 +57,24 @@ describe("what a sandbox refuses of a project (P3A-R3)", () => {
     } finally {
       opened.mockRestore();
     }
+  });
+});
+
+describe("D-764: a command's text that names a file with secrets", () => {
+  const rules = nameRules();
+
+  // proves D-764 with P3A-R3: as it stands, quoted, escaped, or by a shell's pattern that may mean it
+  it.each(["cat .env", "cat config/.env.local", 'cat .e"n"v', "cat .e\\nv", "cat .en*", "cat .e**v", "cat [.]env", "cat .??v", "head id_[r]sa*", "git show HEAD:.env", "type config\\.ENV"])("sees it in %j", (text) => {
+    expect(secretWord(text, rules)).not.toBeNull();
+  });
+
+  it.each(["ls", "node --version", "prettier --check *.json", "rm -rf dist/*", "cat src/a?.ts", "ls x[", "ls x[]", "ls x[z-a]q", "echo ?"])("sees none in %j", (text) => {
+    expect(secretWord(text, rules)).toBeNull();
+  });
+
+  // proves D-764: the text is a model's, so no word of it, however many patterns it holds or however long it is, holds JUNO up
+  it("answers whatever is written", () => {
+    for (const word of [`s${"*".repeat(5_000)}X`, `s${"*e".repeat(5_000)}X`, `s${"?*".repeat(5_000)}X`, `a${"[".repeat(100_000)}`, `a${".".repeat(100_000)}?X`]) expect(secretWord(`ls ${word}`, rules)).toBeNull();
+    expect(secretWord(`ls .${"*".repeat(5_000)}env`, rules)).not.toBeNull();
   });
 });

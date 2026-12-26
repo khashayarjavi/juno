@@ -9117,3 +9117,41 @@ Measured on Linux with a real installation, the service running: the window is t
 5. **Then JUNO is set up from the real address** on five clean machines (`verify-public-download`: Linux and Windows on both processors, and a Mac), with the drive of `verify-clean-machine`. The files are fetched as a person fetches them, without a sign-in.
 6. **Each download carries `licences.txt`**: the name, version and licence text of every part in it, written by `tools/pack.mjs` from the parts themselves (Node.js, npm and all it brings, the packages in the lockfile, the Rust parts compiled for that system, Vazirmatn). A part whose package brings no text gets its licence's standard text from `tools/licences/`; one that has neither stops the build. A Rust part may bring another maker's compiled file, which the linker puts into JUNO's program: Microsoft's WebView2 loader is one, in the window on Windows, and goes along under Microsoft's own terms (BSD-3-Clause) with its notices; one nobody looked up stops the build too. Microsoft's sandbox programs carry Rust parts of their own, for which Microsoft passes on a list and no texts: JUNO passes on what Microsoft gives. The clean machine compares the file with what was installed.
 7. **JUNO itself has no licence file.** Being public does not give anyone the right to use it; which licence it takes, if any, is the owner's to choose.
+
+## D-762 — GitHub's code scan is green before the merge into main (autopilot ruling)
+
+GitHub's own scan (CodeQL) runs only on a pull request into `main`, so #179, `phase-3a` into `main`, was the first to meet it. It marked six places. Each was read: one is the Linux menu file's quoting, which was right by the rules of such files, and five are tests; none lets anything through. They are written another way, each proving what it proved before (the quoting gives the same text as before on 200,000 made-up ones), and the scan is neither switched off nor told to look away. So that the whole does not go through CI twice, these mends and the last records are one branch that holds all of `phase-3a`, with its own pull request into `main`; #179 is closed for it.
+
+The scan of `main` is set up for C# too, since `main` had one C# file, a stand-in that 3A.8 took away; with none left it ends in an error. The C# that the real-Windows check does have stood inside two PowerShell scripts, where nothing reads it. It is two files of their own now, `hand.cs` and `silent-sign.cs`, and the scan has them to read.
+
+## D-763 — A program's way to JUNO takes a free port (autopilot ruling, D-675)
+
+A program JUNO starts reaches it through a port of this machine that JUNO's own bridge listens on. On macOS and at level Basic, JUNO thought of a number between 49152 and 65535, the very ones Windows and macOS hand to every program that asks for one. When another program had it, the start failed with "address already in use": `npm test` did so once at Basic on Windows Server 2025 (run 51813544319), and for a person a command would have failed now and then with no reason to see. Now the system gives a free port wherever the box need not name it beforehand. macOS's sandbox opens one port alone and must name it; there JUNO takes one from 30000 to 49151, which macOS hands to nobody by itself. A program that chose that very number for itself still makes the start fail, in words (B-746).
+
+## D-764 — A held command is his to allow, or to go on without (his first use, fault 1; the director's order of 2026-12-25)
+
+On his PC, at level Strong, an AI asked for `node --version` and then `env`. No trust level lists either, so all he could do was stop. Now every held command and every held web address is answered in one of three ways, in the app and in the terminal: "Allow once" (his signed approval of exactly this text in exactly this folder, used once), "Always allow in this project" (the same, added to the project's own approval, which he signs), and "No, go on without it" (the call does not run, the model is told he said no, and the work goes on). What JUNO never allows offers the last one too, beside the stop.
+
+What stays closed, whatever is signed: a tool's path outside the project; a command that starts a program no AI may run (D-131), also behind another program such as `timeout` or `sh -c`; a text that names a file with secrets (P3A-R3), also with quotes, escapes or a pattern such as `.en*`; a text too long to show whole (over 4096 characters). A path outside the project inside a command's own text is his to read before he signs, as with every fixed command since D-521: the box keeps the command from it, and at level Basic, which has no box, the approval says that it may reach everything he may. A name put together only while the command runs is not seen; there too the box is what holds (B-750).
+
+Rulings the order left open (autopilot rulings):
+
+1. **Exactly this one** is the text as it stands and the folder it runs in. One more space is another command. "Always" covers commands in the project's own folder; for one in another folder only "once" is offered.
+2. **One program with its words** runs as JUNO rebuilds it, found by its name on the machine where his list does not say its place. Any other text (`npm run build && npm test`) runs as he read it, in the shell of the AI's own program.
+3. **JUNO's own engine has no shell on Linux and macOS**, and rule 8 forbids one, so there a text with a pipe or `&&` is sent back to the model with words on how to ask, before it is held. On Windows its commands go through PowerShell (D-757), so there he may allow one.
+4. **His allowances live in the project's approval.** A renewal keeps them. Choosing a trust level again ends them, and the words he signs say which end. A new approval reaches the project's other conversations at once.
+5. **Declining is told to the model as his answer**, to that one call. If the model asks for the same again, he is asked again (B-747).
+
+Engine contract 1.7.0 (a park's target may name its folder and why it is never allowed; a resume may carry his answer) and Service API 1.23.0 (`tools.draft_call` takes `always`, `queue.decide` takes `decline`).
+
+## D-765 — His first real use of the public JUNO, and the director's rulings of 2026-12-25
+
+**The machine:** Windows 11 x64, build 28000.2956, a VPN that works as a network device beside a system proxy, the project on drive A:. He ran the public download of merge commit d469d02a on 2026-12-26 by his clock.
+
+**Proven there:** Setup; the move from the WSL installation; level Strong by JUNO's own container; Setup's real task with its undo, on Claude and on gemini-4-hydrogen; a write and an edit by Claude; an answer from a free OpenRouter model. This closes the "any Windows on a person's own computer" part of D-760's NOT PROVEN, for Windows 11.
+
+**Four faults, each mended in a pull request of its own, in this order:** a held command could only be stopped (D-764); Claude forgets the conversation after a stop; an undo ends in EPERM; gemini-4-hydrogen answers once and is then silent for 600 s, cause not known.
+
+**Then what his store needs:** `npm install` (B-616), a secret file for his own server (B-615), git in JUNO's own container (D-760 item 10), a web search for every model, and a model that knows its own name and provider. Function comes first; how the screens look is mended at the end (B-748).
+
+**Rulings on the six points of the report on step 3:** (1) the approval key at level Basic on Linux and macOS ships as it is; a passphrase as a choice comes later (B-749). (2) Git in JUNO's own container: the one named right of Windows, if every attack still fails with it; if not, JUNO itself makes the commit after the kernel's judgement. (3) npm's licence, Artistic-2.0, is accepted for npm unchanged. (4) JUNO's own licence is the operator's to choose, and still open. (5) Microsoft's parts are accepted, and the list goes on to the owner. (6) The architecture's lines are confirmed.

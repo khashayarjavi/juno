@@ -28,7 +28,7 @@
     "heading": "1"
   },
   // What the operator types to decide a park in place, and to see more of a long list.
-  "keys": { "resume": "r", "stop": "s", "more": "m" },
+  "keys": { "resume": "r", "stop": "s", "more": "m", "once": "once", "always": "always", "decline": "no" },
   // How many models /keys lists at a time.
   "page": 25,
   // How many characters of a tool's description its list shows; picking the tool shows all of it.
@@ -62,7 +62,7 @@
     "/extensions": { "action": "extensions", "help": "your installed packages: what each may do, where it is on; turn on or off, go back, remove" },
     "/skill": { "action": "skill", "help": "use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder" },
     "/agent": { "action": "agent", "help": "start a session as one of your agents: pick it from the list; also goes back to working without one" },
-    "/approve": { "action": "approve", "help": "allow the one call this session waits on, exactly as it is, once (you approve it)" },
+    "/approve": { "action": "approve", "help": "allow the one call this session waits on, exactly as it is, once (you approve it); /approve always for a command or address, in this project from now on" },
     "/server": { "action": "server", "help": "run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
@@ -112,6 +112,9 @@
     "parked": "Parked: {reason}",
     "parked_target": "  It needs {field} = {value}.",
     "remedy": "  What would allow it: {remedy}",
+    "park_once": "Type {once} to look at exactly this and allow it once.",
+    "park_always": "Type {always} to always allow exactly this in this project.",
+    "park_decline": "Type {decline} to go on without it: it is not done, and the AI is told so.",
     "park_choice": "Type {resume} to resume or {stop} to stop.",
     "cannot_send": "This session takes no input now: {why}. /resume {session} goes on, /new starts another.",
     "no_session": "There is no session yet: type a message, or /new.",
@@ -341,9 +344,10 @@
     "tools_class_line": "  {number}. {as}",
     "tools_class_now": "  {number}. {as} (now)",
     "tools_class_pick": "What is it? Type a number, or press Enter to leave it as it is.",
-    "call_approved": "Approved once. The session goes on."
+    "call_approved": "Approved once. The session goes on.",
+    "call_always": "Approved for this project from now on. The session goes on."
   },
   // What each state of a session and each kernel decision is called on screen.
   "states": { "ready": "ready", "running": "running", "parked": "parked", "ended": "ended", "stopped": "stopped", "failed": "failed", "refused": "refused", "interrupted": "interrupted", "damaged": "damaged" },
-  "decisions": { "allow": "allowed", "deny": "denied", "park": "parked", "resume": "resume", "stop": "stop" }
+  "decisions": { "allow": "allowed", "deny": "denied", "park": "parked", "resume": "resume", "decline": "no, go on without it", "stop": "stop" }
 }

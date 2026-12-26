@@ -195,7 +195,7 @@ describe("Increment 1.5 items 1 and 3: what `juno` and its commands ask (D-535)"
     await start([]);
     const id = await session();
     await ok("sessions.send", { session: id, text: "need cc.bash.fixed command=make deploy" });
-    expect(await ok("sessions.show", { session: id })).toMatchObject({ next: { send: false, resume: "park", stop: "now" }, offer: { session: id, reason: "awaiting_grant", decisions: ["resume", "stop"] } });
+    expect(await ok("sessions.show", { session: id })).toMatchObject({ next: { send: false, resume: "park", stop: "now" }, offer: { session: id, reason: "awaiting_grant", decisions: ["resume", "decline", "stop"] } });
     await ok("queue.decide", { session: id, decision: "stop" });
     expect(await ok("sessions.show", { session: id })).toMatchObject({ offer: null, next: { resume: "new_run" } });
   });

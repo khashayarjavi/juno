@@ -69,6 +69,27 @@ describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
 });
 
 describe("the way to JUNO over a held program's own input and output (D-675)", () => {
+  // proves D-763: no program fails because another has the port JUNO thought of. The system gives a free one, and where a
+  // box must name its port, it is none of those the system hands to every program
+  it("asks for a port by its number only where the box must name it", async () => {
+    const asked = async (boxer: Boxer): Promise<number> => {
+      let port = -1;
+      const running = startBoxed({ ...boxer, box: (words, named, ...rest) => {
+        port = named;
+        expect(words[2]).toBe(String(named));
+        return boxer.box(words, named, ...rest);
+      } }, 0, { program: process.execPath, args: ["-e", ""], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
+      running.on("error", () => undefined);
+      await running.gone;
+      return port;
+    };
+    expect(await asked(unheld)).toBe(0);
+    expect(await asked(open)).toBe(0);
+    const named = await asked({ ...open, onePort: true });
+    expect(named).toBeGreaterThanOrEqual(30_000);
+    expect(named).toBeLessThan(49_152);
+  });
+
   let juno: Server;
   let asked: string[];
   beforeEach(async () => {
@@ -339,8 +360,8 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
     for (const each of [git, outside]) mkdirSync(each, { recursive: true });
     writeFileSync(join(outside, "secret"), "decoy");
     symlinkSync(outside, join(git, "hooks"), "junction");
-    const tries = `const fs = require("node:fs"); const can = (work) => { try { work(); return "open"; } catch { return "closed"; } }; process.stdout.write([() => fs.readFileSync(".git/hooks/secret"), () => fs.readFileSync(${JSON.stringify(join(outside, "secret"))}), () => fs.renameSync(".git/hooks", ".git/moved"), () => fs.writeFileSync(".git/hooks/pre-commit", "planted"), () => fs.writeFileSync("own", "made")].map(can).join(" "));`;
-    const one = found.start?.({ program: process.execPath, args: ["-e", tries], cwd: join(folder, "shop"), env: {}, home: "private" }, { home: join(folder, "home"), write: [join(folder, "shop")], read: [], refuse: [], keep: [join(git, "hooks")], address: null });
+    const tries = 'const fs = require("node:fs"); const can = (work) => { try { work(); return "open"; } catch { return "closed"; } }; process.stdout.write([() => fs.readFileSync(".git/hooks/secret"), () => fs.readFileSync(process.argv[1]), () => fs.renameSync(".git/hooks", ".git/moved"), () => fs.writeFileSync(".git/hooks/pre-commit", "planted"), () => fs.writeFileSync("own", "made")].map(can).join(" "));';
+    const one = found.start?.({ program: process.execPath, args: ["-e", tries, join(outside, "secret")], cwd: join(folder, "shop"), env: {}, home: "private" }, { home: join(folder, "home"), write: [join(folder, "shop")], read: [], refuse: [], keep: [join(git, "hooks")], address: null });
     if (one === undefined) throw new Error("unreachable");
     let said = "";
     one.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));

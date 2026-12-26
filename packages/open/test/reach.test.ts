@@ -41,7 +41,7 @@ describe("Increment 1.10 item 2: each provider key's reachability (D-564)", () =
     const asked: { url: string; headers: Readonly<Record<string, string>> }[] = [];
     const reached = await providerReach(path, (url, headers) => {
       asked.push({ url, headers });
-      if (url.startsWith("https://down.example")) return Promise.reject(Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } }));
+      if (new URL(url).hostname === "down.example") return Promise.reject(Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } }));
       return Promise.resolve({ status: url.includes("groq") ? 200 : url.includes("openrouter") ? 401 : 503, body: "" });
     });
     expect(asked.map((call) => call.url)).toEqual(["https://down.example/models", "https://generativelanguage.googleapis.com/v1beta/openai/models", "https://api.groq.com/openai/v1/models", "https://openrouter.ai/api/v1/key"]);

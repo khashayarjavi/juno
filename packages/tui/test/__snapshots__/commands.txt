@@ -21,7 +21,7 @@ Protection: Medium. Here every AI program runs as juno-agent, an account of its 
   /extensions  your installed packages: what each may do, where it is on; turn on or off, go back, remove
   /skill  use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder
   /agent  start a session as one of your agents: pick it from the list; also goes back to working without one
-  /approve  allow the one call this session waits on, exactly as it is, once (you approve it)
+  /approve  allow the one call this session waits on, exactly as it is, once (you approve it); /approve always for a command or address, in this project from now on
   /server  run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it
 Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).

@@ -1,9 +1,9 @@
-import type { Continuation, EntryView, ParkFix, SessionBrief, SessionView } from "../../service/src/index.js";
+import type { Continuation, EntryView, ParkFix, ParkOffer, SessionBrief, SessionView } from "../../service/src/index.js";
 import type { BridgeEvent } from "../src/bridge.js";
 import { type Link, Refused } from "./link.js";
 
 /** A conversation as `sessions.show` gives it. */
-export type Detail = SessionView & SessionBrief & { readonly next: Continuation; readonly fix: ParkFix | null };
+export type Detail = SessionView & SessionBrief & { readonly next: Continuation; readonly fix: ParkFix | null; readonly offer: ParkOffer | null };
 
 /** The notes after which a conversation stands differently: its detail, and the list, are asked for again. */
 const TURNS: readonly EntryView["kind"][] = ["input", "outcome", "park", "operator", "run", "interruption", "switched", "handoff", "undo"];

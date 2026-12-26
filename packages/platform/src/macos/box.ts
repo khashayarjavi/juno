@@ -136,6 +136,7 @@ export const macosBoxer: Boxer = {
   // A program that leaves its parent goes on, still held; the box's first program, held with it, ends them all (D-704).
   endsWhole: false,
   sharesLoopback: true,
+  onePort: true,
   peek: PEEK,
   box: (words, port, _cwd, given, { home, write, read, refuse, keep }) => {
     const bin = dirname(process.execPath);

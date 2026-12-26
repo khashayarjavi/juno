@@ -28,7 +28,7 @@ export type NativeEngineOptions = {
 };
 
 /** What `resume` takes: the grants the operator adds to the task and drops from it (§6.3). */
-const NativeResume = z.strictObject({ grants: z.array(z.string()).optional(), remove_grants: z.array(z.string()).optional() });
+const NativeResume = z.strictObject({ grants: z.array(z.string()).optional(), remove_grants: z.array(z.string()).optional(), /** Its tasks go on by their grants alone: the next call says whether one is there. */ answered: z.unknown().optional() });
 
 /** The runner's task states, as the contract's session states. */
 const STATE_OF: Readonly<Record<TaskState, EngineState>> = {

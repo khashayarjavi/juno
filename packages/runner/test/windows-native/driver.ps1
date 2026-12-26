@@ -9,14 +9,7 @@
 param([string]$Rules, [string]$Log, [string]$Stop)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices; using System.Text;
-public static class Hand {
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
-  public static string Front() { var name = new StringBuilder(256); GetClassName(GetForegroundWindow(), name, 256); return name.ToString(); }
-}
-'@
+Add-Type -Path (Join-Path $PSScriptRoot 'hand.cs')
 $A = [System.Windows.Automation.AutomationElement]
 $All = [System.Windows.Automation.Condition]::TrueCondition
 

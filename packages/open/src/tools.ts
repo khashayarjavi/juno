@@ -1,6 +1,6 @@
 import { isAbsolute, join, resolve } from "node:path";
 import type { EffectiveParameters } from "../../config/src/index.js";
-import { ContentScanner, isSecretFile, loadSecretPatterns, nameRules, nameVerdict } from "../../enforcement/src/index.js";
+import { ContentScanner, isSecretFile, loadSecretPatterns, nameRules, nameVerdict, readFixedCommand } from "../../enforcement/src/index.js";
 import { readPatch } from "../../mediated/src/index.js";
 import { platform, realPlace } from "../../platform/src/index.js";
 import type { Clock } from "./clock.js";
@@ -121,6 +121,9 @@ export class Tools {
         return { tool: "Patch", input: { patch_text: patch } };
       }
       case "Bash": {
+        // JUNO's own process starts no shell, so a text that needs one can never run here: said at once, never held for him (D-764).
+        const reading = platform().programs.commandShell === null ? readFixedCommand(word(input, "command") ?? "", "/") : null;
+        if (reading?.ok === false) throw new CallFailed(ofCall("one_program", { why: reading.reason }));
         const most = parameters.read(OPEN_COMMAND_MOST_SECONDS) * 1000;
         return { tool: name, input: { ...input, timeout: Math.min(number(input, "timeout") ?? parameters.read(OPEN_COMMAND_SECONDS) * 1000, most) } };
       }

@@ -1,13 +1,13 @@
 import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
 import { ID, PACKAGE_HASH } from "./ids.js";
 import { PLUGIN_POINTS } from "./plugins.js";
 import { PROTECTION_LEVELS, type ProtectionLevel } from "../../platform/src/index.js";
-import { ENGINE_STATES } from "../../engine/src/index.js";
+import { ENGINE_STATES, type ParkTarget } from "../../engine/src/index.js";
 import { type ProjectTools, ToolsApproval, approvalHash } from "./tools.js";
 
 /**
@@ -44,9 +44,17 @@ const packageNote = <T extends string, F extends z.ZodRawShape>({ type }: { read
 const Values = z.record(z.string(), z.unknown());
 const EngineEventNote = z.record(z.string(), z.unknown()).and(z.object({ type: z.string() }));
 
+/** What he may decide on a park. */
+export const PARK_DECISIONS = ["resume", "decline", "stop"] as const;
+export type ParkDecision = (typeof PARK_DECISIONS)[number];
+
 /** What a session can be in: the engine's states, and the service's own two. */
 export const SESSION_STATES = [...ENGINE_STATES, "interrupted", "damaged"] as const;
 export type SessionState = (typeof SESSION_STATES)[number];
+
+/** Commands and web addresses he always allows in one project, each exactly as written (D-764). */
+const OwnAllowed = z.strictObject({ commands: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), web: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)) });
+export type OwnAllowed = z.infer<typeof OwnAllowed>;
 
 /** The notes the service writes (each a journal note's payload; their types are placed in `ENTRY_PLACEMENT`). */
 export const ServiceNote = z.discriminatedUnion("type", [
@@ -73,6 +81,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
       names: z.array(z.strictObject({ name: z.string(), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) })),
       fixed_programs: z.array(z.strictObject({ name: z.string(), program: z.string() })),
       reversible: z.boolean(),
+      /** What he always allows in this project beside its level, word for word (D-764); none in a record from before. */
+      own: OwnAllowed.optional(),
     }),
     method: z.enum(APPROVAL_METHODS).optional(),
     /** How strongly the machine held an AI's program when he approved it (Phase 3A Increment 3A.4). */
@@ -124,8 +134,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_event"), event: EngineEventNote }),
   /** Where the engine's send, resume or stop ended. */
   z.strictObject({ type: z.literal("service_outcome"), state: z.enum(ENGINE_STATES), reason: z.string().nullable(), goes_on: z.literal(true).optional() }),
-  /** The operator's decision on the session: resume a park (with grants), or stop. */
-  z.strictObject({ type: z.literal("service_decision"), decision: z.enum(["resume", "stop"]), grants: z.array(z.string().min(1)) }),
+  /** The operator's decision on the session: resume a park (with grants), decline its call and let the work go on (D-764), or stop. */
+  z.strictObject({ type: z.literal("service_decision"), decision: z.enum(PARK_DECISIONS), grants: z.array(z.string().min(1)) }),
   /**
    * The operator's undo of the session's changes (Phase 1 Increment 1.7; D-547): what was asked, the outcome and its
    * reason, and each file put back (relative to the project's folder when it lies there), removed when the change had
@@ -256,7 +266,7 @@ export type SessionView = {
   /** Its effective parameters, as last journalled. */
   readonly effective: Readonly<Record<string, unknown>>;
   /** While parked: the tool or capability the kernel parked, and the exact target value it would need allowed (D-522). */
-  readonly park: { readonly tool: string | null; readonly target: { readonly field: string; readonly value: string } | null } | null;
+  readonly park: { readonly tool: string | null; readonly target: ParkTarget | null } | null;
   /** The last entry's sequence number in its record. */
   readonly seq: number;
 };
@@ -275,7 +285,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
   let values: Record<string, unknown> = {};
   let effective: Readonly<Record<string, unknown>> = first.effective;
   let parkedTool: string | null = null;
-  let parkedTarget: { readonly field: string; readonly value: string } | null = null;
+  let parkedTarget: ParkTarget | null = null;
   let model = first.model;
   const handoff = { from: null as string | null, to: null as string | null };
   for (const { note } of entries.slice(1)) {
@@ -293,7 +303,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         reason = null;
         break;
       case "service_decision":
-        if (note.decision === "resume") [state, reason] = ["running", null];
+        if (note.decision !== "stop") [state, reason] = ["running", null];
         break;
       case "service_outcome":
         [state, reason] = [note.state, note.reason];
@@ -325,7 +335,8 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         if (event.type === "tool_decision" && event["decision"] === "park" && typeof event["tool"] === "string") parkedTool = event["tool"];
         const target = event["target"];
         if (event.type === "parked" && typeof target === "object" && target !== null && typeof (target as Record<string, unknown>)["field"] === "string" && typeof (target as Record<string, unknown>)["value"] === "string") {
-          parkedTarget = { field: (target as Record<string, string>)["field"] ?? "", value: (target as Record<string, string>)["value"] ?? "" };
+          const { cwd, never } = target as Record<string, unknown>;
+          parkedTarget = { field: (target as Record<string, string>)["field"] ?? "", value: (target as Record<string, string>)["value"] ?? "", ...(typeof cwd === "string" ? { cwd } : {}), ...(typeof never === "string" ? { never } : {}) };
         }
         break;
       }
@@ -451,7 +462,7 @@ export function continuation(view: SessionView, hears = false): Continuation {
 }
 
 /** What the operator may decide on a park, and what would allow its call (Increment 1.3 item 4, D-522). */
-export type ParkOffer = { readonly session: string; readonly project: string; readonly reason: string; readonly decisions: readonly ("resume" | "stop")[]; readonly resume_takes: string; readonly remedy: string | null };
+export type ParkOffer = { readonly session: string; readonly project: string; readonly reason: string; readonly decisions: readonly ParkDecision[]; readonly resume_takes: string; readonly remedy: string | null };
 
 /**
  * THE offer of a park (D-413; plan item 3, "what a park offers"): null for a session that is not parked. `remedy` is
@@ -464,7 +475,7 @@ export function parkOffer(view: SessionView, remedy: string | null = null): Park
     session: view.id,
     project: view.project,
     reason: view.reason ?? "no reason given",
-    decisions: ["resume", ...(allowed.stop === false ? [] : (["stop"] as const))],
+    decisions: ["resume", ...(view.park?.tool == null ? [] : (["decline"] as const)), ...(allowed.stop === false ? [] : (["stop"] as const))],
     resume_takes: "the ids of the operator-signed grants to bring in, if any",
     remedy,
   };

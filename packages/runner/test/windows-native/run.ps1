@@ -81,23 +81,7 @@ Test-That 'Without Windows Hello set up, JUNO says what to do instead of failing
 #    none: this runner. JUNO's own approver, Windows' key store, the key and Windows' own windows; driver.ps1 answers them.
 
 Add-Type -AssemblyName System.Core
-Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices;
-public static class SilentSign {
-  [DllImport("ncrypt.dll", CharSet = CharSet.Unicode)] static extern int NCryptOpenStorageProvider(out IntPtr provider, string name, int flags);
-  [DllImport("ncrypt.dll", CharSet = CharSet.Unicode)] static extern int NCryptOpenKey(IntPtr provider, out IntPtr key, string name, int spec, int flags);
-  [DllImport("ncrypt.dll")] static extern int NCryptSignHash(IntPtr key, ref Padding padding, byte[] hash, int size, byte[] signature, int room, out int length, int flags);
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Padding { public string Algorithm; }
-  // NCRYPT_PAD_PKCS1_FLAG with NCRYPT_SILENT_FLAG: what a program that wants no window would do.
-  public static string Try(string name) {
-    IntPtr provider, key; int length; Padding padding = new Padding { Algorithm = "SHA256" };
-    NCryptOpenStorageProvider(out provider, "Microsoft Software Key Storage Provider", 0);
-    int opened = NCryptOpenKey(provider, out key, name, 0, 0);
-    if (opened != 0) return "not opened " + opened.ToString("X8");
-    return NCryptSignHash(key, ref padding, new byte[32], 32, new byte[256], 256, out length, 2 | 0x40).ToString("X8");
-  }
-}
-'@
+Add-Type -Path (Join-Path $PSScriptRoot 'silent-sign.cs')
 $KeyName = 'JUNO approvals'
 $Store = [Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider
 function Remove-DeviceKey { if ([Security.Cryptography.CngKey]::Exists($KeyName, $Store)) { [Security.Cryptography.CngKey]::Open($KeyName, $Store).Delete() } }

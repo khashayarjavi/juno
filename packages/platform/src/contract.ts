@@ -182,7 +182,7 @@ export interface PlatformPrograms {
    * after (§2.3.2): its name, how a judged program and its words are written for it (null: not exactly), and the program
    * itself. Null: it is that one.
    */
-  readonly commandShell: { readonly name: string; readonly program: string; readonly write: (program: string, argv: readonly string[]) => string | null; /** The arguments of `program` with which it runs a text `write` made, and ends as that ended. */ readonly run: (text: string) => readonly string[] } | null;
+  readonly commandShell: { readonly name: string; readonly program: string; readonly write: (program: string, argv: readonly string[]) => string | null; /** A text he approved word for word (D-764), which this shell itself reads. */ readonly asWritten: (text: string) => string; /** The arguments of `program` with which it runs a text `write` or `asWritten` made, and ends as that ended. */ readonly run: (text: string) => readonly string[] } | null;
 }
 
 /** How JUNO's own service is run, and what the operator types about it. Argument vectors; JUNO never runs these strings. */

@@ -9,7 +9,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.6.0";
+export const ENGINE_CONTRACT_VERSION = "1.7.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -152,8 +152,18 @@ export type EngineEvent =
    * The session parked. `target`, when the kernel's park names one (D-522): the field and the exact value a grant would
    * have to allow, such as a command its trust level does not list, so the service can say what would allow it.
    */
-  | { readonly type: "parked"; readonly reason: string; readonly target?: { readonly field: string; readonly value: string } }
+  | { readonly type: "parked"; readonly reason: string; readonly target?: ParkTarget }
   | { readonly type: "done"; readonly state: EngineState; readonly reason: string | null };
+
+/**
+ * What a park names (D-522, D-764): the field and exact value a grant would have to allow. For a command: `cwd`, the folder
+ * it would run in, as the kernel names it; and `never`, why no approval opens it, when none does.
+ */
+export type ParkTarget = { readonly field: string; readonly value: string; readonly cwd?: string; readonly never?: string };
+
+/** What he answered to a held call (contract 1.7, D-764): `allowed`, or `declined`, so the work goes on without it. `call`: the command or address, where the park named one. */
+export const HELD_ANSWERS = ["allowed", "declined"] as const;
+export type HeldAnswer = { readonly answer: (typeof HELD_ANSWERS)[number]; readonly call: string | null };
 
 /** A tool call in the kernel's tool table's terms: the table's tool name and its input's fields. */
 export type ToolCallInput = { readonly tool: string; readonly fields: Readonly<Record<string, unknown>> };
@@ -178,7 +188,10 @@ export interface EngineSession {
    * call already running is not interrupted.
    */
   stop(): Promise<EngineOutcome>;
-  /** Resumes a parked session with what the operator decided (for example a grant), in the engine's own terms. */
+  /**
+   * Resumes a parked session with what the operator decided (for example a grant), in the engine's own terms. Contract
+   * 1.7: `answered` (`HeldAnswer`), where he answered the held call itself; an engine that can tells its model.
+   */
   resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome>;
   /**
    * Optional (contract 1.2, D-542): changes the model the session uses, in place, from its next model call on: one of

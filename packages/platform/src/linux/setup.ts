@@ -32,7 +32,9 @@ const asksForProfile = (): boolean => {
 };
 
 /** One text of a `.desktop` file, as its rules have it quoted (https://specifications.freedesktop.org/desktop-entry-spec/latest/exec-variables.html). */
-const quotedForMenu = (text: string): string => `"${text.replace(/["\\`$]/g, "\\$&").replaceAll("\\", "\\\\").replaceAll("%", "%%")}"`;
+const quotedForMenu = (text: string): string =>
+  // Its two rules in one step: a backslash before each of these four, and every backslash then written twice.
+  `"${text.replace(/["\\`$%]/g, (sign) => (sign === "%" ? "%%" : sign === "\\" ? "\\\\\\\\" : `\\\\${sign}`))}"`;
 const commandFile = (): string => join(homedir(), ".local", "bin", "juno");
 const menuFile = (): string => join(process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"), "applications", "juno.desktop");
 

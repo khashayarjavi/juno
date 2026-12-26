@@ -213,10 +213,11 @@ describe("the Service API: what would allow a parked call, as facts (D-1003)", (
       await ok("sessions.send", { session: id, text });
       return (await ok("sessions.show", { session: id }))["fix"];
     };
-    expect(await parked("need cc.bash.fixed command=npm test")).toEqual({ what: "command", value: "npm test", way: "trust", level: "build" });
-    expect(await parked("need cc.bash.fixed command=make deploy")).toEqual({ what: "command", value: "make deploy", way: "approve_call", level: null });
-    expect(await parked("need cc.write")).toEqual({ what: "ability", value: "cc.write", way: "renew", level: "edit" });
-    expect(await parked("need cc.bash.fixed cwd=/elsewhere")).toEqual({ what: "folder", value: "/elsewhere", way: "none", level: null });
+    expect(await parked("need cc.bash.fixed command=npm test")).toEqual({ what: "command", value: "npm test", way: "trust", level: "build", once: true, always: true });
+    expect(await parked("need cc.bash.fixed command=make deploy")).toEqual({ what: "command", value: "make deploy", way: "approve_call", level: null, once: true, always: true });
+    expect(await parked("need cc.webfetch url=https://example.com/")).toEqual({ what: "address", value: "https://example.com/", way: "approve_call", level: null, once: true, always: true });
+    expect(await parked("need cc.write")).toEqual({ what: "ability", value: "cc.write", way: "renew", level: "edit", once: false, always: false });
+    expect(await parked("need cc.bash.fixed cwd=/elsewhere")).toEqual({ what: "folder", value: "/elsewhere", way: "none", level: null, once: false, always: false });
     expect(await parked("hello")).toBeNull();
   });
 });

@@ -61,6 +61,7 @@ const MEDIUM: Protection = { level: "medium", how: "an account of its own holds 
 const BASIC: Protection = { level: "basic", how: "only JUNO's own judgement of every call holds an AI's program", why: "the sandbox did not start" };
 
 let free: number;
+const brought: [string, string][] = [];
 
 async function start(): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
@@ -72,7 +73,7 @@ async function start(): Promise<void> {
     settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
     registry: REGISTRY,
     base: () => base,
-    trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal },
+    trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal, bring: (run, grant) => void brought.push([run, grant]) },
     clock: () => now,
     models: scriptModels(),
     protection,
@@ -354,13 +355,13 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: the level whose allowlist holds the command, and the command that moves the project to it
   it("names the trust level whose allowlist holds a parked command", async () => {
     await addProject("edit");
-    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in JUNO, on project app, type /trust build');
+    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in JUNO, on project app, type /trust build. To allow only this one, type /approve');
   });
 
-  // proves item 4: a command no level lists names the allowlist to add it to
-  it("names the allowlist entry to add for a command no level lists", async () => {
+  // proves item 4 and D-764: a command no level lists is his to allow, once or always
+  it("says how to allow a command no level lists", async () => {
     await addProject("build");
-    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toMatch(/No trust level lists the command `git push`\. In the JUNO app, type \/approve to look at it and allow it once\. To allow it always, add it exactly to the "commands" allowlist/);
+    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toBe("The command `git push` waits for you. In the JUNO app, type /approve to look at it and allow it once, or /approve always to always allow exactly this in this project.");
   });
 
   // proves item 4: a capability the project's level lacks names the first level that has it
@@ -462,5 +463,86 @@ describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §
     expect(await ok("sessions.resume", { session: session.id })).toMatchObject({ state: "ready" });
     await again({ ...MEDIUM, level: "strong" });
     expect((await shown()).refusal).toBeNull();
+  });
+});
+
+describe("D-764: what a session waits on, allowed exactly as it is, or declined (the operator's first use, fault 1)", () => {
+  const waiting = async (input: string): Promise<string> => {
+    const { id } = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    expect(await ok("sessions.send", { session: id, text: input })).toMatchObject({ state: "parked" });
+    return id;
+  };
+  const fixOf = async (session: string): Promise<unknown> => (await ok<{ fix: unknown }>("sessions.show", { session })).fix;
+
+  // proves D-764: once is one signed use of exactly this command in its folder, or of exactly this address, even where the
+  // project's own approval is missing
+  it("drafts his approval of one command or address, for one use", async () => {
+    await addProject("read");
+    const draft = await ok<DraftAnswer>("tools.draft_call", { session: await waiting("need Bash command=node --version") });
+    expect(draft.grant).toMatchObject({ capability_selector: { capabilities: ["cc.bash.fixed"] }, enumerated_targets: [{ field: "command", value: "node --version" }, { field: "cwd", value: "/work/app" }], max_invocations: 1 });
+    const web = await ok<DraftAnswer>("tools.draft_call", { session: await waiting("need cc.webfetch url=https://example.com/a") });
+    expect(web.grant).toMatchObject({ capability_selector: { capabilities: ["cc.webfetch"] }, enumerated_targets: [{ field: "url", value: "https://example.com/a" }], max_invocations: 1 });
+    expect(web.says.join(" ")).toContain("Exactly this one: https://example.com/a");
+  });
+
+  // proves D-764: always is the project's own grant, at its level, with exactly this in it; it adds up, its words name it,
+  // a renewal and a restart keep it, and picking a trust level again ends it and says so
+  it("adds what he always allows to the project's grant, until he picks a trust level again", async () => {
+    await addProject("read");
+    const always = async (input: string): Promise<DraftAnswer> => {
+      const draft = await ok<DraftAnswer>("tools.draft_call", { session: await waiting(input), always: true });
+      await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+      return draft;
+    };
+    const first = await always("need Bash command=node --version");
+    expect(first).toMatchObject({ trust: "read", project: { id: "app" }, grant: { max_invocations: null } });
+    expect(first.grant.capability_selector.capabilities).toEqual(expect.arrayContaining(["cc.read", "cc.bash.fixed"]));
+    expect(first.grant.capability_selector.capabilities).not.toContain("cc.write");
+    const second = await always("need cc.webfetch url=https://example.com/a");
+    const both = [{ field: "command", value: "node --version" }, { field: "cwd", value: "/work/app" }, { field: "url", value: "https://example.com/a" }];
+    expect(second.grant.enumerated_targets).toEqual(both);
+    await stopService();
+    await start();
+    const renewal = await ok<DraftAnswer>("grants.draft", { project: "app" });
+    expect(renewal.grant.enumerated_targets).toEqual(both);
+    expect(renewal.says.join(" ")).toMatch(/You also always allow these commands here, exactly as written: node --version\. You also always allow these web addresses here: https:\/\/example\.com\/a\./);
+    const again = await ok<DraftAnswer>("grants.draft", { project: "app", trust: "read" });
+    expect(again.grant.enumerated_targets).toBeNull();
+    expect(again.says.join(" ")).toContain("What you always allowed here until now ends: node --version | https://example.com/a.");
+  });
+
+  // proves D-764: he may go on without it, whatever stopped it; what JUNO never allows is never more than that
+  it("lets the work go on without a call, and never drafts what JUNO never allows", async () => {
+    await addProject("build");
+    const outside = await waiting("park scope_violation command=cat /etc/passwd");
+    expect(await fixOf(outside)).toMatchObject({ what: "outside", way: "none", once: false, always: false });
+    const never = await waiting("park integrity_floor command=ssh host never=no AI may run ssh");
+    expect(await fixOf(never)).toMatchObject({ what: "command", way: "none", once: false, always: false, why: "no AI may run ssh" });
+    const elsewhere = await waiting("park integrity_floor command=node a.js cwd=/work/app/sub");
+    expect(await fixOf(elsewhere)).toMatchObject({ way: "approve_call", once: true, always: false });
+    const said = await ok<DraftAnswer>("tools.draft_call", { session: elsewhere });
+    expect(said.grant.enumerated_targets).toContainEqual({ field: "cwd", value: "/work/app/sub" });
+    expect(said.says.join(" ")).toContain(`It runs in ${join(work, "app", "sub")}`);
+    const long = await waiting(`park integrity_floor command=${"x".repeat(4097)}`);
+    expect(await fixOf(long)).toMatchObject({ way: "none", once: false, why: expect.stringContaining("4096") as unknown });
+    const spent = await waiting("park sensitivity_ceiling command=node b.js");
+    expect(await fixOf(spent)).toMatchObject({ way: "none", once: false, always: false });
+    for (const session of [outside, never, long, spent]) {
+      for (const always of [{}, { always: true }]) expect((await refusal("tools.draft_call", { session, ...always })).code).toBe("refused");
+      expect(await ok("queue.decide", { session, decision: "decline" })).toMatchObject({ state: "ended" });
+      expect((await ok<{ entries: { note: unknown }[] }>("sessions.history", { session })).entries.map(({ note }) => note)).toContainEqual({ type: "service_decision", decision: "decline", grants: [] });
+    }
+    expect((await refusal("queue.decide", { session: elsewhere, decision: "decline", grants: ["g"] })).code).toBe("bad_request");
+  });
+
+  // proves D-764: what he signs for a project reaches its other conversations that are under way, since what it replaced opens nothing more
+  it("brings a new approval into the project's other conversations", async () => {
+    await addProject("read");
+    const [one, other] = [await waiting("need Bash command=node --version"), await waiting("need cc.write")];
+    const runs = async (session: string): Promise<string> => (await ok<{ runs: string[] }>("sessions.show", { session })).runs.at(-1) ?? "";
+    const draft = await ok<DraftAnswer>("tools.draft_call", { session: one, always: true });
+    brought.length = 0;
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect(brought.sort()).toEqual([[await runs(one), draft.grant.id], [await runs(other), draft.grant.id]].sort());
   });
 });

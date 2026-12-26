@@ -6,7 +6,7 @@ import process from "node:process";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
-import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
+import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
 import { ASKER_GONE, CLAUDE_CODE_TOOLS, type EngineBox, type EngineBoxes, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
 import { RELAY, ownFolder, platform, realPlace } from "../../platform/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_HOSTS, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
@@ -63,7 +63,7 @@ export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
 
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const CLAUDE_SDK_PROMPTS_FILE = new URL("../prompts/claude-sdk.json", import.meta.url);
-const Prompts = z.strictObject({ system_append: z.string().min(1), own_shell: z.string().min(1), secret_file: z.string().min(1), secret_search: z.string().min(1), secret_search_clear: z.string().min(1), secret_search_more: z.string().min(1), secret_search_none: z.string().min(1), resume: z.string().min(1) });
+const Prompts = z.strictObject({ system_append: z.string().min(1), own_shell: z.string().min(1), secret_file: z.string().min(1), secret_search: z.string().min(1), secret_search_clear: z.string().min(1), secret_search_more: z.string().min(1), secret_search_none: z.string().min(1), resume: z.string().min(1), resume_allowed: z.string().min(1), resume_declined: z.string().min(1), that_call: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${fileURLToPath(CLAUDE_SDK_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
 
 /**
@@ -160,7 +160,7 @@ function hostOf(url: unknown): string | null {
 /** A session's settings: the workspace Claude Code works in, and the operator's mode C request less its id (the session's). */
 const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string(), z.unknown()) });
 /** What `resume` takes: the grants the operator brings in (each signed, checked as admission checks them). */
-const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
+const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional(), answered: z.strictObject({ answer: z.enum(HELD_ANSWERS), call: z.string().nullable() }).optional() });
 
 export class ClaudeSdkEngine implements Engine {
   readonly #options: ClaudeSdkEngineOptions;
@@ -357,13 +357,14 @@ class ClaudeSdkSession implements EngineSession {
   async resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
     if (this.#state !== "parked") throw new EngineError(`session ${this.id} is ${this.#state}; only a parked session resumes`);
     const parsed = Resume.safeParse(state);
-    if (!parsed.success) throw new EngineError(`engine claude-sdk resumes with { grants? }: ${parsed.error.message}`);
+    if (!parsed.success) throw new EngineError(`engine claude-sdk resumes with { grants?, answered? }: ${parsed.error.message}`);
     if (parsed.data.grants !== undefined && parsed.data.grants.length > 0) {
       const added = this.#options.kernel.addGrants(this.id, parsed.data.grants);
       if (!added.ok) throw new EngineError(`the kernel refused the grants: ${added.failures.join("; ")}`);
     }
     // The program may have been interrupted before it told the model why its call did not run: the resume says it (D-700).
-    const prompt = PROMPTS.resume.replace("{reason}", () => this.#parked ?? "parked");
+    const { answered } = parsed.data;
+    const prompt = answered === undefined ? PROMPTS.resume.replace("{reason}", () => this.#parked ?? "parked") : PROMPTS[`resume_${answered.answer}`].replace("{call}", () => (answered.call === null ? PROMPTS.that_call : JSON.stringify(answered.call)));
     this.#parked = null;
     return this.#run(prompt);
   }
