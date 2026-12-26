@@ -12,16 +12,5 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: {node-version: "22"}
       - run: npm ci --no-audit --no-fund
-      - run: |
-          mkdir -p "$HOME/t" "$HOME/h" && echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
-          xcode-select -p; ls -la /private/var/db/xcode_select_link; sw_vers
-          D=$(xcode-select -p); X=${D%/Developer}; H=$(cd "$HOME/h" && pwd -P)
-          for open in "$D" "$X"; do
-            echo "== open: $open"; rm -rf "$H"/*
-            P="(version 1)(allow default)(deny file-read-data (subpath \"/Applications\"))(allow file-read* (subpath \"$open\"))(deny file-write*)(allow file-write* (subpath \"$H\") (subpath \"/dev\"))(deny mach-lookup)(allow mach-lookup (global-name \"com.apple.system.opendirectoryd.libinfo\") (global-name \"com.apple.system.logger\") (global-name \"com.apple.system.notification_center\"))"
-            for n in 1 2; do time env -i HOME="$H" TMPDIR="$H" PATH=/usr/bin:/bin sandbox-exec -p "$P" /usr/bin/git --version 2>&1 | cut -c1-600 || true; done
-            env -i HOME="$H" TMPDIR="$H" PATH=/usr/bin:/bin sandbox-exec -p "$P" "$D/usr/bin/git" --version 2>&1 | cut -c1-600 || true
-            ls -A "$H"
-          done
-      - env: {JUNO_TEST_LEVEL: strong}
-        run: npx vitest run packages/runner/test/boxes.test.ts packages/platform/test/confinement.test.ts --reporter=verbose
+      - run: mkdir -p "$HOME/t" && echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
+      - run: npx vitest run packages/platform/test/try.test.ts --reporter=verbose
