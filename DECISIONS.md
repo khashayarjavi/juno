@@ -9168,6 +9168,7 @@ After a stop, his next message to Claude began a new conversation: engine `claud
 
 6. **What it has read stays counted** (found in review). The kernel starts each run's session anew, and until now a new run was a new conversation. Now the model still holds what it read, so the run's request says of what class that is (`already_heard`), and the kernel judges every call from there: a command held because confidential files were read is still held after a stop, a restart or a switch. This is a change to the kernel's session request (L1), which the fault required; it only ever makes a judgement stricter. Engine `open` kept its own file across runs before this and had the same gap. The router counts it too: a model that may receive less than the conversation holds neither goes on with it nor takes it over, though the project was approved for less since. For a run the kernel no longer holds, that is the most any approval of the project ever admitted.
 7. **An input a model did not take** (its provider failed before a word) counts as unheard: the next one brings what the model still has to know.
+8. **A session that goes on in another takes no more input** (found in review). The two share one conversation, so the earlier one, resumed, would have gone on with what the later one read, and JUNO would have counted only what it had read itself. It says where the conversation goes on; its changes can still be undone.
 
 Conversations from before this version have no such name in JUNO's journal. The next message in one is answered from JUNO's record, once, and he is told.
 
@@ -9183,6 +9184,7 @@ Engine contract 1.8.0 (`conversations`, `kept`, `earlier`).
 4. **The program is named** where Windows' Restart Manager tells it, and he can try again at once. Nothing is closed for him. The script that asks loads the one PowerShell module it needs by its place: searching for a command by name, PowerShell first read every module of a computer just started, which took 41 s, and JUNO waits 20 s for a name.
 5. **No hash is shown to him.** The names of the kept contents stand in the journal (`change_undo`, field `kept`).
 6. In the app, "Nothing was undone" and "Not everything could be put back" are two headings, never both.
+7. **What he saves while JUNO waits is his** (the first review of this change). The program that holds the file is often the editor he is writing in. After each wait JUNO reads the file again, set aside, and removes it only while it holds what JUNO read before; otherwise it has its name again, and nothing was undone. Nothing takes a name that is not free: when he saved a new file there meanwhile, both files stay, and he is told under which name the other one is.
 
 The sealed container on Linux keeps its own order (it removes, then writes), as before.
 
