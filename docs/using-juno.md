@@ -46,7 +46,7 @@ JUNO shows the project, the action and what it may do, and you press **Approve**
 
 ## AI models and keys
 
-**/keys** adds, replaces, tests or removes an API key: pick the provider by its number and paste the key (it is not shown). Groq, OpenRouter and Google Gemini give free keys. **/model** chooses which model works in a project. JUNO never shows a key again, and no AI ever sees it.
+**/keys** adds, replaces, tests or removes an API key: pick the provider by its number and paste the key (it is not shown). Groq, OpenRouter, Google Gemini, NVIDIA, Cohere and Cloudflare give free keys; Ollama and LM Studio on your computer need none. In the window, **Another provider** adds any other one by its name, address and key. **/model** chooses which model works in a project. JUNO never shows a key again, and no AI ever sees it.
 
 ## Skills, tools and other packages
 

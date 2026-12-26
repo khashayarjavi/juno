@@ -66,14 +66,21 @@ export async function manageKeys(client: ServiceClient, config: TuiConfig, paint
   /** A key (pasted, or the one JUNO keeps) checked with the provider, then the models, then saved. */
   const setUp = async (provider: ProviderView, pasted: boolean): Promise<void> => {
     let key: string | null = null;
-    if (pasted) {
+    let account: string | null = null;
+    if (!provider.added && provider.needs.includes("account")) {
+      say("text", "keys_account", { provider: provider.title, page: provider.key_page });
+      account = ((await lines.answer(config.commands)) ?? "").trim();
+      if (account === "") return;
+    }
+    // A server on this computer needs no key: it is only asked for its models.
+    if (pasted && (provider.needs.includes("key") || provider.own?.keyed === true)) {
       say("text", "keys_paste", { provider: provider.title, page: provider.key_page });
       key = ((await lines.secret()) ?? "").trim();
       if (key === "") return;
     }
     say("dim", "keys_checking", { provider: provider.title });
-    const offer = await call<ProviderOffer>("providers.offer", { provider: provider.name, ...(key === null ? {} : { key }) });
-    say("text", pasted ? "keys_checked" : "keys_models", { provider: provider.title, count: offer.models.length });
+    const offer = await call<ProviderOffer>("providers.offer", { provider: provider.name, ...(key === null ? {} : { key }), ...(account === null ? {} : { account }) });
+    say("text", key === null ? "keys_models" : "keys_checked", { provider: provider.title, count: offer.models.length });
     const models = await pickModels(offer);
     if (models === null) {
       say("text", "keys_nothing_saved");

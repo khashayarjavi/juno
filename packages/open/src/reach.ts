@@ -1,6 +1,8 @@
-import { formNamed } from "./forms/forms.js";
+import { addressRefusal, isOwn } from "./address.js";
+import { listUrl } from "./custom.js";
+import { formNamed, keyHeaders } from "./forms/forms.js";
 import { providerKeys, readOpenProviders } from "./providers-file.js";
-import { type ProviderPreset, readPresets } from "./store.js";
+import { type ProviderPreset, accountIn, presetFor, readPresets } from "./store.js";
 
 /**
  * Each configured provider key's reachability, for `juno doctor` (Phase 1 Increment 1.10 item 2; D-564): the provider's
@@ -18,7 +20,7 @@ export type ReachFetch = (url: string, headers: Readonly<Record<string, string>>
 const KEY_REFERENCE = /^\{env:([A-Z][A-Z0-9_]{0,63})\}$/;
 
 /** Why a call did not reach its address, in plain words: the system's error code when there is one, never a header. */
-function unreached(error: unknown): string {
+export function unreached(error: unknown): string {
   const cause = (error as { cause?: { code?: unknown } }).cause;
   if ((error as { name?: unknown }).name === "TimeoutError") return "it did not answer in time (the parameter engine.open.provider_check_seconds)";
   const code = typeof cause?.code === "string" ? cause.code : null;
@@ -33,7 +35,8 @@ export type KeyCheck = { readonly ok: true; readonly detail: string; readonly mo
  * list. The answer never holds the key, nor what the provider said about it.
  */
 export async function checkKey(preset: Pick<ProviderPreset, "form" | "listed_as" | "check" | "refused" | "list">, key: string, call: ReachFetch): Promise<KeyCheck> {
-  const headers = { ...formNamed(preset.listed_as ?? preset.form)?.key(key), accept: "application/json" };
+  const form = formNamed(preset.listed_as ?? preset.form);
+  const headers = { ...(form === null ? {} : keyHeaders(form, key)), accept: "application/json" };
   try {
     const answered = await call(preset.check, headers);
     if (preset.refused.includes(answered.status)) return { ok: false, detail: `it refused your key (HTTP ${String(answered.status)})` };
@@ -55,20 +58,24 @@ export async function providerReach(providersPath: string, call: ReachFetch): Pr
     const baseURL = provider.settings?.["baseURL"];
     const reference = provider.settings?.["apiKey"];
     const keyName = typeof reference === "string" ? KEY_REFERENCE.exec(reference)?.[1] : undefined;
-    const key = keyName === undefined ? undefined : keys[keyName];
-    if (typeof baseURL !== "string" || !baseURL.startsWith("https://")) {
+    const url = typeof baseURL === "string" ? URL.parse(baseURL) : null;
+    if (typeof baseURL !== "string" || url === null || addressRefusal(url) !== null) {
       reached.push({ name, ok: false, detail: "its address is not an https address, so JUNO sends it no key" });
       continue;
     }
+    // A server of this computer's, or one he added without a key, is asked without one.
+    const key = reference === undefined && (isOwn(url) || provider.custom === true) ? "" : keyName === undefined ? undefined : keys[keyName];
     if (key === undefined) {
       reached.push({ name, ok: false, detail: "it names no key JUNO keeps" });
       continue;
     }
     // The preset's own check when it is that provider at that address; else (the operator's own entry) its model list.
     const address = baseURL.replace(/\/+$/, "");
-    const preset = Object.hasOwn(presets, name) && presets[name]?.baseURL === address ? presets[name] : undefined;
-    const models = `${address}/models`;
-    const { ok, detail } = await checkKey(preset ?? { form: formNamed(provider.form)?.name ?? "openai", check: models, refused: [401, 403], list: { url: models, strip: "", free_only: false, skip: [], paid: [] } }, key, call);
+    const known = Object.hasOwn(presets, name) ? presets[name] : undefined;
+    const filled = known === undefined ? undefined : presetFor(known, accountIn(known, address));
+    const form = formNamed(provider.form)?.name ?? "openai";
+    const models = listUrl(form, address);
+    const { ok, detail } = await checkKey(filled?.baseURL === address ? filled : { form, check: models, refused: [401, 403], list: { url: models, strip: "", free_only: false, skip: [], paid: [] } }, key, call);
     reached.push({ name, ok, detail });
   }
   return reached;

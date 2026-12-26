@@ -74,17 +74,21 @@ class ScriptedProviders implements ProviderControl {
   readonly live = Array.from({ length: 60 }, (_, index) => `model-${String(index + 1)}`);
 
   list(): readonly ProviderView[] {
-    return [this.#view(), { name: "other", title: "Other AI", key_page: "https://other.example/keys", added: false, models: [] }];
+    return [this.#view(), { name: "other", title: "Other AI", key_page: "https://other.example/keys", added: false, models: [], cost: "free", note: "", needs: ["key"], own: null }];
   }
 
   #view(): ProviderView {
-    return { name: "acme", title: "Acme AI", key_page: "https://acme.example/keys", added: this.models !== null, models: (this.models ?? []).map((model) => ({ engine: "open", model: `acme/${model}`, ceiling: "internal" })) };
+    return { name: "acme", title: "Acme AI", key_page: "https://acme.example/keys", added: this.models !== null, models: (this.models ?? []).map((model) => ({ engine: "open", model: `acme/${model}`, ceiling: "internal" })), cost: "free", note: "", needs: ["key"], own: null };
   }
 
   offer(provider: string, key: string | null): Promise<ProviderOffer> {
     this.given.push(key);
     if (key === "wrong") return Promise.reject(new Error("nothing was saved: Acme AI: it refused your key (HTTP 401)"));
     return Promise.resolve({ offer: "o1", provider, models: this.live.map((model) => ({ model, chosen: this.models?.includes(model) ?? false, paid: model === "model-2" })) });
+  }
+
+  custom(): Promise<ProviderOffer> {
+    return Promise.reject(new Error("not scripted"));
   }
 
   add(_offer: string, models: readonly string[]): ProviderView {

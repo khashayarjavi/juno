@@ -49,11 +49,13 @@ async function add(args: readonly string[], io: ProviderCliIo): Promise<number> 
   const store = new ProviderStore(io.paths);
   const refused = store.refusal(name, models, ceiling);
   if (refused !== null) return refuse(io, refused);
-  const key = (await io.readSecret(`Paste your ${preset.name} key (from ${preset.keys}), then press Enter. It is not shown: `)).trim();
-  const wrong = keyRefusal(key);
+  if (preset.account === true) return refuse(io, `${preset.name} also needs your account ID: add it in JUNO`);
+  const key = preset.keyless === true ? null : (await io.readSecret(`Paste your ${preset.name} key (from ${preset.keys}), then press Enter. It is not shown: `)).trim();
+  const wrong = key === null ? null : keyRefusal(key);
   if (wrong !== null) return refuse(io, wrong);
   const keyFile = store.save(name, preset, key, models, ceiling);
-  io.out(`juno provider: ${preset.name} added, with ${models.map((model) => `open/${name}/${model}`).join(", ")} (ceiling ${ceiling}). Your key is kept in ${keyFile}, which only JUNO's service account can read.\n${RESTART}`);
+  const kept = key === null ? "It needs no key." : `Your key is kept in ${keyFile}, which only JUNO's service account can read.`;
+  io.out(`juno provider: ${preset.name} added, with ${models.map((model) => `open/${name}/${model}`).join(", ")} (ceiling ${ceiling}). ${kept}\n${RESTART}`);
   return 0;
 }
 

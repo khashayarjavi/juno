@@ -9267,3 +9267,35 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 - Date: 2026-12-26
 - Status: autopilot ruling (Phase 3A Increment 3A.13; D-471, D-687)
 - The proof now takes JUNO through a small shop's whole day on both engines, one after the other. Its guard of 20 min was ten times what the shorter one took on Linux. On Windows 11 ARM64 both ways of holding a program passed every step to the restart in run 51916645311, and the guard ended them at 20 min, one with only the uninstall left. The guard is 3 times what that machine needed to the end in run 51921747851, 23.2 min: 70 min. The steps and what they assert are as they were.
+
+## D-776 — The director's seven points of 2026-12-26 go before Phase 4
+- Date: 2026-12-26
+- Status: director's order
+- In this order, one pull request each: providers and keys; attachments; start; deleting conversations; Blood Browser; several keys; long answers. Function first, the screens' look last, except the answers. Publish after 1 to 3 and again after 7; limit 8 build days in all. Then Phase 4 as ordered. No phase plan of the repository names them: the order puts them in scope.
+
+## D-777 — A provider he describes himself (point 1)
+- Date: 2026-12-26
+- Status: director's order; autopilot rulings for the rest
+- "Another provider" in the key screen: a name, an address, a key (none for a server that asks none), the form it speaks. It is kept in the same providers file as any other, marked `custom`, changed and removed like any other. Its id is made from its name and never takes the id of a provider JUNO knows. Its models get the ceiling of `engine.open.provider_ceiling`. The terminal's /keys can change and remove one, not add one.
+
+## D-778 — The form is found by trying, and a list is read in any shape (point 1; autopilot ruling)
+- Date: 2026-12-26
+- The forms are tried in the order OpenAI's, Anthropic's, Gemini's, each at the address as typed and below `/v1` or `/v1beta`. The first whose model list answers is proposed, and he may choose another. A pasted `/chat/completions` is taken off. Where no list answers, he types a model's name and the form is the one that answers the trial. One function reads every list (`listing.ts`).
+
+## D-779 — One small real question shows whether a model works (point 1; autopilot ruling)
+- Date: 2026-12-26
+- The question offers one tool and asks for it, asked the way a conversation asks (form, proxy, key). It runs when models are saved and from "Check the key", which now tries a model and not the list alone. It costs one request of his. A model that answers without the tool is said to be unable to read or change files. A provider whose list answers anyone (NVIDIA) has a new key checked by this question before it is saved. New parameter: `engine.open.provider_trial_seconds`. The words are data (`prompts/loop.json`).
+
+## D-780 — The longer list, and what "free" means (point 1)
+- Date: 2026-12-26
+- Status: director's order; autopilot rulings for the rest
+- Added: NVIDIA, Cohere, Cloudflare Workers AI, OpenAI, DeepSeek, Mistral, Ollama and LM Studio. Read at their own pages on 2026-12-26. "Free" is said of NVIDIA (its Developer Program: prototyping and testing, not production), Cohere (trial keys, 1,000 calls a month) and Cloudflare (10,000 Neurons a day). Mistral says its Free plan has no API use, so it is listed as paid. OpenAI and DeepSeek are paid. Ollama and LM Studio are "on this computer". Groq, OpenRouter and Gemini keep what was said of them before and were not read again. A provider he described himself is never called free. Cloudflare also needs his account ID.
+
+## D-781 — Https, but for this computer; a kept key goes to its own address (point 1)
+- Date: 2026-12-26
+- Status: director's order; autopilot ruling for the change of address
+- Plain http is accepted for `localhost`, `127.0.0.1` and `[::1]` alone, judged by one function (`address.ts`); no redirect is followed. A change of one of his providers to another origin needs the key typed again.
+
+## D-782 — A model that takes tools only with its reasoning off (point 1; autopilot ruling)
+- Date: 2026-12-26
+- OpenAI's chat completions refuses tools beside reasoning for its newest models. Where a provider refuses a question that names `reasoning_effort`, it is asked once more with `none`. A model served only by OpenAI's Responses form still cannot use tools; the trial says so (B-775).

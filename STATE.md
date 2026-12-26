@@ -7,6 +7,14 @@
 **Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing (done). **STOPPED there, as ordered, with the report.** Step 4 (B-616, B-615) comes next, after his word.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
+## The director's seven points of 2026-12-26 (D-776): before Phase 4
+
+One pull request each, in order: (1) providers and keys, (2) attachments, (3) start, (4) deleting conversations, (5) Blood Browser, (6) several keys, (7) long answers. Publish after 3 and after 7. 8 build days from 2026-12-26. Then Phase 4 (not begun; no Phase 4 plan is in the repository).
+
+**Point 1, providers and keys (D-777 to D-782).** NOT PROVEN: no real key of any provider was tried (B-778); Windows is proven by CI's tests of engine `open`, not by the published JUNO, which comes after point 3. Done: "Another provider" in the app's key screen; NVIDIA, Cohere, Cloudflare, OpenAI, DeepSeek, Mistral, Ollama and LM Studio; one small question with a tool call says whether a model works. Parameter added: `engine.open.provider_trial_seconds`. Service API 1.26.
+
+**Where to go on:** point 2, attachments, once point 1's pull request is merged. No publication until point 3.
+
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764, D-765; under way)
 
 The director's order of 2026-12-25, limit 6 build days from that day: nine items, one pull request each into `phase-3a`, then one into `main`, which publishes. In order: (1) held commands, (2) Claude keeps its conversation, (3) undo and EPERM, (4) Gemini's silence, (5) `npm install`, (6) a secret file for his own server, (7) git in JUNO's own container, (8) web search for every model, (9) a model knows its name. Then the proof end to end on a clean Windows on both engines, the publishing, an installed JUNO updating itself from the public address, the report, STOP.

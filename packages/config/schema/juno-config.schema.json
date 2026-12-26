@@ -633,6 +633,13 @@
                   "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
                   "default": 30
                 },
+                "provider_trial_seconds": {
+                  "type": "integer",
+                  "minimum": 5,
+                  "maximum": 600,
+                  "description": "How long JUNO waits for a model to answer the one small question that shows whether it works. Governance: operator. Layers: operator. Unit: seconds.",
+                  "default": 90
+                },
                 "read_lines": {
                   "type": "integer",
                   "minimum": 1,
@@ -949,6 +956,13 @@
           "maximum": 1440,
           "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
           "default": 30
+        },
+        "engine.open.provider_trial_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600,
+          "description": "How long JUNO waits for a model to answer the one small question that shows whether it works. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 90
         },
         "engine.open.read_lines": {
           "type": "integer",
@@ -3590,6 +3604,13 @@
                     "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
                     "default": 30
                   },
+                  "provider_trial_seconds": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 600,
+                    "description": "How long JUNO waits for a model to answer the one small question that shows whether it works. Governance: operator. Layers: operator. Unit: seconds.",
+                    "default": 90
+                  },
                   "read_lines": {
                     "type": "integer",
                     "minimum": 1,
@@ -3906,6 +3927,13 @@
             "maximum": 1440,
             "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
             "default": 30
+          },
+          "engine.open.provider_trial_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 600,
+            "description": "How long JUNO waits for a model to answer the one small question that shows whether it works. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 90
           },
           "engine.open.read_lines": {
             "type": "integer",

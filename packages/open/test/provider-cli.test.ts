@@ -90,7 +90,7 @@ describe("Increment 1.8 item 4: juno provider add (D-551)", () => {
   });
 
   // proves D-551: the shipped presets read, each over https
-  it("ships presets for three free providers and two paid ones", () => {
-    expect(Object.keys(readPresets()).sort()).toEqual(["anthropic", "gemini", "gemini-paid", "groq", "openrouter"]);
+  it("ships the presets of the providers JUNO knows", () => {
+    expect(Object.keys(readPresets()).sort()).toEqual(["anthropic", "cloudflare", "cohere", "deepseek", "gemini", "gemini-paid", "groq", "lmstudio", "mistral", "nvidia", "ollama", "openai", "openrouter"]);
   });
 });

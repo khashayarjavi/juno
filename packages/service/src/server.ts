@@ -9,7 +9,7 @@ import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
 import type { ProjectServers } from "./project-servers.js";
-import type { ProviderControl } from "./providers.js";
+import type { CustomProvider, ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
 import { ProjectFile, PACKAGE_HASH, PARK_DECISIONS, type ParkDecision } from "./records.js";
@@ -125,8 +125,12 @@ import { SCREENS, type Screen } from "./view.js";
  *
  * Version 1.25 (D-770), additive: `grants.draft` takes `server_files`, the whole list of secret files a project's own web
  * server may read, and a server's view names them (`files`).
+ *
+ * Version 1.26 (D-777 to D-782), additive: `providers.custom`, a provider he describes; `providers.offer` takes the
+ * `account` ID some need; `providers.test` asks a model one small real question with a tool call and takes its `model`;
+ * a provider's view says its `cost`, `note`, what it `needs` and, for one of his, where it is (`own`).
  */
-export const SERVICE_API_VERSION = "1.25.0";
+export const SERVICE_API_VERSION = "1.26.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -173,9 +177,10 @@ const OPERATIONS = {
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
   "providers.list": z.strictObject({ project: Id.optional() }),
-  "providers.offer": z.strictObject({ provider: Id, key: z.string().min(1).max(4096).optional() }),
+  "providers.offer": z.strictObject({ provider: Id, key: z.string().min(1).max(4096).optional(), account: z.string().min(1).max(128).optional() }),
+  "providers.custom": z.strictObject({ provider: Id.optional(), title: z.string().min(1).max(60), address: z.string().min(1).max(2048), key: z.string().min(1).max(4096).optional(), form: Id.optional(), model: z.string().min(1).max(200).optional() }),
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
-  "providers.test": z.strictObject({ provider: Id }),
+  "providers.test": z.strictObject({ provider: Id, model: z.string().min(1).max(200).optional() }),
   "providers.remove": z.strictObject({ provider: Id }),
   "service.stop": z.strictObject({}),
   "engines.check": z.strictObject({ engine: Id, model: Text.optional(), seconds: z.int().min(1).max(3600) }),
@@ -525,11 +530,13 @@ export class ServiceApiServer {
       case "providers.list":
         return { providers: this.#options.providers?.list() ?? [], usable: manager.models(args["project"] === undefined ? undefined : text("project")).some((model) => model["refusal"] === null) };
       case "providers.offer":
-        return this.#withProviders((providers) => providers.offer(text("provider"), args["key"] === undefined ? null : text("key")));
+        return this.#withProviders((providers) => providers.offer(text("provider"), args["key"] === undefined ? null : text("key"), args["account"] === undefined ? null : text("account")));
+      case "providers.custom":
+        return this.#withProviders((providers) => providers.custom(args as CustomProvider));
       case "providers.add":
         return this.#withProviders((providers) => providers.add(text("offer"), args["models"] as string[]));
       case "providers.test":
-        return this.#withProviders((providers) => providers.test(text("provider")));
+        return this.#withProviders((providers) => providers.test(text("provider"), args["model"] === undefined ? null : text("model")));
       case "providers.remove":
         await this.#withProviders((providers) => providers.remove(text("provider")));
         return { removed: text("provider") };

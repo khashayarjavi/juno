@@ -146,6 +146,7 @@ const Words = z.strictObject({
   keys_do_test: z.string(),
   keys_do_remove: z.string(),
   keys_paste: z.string(),
+  keys_account: z.string(),
   keys_checking: z.string(),
   keys_checked: z.string(),
   keys_models: z.string(),
