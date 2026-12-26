@@ -1,6 +1,6 @@
 import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { GRANT_TARGET_CHARACTERS, Grant, InternetHost, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, Grant, InternetHost, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin, maxSensitivity } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -379,6 +379,14 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
  */
 export function sessionSensitivity(project: ProjectView): Sensitivity {
   return project.grant?.grant.data_class_bounds.max_sensitivity ?? "public";
+}
+
+/** The most sensitive data any approval of a project ever admitted, today's among them: no more reached what worked there. */
+export function everAdmitted(index: readonly NoteEntry[], project: string): Sensitivity {
+  return index.reduce<Sensitivity>((most, { note }) => {
+    const grant = note.type === "service_grant" && note.project === project ? Grant.safeParse(note.grant) : null;
+    return grant?.success === true ? maxSensitivity(most, grant.data.data_class_bounds.max_sensitivity) : most;
+  }, "public");
 }
 
 /**
