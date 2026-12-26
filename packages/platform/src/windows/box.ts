@@ -108,6 +108,9 @@ export function request(home: string, what: unknown): { readonly path: string; r
   return { path, gone: () => rmSync(asked, { recursive: true, force: true }) };
 }
 
+/** Whether `path` lies on another drive than Windows itself, a link in it followed. */
+export const onAnotherDrive = (path: string): boolean => win32.parse(existsSync(path) ? realpathSync.native(path) : path).root.toLowerCase() !== win32.parse(root).root.toLowerCase();
+
 export function windowsBoxer(program: string): Boxer {
   // Windows PowerShell always looks in this folder too, and finds none of its own commands when it may not read it.
   const modules = win32.join(env("ProgramFiles") ?? "C:\\Program Files", "WindowsPowerShell");
