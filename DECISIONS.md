@@ -9180,7 +9180,7 @@ Engine contract 1.8.0 (`conversations`, `kept`, `earlier`).
 1. **It waits** up to 5 seconds, as JUNO does for its own files (D-745), for reading, replacing and removing.
 2. **A read-only file, and one whose program lets others replace it,** is put back: the old file goes aside first, then the new one takes its name. A read-only file stays read-only. Should JUNO be ended between those two steps, the file is missing at its place, and stands beside it under a name that begins with `.juno-undo-`; what it held is in JUNO's store too (B-594).
 3. **All files or none:** when one stays held, the files put back before it get what they held again, and JUNO says that it changed no file. Only where that fails too is the undo called part way, with what it did put back.
-4. **The program is named** where Windows' Restart Manager tells it, and he can try again at once. Nothing is closed for him.
+4. **The program is named** where Windows' Restart Manager tells it, and he can try again at once. Nothing is closed for him. The script that asks loads the one PowerShell module it needs by its place: searching for a command by name, PowerShell first read every module of a computer just started, which took 41 s, and JUNO waits 20 s for a name.
 5. **No hash is shown to him.** The names of the kept contents stand in the journal (`change_undo`, field `kept`).
 6. In the app, "Nothing was undone" and "Not everything could be put back" are two headings, never both.
 
