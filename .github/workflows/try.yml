@@ -14,23 +14,20 @@ jobs:
         with: {ref: d469d02a06cbb2e06819389780f8bdc7094dd320, fetch-depth: 1, persist-credentials: false, path: old}
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with: {name: juno, path: old-pack, run-id: 51831746606, github-token: "${{ github.token }}"}
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with: {name: juno, path: new-pack, run-id: 51921747851, github-token: "${{ github.token }}"}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: {node-version: "22"}
       - name: The old JUNO's drive, with the update in it
         shell: bash
         run: |
-          V=$(node -p 'require("./new-pack/juno.json").version'); echo "to come: $V"
-          T=$(node -p '({win32:"windows",darwin:"macos"}[process.platform]??"linux")+"-"+process.arch')
-          F=$(node -p "require('./new-pack/juno.json').targets['$T'].file")
+          V=707c27d26962c3b0c5fbd5330112e23c16802b96
+          curl -fsSL https://github.com/khashayarjavi/juno/releases/download/next/juno.json -o public.json
+          node -e 'const v=require("./public.json").version;console.log("public now: "+v);if(v!==process.argv[1])process.exit(1)' "$V"
           cp old/scripts/clean-machine/drive.mjs drive-before.mjs
           node try-branch/try/patch.mjs drive-before.mjs "$V" > drive-update.mjs
           cp drive-update.mjs old/scripts/clean-machine/drive.mjs
           # The first pass, without Claude, is the old JUNO's own and stays as it was.
           node -e 'const fs=require("fs");for(const [f,a] of [["old/scripts/clean-machine/run.cmd",/drive\.mjs" after "%PACK%\\certificate" %~2 alone/],["old/scripts/clean-machine/run.sh",/drive\.mjs" after "\$pack\/certificate" \$level alone/]]){const t=fs.readFileSync(f,"utf8");if(!a.test(t))throw new Error(f);fs.writeFileSync(f,t.replace(a,(m)=>m.replace("drive.mjs","drive-before.mjs")))}'
           cp drive-before.mjs old/scripts/clean-machine/drive-before.mjs
-          node -e 'console.log("JUNO_TRY_NEXT="+require("path").resolve("new-pack",process.argv[1]))' "$F" >> "$GITHUB_ENV"
       - if: runner.os != 'Windows'
         run: bash old/scripts/clean-machine/run.sh "$PWD/old-pack"
       - if: runner.os == 'Windows'
