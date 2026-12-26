@@ -99,9 +99,18 @@ export class LiveProviders implements ProviderControl {
   /** How many tokens a model takes, where its provider or the operator's catalogue says so. */
   readonly context = (name: string, model: string): number | null => (this.#contexts[`${name}/${model}`] ??= { tokens: this.#options.store.context(name, model) }).tokens;
 
-  /** The preset of a provider JUNO knows; null for one he added. */
+  /**
+   * The preset of a provider JUNO knows; null for one of his. THE judgement of which it is (D-781): an entry kept under a
+   * known name is that provider only where its address is that provider's own, since its key was given for its address.
+   */
   #known(name: string): ProviderPreset | null {
-    return Object.hasOwn(this.#options.presets, name) && this.#kept(name)?.custom !== true ? (this.#options.presets[name] ?? null) : null;
+    const preset = Object.hasOwn(this.#options.presets, name) ? (this.#options.presets[name] ?? null) : null;
+    const entry = this.#kept(name);
+    if (preset === null || entry === null) return preset;
+    if (entry.custom === true) return null;
+    const stored = URL.parse(String(entry.settings?.["baseURL"] ?? ""));
+    const own = URL.parse(presetFor(preset, accountIn(preset, String(entry.settings?.["baseURL"] ?? ""))).baseURL);
+    return stored !== null && own !== null && stored.origin === own.origin ? preset : null;
   }
 
   #kept(name: string): OpenProvider | null {
@@ -160,10 +169,12 @@ export class LiveProviders implements ProviderControl {
   }
 
   async offer(provider: string, given: string | null, account: string | null = null): Promise<ProviderOffer> {
-    const known = this.#known(provider) ?? (Object.hasOwn(this.#options.presets, provider) ? (this.#options.presets[provider] ?? null) : null);
+    const known = this.#known(provider);
     if (known === null) {
       // One he added: its models are read again where it is.
       const entry = this.#entry(provider);
+      // One he wrote into the providers file himself is his to change there: nothing here writes over it.
+      if (entry.custom !== true) throw new Error(`nothing was saved: ${entry.name ?? provider} was written by hand in your providers file; change it there, or remove it and add it again`);
       const address = String(entry.settings?.["baseURL"] ?? "");
       return this.custom({ provider, title: entry.name ?? provider, address, ...(given === null ? {} : { key: given }), form: entry.form ?? "openai" });
     }
@@ -193,6 +204,7 @@ export class LiveProviders implements ProviderControl {
     const typed = typedAddress(input.address);
     if ("refused" in typed) throw new Error(`nothing was saved: ${typed.refused}`);
     const before = input.provider === undefined ? null : this.#entry(input.provider);
+    if (before !== null && before.custom !== true && this.#known(input.provider ?? "") === null) throw new Error(`nothing was saved: ${before.name ?? title} was written by hand in your providers file; change it there, or remove it and add it again`);
     if (input.provider !== undefined && this.#known(input.provider) !== null) throw new Error("nothing was saved: that provider is one JUNO knows; change its key instead");
     const id = input.provider ?? providerId(title, (each) => Object.hasOwn(this.#options.presets, each) || Object.hasOwn(this.#providers, each));
     let key = input.key ?? null;
@@ -217,11 +229,12 @@ export class LiveProviders implements ProviderControl {
     if (looked.refused !== null) throw new Error(`nothing was saved: ${title}: ${looked.refused}`);
     // No list there. With a model he names, each form is asked for it, and the one that answers is kept.
     const model = input.model?.trim() ?? "";
-    if (model === "") return hold(forms[0] ?? "openai", basesFor(forms[0] ?? "openai", typed.address).at(-1) ?? typed.address, [], true);
+    // Where it is kept already at this address, it stays there; a new one stands below its version's folder.
+    if (model === "") return hold(forms[0] ?? "openai", before?.settings?.["baseURL"] === typed.address ? typed.address : (basesFor(forms[0] ?? "openai", typed.address).at(-1) ?? typed.address), [], true);
     if (!modelNamed(id, model)) throw new Error(`nothing was saved: ${JSON.stringify(model)} is not a model name (letters, digits and . _ : / @ + - only)`);
     let first: Trial | null = null;
     for (const form of forms) {
-      for (const base of basesFor(form, typed.address)) {
+      for (const base of before?.settings?.["baseURL"] === typed.address ? [typed.address] : basesFor(form, typed.address)) {
         const tried = await this.#options.trial(this.#way(form, base, key, model));
         // It answered in this form, whatever it said of tools, of payment or of its limits.
         if (tried.ok || ["no_tool", "quota", "payment", "busy"].includes(tried.kind ?? "")) return hold(form, base, [model], true);

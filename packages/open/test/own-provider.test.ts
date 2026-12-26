@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -35,7 +35,7 @@ beforeEach(async () => {
       const path = request.url ?? "";
       asked.push({ path, headers: request.headers, body });
       const say = (status: number, text: string): void => void response.writeHead(status).end(text);
-      if (!path.startsWith(behaviour.form === "gemini" ? "/v1beta/" : "/v1/")) return say(404, "nothing here");
+      if (!path.startsWith(behaviour.form === "gemini" ? "/v1beta/" : "/v1/") && !path.startsWith("/api/")) return say(404, "nothing here");
       if (behaviour.key !== null && sentKey(request) !== behaviour.key) return say(401, JSON.stringify({ error: { message: `invalid api key ${String(sentKey(request))}` } }));
       if (request.method === "GET") {
         if (!behaviour.lists || !/\/models(\?|$)/.test(path)) return say(404, "nothing here");
@@ -214,5 +214,40 @@ describe("D-780: the longer list of providers", () => {
   it("refuses a wrong NVIDIA key though its list answers anyone", async () => {
     const providers = new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call: () => Promise.resolve({ status: 200, body: JSON.stringify({ data: [{ id: "z/chat" }] }) }), trial: () => Promise.resolve({ ok: false, detail: "no", kind: "sign_in", status: 401 }), ceiling: "internal", offerMs: 60_000, now: () => 0, changed: () => undefined });
     await expect(providers.offer("nvidia", KEY)).rejects.toThrow("it refused your key (HTTP 401)");
+  });
+});
+
+describe("D-781 (safety): a kept key goes to the address it was given for, whatever an entry is called", () => {
+  const KEPT = "kept-key-never-elsewhere-0123";
+  const hand = (name: string, custom: boolean): void => {
+    mkdirSync(join(dir, "providers", "keys"), { recursive: true });
+    const file = join(dir, "providers", "keys", `${name}.key`);
+    writeFileSync(file, `${KEPT}\n`);
+    const variable = `JUNO_PROVIDER_${name.toUpperCase()}_KEY`;
+    writeFileSync(paths().providers, JSON.stringify({ schema: 1, providers: { [name]: { name: "Mine", form: "openai", ...(custom ? { custom: true } : {}), settings: { baseURL: "https://mine.example/v1", apiKey: `{env:${variable}}` }, models: { m: { name: "m" } } } }, keys: { [variable]: file } }));
+  };
+
+  // proves D-781: one he added under a name JUNO later knows, and one he wrote by hand under a known name, are asked at
+  // their own address alone; neither is taken for the provider JUNO knows, or written over
+  it.each([["openai", true], ["openai", false], ["groq", false]] as const)("never sends %s's kept key to JUNO's own address (custom: %s)", async (name, custom) => {
+    hand(name, custom);
+    const calls: string[] = [];
+    const to: string[] = [];
+    const providers = new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call: (url) => (calls.push(url), Promise.resolve({ status: 200, body: JSON.stringify({ data: [{ id: "m" }] }) })), trial: (asked) => (to.push(asked.base), Promise.resolve({ ok: true, detail: "works", kind: null, status: null })), ceiling: "internal", offerMs: 60_000, now: () => 0, changed: () => undefined });
+    await providers.test(name);
+    if (custom) await providers.offer(name, null);
+    else for (const key of [null, "another-key-0123"]) await expect(providers.offer(name, key)).rejects.toThrow("written by hand");
+    expect([...calls, ...to].every((url) => url.startsWith("https://mine.example/"))).toBe(true);
+    expect(providers.list().find((each) => each.name === name)).toMatchObject({ title: "Mine", own: { address: "https://mine.example/v1" } });
+  });
+
+  // proves D-778: a server with no list, kept without a version folder, is not moved below one when it is read again
+  it("keeps the address of one it kept, where there is no list", async () => {
+    behaviour.lists = false;
+    behaviour.key = null;
+    const providers = live();
+    providers.add((await providers.custom({ title: "Quiet", address: `${address}/api`, model: "typed-model" })).offer, ["typed-model"]);
+    providers.add((await providers.offer("quiet", null)).offer, ["typed-model"]);
+    expect(providers.list().find((each) => each.name === "quiet")?.own?.address).toBe(`${address}/api`);
   });
 });

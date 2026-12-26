@@ -827,3 +827,6 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-776 | 2026-12-26 | Point 1 (D-780) | L3 | Ollama's OpenAI form cuts a long question to the context it was started with, without saying; JUNO takes its models to have `router.model.unlisted_context`. Read the model's context from Ollama. |
 | B-777 | 2026-12-26 | Point 1 (D-777) | L0 | The terminal's /keys cannot add a provider of his own; the app can. |
 | B-778 | 2026-12-26 | Point 1 (D-780) | L3 | No real key of any provider added here was tried: their addresses and list shapes are from their documents. His first key shows the truth; the trial says what fails. |
+| B-779 | 2026-12-26 | #190's review | L3 | A provider of his with no model list: choosing its models again offers only the ones already chosen, so a new name cannot be typed; the terminal's picker is empty. |
+| B-780 | 2026-12-26 | #190's review | L0 | A kept key of a provider of his cannot be cleared by changing it (empty means keep). |
+| B-781 | 2026-12-26 | #190's review (D-413) | L0 | The key screen lists the forms itself, beside `TRIED_FORMS`; `trial.ts` holds how much of a provider's words are shown as a constant. |
