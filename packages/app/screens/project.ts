@@ -26,7 +26,7 @@ export function openProject(state: State, id: string): Opened {
     holder.ariaBusy = "true";
     try {
       const approved = await approve(state, await link.ask<ShownDraft>("grants.draft", { project: id, ...change }));
-      if (approved === null) fill(said, h("p", { class: "soft" }, words.say("project.not_approved")));
+      if (approved === null) fill(said, h("p", { class: "soft" }, words.say("project.unchanged")));
       await state.refresh();
       await show();
       await serving("projects.served");
