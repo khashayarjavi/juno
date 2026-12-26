@@ -1,11 +1,10 @@
-import { execFile } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
-import { isDeepStrictEqual, promisify } from "node:util";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { ContentScanner, isOwnFile, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
-import type { EngineBox, EngineBoxes } from "../../mediated/src/index.js";
+import { type EngineBox, type EngineBoxes, runMachineProgram } from "../../mediated/src/index.js";
 import { folderRemoved, ledTo, platform, type ProtectionLevel } from "../../platform/src/index.js";
 
 /** By project: what in it a secret file that is a link led to, and whether that was there when a box was last made. */
@@ -49,7 +48,6 @@ function behindLinks(file: string, cwd: string, secrets: readonly string[]): rea
 
 /** What of his own git's settings git in a box works with: who makes a commit, and the line ends he uses. None of them runs anything. */
 const HIS_GIT = ["user.name", "user.email", "core.autocrlf"] as const;
-const run = promisify(execFile);
 const gitFiles = new Map<string, Promise<string | null>>();
 
 /**
@@ -61,17 +59,13 @@ function gitFile(exchange: string): Promise<string | null> {
   const made = gitFiles.get(exchange) ?? (async () => {
     const { git } = platform().programs;
     const file = join(exchange, "git-settings");
-    const set = (key: string, value: string): Promise<unknown> => run(git, ["config", "--file", file, "--", key, value], { windowsHide: true });
-    try {
-      writeFileSync(file, "", { mode: 0o644 });
-      await set("safe.directory", "*");
-    } catch {
-      return null;
-    }
+    const set = async (key: string, value: string): Promise<boolean> => (await runMachineProgram(git, ["config", "--file", file, "--", key, value])).code === 0;
+    writeFileSync(file, "", { mode: 0o644 });
+    if (!(await set("safe.directory", "*"))) return null;
     for (const key of HIS_GIT) {
-      // It ends with a number of its own where he has no such setting.
-      const value = await run(git, ["config", "--global", "--includes", "--get", key], { windowsHide: true }).then(({ stdout }) => stdout.trim(), () => "");
-      if (value !== "") await set(key, value);
+      // It ends with a number of its own where he has no such setting; one git cannot copy is left out.
+      const { code, stdout } = await runMachineProgram(git, ["config", "--global", "--includes", "--get", key]);
+      if (code === 0 && stdout.trim() !== "") await set(key, stdout.trim());
     }
     return file;
   })();

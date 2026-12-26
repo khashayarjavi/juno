@@ -27,8 +27,9 @@ Protection: Medium. Here every AI program runs as juno-agent, an account of its 
 Protection: Medium. Here every AI program runs as juno-agent, an account of its own that cannot read JUNO's keys or journal.
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
-  Read, list and search every file in the project folder, and keep a to-do list. Search the web, with Claude only: each search's words go to Anthropic's search service, and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
+  Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to a search service, and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
   Also write, edit, patch and delete files inside the project folder. Every change is checkpointed first, so it can be undone.
+  Where a model searches the web, the words of its search go to mcp.parallel.ai or mcp.exa.ai: free search services of other companies, which JUNO needs no key for. JUNO tells you in the conversation which one it asks. Claude's searches go to Anthropic instead.
   Each file is checkpointed before it is first changed (by an edit, a write or a command), so you can undo the changes file by file.
   These are left out of the checkpoint, never kept and never undone: .git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/, and whatever the project's .gitignore lists. JUNO treats a change there as one it cannot undo.
   It is valid from 2026-12-14T09:00:00.000Z until 2027-01-13T09:00:00.000Z; JUNO warns you before then and renews it with one signature.
