@@ -428,9 +428,16 @@ export type Continuation = { readonly send: boolean; readonly steer: boolean; re
  * or has ended its last turn; stop while it has a live run; resume a park (with the operator's decision), or start a new
  * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, unless
  * its engine hears him while its model works (`hears`; `steer`, contract 1.6, D-757), and a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
- * D-547), whenever it is not running and not damaged: no change of its can be under way then.
+ * D-547), whenever it is not running and not damaged: no change of its can be under way then. One that goes on in another
+ * (`handoff.to`) says no more to a model: the other has its conversation, and may have read more in it (D-766 item 8).
  */
 export function continuation(view: SessionView, hears = false): Continuation {
+  const alone = aloneContinuation(view, hears);
+  if (view.handoff.to === null) return alone;
+  return { ...alone, send: false, steer: false, resume: false, switch: false, why: `session ${view.id} goes on as ${view.handoff.to}: go on there` };
+}
+
+function aloneContinuation(view: SessionView, hears: boolean): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":
