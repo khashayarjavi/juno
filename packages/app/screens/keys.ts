@@ -134,9 +134,9 @@ export function openKeys(state: State): Opened {
     const model = text("model", was["model"] ?? "", "");
     const key = h("input", { type: "password", id: "key", autocomplete: "new-password", spellcheck: "false", dir: "ltr" });
     const chosen = was["form"] ?? provider?.own?.form ?? "";
-    const forms = ["", "openai", "anthropic", "gemini"].map((form) => h("input", { type: "radio", name: "form", value: form, checked: form === chosen }));
+    const forms = ["", "openai", "anthropic", "gemini"].map((form) => ({ form, radio: h("input", { type: "radio", name: "form", value: form, checked: form === chosen }) }));
     const check = button("main", words.say("keys.check"), () => {
-      const form = forms.find((each) => each.checked)?.value ?? "";
+      const form = forms.find((each) => each.radio.checked)?.form ?? "";
       const typed = { title: name.value.trim(), address: address.value.trim(), form, model: model.value.trim() };
       const secret = key.value.trim();
       key.value = "";
@@ -157,7 +157,7 @@ export function openKeys(state: State): Opened {
       row("name", "keys.name", name),
       row("address", "keys.address", address, "keys.address.says"),
       row("key", "keys.paste", key, provider?.own?.keyed === true ? "keys.key.kept" : "keys.key.own"),
-      h("fieldset", {}, h("legend", {}, words.say("keys.form")), forms.map((radio) => h("label", { class: "choice" }, radio, h("span", {}, words.say(`keys.form.${radio.value === "" ? "find" : radio.value}`))))),
+      h("fieldset", {}, h("legend", {}, words.say("keys.form")), forms.map(({ form, radio }) => h("label", { class: "choice" }, radio, h("span", {}, words.say(`keys.form.${form === "" ? "find" : form}`))))),
       (was["model"] !== undefined) && row("model", "keys.model", model, "keys.model.says"),
       h("div", { class: "actions" }, back(), check),
     );
