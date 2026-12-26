@@ -37,8 +37,17 @@ export const machineSend: Send = (url, { headers, body, signal, line }) =>
     const call = (secure ? httpsRequest : httpRequest)(target, { method: "POST", agent, headers: { "content-type": "application/json", accept: "text/event-stream", ...headers, "content-length": String(Buffer.byteLength(body)) }, signal }, (answer) => {
       resolve({ status: answer.statusCode ?? 0, headers: plain(answer.headers), body: answer });
     });
+    // While a proxy keeps silent, Node.js holds the line back and tells no one that the question was ended: it is said here.
+    const over = (error: Error): void => {
+      reject(error);
+      call.destroy(error);
+    };
+    const stopped = (): void => over(Object.assign(new Error("the question was stopped"), { code: "ABORT_ERR" }));
+    if (signal.aborted) stopped();
+    else signal.addEventListener("abort", stopped, { once: true });
+    call.once("close", () => { signal.removeEventListener("abort", stopped); });
     if (line !== undefined) {
-      const late = setTimeout(() => call.destroy(Object.assign(new Error(`${target.host} could not be reached in ${String(line.connectMs / 1000)} s`), { code: UNREACHED })), line.connectMs);
+      const late = setTimeout(() => over(Object.assign(new Error(`${target.host} could not be reached in ${String(line.connectMs / 1000)} s`), { code: UNREACHED })), line.connectMs);
       call.once("close", () => { clearTimeout(late); });
       call.once("socket", (socket) => {
         const stands = (): void => {
