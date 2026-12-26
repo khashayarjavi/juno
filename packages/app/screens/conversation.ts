@@ -10,6 +10,7 @@ import { Log } from "./log.js";
 import { type Choice, asked, inUse, nameOf, openModels, readChoices, same } from "./models.js";
 import { button, problem, waiting } from "./parts.js";
 import { prose } from "./prose.js";
+import { olderNote } from "./project.js";
 import type { Said } from "./projects.js";
 import type { Project, State } from "./state.js";
 import { type Threads, joined } from "./threads.js";
@@ -120,7 +121,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     scroll.scrollTop = scroll.scrollHeight;
   };
 
-  fill(frame.main, h("header", { class: "bar titled" }, frame.menu(), h("div", { class: "names" }, title, h("p", { class: "caption" }, h("bdi", {}, project.name))), changes, model), scroll, h("div", { class: "foot" }, unsent, said, composer.element));
+  fill(frame.main, h("header", { class: "bar titled" }, frame.menu(), h("div", { class: "names" }, title, h("p", { class: "caption" }, h("bdi", {}, project.name))), changes, model), scroll, h("div", { class: "foot" }, olderNote(state, project), unsent, said, composer.element));
   let drawn = false;
   const draw = (): void => {
     whole();
@@ -194,7 +195,7 @@ export function showNew(frame: Frame, state: State, threads: Threads, project: P
     composer.focus();
     return () => undefined;
   }
-  fill(frame.main, h("header", { class: "bar" }, frame.menu()), h("section", { class: "start" }, orbit(0, "orbit large"), h("h1", { tabindex: -1 }, words.say("start", { project: project.name })), h("p", { class: "caption", dir: "ltr" }, project.shown), said, composer.element));
+  fill(frame.main, h("header", { class: "bar" }, frame.menu()), h("section", { class: "start" }, orbit(0, "orbit large"), h("h1", { tabindex: -1 }, words.say("start", { project: project.name })), h("p", { class: "caption", dir: "ltr" }, project.shown), olderNote(state, project), said, composer.element));
   // What it would run on, or why it cannot: the service decides.
   let now: (choices: readonly Choice[]) => Choice | null = () => null;
   const pick = (): void => void openModels(state, project.id, (choices) => now(choices), (choice) => {

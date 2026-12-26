@@ -884,8 +884,9 @@ jobs:
         # own container; `own`: JUNO's own, with Microsoft's program taken away; `basic`: nothing (D-760). No macOS on a draft (D-726).
         include: ${{ fromJSON(format('[{0}{1}]', '{"os":"ubuntu-24.04","way":""},{"os":"ubuntu-24.04","way":"basic"},{"os":"ubuntu-24.04-arm","way":""},{"os":"windows-2022","way":""},{"os":"windows-2025","way":"basic"},{"os":"windows-11-arm","way":""},{"os":"windows-11-arm","way":"own"}', !github.event.pull_request.draft && ',{"os":"macos-latest","way":""},{"os":"macos-latest","way":"basic"}' || '')) }}
     runs-on: ${{ matrix.os }}
-    # Measured on Linux: 2 min in all. The hang guard is ten times that, for the slowest disk (D-471).
-    timeout-minutes: 20
+    # Hang guard (D-471, D-775), from the slowest machine, Windows 11 ARM64 (run 51921747851, to its end): 23.2 min; 3 times
+    # that is 70 min.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

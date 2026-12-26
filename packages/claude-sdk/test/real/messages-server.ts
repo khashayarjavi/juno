@@ -47,6 +47,9 @@ function frames(turn: ModelTurn, at: number, model: string): [string, unknown][]
   ];
 }
 
+/** Turns answered so far by every scripted model of this process: a call's id is never given twice, as Anthropic's never is, also when a conversation goes on after a restart (D-766). */
+let answered = 0;
+
 export class MessagesServer {
   /** Told of each request of the conversation, as it arrives. */
   onRequest: (request: ModelRequest) => void = () => undefined;
@@ -58,7 +61,6 @@ export class MessagesServer {
   readonly others: ModelRequest[] = [];
   readonly #turns: ModelTurn[];
   readonly #server: Server;
-  #at = 0;
 
   private constructor(turns: readonly ModelTurn[]) {
     this.#turns = [...turns];
@@ -97,10 +99,10 @@ export class MessagesServer {
 
   #say(turn: ModelTurn, body: ModelRequest, response: ServerResponse): void {
     const json = (status: number, answer: unknown): void => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(answer));
-    this.#at += 1;
+    answered += 1;
     if (turn.error !== undefined) return json(turn.error.status, { type: "error", error: { type: turn.error.type, message: turn.error.message } });
     response.writeHead(200, { "content-type": "text/event-stream" });
-    for (const [name, data] of frames(turn, this.#at, body.model)) response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+    for (const [name, data] of frames(turn, answered, body.model)) response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
     response.end();
   }
 

@@ -6,7 +6,7 @@ import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } fro
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import type { EngineDescription, EngineEvent, EngineOutcome, EngineSession, EngineSessionSpec } from "../../engine/src/index.js";
 import { ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedServer, type PackageView, type ServerTool, type ManagerOptions, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedServer, type PackageView, type ServerTool, type ManagerOptions, type ProjectServerView, type ProjectServers, type ProviderControl, type ProviderOffer, type ProviderView, type ServedProject, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptRegistry } from "../../service/test/index.js";
 
 /**
@@ -311,6 +311,8 @@ export class ScriptedExtensions implements ExtensionControl {
 export class ScriptedChanges implements ChangeKeeper {
   /** What somebody changed since; his `anyway` passes it. */
   since: NonNullable<Awaited<ReturnType<ChangeKeeper["undo"]>>["since"]> = [];
+  /** What an undo that could not be finished says, once. */
+  stops: { readonly outcome: "refused" | "failed"; readonly reason: string } | null = null;
   readonly kept: { session: string; call_seq: number; tool: string; files: { path: string; undone: boolean; made: boolean }[] }[] = [];
 
   changes(): ReturnType<ChangeKeeper["changes"]> {
@@ -318,6 +320,9 @@ export class ScriptedChanges implements ChangeKeeper {
   }
 
   undo(_runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }): ReturnType<ChangeKeeper["undo"]> {
+    const { stops } = this;
+    this.stops = null;
+    if (stops !== null) return Promise.resolve({ ...stops, restored: [] });
     if (this.since.length > 0 && ask.anyway !== true) return Promise.resolve({ outcome: "refused", reason: "somebody changed it after JUNO did", restored: [], since: this.since });
     const left = this.kept.toReversed().flatMap(({ files }) => files.filter((file) => !file.undone && (ask.file === null || file.path === ask.file)));
     const restored = left.slice(0, ask.count).map((file) => {
@@ -326,6 +331,31 @@ export class ScriptedChanges implements ChangeKeeper {
     });
     return Promise.resolve(restored.length === 0 ? { outcome: "refused", reason: "there is no change left to undo", restored } : { outcome: "undone", reason: null, restored });
   }
+}
+
+/** A project's own web server, scripted (the real one is proven in packages/runner): it listens as soon as it starts, with the files it was given. */
+class ScriptedServers implements ProjectServers {
+  readonly served: (readonly string[])[] = [];
+  readonly #running = new Map<string, ProjectServerView>();
+
+  start({ id, files }: ServedProject, script: string): Promise<ProjectServerView> {
+    this.served.push(files);
+    const view = { project: id, script, alive: true, address: "http://127.0.0.1:4173", says: [], files };
+    this.#running.set(id, view);
+    return Promise.resolve(view);
+  }
+
+  only(id: string, files: readonly string[]): Promise<void> {
+    return this.show(id)?.files.some((file) => !files.includes(file)) === true ? this.stop(id) : Promise.resolve();
+  }
+
+  stop(id: string): Promise<void> {
+    this.#running.delete(id);
+    return Promise.resolve();
+  }
+
+  readonly show = (id: string): ProjectServerView | null => this.#running.get(id) ?? null;
+  readonly close = (): void => undefined;
 }
 
 export type StageOptions = { /** His usual model is Claude, as on his own computer. */ readonly claude?: boolean; readonly models?: readonly string[]; readonly parameters?: Readonly<Record<string, unknown>>; readonly manager?: Partial<ManagerOptions>; readonly engines?: readonly ScriptEngine[] };
@@ -337,6 +367,7 @@ export class Stage {
   readonly keeper = new ScriptedChanges();
   readonly providers = new ScriptedProviders();
   readonly extensions = new ScriptedExtensions();
+  readonly servers = new ScriptedServers();
   readonly #usual: { readonly engine: string; readonly model: string };
   readonly #options: StageOptions;
   readonly #socket = join(this.dir, "sock", "api.sock");
@@ -382,7 +413,7 @@ export class Stage {
       ...this.#options.manager,
     });
     registered = true;
-    this.#server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers: this.providers, extensions: this.extensions });
+    this.#server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers: this.providers, extensions: this.extensions, servers: this.servers });
     await this.#server.listen(this.#socket);
   }
 

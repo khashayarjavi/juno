@@ -6,7 +6,7 @@ import process from "node:process";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
-import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
+import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
 import { ASKER_GONE, CLAUDE_CODE_TOOLS, type EngineBox, type EngineBoxes, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
 import { RELAY, ownFolder, platform, realPlace } from "../../platform/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_HOSTS, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
@@ -63,7 +63,7 @@ export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
 
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const CLAUDE_SDK_PROMPTS_FILE = new URL("../prompts/claude-sdk.json", import.meta.url);
-const Prompts = z.strictObject({ system_append: z.string().min(1), own_shell: z.string().min(1), secret_file: z.string().min(1), secret_search: z.string().min(1), secret_search_clear: z.string().min(1), secret_search_more: z.string().min(1), secret_search_none: z.string().min(1), resume: z.string().min(1) });
+const Prompts = z.strictObject({ who: z.string().min(1), system_append: z.string().min(1), own_shell: z.string().min(1), secret_file: z.string().min(1), secret_search: z.string().min(1), secret_search_clear: z.string().min(1), secret_search_more: z.string().min(1), secret_search_none: z.string().min(1), resume: z.string().min(1), resume_allowed: z.string().min(1), resume_declined: z.string().min(1), that_call: z.string().min(1), earlier: z.string().min(1), earlier_gone_notice: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${fileURLToPath(CLAUDE_SDK_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
 
 /**
@@ -160,10 +160,12 @@ function hostOf(url: unknown): string | null {
 /** A session's settings: the workspace Claude Code works in, and the operator's mode C request less its id (the session's). */
 const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string(), z.unknown()) });
 /** What `resume` takes: the grants the operator brings in (each signed, checked as admission checks them). */
-const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
+const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional(), answered: z.strictObject({ answer: z.enum(HELD_ANSWERS), call: z.string().nullable() }).optional() });
 
 export class ClaudeSdkEngine implements Engine {
   readonly #options: ClaudeSdkEngineOptions;
+  /** Resolves once no Claude Code of an earlier run writes in a conversation's record any more (D-766). */
+  readonly #left = new Map<string, Promise<unknown>>();
 
   constructor(options: ClaudeSdkEngineOptions) {
     this.#options = options;
@@ -179,6 +181,7 @@ export class ClaudeSdkEngine implements Engine {
       parameters: CLAUDE_SDK_PARAMETERS,
       instructions: true,
       tools: true,
+      conversations: true,
     };
   }
 
@@ -187,7 +190,7 @@ export class ClaudeSdkEngine implements Engine {
     const settings = Settings.safeParse(session.settings);
     if (!settings.success) return Promise.reject(new EngineError(`engine claude-sdk takes the settings { cwd, session }: ${settings.error.message}`));
     // Contract 1.2 (D-541): the session's own effective parameters, when the service gives them.
-    return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, settings.data, session.instructions, session.tools));
+    return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session, settings.data, this.#left));
   }
 }
 
@@ -241,6 +244,12 @@ function endsWith(waiting: AbortSignal | undefined, asker: AbortController): voi
   else waiting?.addEventListener("abort", () => asker.abort(), { once: true });
 }
 
+/** What the pinned Claude Code answers for a conversation it has no record of; the real program is asked in claude-code.real.ts. */
+const NO_RECORD = "No conversation found with session ID";
+
+/** How one conversation with the SDK ended. `gone`: it has no record of the one it was to go on with, and asked its model nothing. */
+type Ran = { readonly result: { readonly subtype: string; readonly failed: TurnError | null } | null; readonly failure: string | null; readonly gone: boolean };
+
 class ClaudeSdkSession implements EngineSession {
   readonly id: string;
   readonly #options: ClaudeSdkEngineOptions;
@@ -250,8 +259,12 @@ class ClaudeSdkSession implements EngineSession {
   readonly #listeners = new Set<() => void>();
   #state: EngineState = "ready";
   #admitted = false;
-  /** The SDK's conversation (a UUID), once started; a later input or a resume goes on with it. */
-  #conversation: string | null = null;
+  /** The SDK's conversation (a UUID), once started; a later input, a resume or a later run goes on with it (D-766). */
+  #conversation: string | null;
+  /** Whether that conversation's name was reported: once, when Claude Code says it is in it. */
+  #told = false;
+  readonly #earlier: () => string;
+  readonly #left: Map<string, Promise<unknown>>;
   /** While a conversation runs: what the guest hook is answered by (D-659). */
   #hosted: HostedConversation | null = null;
   /** The one judgement of each call of the running conversation, by its id: the guest hook and the engine's own both use it (D-659). */
@@ -293,10 +306,14 @@ class ClaudeSdkSession implements EngineSession {
 
   readonly #tools: EngineSessionSpec["tools"];
 
-  constructor(options: ClaudeSdkEngineOptions, id: string, settings: z.output<typeof Settings>, instructions: () => string = () => "", tools?: EngineSessionSpec["tools"]) {
-    this.#tools = tools;
+  constructor(options: ClaudeSdkEngineOptions, spec: EngineSessionSpec, settings: z.output<typeof Settings>, left: Map<string, Promise<unknown>>) {
+    const { id } = spec;
+    this.#tools = spec.tools;
     this.id = id;
-    this.#instructions = instructions;
+    this.#instructions = spec.instructions ?? (() => "");
+    this.#conversation = spec.kept ?? null;
+    this.#earlier = spec.earlier ?? (() => "");
+    this.#left = left;
     this.#options = options;
     this.#settings = settings;
     this.#record = `session-${id}`;
@@ -357,13 +374,14 @@ class ClaudeSdkSession implements EngineSession {
   async resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
     if (this.#state !== "parked") throw new EngineError(`session ${this.id} is ${this.#state}; only a parked session resumes`);
     const parsed = Resume.safeParse(state);
-    if (!parsed.success) throw new EngineError(`engine claude-sdk resumes with { grants? }: ${parsed.error.message}`);
+    if (!parsed.success) throw new EngineError(`engine claude-sdk resumes with { grants?, answered? }: ${parsed.error.message}`);
     if (parsed.data.grants !== undefined && parsed.data.grants.length > 0) {
       const added = this.#options.kernel.addGrants(this.id, parsed.data.grants);
       if (!added.ok) throw new EngineError(`the kernel refused the grants: ${added.failures.join("; ")}`);
     }
     // The program may have been interrupted before it told the model why its call did not run: the resume says it (D-700).
-    const prompt = PROMPTS.resume.replace("{reason}", () => this.#parked ?? "parked");
+    const { answered } = parsed.data;
+    const prompt = answered === undefined ? PROMPTS.resume.replace("{reason}", () => this.#parked ?? "parked") : PROMPTS[`resume_${answered.answer}`].replace("{call}", () => (answered.call === null ? PROMPTS.that_call : JSON.stringify(answered.call)));
     this.#parked = null;
     return this.#run(prompt);
   }
@@ -373,11 +391,32 @@ class ClaudeSdkSession implements EngineSession {
     return { tokens, currency: this.#currency, turns: this.#turns.length };
   }
 
-  /** One conversation with the SDK, until it ends, parks or stops. */
+  /** One input's work, until it ends, parks or stops. */
   async #run(prompt: string): Promise<EngineOutcome> {
     const abort = new AbortController();
     this.#abort = abort;
     this.#state = "running";
+    // An earlier run's Claude Code may still be ending: two of them never write in one record.
+    if (this.#conversation !== null) await Promise.race([this.#left.get(this.#conversation), new Promise((resolve) => abort.signal.addEventListener("abort", resolve, { once: true }))]);
+    let ran = this.#conversation === null ? await this.#anew(prompt, abort) : await this.#converse(prompt, abort);
+    // Its own record is not there: nothing was asked of the model yet, so it is asked again, with JUNO's record.
+    if (ran.gone && !abort.signal.aborted) ran = await this.#anew(prompt, abort);
+    return this.#settled(ran, abort);
+  }
+
+  /** A conversation Claude Code has no record of: the words JUNO has of it are given first, and he is told (D-766). */
+  #anew(prompt: string, abort: AbortController): Promise<Ran> {
+    this.#conversation = null;
+    this.#told = false;
+    const record = this.#earlier();
+    if (record === "") return this.#converse(prompt, abort);
+    this.#report({ type: "notice", text: PROMPTS.earlier_gone_notice });
+    const given = { record, input: prompt };
+    return this.#converse(PROMPTS.earlier.replace(/\{(record|input)\}/g, (_, name: "record" | "input") => given[name]), abort);
+  }
+
+  /** One conversation with the SDK. */
+  async #converse(prompt: string, abort: AbortController): Promise<Ran> {
     this.#allowed.clear();
     this.#open.clear();
     const resumed = this.#conversation;
@@ -391,7 +430,8 @@ class ClaudeSdkSession implements EngineSession {
     this.#hosted = hosted;
     this.#turnError = null;
     this.#answered = false;
-    let result: { readonly subtype: string; readonly failed: TurnError | null } | null = null;
+    let result: Ran["result"] = null;
+    let gone = false;
     let failure: string | null = null;
     try {
       this.#box = await this.#boxed();
@@ -402,6 +442,7 @@ class ClaudeSdkSession implements EngineSession {
       const conversation = this.#options.sdk.query({ prompt, options: this.#sdkOptions(abort, resumed) });
       for await (const message of conversation) {
         this.#read(message);
+        if (message.type === "result" && "errors" in message && message.errors?.some((error) => error.includes(NO_RECORD)) === true) gone = true;
         if (message.type === "result" && "subtype" in message) result = { subtype: message.subtype, failed: message.subtype === "success" && message.is_error ? { code: message.api_error_status ?? null, said: message.result ?? "" } : null };
       }
     } catch (error: unknown) {
@@ -415,6 +456,10 @@ class ClaudeSdkSession implements EngineSession {
       // The kernel has been told the end of every call before the turn is over.
       await this.#queue;
     }
+    return { result, failure, gone: gone && resumed !== null };
+  }
+
+  #settled({ result, failure }: Ran, abort: AbortController): EngineOutcome {
     this.#flushTurn();
     if (this.#abort === abort) this.#abort = null;
     if (this.#stopping) return this.#finish("stopped", "the operator stopped the session");
@@ -484,7 +529,7 @@ class ClaudeSdkSession implements EngineSession {
       },
       // `snapshot: false` (D-660): by default Claude Code records the first instructions of a conversation and sends that
       // record for ever, so a skill, an agent, a plugin or a document that came later never reached the model.
-      systemPrompt: { type: "preset", preset: "claude_code", snapshot: false, append: [PROMPTS.system_append, platform().programs.commandShell === null ? "" : PROMPTS.own_shell, this.#instructions()].filter((text) => text !== "").join("\n\n") },
+      systemPrompt: { type: "preset", preset: "claude_code", snapshot: false, append: [PROMPTS.who.replace("{model}", () => parameters.read(CLAUDE_SDK_MODEL)), PROMPTS.system_append, platform().programs.commandShell === null ? "" : PROMPTS.own_shell, this.#instructions()].filter((text) => text !== "").join("\n\n") },
       // Claude Code's own memory across sessions is off, by its setting and by its variable (D-661): JUNO's is Phase 4.
       settings: { autoMemoryEnabled: false },
       // Nothing of the service's environment: the SDK adds only its own variables (D-511), and JUNO these two: no memory,
@@ -507,6 +552,7 @@ class ClaudeSdkSession implements EngineSession {
     const confines = this.#box === null ? {} : { confines: this.#box.made.confines({ read: [this.#options.program], write: [this.#box.signIn], keep: [], address: this.#box.door.open }) };
     const started = this.#options.launcher.launch({ program: spawn.command, args: spawn.args, cwd: spawn.cwd ?? this.#settings.cwd, env, ...confines, ...(keyAllowed ? {} : { remove: API_KEY_VARIABLES }), home: "account" });
     this.#gone = Promise.all([this.#gone, started.gone]);
+    if (this.#conversation !== null) this.#left.set(this.#conversation, this.#gone);
     if (spawn.signal.aborted) started.kill("SIGTERM");
     else spawn.signal.addEventListener("abort", () => started.kill("SIGTERM"), { once: true });
     return started;
@@ -595,6 +641,11 @@ class ClaudeSdkSession implements EngineSession {
     this.#open.set(String(input["tool_use_id"]), input);
     const host = input["tool_name"] === "WebFetch" ? hostOf((input["tool_input"] as Readonly<Record<string, unknown>>)["url"]) : null;
     if (host !== null && this.#box !== null) this.#hosts.set(String(input["tool_use_id"]), this.#box.door.allow(host));
+    // The hosts the kernel let this one command reach (D-769), for as long as it runs.
+    if (decision.decision === "allow" && decision.reaches !== undefined && this.#box !== null) {
+      const shut = decision.reaches.map((each) => this.#box?.door.allow(each));
+      this.#hosts.set(String(input["tool_use_id"]), () => shut.forEach((each) => each?.()));
+    }
     if (decision.decision === "allow") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: decision.updatedInput } };
     // The kernel proceeded and left the call to Claude Code's own permission flow, which asks `canUseTool` (mode C, D-141).
     return {};
@@ -649,6 +700,11 @@ class ClaudeSdkSession implements EngineSession {
       // a smaller one is of a conversation whose total was not saved, and is added.
       const cost = "total_cost_usd" in message ? message.total_cost_usd : undefined;
       if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) this.#currency = cost >= this.#currency ? cost : this.#currency + cost;
+      return;
+    }
+    if (message.type === "system" && !this.#told && this.#conversation !== null) {
+      this.#told = true;
+      this.#report({ type: "kept", as: this.#conversation });
       return;
     }
     if (message.type === "stream_event" && "event" in message) {

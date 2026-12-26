@@ -166,6 +166,9 @@ describe("Increment 2.5 items 2 and 4: a call, asked of the session's plugins", 
     await manager.resume(third, []);
     expect(manager.session(third).runs).toHaveLength(2);
     expect(await told(third)).toBe(false);
+    // Nor does it go on with a model that may receive less than was read, though the project's approval admits no more (D-766 item 6; spec §10).
+    read.set(manager.session(third).runs[0] ?? "", "secret");
+    await expect(switched(third)).rejects.toThrow(/may receive data up to confidential/);
     // The kernel refused this one's first input, so its run read nothing.
     const start = engine.start.bind(engine);
     engine.start = async (spec) => {

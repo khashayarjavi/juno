@@ -3,6 +3,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
+  InternetHost,
+  reachOf,
   type DataClass,
   Ref,
   FlagSurface,
@@ -46,6 +48,7 @@ import {
   enforcementDefaults,
   nameRules,
   nameVerdict,
+  secretWord,
 } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { RunTool, type SkillReading } from "../../service/src/index.js";
@@ -56,7 +59,7 @@ import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
-import { type Shell, rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
+import { type Shell, commandStarts, rebuildBashCommand, rebuildFixedCommand, writeSignedCommand } from "./rebuild.js";
 import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
@@ -147,6 +150,12 @@ const ProgramsFile = z.object({
   programs: z.array(z.strictObject({ program: z.string(), /** It is the one that prints a file, whatever a system calls its own. */ prints: z.boolean().default(false), minimum_effect: z.enum(SIDE_EFFECTS), surface: z.union([z.literal("shell.run"), FlagSurface]) })),
 });
 
+/** Which commands may reach which hosts: his level's, and those he added (D-769); and which services get the words of a web search (D-771). */
+const SessionReach = z.strictObject({ commands: z.array(z.string().min(1).max(256)).max(64), hosts: z.array(InternetHost).max(128), search: z.array(InternetHost).max(16).default([]) });
+export type SessionReach = z.infer<typeof SessionReach>;
+/** As it is handed in: `search` may be left out. */
+export type SessionReachGiven = z.input<typeof SessionReach>;
+
 /** What the operator declares to admit a session (§4.3 V6-6). */
 export const SessionRequest = z.strictObject({
   session_id: z.string().min(1).max(128).regex(/^[A-Za-z0-9-]+$/),
@@ -160,6 +169,11 @@ export const SessionRequest = z.strictObject({
   unmetered_accepted: z.literal(true),
   /** The session provider's declared sensitivity clearance (§4.3 V6-7). */
   provider_clearance: SensitivitySchema,
+  /**
+   * D-766: the class of what the model has already heard when the session begins (the conversation it goes on with, or the
+   * record it is handed). Every call is judged from there, as if this session had read it.
+   */
+  already_heard: SensitivitySchema.default("public"),
   /**
    * What the operator declares the session can read, each with its class (§1.5): paths, URL origins, the public internet,
    * and the results of named tools JUNO does not support (D-162, D-164). A read no source positively matches is read at
@@ -175,6 +189,11 @@ export const SessionRequest = z.strictObject({
    * grant enumerates it, at the cwd the grant enumerates; any other text parks.
    */
   fixed_programs: z.array(FixedProgram).max(64).default([]),
+  /**
+   * D-769 (B-616): the addresses an allowed command may reach while it runs, and which commands: those that begin with one
+   * of these words. What holds a command opens nothing else to it, and nothing to any other.
+   */
+  reach: SessionReach.default({ commands: [], hosts: [], search: [] }),
   /** §2.7.1 A4: consecutive rejections that park `rejection_limit`; per session in hook mode. */
   rejection_limit: z.int().min(1).max(10).default(3),
   /** §2.2.2 (plan Increment 4 item 9): workspaces checkpointed at admission, before the session's first effect (D-136). */
@@ -240,12 +259,14 @@ export type HookInput = z.infer<typeof HookInput>;
  * (D-152; hooks reference: `updatedInput` "replaces the entire input object").
  */
 export type HookDecision =
-  | { readonly decision: "none" }
+  /** `searches`: the services this web search's words may go to (D-771), for the engine that has none of its own. */
+  | { readonly decision: "none"; readonly searches?: readonly string[] }
   | { readonly decision: "deny"; readonly reason: string }
-  | { readonly decision: "allow"; readonly updatedInput: Readonly<Record<string, unknown>> };
+  /** `reaches`: the hosts this one command may reach while it runs (D-769), for the engine that holds it in a box. */
+  | { readonly decision: "allow"; readonly updatedInput: Readonly<Record<string, unknown>>; readonly reaches?: readonly string[] };
 
 /** Just enough of a hook input to judge a Bash command before anything else is read (D-151, D-152). */
-const BashProbe = z.object({ session_id: z.string(), hook_event_name: z.literal("PreToolUse"), tool_name: z.literal("Bash"), tool_input: z.object({ command: z.string() }) });
+const BashProbe = z.object({ session_id: z.string(), hook_event_name: z.literal("PreToolUse"), tool_name: z.literal("Bash"), tool_input: z.object({ command: z.string() }), cwd: z.string().optional().catch(undefined) });
 
 /** The Bash tool's input fields, and the types JUNO passes on in `updatedInput` (D-152; hooks reference, D-139). */
 const BashFields = z.strictObject({
@@ -286,6 +307,8 @@ type Session = {
   readonly pending: Map<string, { readonly call_seq: number | null; readonly reads: Sensitivity; readonly gateway?: true }>;
   /** Phase 2 Increment 2.4: the tool servers' calls allowed and not yet passed on, by call, each as what was judged. */
   readonly passes: Map<string, string>;
+  /** What its allowed commands may reach now: as admitted, or as the last approval he brought in says (D-769). */
+  reach: SessionReach;
   /** The session's checkpointed workspaces: the only reversible ones (§2.2.2, D-135). */
   reversible: readonly string[];
   /** Each reversible workspace's checkpoint content (hashes): every write checks the store still holds it (D-234 ruling 1). */
@@ -710,7 +733,8 @@ export class MediatedSessions {
     }
     const built = this.#registryFor(request);
     let task = admitted.task;
-    let floor: Sensitivity = "public";
+    let floor: Sensitivity = request.already_heard;
+    let reach = request.reach;
     // D-201, D-266: the calls JUNO allowed whose result has not arrived, by THE replay, which `juno journal report` reads too.
     const malformed = record.replay.malformed[0];
     if (malformed !== undefined) throw new MediatedError(malformed);
@@ -731,7 +755,10 @@ export class MediatedSessions {
         if (verdict.success) built.registry.quarantine({ capability: verdict.data.capability, adapter: verdict.data.verdict.adapter, observation: verdict.data.verdict.observation as never });
       } else if (entry.kind === "note" && type === "state" && body.data["to"] === "failed") task = Task.parse({ ...task, state: "failed", runtime_substate: null });
       // D-494: the grants the operator brought in after admission, in the order they were added.
-      else if (entry.kind === "note" && type === "grants_added") task = Task.parse({ ...task, grants: [...task.grants, ...z.array(z.string()).parse(body.data["grants"]).filter((grantId) => !task.grants.includes(grantId))] });
+      else if (entry.kind === "note" && type === "grants_added") {
+        task = Task.parse({ ...task, grants: [...task.grants, ...z.array(z.string()).parse(body.data["grants"]).filter((grantId) => !task.grants.includes(grantId))] });
+        if (body.data["reach"] !== undefined) reach = SessionReach.parse(body.data["reach"]);
+      }
       else if (entry.kind === "note" && type === "checkpoint") checkpointed.push(body.data);
       else if (entry.kind === "note" && type === "files_checkpoint") {
         const note = FilesCheckpointNote.safeParse(body.data);
@@ -765,7 +792,7 @@ export class MediatedSessions {
     const resumed = this.#layer.resume(record.id, hookLimits(request, task.budget), { now: () => this.#clock().getTime() });
     if (resumed === null) throw new MediatedError(`the journal holds no admission of ${record.id}`);
     this.#registries.set(record.id, built);
-    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, passes: new Map(), reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map(), commands: new Map() });
+    this.#sessions.set(record.id, { task, request, governed: resumed.session, reach, floor, pending, passes: new Map(), reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map(), commands: new Map() });
   }
 
   /**
@@ -812,7 +839,7 @@ export class MediatedSessions {
    * journalled (`grants_added`) before they take effect, and a session rebuilt after a restart takes them again from
    * its journal; a grant the rebuilt store does not hold is absent there, so its calls park (restrictive).
    */
-  addGrants(sessionId: string, grantIds: readonly string[]): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] } {
+  addGrants(sessionId: string, grantIds: readonly string[], reach?: SessionReachGiven): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] } {
     const id = `session-${sessionId}`;
     const session = this.#sessions.get(id);
     if (session === undefined) return { ok: false, failures: [`session ${sessionId} is not admitted`] };
@@ -821,7 +848,8 @@ export class MediatedSessions {
     if (failures.length > 0) return { ok: false, failures };
     const added = [...new Set(grantIds)].filter((grantId) => !session.task.grants.includes(grantId));
     if (added.length === 0) return { ok: true, added };
-    this.#append(id, "note", { sensitivity: "internal", integrity: "operator" }, SESSION_ACTOR, { type: "grants_added", grants: added });
+    this.#append(id, "note", { sensitivity: "internal", integrity: "operator" }, SESSION_ACTOR, { type: "grants_added", grants: added, ...(reach === undefined ? {} : { reach: SessionReach.parse(reach) }) });
+    if (reach !== undefined) session.reach = SessionReach.parse(reach);
     session.task = Task.parse({ ...session.task, grants: [...session.task.grants, ...added] });
     return { ok: true, added };
   }
@@ -903,7 +931,7 @@ export class MediatedSessions {
       closure_mode: "accepted",
       attendance: request.attendance,
       strategy: "hook",
-      sensitivity_floor: "public",
+      sensitivity_floor: request.already_heard,
       context_ownership: "native",
       model_policy: { permitted_providers: ["claude-code"], posture: "harness", conversation_state: "any" },
       budget: { tokens: 0, currency: 0, wall_clock_ms: request.budget.wall_clock_ms, turns: request.budget.tool_calls },
@@ -963,7 +991,7 @@ export class MediatedSessions {
         ...(origin.grantFiles === undefined ? {} : { grant_files: [...origin.grantFiles] }),
       },
     });
-    const session: Session = { task, request, governed, floor: "public", pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map(), commands: new Map() };
+    const session: Session = { task, request, governed, reach: request.reach, floor: request.already_heard, pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map(), commands: new Map() };
     this.#sessions.set(id, session);
     for (const checkpoint of checkpoints) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, { type: "checkpoint", ...checkpoint });
     for (const listing of listings) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, listing);
@@ -1004,10 +1032,12 @@ export class MediatedSessions {
       // D-521: a command of one of the operator's fixed programs is read by the fixed-command reading (its later words may
       // be any plain word); its text is then a target the grant must enumerate.
       const fixedProgram = admitted?.request.fixed_programs.find((entry) => entry.name === commandName(command));
-      const reading = fixedProgram !== undefined ? readFixedCommand(command, fixedProgram.program) : nameMap === undefined ? null : readCommandString(command, nameMap);
+      // D-764: a text his signature names exactly is no longer the model's to choose, whatever is in it.
+      const signed = admitted !== undefined && this.#signedCommand(admitted, command);
+      const reading = signed ? null : fixedProgram !== undefined ? readFixedCommand(command, fixedProgram.program) : nameMap === undefined ? null : readCommandString(command, nameMap);
       if (reading !== null && !reading.ok) {
         const detail = { tool: "Bash", command, why: reading.reason };
-        return admitted === undefined ? this.#parkRefused(probeId, detail) : this.#park(admitted, "integrity_floor", detail, false);
+        return admitted === undefined ? this.#parkRefused(probeId, detail) : this.#park(admitted, "integrity_floor", { ...detail, ...this.#shownCall(admitted, "Bash", probe.data.tool_input, probe.data.cwd) }, false);
       }
     }
     const parsed = HookInput.safeParse(raw);
@@ -1066,7 +1096,8 @@ export class MediatedSessions {
 
     const mapped = served === undefined ? await this.#map(session, input) : await this.#serverCall(session, served, input);
     if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name, undefined, input.tool_use_id);
-    if (mapped.kind === "park") return this.#park(session, mapped.reason, mapped.detail, mapped.overridable);
+    const held = this.#shownCall(session, input.tool_name, input.tool_input, input.cwd);
+    if (mapped.kind === "park") return this.#park(session, mapped.reason, { ...mapped.detail, ...held }, mapped.overridable);
 
     // Phase 2 Increment 2.5: the operator's plugins are asked first, and the boundary joins their answer to its own. They
     // take their time, so whatever the boundary judges by (the session, its class, where each path leads) is read after it.
@@ -1136,19 +1167,21 @@ export class MediatedSessions {
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.
       if (mapped.updated === undefined) {
-        this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "authorized", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, reads });
-        return { decision: "none" };
+        const searches = input.tool_name === "WebSearch" ? session.reach.search : [];
+        this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "authorized", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, ...(searches.length === 0 ? {} : { searches }), reads });
+        return { decision: "none", ...(searches.length === 0 ? {} : { searches }) };
       }
       // D-152: what runs is what was judged. The command Claude Code runs is the one rebuilt from the judged program and
       // argv (a patch: the one written again with the judged paths, D-527), recorded against the call before it is
       // handed out.
-      this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "updated_input", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, ...mapped.updated.recorded, reads });
-      return { decision: "allow", updatedInput: mapped.updated.input };
+      const { reaches = [] } = mapped.updated;
+      this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "updated_input", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, ...mapped.updated.recorded, ...(reaches.length === 0 ? {} : { reaches }), reads });
+      return { decision: "allow", updatedInput: mapped.updated.input, ...(reaches.length === 0 ? {} : { reaches }) };
     }
     if (verdict.outcome === "reject") return this.#reject(session, verdict.detail.reason === "plugin_deny" ? verdict.detail.says : verdict.detail.reason, input.tool_name, verdict.call_seq);
     if (verdict.detail.reason === "plugin_hold") return this.#hold(session, input, verdict.detail, { call_seq: verdict.call_seq });
     const grantOnly = verdict.detail.reason === "scope_violation" && verdict.detail.untrusted.length > 0;
-    return this.#park(session, verdict.detail.reason, { call_seq: verdict.call_seq, tool: input.tool_name, detail: verdict.detail }, !grantOnly);
+    return this.#park(session, verdict.detail.reason, { call_seq: verdict.call_seq, tool: input.tool_name, ...held, detail: verdict.detail }, !grantOnly);
   }
 
   /**
@@ -1196,6 +1229,34 @@ export class MediatedSessions {
       if (KEPT_TOOLS.has(tool) && changesKept(path, parameters)) return `${path} names programs the operator's own tools run, so no AI may change it`;
     }
     return null;
+  }
+
+  /** Whether a grant of the session's that is good now names this command's text exactly (D-764): then, and only then, it is judged as a fixed command. */
+  #signedCommand(session: Session, command: string): boolean {
+    if (this.#neverCommand(session, command) !== null) return false;
+    return this.#grants.coverage(session.task, FIXED_COMMAND_CAPABILITY, this.#clock()).covering.some(({ enumerated_targets: targets }) => (targets ?? []).some(({ field, value }) => field === "command" && value === command));
+  }
+
+  /**
+   * THE rule of a command no signature opens (D-413, D-764), or null: one that starts a program no fixed command may run
+   * (D-131), or that names a file JUNO gives no AI (P3A-R3). What a command does beside its words is its box's to hold.
+   */
+  #neverCommand(session: Session, command: string): string | null {
+    const barred = commandStarts(command).find((name) => FIXED_BARRED_PROGRAMS.has(name));
+    if (barred !== undefined) return `no AI may run ${barred}`;
+    if (session.request.provider_clearance === "secret") return null;
+    const file = secretWord(command, nameRules(this.#parameters()));
+    return file === null ? null : `${file} is named like a file that holds secrets, and JUNO gives no AI such a file`;
+  }
+
+  /** What he is shown, and may allow, of a held command or web address (D-764): its whole text, and where a command would run. */
+  #shownCall(session: Session, tool: string, input: Readonly<Record<string, unknown>>, folder: string | undefined): Record<string, unknown> {
+    if (tool === "WebFetch" && typeof input["url"] === "string") return { url: input["url"] };
+    const command = tool === "Bash" ? input["command"] : undefined;
+    if (typeof command !== "string") return {};
+    const cwd = folder === undefined ? null : this.#paths.toWork(folder);
+    const never = this.#neverCommand(session, command);
+    return { command, ...(cwd === null ? {} : { cwd }), ...(never === null ? {} : { never }) };
   }
 
   /**
@@ -1301,11 +1362,11 @@ export class MediatedSessions {
     });
     const newest = held.at(-1);
     const asked = { count: ask.count, file: ask.file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) };
-    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"], since: readonly SinceView[] = []): UndoAnswer => {
+    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"], since: readonly SinceView[] = [], kept: NonNullable<UndoNote["kept"]> = []): UndoAnswer => {
       const journalIn = parts.length === 0 ? (newest === undefined ? [] : [newest]) : held.filter(({ run }) => parts.some((part) => part.session === run));
       for (const { session } of journalIn) {
         const own = parts.filter((part) => `session-${part.session}` === session.task.id).map(({ call_seq, path }) => ({ call_seq, path }));
-        this.#noteChange(session, { type: "change_undo", by, asked, outcome, reason, parts: own, restored });
+        this.#noteChange(session, { type: "change_undo", by, asked, outcome, reason, parts: own, restored, ...(kept.length === 0 ? {} : { kept }) });
       }
       return { outcome, reason, parts, restored, ...(since.length === 0 ? {} : { since }) };
     };
@@ -1328,6 +1389,7 @@ export class MediatedSessions {
       // D-685: a file somebody else changed since is never overwritten unasked. What JUNO left there is the record's; the
       // program that puts the files back compares it once more, in the step that changes them.
       const standing = await this.#standing(plan.files);
+      if (typeof standing !== "string" && "inTheWay" in standing) return settle("refused", standing.inTheWay, [], []);
       if (typeof standing === "string") return settle("refused", `JUNO could not read the files as they are now, so it can keep nothing of what they hold, and changed nothing: ${standing}`, [], []);
       const since = ask.anyway === true ? [] : this.#since(plan.files, standing);
       if (since.length > 0) return settle("refused", sinceText(since), [], [], since);
@@ -1351,10 +1413,11 @@ export class MediatedSessions {
         }
         done.push(...plan.parts.filter((part) => part.root === root && putBack.has(part.path)).map(({ session, call_seq, path }) => ({ session, call_seq, path })));
         if (!answer.ok) {
-          const outcome = answer.changed || done.length > 0 ? "failed" : "refused";
-          // What a file moved out of the way and not put back held is in the store: the name it has there is said.
-          const moved = answer.changed ? files.flatMap((file) => (putBack.has(file.path) ? [] : (standing.held.get(file.path) ?? []))) : [];
-          return settle(outcome, moved.length === 0 ? answer.reason : `${answer.reason}; what each file not put back held is kept as ${[...new Set(moved)].join(", ")}`, done, restored);
+          const part = answer.changed || done.length > 0;
+          const reason = answer.held === undefined ? answer.reason : await this.#inTheWay(root, answer.held, part);
+          // What a file moved out of the way and not put back held is in the store: the journal has its name there, and he is told that it is safe (D-767).
+          const kept = answer.changed ? files.flatMap((file) => { const held = putBack.has(file.path) ? null : (standing.held.get(file.path) ?? null); return held === null ? [] : [{ path: file.path, held }]; }) : [];
+          return settle(part ? "failed" : "refused", kept.length === 0 ? reason : `${reason}. JUNO keeps what ${kept.map(({ path }) => operatorPath(path)).join(", ")} held before`, done, restored, [], kept);
         }
       }
       return settle("undone", null, done, restored);
@@ -1388,12 +1451,21 @@ export class MediatedSessions {
     return deny(ASKER_GONE);
   }
 
+  /** Why the files `held` (below `root`) could not be put back, with the programs that have them open where the system names them (D-767). `part`: others were put back before. */
+  async #inTheWay(root: string, held: readonly string[], part: boolean): Promise<string> {
+    const names = (await this.#kept?.whoHolds(root, held)) ?? [];
+    const files = held.map((path) => operatorPath(path)).join(", ");
+    const why = names.length === 0 ? `${files} is open in another program, or you may not change it` : `${files} is open in ${operatorText(names.join(", "))}`;
+    return `${why}. ${part ? "" : "JUNO changed no file. "}Close it there, then undo again`;
+  }
+
   /** An undo's files as they stand: each one's hash (null: not there) and every content; or why one cannot be read. */
-  async #standing(files: readonly PlannedFile[]): Promise<Standing | string> {
+  async #standing(files: readonly PlannedFile[]): Promise<Standing | { readonly inTheWay: string } | string> {
     const held = new Map<string, string | null>();
     const contents = new Map<string, Buffer>();
     for (const root of new Set(files.map((file) => file.root))) {
       const read = await this.#kept?.files(root, files.filter((file) => file.root === root).map((file) => file.path.slice(root.length + 1)));
+      if (read?.ok === false && read.held !== undefined) return { inTheWay: await this.#inTheWay(root, read.held, false) };
       if (read === undefined || !read.ok) return read?.reason ?? "this service keeps no change";
       for (const file of read.files) held.set(`${root}/${file.path}`, file.sha256);
       for (const [hash, bytes] of read.contents) contents.set(hash, bytes);
@@ -1794,7 +1866,8 @@ export class MediatedSessions {
       const result = registry.register(entry, [harnessAdapter]);
       if (!result.registered) throw new Error(`the Bash name map did not pass registration review: ${JSON.stringify(result.refusals)}`);
     }
-    if (request.fixed_programs.length > 0) {
+    {
+      // D-764: in every session, since he may sign one more command while it is held.
       // D-521: the operator's fixed commands. A typed entry (D-134), no program enum and so no interpreter review: its two
       // fields are targets of an irreversible effect, so only what the operator's signed grant enumerates proceeds.
       const entry = RegistryEntry.parse({
@@ -1972,18 +2045,19 @@ export class MediatedSessions {
         const command = value("command");
         if (typeof command !== "string") return { kind: "reject", reason: "malformed_call: Bash without a command" };
         const fixed = session.request.fixed_programs.find((entry) => entry.name === commandName(command));
-        if (fixed !== undefined) {
+        const signed = this.#signedCommand(session, command);
+        if (fixed !== undefined || signed) {
           // D-521: a fixed program's command. Its text and cwd are the model's (`untrusted`) targets of an irreversible
           // effect, so the boundary lets it proceed only as the operator's signed grant enumerates them (§2.2.2).
-          const reading = readFixedCommand(command, fixed.program);
-          if (!reading.ok) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
+          const reading = readFixedCommand(command, fixed?.program ?? "/");
+          if (!reading.ok && !signed) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
           const fields = BashFields.safeParse(input.tool_input);
           if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
-          const rebuilt = rebuildFixedCommand(reading.program, reading.argv, this.#commandShell);
+          const rebuilt = signed ? writeSignedCommand(command, fixed?.program ?? null, this.#commandShell) : reading.ok ? rebuildFixedCommand(reading.program, reading.argv, this.#commandShell) : null;
           if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
           const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
           if (cwd === null) return outside("cwd");
-          return { kind: "proposal", proposal: { capability: FIXED_COMMAND_CAPABILITY, arguments: { command: synthesized(command), cwd: synthesized(cwd) } }, constants: {}, updated: { input: { ...fields.data, command: rebuilt }, recorded: { command: rebuilt } } };
+          return { kind: "proposal", proposal: { capability: FIXED_COMMAND_CAPABILITY, arguments: { command: synthesized(command), cwd: synthesized(cwd) } }, constants: {}, updated: { input: { ...fields.data, command: rebuilt }, recorded: { command: rebuilt }, reaches: reachOf(session.reach, command) } };
         }
         const map = new Map(session.request.name_map.map((entry) => [entry.name, entry.program]));
         const reading = readCommandString(command, map);
@@ -2210,7 +2284,7 @@ type Mapped =
        * For Bash and Patch only: the whole tool input the harness is to run, with the rebuilt command (D-152) or the
        * patch written again (D-527), and what the journal records of it.
        */
-      readonly updated?: { readonly input: Readonly<Record<string, unknown>>; readonly recorded: Readonly<Record<string, string>> };
+      readonly updated?: { readonly input: Readonly<Record<string, unknown>>; readonly recorded: Readonly<Record<string, string>>; readonly reaches?: readonly string[] };
     }
   | { readonly kind: "reject"; readonly reason: string }
   | { readonly kind: "park"; readonly reason: string; readonly detail: Record<string, unknown>; readonly overridable: boolean };

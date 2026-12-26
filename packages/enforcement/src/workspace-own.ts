@@ -1,3 +1,4 @@
+import { renameSync, unlinkSync } from "node:fs";
 import process from "node:process";
 import { platform } from "../../platform/src/index.js";
 import { type CopySystem, main, readStdin, useSystem } from "./workspace-copy.mjs";
@@ -25,6 +26,9 @@ export function ownSystem(): CopySystem {
     },
     close: files.closeFolder,
     holdBy: files.holdBy,
+    patiently: files.patiently,
+    rename: renameSync,
+    unlink: unlinkSync,
     fixed: false,
   };
 }

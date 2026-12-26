@@ -9,7 +9,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.6.0";
+export const ENGINE_CONTRACT_VERSION = "1.8.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -57,6 +57,11 @@ export type EngineDescription = {
   readonly instructions?: true;
   /** Optional (contract 1.4, Phase 2 Increment 2.4): the engine offers its model a session's `tools`, and no other tool server's. */
   readonly tools?: true;
+  /**
+   * Optional (contract 1.8, D-766): the engine goes on with a session's `conversation` in a new run, after a stop, a
+   * restart or a switch away and back; and gives its model `earlier` where its own record of it is not there.
+   */
+  readonly conversations?: true;
   /** Optional (contract 1.5, D-663): which of `models` are known to need payment, so he sees it before he picks one. */
   readonly paid?: readonly string[];
 };
@@ -90,6 +95,14 @@ export type EngineSessionSpec = {
    * started again. An engine that keeps none passes over it.
    */
   readonly conversation?: string;
+  /**
+   * Optional (contract 1.8, D-766), for an engine that says `conversations`. `kept`: the name the engine gave its own
+   * record of this conversation, by its last `kept` event. `earlier`: JUNO's own record of what this engine's model has
+   * said and heard in it before the input under way, in words for a model; "" when there is nothing before. It is for an
+   * engine whose own record is not there: it gives these words to its model, and says so with a `notice`.
+   */
+  readonly kept?: string;
+  readonly earlier?: () => string;
   /**
    * Optional (contract 1.4): the one MCP server the engine starts for the session, over standard input and output. It is
    * JUNO's own: it offers the tools the operator approved, and runs a call only after the kernel allowed that call. The
@@ -142,6 +155,8 @@ export type EngineEvent =
   | { readonly type: "skill"; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string }
   /** An allowed tool call ran. */
   | { readonly type: "tool_result"; readonly tool: string }
+  /** The engine keeps a record of its own of this conversation, under this name (contract 1.8, D-766): the service gives it back as `kept`. */
+  | { readonly type: "kept"; readonly as: string }
   /** What the engine did on its own that he should know of (contract 1.6): it waits for a provider, it shortened the conversation. In plain words. */
   | { readonly type: "notice"; readonly text: string }
   /** The model's own list of steps, whole, as it is now (contract 1.6). */
@@ -152,8 +167,18 @@ export type EngineEvent =
    * The session parked. `target`, when the kernel's park names one (D-522): the field and the exact value a grant would
    * have to allow, such as a command its trust level does not list, so the service can say what would allow it.
    */
-  | { readonly type: "parked"; readonly reason: string; readonly target?: { readonly field: string; readonly value: string } }
+  | { readonly type: "parked"; readonly reason: string; readonly target?: ParkTarget }
   | { readonly type: "done"; readonly state: EngineState; readonly reason: string | null };
+
+/**
+ * What a park names (D-522, D-764): the field and exact value a grant would have to allow. For a command: `cwd`, the folder
+ * it would run in, as the kernel names it; and `never`, why no approval opens it, when none does.
+ */
+export type ParkTarget = { readonly field: string; readonly value: string; readonly cwd?: string; readonly never?: string };
+
+/** What he answered to a held call (contract 1.7, D-764): `allowed`, or `declined`, so the work goes on without it. `call`: the command or address, where the park named one. */
+export const HELD_ANSWERS = ["allowed", "declined"] as const;
+export type HeldAnswer = { readonly answer: (typeof HELD_ANSWERS)[number]; readonly call: string | null };
 
 /** A tool call in the kernel's tool table's terms: the table's tool name and its input's fields. */
 export type ToolCallInput = { readonly tool: string; readonly fields: Readonly<Record<string, unknown>> };
@@ -178,7 +203,10 @@ export interface EngineSession {
    * call already running is not interrupted.
    */
   stop(): Promise<EngineOutcome>;
-  /** Resumes a parked session with what the operator decided (for example a grant), in the engine's own terms. */
+  /**
+   * Resumes a parked session with what the operator decided (for example a grant), in the engine's own terms. Contract
+   * 1.7: `answered` (`HeldAnswer`), where he answered the held call itself; an engine that can tells its model.
+   */
   resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome>;
   /**
    * Optional (contract 1.2, D-542): changes the model the session uses, in place, from its next model call on: one of

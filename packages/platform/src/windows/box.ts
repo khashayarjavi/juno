@@ -56,6 +56,8 @@ export function keptOnWindows(path: string, write: readonly string[], others: It
 
 const root = env("SystemRoot") ?? "C:\\Windows";
 const shell = win32.join(root, "System32", "WindowsPowerShell", "v1.0");
+/** THE git of this computer (D-413), where its own setup puts it: on the PATH of a program JUNO starts, whatever his own says. */
+export const GIT_PROGRAM = win32.join(env("ProgramFiles") ?? "C:\\Program Files", "Git", "cmd", "git.exe");
 
 /** What every program JUNO starts on Windows is told, held or not, with the box's own folder as its home. */
 export function plain(home: string): Readonly<Record<string, string>> {
@@ -65,7 +67,7 @@ export function plain(home: string): Readonly<Record<string, string>> {
   const folders = { TEMP: ownFolder(home, "tmp"), APPDATA: win32.join(data, "Roaming"), LOCALAPPDATA: win32.join(data, "Local") };
   return {
     ...{ SystemRoot: root, windir: root, SystemDrive: root.slice(0, 2), COMSPEC: win32.join(root, "System32", "cmd.exe"), PATHEXT: ".COM;.EXE;.BAT;.CMD" },
-    ...{ PATH: [win32.dirname(process.execPath), win32.join(root, "System32"), root, shell].join(";"), PSModulePath: win32.join(shell, "Modules"), PSModuleAnalysisCachePath: win32.join(folders.LOCALAPPDATA, "ModuleAnalysisCache") },
+    ...{ PATH: [win32.dirname(process.execPath), win32.join(root, "System32"), root, shell, ...(existsSync(GIT_PROGRAM) ? [win32.dirname(GIT_PROGRAM)] : [])].join(";"), PSModulePath: win32.join(shell, "Modules"), PSModuleAnalysisCachePath: win32.join(folders.LOCALAPPDATA, "ModuleAnalysisCache") },
     ...{ ...folders, TMP: folders.TEMP, JUNO_TEMP: folders.TEMP, USERPROFILE: home, HOME: home },
     ...{ PROCESSOR_ARCHITECTURE: env("PROCESSOR_ARCHITECTURE") ?? "", NUMBER_OF_PROCESSORS: String(cpus().length) },
   };
@@ -105,6 +107,9 @@ export function request(home: string, what: unknown): { readonly path: string; r
   writeFileSync(path, JSON.stringify(what), { mode: 0o600 });
   return { path, gone: () => rmSync(asked, { recursive: true, force: true }) };
 }
+
+/** Whether `path` lies on another drive than Windows itself, a link in it followed. */
+export const onAnotherDrive = (path: string): boolean => win32.parse(existsSync(path) ? realpathSync.native(path) : path).root.toLowerCase() !== win32.parse(root).root.toLowerCase();
 
 export function windowsBoxer(program: string): Boxer {
   // Windows PowerShell always looks in this folder too, and finds none of its own commands when it may not read it.

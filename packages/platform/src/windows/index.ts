@@ -1,4 +1,5 @@
 import { APPROVAL_WAYS } from "../approval-ways.js";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { type Server, Socket, connect } from "node:net";
@@ -14,9 +15,9 @@ import { foundBox } from "../box/boxed.js";
 import { UNHELD } from "../box/unheld.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
-import { mxcProgram, windowsBoxer } from "./box.js";
-import { containerBoxer, containerProgram, rightsTakenBack, runs, windowsUnheld } from "./container.js";
-import { powershellCommand, powershellRun } from "./command.js";
+import { GIT_PROGRAM, mxcProgram, onAnotherDrive, windowsBoxer } from "./box.js";
+import { containerBoxer, containerProgram, mayGive, rightsTakenBack, runs, windowsUnheld } from "./container.js";
+import { powershellAsWritten, powershellCommand, powershellRun } from "./command.js";
 
 /**
  * The Windows driver (Phase 3A Increment 3A.2; D-682, D-683). Windows has no "never through a link" for a program like
@@ -181,16 +182,17 @@ export const files: PlatformFiles = {
   },
   held: (folder, name) => (name === undefined ? heldPath(folder) : win32.join(heldPath(folder), name)),
   withNames: (text) => text,
-  replace: (from, to) => {
+  replace: (from, to) => files.patiently(() => renameSync(from, to)),
+  patiently: (step) => {
     for (const until = Date.now() + HELD_MS; ; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)) {
       try {
-        renameSync(from, to);
-        return;
+        return step();
       } catch (error: unknown) {
         if (!isCode(error, "EPERM", "EACCES", "EBUSY") || Date.now() >= until) throw error;
       }
     }
   },
+  whoHolds: (path) => whoHolds(path),
   // Windows writes a folder's own entries down with the file's, and lets nobody flush a folder.
   syncFolder: () => undefined,
   letterCaseRefusals: (paths) => Promise.resolve(spellingRefusals(paths)),
@@ -199,6 +201,16 @@ export const files: PlatformFiles = {
 };
 /** How long a virus scanner or an indexer may keep a new file from its place: a fifth of the 25 s the hook waits for JUNO's answer. */
 const HELD_MS = 5_000;
+/** How long Windows may take to name who holds a file: it compiles the question first; then nobody is named. */
+const NAMING_MS = 20_000;
+const powershell = (): string => win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe");
+const ownScript = (name: string): readonly string[] => ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL(`../../../../scripts/windows/${name}`, import.meta.url))];
+const whoHolds = (path: string): Promise<readonly string[]> =>
+  new Promise((resolve) => {
+    execFile(powershell(), [...ownScript("juno-holders.ps1"), path], { windowsHide: true, timeout: NAMING_MS }, (error, stdout) => {
+      resolve(error === null ? stdout.split(/\r?\n/).map((name) => name.trim()).filter((name) => name !== "") : []);
+    });
+  });
 /** JUNO's own numbers for who a file belongs to, since Windows has none. */
 const ADMINISTRATORS = 0, PERSON = 1, OTHERS = 2;
 
@@ -338,7 +350,7 @@ export const windows: Platform = Object.freeze({
     lists: () => ({ accounts: null, groups: null }),
   },
   programs: Object.freeze({
-    git: win32.join(env("ProgramFiles") ?? "C:\\Program Files", "Git", "cmd", "git.exe"),
+    git: GIT_PROGRAM,
     // Git for Windows takes this name for itself, and cannot open the empty device by its full name.
     gitNothing: "/dev/null",
     ssh: system("OpenSSH", "ssh.exe"),
@@ -347,9 +359,9 @@ export const windows: Platform = Object.freeze({
     print: system("more.com"),
     containers: "docker",
     searchPath: `${system()};${root}`,
-    find: (name: string, written: string) => (win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
+    find: (name: string, written: string) => (name === "git" && existsSync(GIT_PROGRAM) ? GIT_PROGRAM : win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
     npm: () => npmProgram([".cmd"], env("PATH") ?? env("Path"), ";"),
-    commandShell: { name: "PowerShell", program: win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), write: powershellCommand, run: powershellRun },
+    commandShell: { name: "PowerShell", program: powershell(), write: powershellCommand, asWritten: powershellAsWritten, run: powershellRun },
   }),
   service: {
     unit: "juno",
@@ -358,7 +370,7 @@ export const windows: Platform = Object.freeze({
     asAdministrator: (argv: readonly string[]) => argv,
     findPrograms: () => ["tasklist", "/fi", "imagename eq node.exe"],
     // Node.js ends what it started when it ends itself: juno-background.ps1 stands between.
-    background: (argv: readonly string[]) => ({ argv: [win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("../../../../scripts/windows/juno-background.ps1", import.meta.url)), ...argv], through: "starter" as const }),
+    background: (argv: readonly string[]) => ({ argv: [powershell(), ...ownScript("juno-background.ps1"), ...argv], through: "starter" as const }),
     removeFiles: (paths: readonly string[]) => ["del", ...paths],
   },
   confinement: {
@@ -369,7 +381,12 @@ export const windows: Platform = Object.freeze({
       const [program, own] = [mxcProgram(parts), containerProgram(parts)];
       await rightsTakenBack(own, ledgers);
       return foundBox([
-        { level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program) : "Microsoft's program that asks Windows to hold others is not installed" },
+        {
+          level: "strong",
+          boxer: here && existsSync(program) ? windowsBoxer(program) : "Microsoft's program that asks Windows to hold others is not installed",
+          // Microsoft's keeps git from every drive but Windows' own (D-773).
+          ...(here && existsSync(own) ? { beside: { boxer: containerBoxer(own, ledgers), serves: async (cwd, closed) => onAnotherDrive(cwd) && (await mayGive(own, [cwd, ...closed])), how: "A project on another drive than Windows' own is held by JUNO's own container instead, where git can work, if you may change the rights on its folder and on the files JUNO closes in it: JUNO lets that one container in, and takes it back when it stops" } } : {}),
+        },
         { level: "strong", boxer: here && existsSync(own) ? containerBoxer(own, ledgers) : "JUNO's own program that holds others is not installed" },
       ], windowsUnheld(await runs(own) ? own : null), 0, scratch);
     },

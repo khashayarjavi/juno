@@ -21,9 +21,18 @@ const quoted = (word: string): string => `'${word.replace(SINGLE_QUOTES, (sign) 
  * was started in, puts it there, and it is told the one folder its commands are in. Elsewhere it stands where it was
  * started, and this does nothing. The text never varies.
  */
-export const STANDS =
-  "if (-not $PWD.Path) { $env:PSModulePath = $PSHOME + '\\Modules'; $s = $ExecutionContext.SessionState; " +
-  "[void]$s.Drive.New([Management.Automation.PSDriveInfo]::new('juno', $s.Provider.GetOne('FileSystem'), [IO.Directory]::GetCurrentDirectory(), '', $null), 'global'); [void]$s.Path.SetLocation('juno:\\') }; ";
+const stand = (folder: string, when = "-not $PWD.Path"): string =>
+  `if (${when}) { $env:PSModulePath = $PSHOME + '\\Modules'; $at = ${folder}; $s = $ExecutionContext.SessionState; ` +
+  "[void]$s.Drive.New([Management.Automation.PSDriveInfo]::new('juno', $s.Provider.GetOne('FileSystem'), $at, '', $null), 'global'); [void]$s.Path.SetLocation('juno:\\') }; ";
+const HERE = "[IO.Directory]::GetCurrentDirectory()";
+export const STANDS = stand(HERE);
+
+/** The variables that name the container's drive for git, as `J:`, and the folder it begins at (D-773). */
+export const GIT_DRIVE = "JUNO_GIT_DRIVE";
+export const GIT_FOLDER = "JUNO_GIT_FOLDER";
+/** The same for git, which in the container works on that drive: it looks at every folder above its own, and on the drive there is none. */
+export const GIT_STANDS = stand(`$(if ($env:${GIT_DRIVE}) { (${HERE} -replace ('^' + [regex]::Escape($env:${GIT_FOLDER})), ($env:${GIT_DRIVE} + '\\')).Replace(':\\\\', ':\\') } else { ${HERE} })`, `$env:${GIT_DRIVE} -or -not $PWD.Path`);
+const stands = (git: boolean): string => (git ? GIT_STANDS : STANDS);
 
 /** The text for PowerShell that runs `program` with exactly `argv`, or null when none is sure to. */
 export function powershellCommand(program: string, argv: readonly string[]): string | null {
@@ -35,15 +44,20 @@ export function powershellCommand(program: string, argv: readonly string[]): str
     if (word === "" || word === "--%" || word.includes('"') || word.includes("\0") || (/\s/.test(word) && word.endsWith("\\"))) return null;
     if (batch && !PLAIN_FOR_CMD.test(word)) return null;
   }
-  return `${STANDS}${["&", quoted(program), ...argv.map(quoted)].join(" ")}`;
+  return `${stands(/\\git\.exe$/i.test(program))}${["&", quoted(program), ...argv.map(quoted)].join(" ")}`;
+}
+
+/** A text he approved word for word (D-764), for PowerShell to read as it is, standing where every other command does. */
+export function powershellAsWritten(text: string): string {
+  return `${stands(/^\s*(?:&\s*)?git(?:\.exe)?\s/i.test(text))}${text}`;
 }
 
 /**
- * How PowerShell is started on a text `powershellCommand` made (D-757): the text travels encoded, so no program on the way
+ * How PowerShell is started on a text `powershellCommand` or `powershellAsWritten` made (D-757): the text travels encoded, so no program on the way
  * reads its quotes, and PowerShell ends with the program's own exit code. Without a word of its own progress, which it
  * writes as XML where nobody watches it.
  */
 export function powershellRun(text: string): readonly string[] {
-  const script = `$ProgressPreference='SilentlyContinue'; ${text}; exit $LASTEXITCODE`;
+  const script = `$ProgressPreference='SilentlyContinue'; ${text}\nexit $LASTEXITCODE`;
   return ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
 }

@@ -54,8 +54,24 @@ const above = (path: string): string[] => (dirname(path) === path ? [] : [dirnam
  * `/System` only parts are named, because `/System/Volumes/Data` is the person's own disk.
  */
 const INSTALLED = ["/opt/homebrew", "/usr/local"].flatMap((place) => ["bin", "sbin", "lib", "opt", "Cellar", "Frameworks", "include", "share", "etc/openssl@3/openssl.cnf", "etc/openssl@3/cert.pem", "etc/ca-certificates"].map((part) => `${place}/${part}`));
-const SYSTEM = ["/usr/bin", "/usr/lib", "/usr/libexec", "/usr/sbin", "/usr/share", ...INSTALLED, "/bin", "/sbin", "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
-const SETTINGS = ["/private/etc/hosts", "/private/etc/localtime", "/private/etc/passwd", "/private/etc/protocols", "/private/etc/services", "/private/etc/shells", "/private/etc/ssl/openssl.cnf", "/private/etc/ssl/cert.pem", "/private/etc/zshenv", "/private/etc/zprofile", "/private/etc/zshrc", "/private/etc/bashrc", "/private/etc/profile", "/Library/Preferences/com.apple.networkd.plist"];
+/**
+ * The folder of Apple's developer tools the person chose (`xcode-select`): Xcode's, or the command line tools alone. Null:
+ * neither is there, or the choice leads to a folder that is neither. Only an administrator changes it. macOS's own
+ * `/usr/bin/git` starts the git in there, so a held program may read that folder; and of Xcode all of the program, for it
+ * may first ask Xcode's own `xcodebuild`, which lives on the parts beside that folder (D-773).
+ */
+export const developerTools = (chosen: string): string | null => (chosen === "/Library/Developer/CommandLineTools" ? chosen : (/^(.*\/[^/]+\.app\/Contents)\/Developer$/.exec(chosen)?.[1] ?? null));
+const DEVELOPER = ((): string | null => {
+  try {
+    return developerTools(realpathSync.native("/private/var/db/xcode_select_link"));
+  } catch {
+    return null;
+  }
+})();
+const SYSTEM = [...(DEVELOPER === null ? [] : [DEVELOPER]), "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/sbin", "/usr/share", ...INSTALLED, "/bin", "/sbin", "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
+/** Which of Xcode's licences were agreed to on this Mac, and nothing else: without it none of its tools starts, git among them (D-773). */
+const XCODE_LICENCE = "/Library/Preferences/com.apple.dt.Xcode.plist";
+const SETTINGS = ["/private/etc/hosts", "/private/etc/localtime", "/private/etc/passwd", "/private/etc/protocols", "/private/etc/services", "/private/etc/shells", "/private/etc/ssl/openssl.cnf", "/private/etc/ssl/cert.pem", "/private/etc/zshenv", "/private/etc/zprofile", "/private/etc/zshrc", "/private/etc/bashrc", "/private/etc/profile", "/Library/Preferences/com.apple.networkd.plist", XCODE_LICENCE];
 const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper"];
 
 /** The profile that holds one program: what it does not name is refused. `port`: the one the program's own bridge listens on. */

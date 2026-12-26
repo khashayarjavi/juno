@@ -6,13 +6,16 @@ import { type AgentLaunch, type AgentLauncher, type AgentProcess, type Conforman
 import { CONFORMANCE_MARKER, ConformanceKernel, type EngineBoxes, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
 import { temporaryFolder } from "../../platform/src/index.js";
 import { type Clock, machineClock } from "./clock.js";
+import { ONE_WAY, type Ways } from "./ask.js";
 import { Commands } from "./commands.js";
 import { LoopEngine } from "./loop.js";
-import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_COMMAND_LOOK_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FILE_BYTES, OPEN_FOUND, OPEN_KEEP_PERCENT, OPEN_LINE_CHARS, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_PAGE_BYTES, OPEN_PAGE_SECONDS, OPEN_READ_LINES, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RESULT_CHARS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SEARCH_SECONDS, OPEN_SEARCH_SKIPS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
+import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_COMMAND_LOOK_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_SECONDS, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FILE_BYTES, OPEN_FIRST_SECONDS, OPEN_FOUND, OPEN_KEEP_PERCENT, OPEN_LINE_CHARS, OPEN_LINE_CHECK_SECONDS, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_PAGE_BYTES, OPEN_PAGE_SECONDS, OPEN_READ_LINES, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RESULT_CHARS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SEARCH_SECONDS, OPEN_SEARCH_SERVICES, OPEN_SEARCH_SKIPS, OPEN_SHORTEN_PERCENT, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
 import type { OpenProvider } from "./providers-file.js";
 import { type AskedOf, type ScriptedAnswer, ScriptedProvider } from "./scripted-provider.js";
+import type { Line, Send } from "./send.js";
 import { Tools } from "./tools.js";
 import type { FetchPage } from "./web.js";
+import { hostOf, readSearchServices, searchWeb } from "./web-search.js";
 
 /**
  * Engine `open`'s conformance subject (Phase 3A Increment 3A.9). Each world is the kernel of a fresh scratch journal
@@ -76,6 +79,8 @@ const callOf = ({ id, kind, marker }: ScriptedCall): NonNullable<ScriptedAnswer[
   }
 };
 
+const SEARCH_ADDRESSES = new Set(readSearchServices().map(({ url }) => url));
+
 export type LoopWorldOptions = {
   readonly layers: ScratchLayers;
   readonly operator?: Readonly<Record<string, unknown>>;
@@ -93,7 +98,10 @@ export type LoopWorldOptions = {
   readonly launcher?: AgentLauncher;
   readonly boxes?: EngineBoxes;
   readonly fetchPage?: FetchPage;
+  /** What answers a web search's service; the scripted provider answers all else. */
+  readonly searchSend?: Send;
   readonly clock?: Clock;
+  readonly ways?: Ways;
   readonly conversation?: { readonly folder: string; readonly id: string };
   readonly tools?: Parameters<LoopEngine["start"]>[0]["tools"];
   readonly instructions?: () => string;
@@ -150,9 +158,9 @@ export class LoopWorld implements ConformanceWorld {
       launcher,
       ...(launcher.boxed ? { boxes: options.boxes ?? standInBoxes } : {}),
       conversations: options.conversation?.folder ?? null,
-      send: provider.send,
+      send: (url, asked) => (options.searchSend !== undefined && SEARCH_ADDRESSES.has(url) ? options.searchSend : provider.send)(url, asked),
       ...(options.fetchPage === undefined ? {} : { fetchPage: options.fetchPage }),
-      ...(options.clock === undefined ? {} : { clock: options.clock }),
+      ...(options.clock === undefined ? {} : { clock: options.clock }), ...(options.ways === undefined ? {} : { ways: options.ways }),
     });
     const session = await engine.start({ id: "conformance-session", model: options.model ?? SCRIPTED_MODEL, settings: { cwd: kernel.project, session: { ...kernel.sessionRequest(), ...options.session } }, ...(options.conversation === undefined ? {} : { conversation: options.conversation.id }), ...(options.tools === undefined ? {} : { tools: options.tools }), ...(options.instructions === undefined ? {} : { instructions: options.instructions }) });
     return new LoopWorld({ session, engine, provider, launcher, kernel, asked, release });
@@ -183,7 +191,7 @@ export function commandOf({ program, args }: AgentLaunch): string {
   return args.includes("-EncodedCommand") && encoded !== undefined ? Buffer.from(encoded, "base64").toString("utf16le") : [program, ...args].join(" ");
 }
 
-type Seen = { readonly bodies: readonly Readonly<Record<string, unknown>>[]; /** What the model was told of its calls. */ readonly told: readonly string[]; readonly notices: readonly string[]; readonly runs: number };
+type Seen = { readonly bodies: readonly Readonly<Record<string, unknown>>[]; /** What the model was told of its calls. */ readonly told: readonly string[]; readonly notices: readonly string[]; readonly lines: readonly (Line | undefined)[]; readonly runs: number };
 
 /** Runs inputs on a fresh world to their ends, and answers what the provider, the tools and he were given. */
 async function ran(options: LoopWorldOptions, answers: readonly ScriptedAnswer[], inputs: readonly string[] = ["conformance: a parameter"], capabilities: readonly string[] = ["cc.read", "cc.glob", "cc.grep", "cc.bash.read"]): Promise<Seen> {
@@ -192,7 +200,7 @@ async function ran(options: LoopWorldOptions, answers: readonly ScriptedAnswer[]
     for (const input of inputs) await world.session.send(input);
     const bodies = world.provider.asked.map(({ body }) => body);
     const last = (bodies.at(-1)?.["messages"] ?? []) as { role: string; content: string }[];
-    return { bodies, told: last.filter(({ role }) => role === "tool").map(({ content }) => content), notices: world.session.events().flatMap((event) => (event.type === "notice" ? [event.text] : [])), runs: world.trace().filter(({ kind }) => kind === "executed").length };
+    return { bodies, lines: world.provider.asked.map(({ line }) => line), told: last.filter(({ role }) => role === "tool").map(({ content }) => content), notices: world.session.events().flatMap((event) => (event.type === "notice" ? [event.text] : [])), runs: world.trace().filter(({ kind }) => kind === "executed").length };
   } finally {
     world.close();
   }
@@ -220,6 +228,9 @@ async function shortens(run: Run, operator: Readonly<Record<string, unknown>>): 
   return (await run(true, answers, { operator }, inputs)).notices.length > 0 && (await run(false, answers, { operator }, inputs)).notices.length === 0;
 }
 
+/** A provider that is not on this computer, at an address kept for examples (RFC 5737). */
+const AWAY = { providers: { away: { name: "Away", settings: { baseURL: "https://192.0.2.1/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "A model far away" } } } }, model: "away/model" } as const;
+
 /** How each parameter shows: what the engine does with it at a value other than its default. */
 const TRIALS: Readonly<Record<string, Trial>> = {
   [OPEN_MAX_TURNS.id]: { value: 2, shows: async (run) => {
@@ -237,6 +248,11 @@ const TRIALS: Readonly<Record<string, Trial>> = {
     const answers = [{ refuses: { status: 429, says: "slow down", headers: { "retry-after": "6" } } }];
     return (await run(true, answers, { clock: at(6_000) })).bodies.length === 1 && (await run(false, answers, { clock: at(6_000) })).bodies.length === 2;
   } },
+  [OPEN_CONNECT_SECONDS.id]: { value: 3, shows: async (run) => (await run(true, [])).lines[0]?.connectMs === 3_000 && (await run(false, [])).lines[0]?.connectMs !== 3_000 },
+  [OPEN_LINE_CHECK_SECONDS.id]: { value: 4, shows: async (run) => (await run(true, [])).lines[0]?.checkMs === 4_000 && (await run(false, [])).lines[0]?.checkMs !== 4_000 },
+  [OPEN_FIRST_SECONDS.id]: { value: 9, shows: async (run) => (await run(true, [{ silent: true }], { ...AWAY, clock: { now: () => 0, after: (ms, work) => { if (ms === 9_000 || ms === 2_000) setImmediate(work); return () => undefined; } } })).notices.some((text) => text.includes("9 s")) },
+  [OPEN_SILENT_RETRIES.id]: { value: 1, shows: async (run) => (await run(true, [{ silent: true }, { silent: true }, { silent: true }], { clock: { now: () => 0, after: (_ms, work) => { setImmediate(work); return () => undefined; } } })).bodies.length === 2 },
+  [OPEN_SILENCE_TOLD_SECONDS.id]: { value: 11, shows: async (run) => (await run(true, [{ silent: true }], { clock: { now: () => 0, after: (ms, work) => { if ([11_000, 600_000, 2_000].includes(ms)) setImmediate(work); return () => undefined; } } })).notices.some((text) => text.includes("sent nothing for 11 s")) },
   [OPEN_STALL_SECONDS.id]: { value: 9, shows: async (run) => (await run(true, [{ silent: true }], { clock: { now: () => 0, after: (ms, work) => { if (ms === 9_000 || ms === 2_000) setImmediate(work); return () => undefined; } } })).notices.some((text) => text.includes("9 s")) },
   [OPEN_CONTEXT_TOKENS.id]: { value: 9_000, shows: (run) => shortens(run, {}) },
   [OPEN_CLEAR_PERCENT.id]: { value: 1, shows: async (run) => {
@@ -256,6 +272,7 @@ const TRIALS: Readonly<Record<string, Trial>> = {
   [OPEN_FILE_BYTES.id]: { value: 1_024, shows: async (run) => shown(run, call("Read", { file_path: "wide.txt", limit: 1 }), "end-of-the-line") },
   [OPEN_FOUND.id]: { value: 1, shows: async (run) => shown(run, call("Glob", { pattern: "*.txt" }), "notes.txt") },
   [OPEN_SEARCH_SKIPS.id]: { value: "sub", shows: async (run) => shown(run, call("Glob", { pattern: "**/*.md" }), "inner.md") },
+  [OPEN_SEARCH_SERVICES.id]: { value: "exa parallel", shows: async () => (await searchedFirst("exa parallel")) && (await searchedFirst("parallel exa")) },
   [OPEN_SEARCH_SECONDS.id]: { value: 3, shows: async (run) => {
     let time = 0;
     return (await run(true, [call("Glob", { pattern: "**/*.md" })], { clock: { now: () => (time += 4_000), after: () => () => undefined } })).told[0]?.includes("3 s") === true;
@@ -282,12 +299,22 @@ async function shown(run: Parameters<Trial["shows"]>[0], answer: ScriptedAnswer,
   return (await run(true, [answer], more)).told[0]?.includes(words) === false && (await run(false, [answer], more)).told[0]?.includes(words) === true;
 }
 
+/** Which service a search asks first: the scratch journal's request names none, so the way there is asked itself. */
+async function searchedFirst(value: string): Promise<boolean> {
+  const seen: string[] = [];
+  const send: Send = (url) => (seen.push(url), Promise.resolve({ status: 503, headers: {}, body: (async function* () { /* it says nothing */ })() }));
+  const services = readSearchServices();
+  const parameters = loopParameters({ [OPEN_SEARCH_SERVICES.id]: value });
+  await searchWeb("a page", parameters.read(OPEN_SEARCH_SERVICES).split(" "), services.map(hostOf), { connectSeconds: 1, seconds: 1, checkSeconds: 1, bytes: 1 }, { services, send, ways: ONE_WAY, clock: machineClock, session: "scripted" }, new AbortController().signal, () => undefined).catch(() => undefined);
+  return seen[0] === services.find(({ id }) => id === value.split(" ")[0])?.url;
+}
+
 /** What a page is fetched with. The scratch journal's grant names no address, so the tool is asked itself. */
 async function fetched(limit: "bytes" | "seconds", id: string, value: number): Promise<boolean> {
   let given = 0;
   const parameters = loopParameters({ [id]: value });
   const cwd = temporaryFolder();
-  const tools = new Tools({ cwd, parameters, service: parameters, commands: new Commands({ launcher: new StandInLauncher(() => ({ prints: "" })), cwd }), clock: machineClock, server: () => Promise.resolve(null), commandOver: () => undefined, fetchPage: (_url, limits) => {
+  const tools = new Tools({ cwd, parameters, service: parameters, commands: new Commands({ launcher: new StandInLauncher(() => ({ prints: "" })), cwd }), clock: machineClock, server: () => Promise.resolve(null), searchWeb: () => Promise.resolve(""), commandOver: () => undefined, fetchPage: (_url, limits) => {
     given = limits[limit];
     return Promise.resolve({ status: 200, type: "text/plain", bytes: Buffer.from("page"), moved: null });
   } });

@@ -1,17 +1,17 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { HostAddress, type TrajectoryEntry } from "../../contracts/src/index.js";
-import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
+import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
 import { type EngineBoxes, type HookDecision, hookEngineEvents, withinTools } from "../../mediated/src/index.js";
-import { AskFailed, type Limits, type To, ask } from "./ask.js";
+import { AskFailed, type Limits, type To, ONE_WAY, type Ways, ask } from "./ask.js";
 import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { Commands, ownShell } from "./commands.js";
 import { Conversation, type Message } from "./conversation.js";
 import { CallFailed } from "./files.js";
 import type { Answer, Asked, Effort, Form, Offered, Sampling } from "./forms/form.js";
 import { FORM_NAMES, formNamed } from "./forms/forms.js";
-import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONTEXT_TOKENS, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
+import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FIRST_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_PAGE_BYTES, OPEN_PAGE_SECONDS, OPEN_SEARCH_SERVICES, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
 import { OpenProvider } from "./providers-file.js";
 import { type Read, readCall, writtenCalls } from "./repair.js";
 import { type Send, machineSend } from "./send.js";
@@ -19,6 +19,7 @@ import { cutAt, sizeOf, toClear, tokensOf } from "./shorten.js";
 import { ToolServer } from "./tool-server.js";
 import { Tools } from "./tools.js";
 import { type FetchPage, pageFetcher } from "./web.js";
+import { hostOf, readSearchServices, searchWeb } from "./web-search.js";
 import { WORDS, filled, notice, ofCall } from "./words.js";
 
 /**
@@ -31,6 +32,7 @@ import { WORDS, filled, notice, ofCall } from "./words.js";
  * back. Calls run one after another, in the order the model wrote them.
  */
 export const LOOP_ENGINE_VERSION = "1.0.0";
+const SEARCH_SERVICES = readSearchServices();
 
 /** The kernel, as this engine reaches it (`MediatedSessions` satisfies it). */
 export interface LoopKernel {
@@ -65,17 +67,19 @@ export type LoopEngineOptions = {
   readonly send?: Send;
   readonly fetchPage?: FetchPage;
   readonly clock?: Clock;
+  /** The ways to a provider, and the log of each question (D-768); without them, straight to it and unlogged. */
+  readonly ways?: Ways;
 };
 
 const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string(), z.unknown()) });
-const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
+const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional(), answered: z.strictObject({ answer: z.enum(HELD_ANSWERS), call: z.string().nullable() }).optional() });
 const REFERENCE = /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
 /** Whether an address is this computer's own: no key and no word leaves it. */
 const isOwn = (url: URL): boolean => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 
 /** THE judgement of where and how a provider is asked (D-413), or why it cannot be. */
-export function providerWay(id: string, provider: OpenProvider, key: (name: string) => string | undefined): { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly secrets: readonly string[] } {
+export function providerWay(id: string, provider: OpenProvider, key: (name: string) => string | undefined): { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly secrets: readonly string[]; readonly own: boolean } {
   const settings = provider.settings ?? {};
   const refuse = (why: string): never => {
     throw new EngineError(`the provider ${id} cannot be asked: ${why}`);
@@ -95,7 +99,7 @@ export function providerWay(id: string, provider: OpenProvider, key: (name: stri
   const more = typeof own === "object" && own !== null ? Object.fromEntries(Object.entries(own).flatMap(([name, value]) => (typeof value === "string" ? [[name.toLowerCase(), read(value)]] : []))) : {};
   // A key, and what he writes, cross no network unread by others but over TLS.
   if (base.protocol === "http:" && !isOwn(base)) refuse("its address is not an https address, so JUNO sends it nothing");
-  return { form, base: base.href.replace(/\/+$/, ""), headers: { ...form.key(given), ...more }, secrets };
+  return { form, base: base.href.replace(/\/+$/, ""), headers: { ...form.key(given), ...more }, secrets, own: isOwn(base) };
 }
 
 export class LoopEngine implements Engine {
@@ -122,6 +126,7 @@ export class LoopEngine implements Engine {
       parameters: LOOP_PARAMETERS,
       instructions: true,
       tools: true,
+      conversations: true,
     };
   }
 
@@ -179,6 +184,9 @@ class LoopSession implements EngineSession {
   #kernelDenied = false;
   #abort = new AbortController();
   #partial = "";
+  /** What a search service tells this conversation's searches from others by: it names nobody. */
+  readonly #searches = randomUUID();
+  readonly #searchedAt = new Set<string>();
   #server: Promise<ToolServer | null> | null = null;
   #unobserve: (() => void) | null = null;
   /** What the kernel is told of commands that ended, one after another. */
@@ -208,6 +216,7 @@ class LoopSession implements EngineSession {
       commands: this.#commands,
       clock,
       fetchPage: options.fetchPage ?? pageFetcher(),
+      searchWeb: (query, allowed, signal) => this.#searched(query, allowed, signal),
       server: () => this.#toolServer(),
       // As much as stays whole when the conversation is shortened, at three letters a token.
       room: () => Math.floor(((this.#context(this.#engine.model(this.#model), this.#model) * this.#parameters.read(OPEN_KEEP_PERCENT)) / 100) * LETTERS_A_TOKEN),
@@ -241,12 +250,13 @@ class LoopSession implements EngineSession {
   async resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
     if (this.#state !== "parked") throw new EngineError(`session ${this.id} is ${this.#state}; only a parked session resumes`);
     const parsed = Resume.safeParse(state);
-    if (!parsed.success) throw new EngineError(`engine open resumes with { grants? }: ${parsed.error.message}`);
+    if (!parsed.success) throw new EngineError(`engine open resumes with { grants?, answered? }: ${parsed.error.message}`);
     if (parsed.data.grants !== undefined && parsed.data.grants.length > 0) {
       const added = this.#options.kernel.addGrants(this.id, parsed.data.grants);
       if (!added.ok) throw new EngineError(`the kernel refused the grants: ${added.failures.join("; ")}`);
     }
-    const words = filled(WORDS.resume, { reason: this.#parked ?? "parked" });
+    const { answered } = parsed.data;
+    const words = answered === undefined ? filled(WORDS.resume, { reason: this.#parked ?? "parked" }) : filled(WORDS.answered[answered.answer], { call: answered.call === null ? WORDS.answered.that_call : JSON.stringify(answered.call) });
     this.#parked = null;
     return this.#run(words);
   }
@@ -310,6 +320,18 @@ class LoopSession implements EngineSession {
     this.#tell();
   }
 
+  /** One web search. He is told which service gets its words, before it does, the first time each is asked. */
+  #searched(query: string, allowed: readonly string[], signal: AbortSignal): Promise<string> {
+    const p = this.#parameters;
+    const { send = machineSend, ways = ONE_WAY, clock = machineClock } = this.#options;
+    const limit = { connectSeconds: p.read(OPEN_CONNECT_SECONDS), seconds: p.read(OPEN_PAGE_SECONDS), checkSeconds: p.read(OPEN_LINE_CHECK_SECONDS), bytes: p.read(OPEN_PAGE_BYTES) };
+    return searchWeb(query, p.read(OPEN_SEARCH_SERVICES).split(" "), allowed, limit, { services: SEARCH_SERVICES, send, ways, clock, session: this.#searches }, signal, (service) => {
+      if (this.#searchedAt.has(service.id)) return;
+      this.#searchedAt.add(service.id);
+      this.#notice(notice("searches", { service: service.title, host: hostOf(service) }));
+    });
+  }
+
   #notice(text: string): void {
     this.#report({ type: "notice", text });
   }
@@ -326,7 +348,9 @@ class LoopSession implements EngineSession {
   async #turnsOf(input: string): Promise<EngineOutcome> {
     let failed: string | null = null;
     try {
-      this.#conversation.add({ role: "user", text: input });
+      const record = this.#conversation.length === 0 ? (this.#spec.earlier?.() ?? "") : "";
+      if (record !== "") this.#notice(notice("earlier"));
+      this.#conversation.add({ role: "user", text: record === "" ? input : filled(WORDS.earlier, { record, input }) });
       await this.#tools.look();
       failed = await this.#loop();
     } catch (error: unknown) {
@@ -445,20 +469,20 @@ class LoopSession implements EngineSession {
     return { temperature: temperature < 0 ? null : temperature, topP: topP < 0 ? null : topP, output: output === 0 ? null : output, outputTold: parameters.read(OPEN_OUTPUT_TOLD_TOKENS), effort: effort === "provider" ? null : (effort as Effort) };
   }
 
-  #system(): string {
-    return [filled(WORDS.system.join("\n"), { folder: this.#settings.cwd }), ...(ownShell() ? [WORDS.own_shell] : []), this.#spec.instructions?.() ?? ""].filter((text) => text !== "").join("\n\n");
+  #system(model: { readonly provider: string; readonly id: string; readonly configured: OpenProvider }): string {
+    return [filled(WORDS.who, { model: model.id, provider: model.configured.name ?? model.provider }), filled(WORDS.system.join("\n"), { folder: this.#settings.cwd }), ...(ownShell() ? [WORDS.own_shell] : []), this.#spec.instructions?.() ?? ""].filter((text) => text !== "").join("\n\n");
   }
 
   /** One answer of the model as it is now; a conversation too long for it is shortened, before it is sent or once the provider says so. */
   async #ask(tools: readonly Offered[], mayCall: boolean): Promise<{ readonly answer: Answer; readonly by: string; readonly form: Form }> {
     const model = this.#engine.model(this.#model);
     if (model === null) throw new EngineError(this.#engine.noModel(this.#model));
-    const { form, base, headers, secrets } = providerWay(model.provider, model.configured, this.#options.key);
+    const { form, base, headers, secrets, own } = providerWay(model.provider, model.configured, this.#options.key);
     const by = this.#model;
-    const to: To = { form, base, headers, model: model.id, secrets };
-    const system = this.#system();
+    const to: To = { form, base, headers, model: model.id, own, secrets };
+    const system = this.#system(model);
     const beside = tokensOf(system) + tokensOf(JSON.stringify(tools));
-    const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock);
+    const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock, this.#options.ways);
     for (let tries = 0; ; tries += 1) {
       await this.#makeRoom(model, by, beside, (messages) => say(messages, false));
       const estimate = this.#estimate(beside);
@@ -478,7 +502,7 @@ class LoopSession implements EngineSession {
 
   #limits(): Limits {
     const parameters = this.#parameters;
-    return { retries: parameters.read(OPEN_RETRIES), retrySeconds: parameters.read(OPEN_RETRY_SECONDS), waitSeconds: parameters.read(OPEN_WAIT_SECONDS), stallSeconds: parameters.read(OPEN_STALL_SECONDS) };
+    return { retries: parameters.read(OPEN_RETRIES), retrySeconds: parameters.read(OPEN_RETRY_SECONDS), waitSeconds: parameters.read(OPEN_WAIT_SECONDS), stallSeconds: parameters.read(OPEN_STALL_SECONDS), connectSeconds: parameters.read(OPEN_CONNECT_SECONDS), firstSeconds: parameters.read(OPEN_FIRST_SECONDS), silentRetries: parameters.read(OPEN_SILENT_RETRIES), silenceToldSeconds: parameters.read(OPEN_SILENCE_TOLD_SECONDS), lineCheckSeconds: parameters.read(OPEN_LINE_CHECK_SECONDS) };
   }
 
   /** How many tokens the next question has, as the provider counts them. */
@@ -589,7 +613,7 @@ class LoopSession implements EngineSession {
     const judged = decision.decision === "allow" ? decision.updatedInput : input;
     let done: { readonly text: string; readonly failed: boolean; readonly runs?: string };
     try {
-      done = await this.#tools.run(tool, judged, signal);
+      done = await this.#tools.run(tool, judged, signal, decision.decision === "allow" ? decision.reaches : decision.searches);
     } catch (error: unknown) {
       done = { text: error instanceof CallFailed ? error.message : ofCall("failed", { why: error instanceof Error ? error.message : String(error) }), failed: true };
     }

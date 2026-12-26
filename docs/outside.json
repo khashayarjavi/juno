@@ -505,6 +505,8 @@
       "juno.local": "a name inside JUNO, on no network",
       "juno.over": "the window's own page, on no network",
       "learn.microsoft.com": "named only",
+      "mcp.exa.ai": "a web search of a model without one of its own, where his approval names it: Exa's free service, without a key",
+      "mcp.parallel.ai": "a web search of a model without one of its own, where his approval names it: Parallel's free service, without a key",
       "nodejs.org": "building the download; no user's machine asks it",
       "openrouter.ai": "a model, when he adds its key",
       "platform.claude.com": "a page he opens to make a key",

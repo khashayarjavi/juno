@@ -28,13 +28,13 @@ class QuickClock implements Clock {
   }
   after(ms: number, then: () => void): () => void {
     this.waited.push(ms);
-    // A stall guard is set again with every piece and must not fire here.
+    // The guards on silence (a stall, and when he is told of it) are set with every question and must not fire here.
     if (ms >= STALL) return () => undefined;
     const timer = setImmediate(then);
     return () => clearImmediate(timer);
   }
 }
-const STALL = 100_000;
+const STALL = 20_000;
 
 let ids = 0;
 const call = (name: string, input: unknown): ScriptedAnswer => ({ calls: [{ id: `p_${String((ids += 1))}`, name, input }] });
@@ -85,6 +85,20 @@ describe("3A.9: providers that misbehave", () => {
     expect(JSON.stringify([outcome, world.session.events()])).not.toContain("scripted-stand-in");
   });
 
+  // proves D-772: a model is told its own name and who serves it, and the next model after a switch its own
+  it("tells each model its own name and its provider", async () => {
+    const providers = { "a-b": { name: "A and B", settings: { baseURL: "http://127.0.0.1:9/v1" }, models: { "vendor/first:free": {} } }, plain: { settings: { baseURL: "http://127.0.0.1:9/v1" }, models: { second: {} } } };
+    const { world } = await open([{ text: "I am the first." }, { text: "I am the second." }], { providers, model: "a-b/vendor/first:free" });
+    await world.session.send("Who are you?");
+    await (world.session as unknown as { switchModel: (name: string) => Promise<void> }).switchModel("plain/second");
+    await world.session.send("And you?");
+    const said = world.provider.asked.map(({ body }) => (body["messages"] as { role: string; content: string }[])[0]?.content ?? "");
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain("You are the AI model vendor/first:free, and A and B serves you");
+    expect(said[1]).toContain("You are the AI model second, and plain serves you");
+    expect(said[1]).not.toContain("vendor/first");
+  });
+
   // proves the same for an error inside a stream, which is asked again and told as it goes on
   it("shows no key a provider repeats inside its stream", async () => {
     const { world } = await open([{ fails: "upstream did not take Bearer scripted-stand-in" }, { text: "Hello." }]);
@@ -97,8 +111,8 @@ describe("3A.9: providers that misbehave", () => {
   const failed = async (status: number, body: string): Promise<AskFailed> => {
     const send: Send = () => Promise.resolve({ status, headers: {}, body: (async function* () { yield await Promise.resolve(Buffer.from(body)); })() });
     const asked: Asked = { model: "m", system: "", messages: [], tools: [], mayCall: false, sampling: { temperature: null, topP: null, output: null, outputTold: 4_096, effort: null } };
-    const limits = { retries: 0, retrySeconds: 1, waitSeconds: 1, stallSeconds: 1_000 };
-    return ask({ form: openAiForm, base: "http://provider", headers: {}, model: "m", secrets: ["the-key-it-went-with"] }, asked, send, limits, new AbortController().signal, { partial: () => undefined, notice: () => undefined }).then(() => { throw new Error("it answered"); }, (error: unknown) => error as AskFailed);
+    const limits = { retries: 0, retrySeconds: 1, waitSeconds: 1, stallSeconds: 1_000, connectSeconds: 1_000, firstSeconds: 1_000, silentRetries: 0, silenceToldSeconds: 1_000, lineCheckSeconds: 1_000 };
+    return ask({ form: openAiForm, base: "http://provider", headers: {}, model: "m", own: true, secrets: ["the-key-it-went-with"] }, asked, send, limits, new AbortController().signal, { partial: () => undefined, notice: () => undefined }).then(() => { throw new Error("it answered"); }, (error: unknown) => error as AskFailed);
   };
 
   // proves D-757: what a failure hides is the key its question went with, not the one that is set by the time it fails

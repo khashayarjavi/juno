@@ -8,7 +8,7 @@ import { Door } from "../../../engine/src/index.js";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
 import { parametersWith } from "../../../config/test/index.js";
 import { boxLauncher, platform } from "../../../platform/src/index.js";
-import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runBasicAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runBasicAcceptance, runPhase2Acceptance, runConversationAcceptance, runHeldAcceptance, runInstallAcceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine, signIn } from "../../src/index.js";
 import { claudeFolders, claudeInBox, projectHome, signInFolder } from "../../src/engine.js";
@@ -69,7 +69,7 @@ function atItsAddress(context: EngineHostContext): EngineHostContext {
 
 type Result = { readonly name: string; readonly input: Readonly<Record<string, unknown>>; readonly error: boolean; readonly text: string };
 
-/** What Claude Code told the model of each call, in order: the call, and its result's text. */
+/** What Claude Code told the model of each call since this start of the service, in order: the call, and its result's text; the conversation brings the earlier ones along (D-766). */
 function results(): Result[] {
   const calls = new Map<string, Pick<Result, "name" | "input">>();
   const seen = new Map<string, Result>();
@@ -84,7 +84,8 @@ function results(): Result[] {
       }
     }
   }
-  return [...seen.values()];
+  const earlier = new Set((requests[0]?.messages ?? []).flatMap(({ content }) => (typeof content === "string" ? [] : content.map((block) => block.tool_use_id))));
+  return [...seen].flatMap(([id, result]) => (earlier.has(id) ? [] : [result]));
 }
 
 const claude: ToolEngine = {
@@ -229,7 +230,11 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
   // proves Phase 2 Increment 2.5, done when, on the real programs
   it("asks its plugins, which only ever make a call stricter", () => runPluginAcceptance(claude), GUARD);
   // proves Phase 2 Increment 2.6, done when, on the real programs: a document of over 23,000 words
-  it("works with a system, its large document given whole when it is used", () => runSystemAcceptance(claude), GUARD);
+  it("works with a system, its large document given whole when it is used", async () => {
+    await runSystemAcceptance(claude);
+    // D-772: what reaches the model says who it is.
+    expect(claude.instructed().at(-1)).toMatch(/You are Claude, made by Anthropic[^]*The user chose the model sonnet/);
+  }, GUARD);
   // proves Phase 2 Increment 2.7 item 1 on the real programs
   it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(claude), GUARD);
 
@@ -299,6 +304,15 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
 
   // proves D-749 item B4 and architecture §5.6, on a machine whose system holds nothing
   it.runIf(process.env["JUNO_TEST_LEVEL"] === "basic")("works where nothing holds a program, and asks for each command, word for word", () => runBasicAcceptance(claude), GUARD);
+
+  // proves D-766 on the real program's own record of a conversation
+  it("goes on with the conversation after a stop, a held call and a restart, and says so when its record is gone", () => runConversationAcceptance(claude), GUARD);
+
+  // proves D-769: npm itself brings packages from its real registry, and nothing else of the internet is open to a command
+  it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("lets an allowed install reach the package registry, and nothing else", () => runInstallAcceptance(claude), GUARD);
+
+  // proves D-764: a command no trust level lists runs once he allows it, by its own name
+  it("lets him allow a held command once or always, or go on without it", () => runHeldAcceptance(claude), GUARD);
 
   // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(claude), GUARD);

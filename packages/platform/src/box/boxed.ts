@@ -159,7 +159,7 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   // hands to every program (from 49152 on macOS): another program that has it makes the bridge end, and with it the start.
   const port = boxer.onePort === true ? randomInt(30_000, 49_152) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
-  const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
+  const made = boxer.box(words, port, launch.cwd, { ...confines.variables, ...launch.env }, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
   boxers.add(boxer);
   const box = begun(boxer, uid, launch, confines, made);
   boxes.add(box);
@@ -256,7 +256,12 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
 }
 
 /** One way a system can hold a program, and the level its attacks showed; or why this machine has none. */
-export type Way = { readonly level: Exclude<ProtectionLevel, "basic">; readonly boxer: Boxer | string };
+export type Way = {
+  readonly level: Exclude<ProtectionLevel, "basic">;
+  readonly boxer: Boxer | string;
+  /** What holds a program at work in a folder that `boxer` serves badly, once it has withstood the same trial (D-773). */
+  readonly beside?: { readonly boxer: Boxer; readonly serves: (cwd: string, closed: readonly string[]) => Promise<boolean>; readonly how: string };
+};
 
 /**
  * THE level this machine gives (D-413; D-760): `ways`, from the strongest, each tried anew with a program that attacks
@@ -266,11 +271,21 @@ export type Way = { readonly level: Exclude<ProtectionLevel, "basic">; readonly 
 export async function foundBox(ways: readonly Way[], unheld: Boxer, uid: number, scratch: string): Promise<FoundConfinement> {
   const starts = (boxer: Boxer): FoundConfinement["start"] => (launch, confines) => startBoxed(boxer, uid, launch, confines);
   const why: string[] = [];
-  for (const { level, boxer } of ways) {
+  for (const { level, boxer, beside } of ways) {
     const refused = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
     // Nothing stays of a trial: whoever asked may never start a box.
     if (typeof boxer !== "string") await boxer.over?.();
-    if (refused === null && typeof boxer !== "string") return { level, how: boxer.how, why: level === "strong" ? null : why.join("; and "), start: starts(boxer) };
+    if (refused === null && typeof boxer !== "string") {
+      const other = beside !== undefined && (await boxRefusal(beside.boxer, uid, scratch)) === null ? beside : null;
+      // What it could not take back now, it takes back when JUNO starts again: the first box holds all the same.
+      await beside?.boxer.over?.().catch(() => undefined);
+      const weaker = level === "strong" ? null : why.join("; and ");
+      if (other === null) return { level, how: boxer.how, why: weaker, start: starts(boxer) };
+      // Decided before anything starts there; a folder nobody asked about is served by the first.
+      const served = new Set<string>();
+      const ready = async (cwd: string, closed: readonly string[]): Promise<void> => void (await other.serves(cwd, closed) ? served.add(cwd) : served.delete(cwd));
+      return { level, how: `${boxer.how}. ${other.how}`, why: weaker, ready, start: (launch, confines) => startBoxed(served.has(launch.cwd) ? other.boxer : boxer, uid, launch, confines) };
+    }
     why.push(refused ?? "");
   }
   return { level: "basic", how: unheld.how, why: why.join("; and "), start: starts(unheld) };

@@ -9127,3 +9127,143 @@ The scan of `main` is set up for C# too, since `main` had one C# file, a stand-i
 ## D-763 — A program's way to JUNO takes a free port (autopilot ruling, D-675)
 
 A program JUNO starts reaches it through a port of this machine that JUNO's own bridge listens on. On macOS and at level Basic, JUNO thought of a number between 49152 and 65535, the very ones Windows and macOS hand to every program that asks for one. When another program had it, the start failed with "address already in use": `npm test` did so once at Basic on Windows Server 2025 (run 51813544319), and for a person a command would have failed now and then with no reason to see. Now the system gives a free port wherever the box need not name it beforehand. macOS's sandbox opens one port alone and must name it; there JUNO takes one from 30000 to 49151, which macOS hands to nobody by itself. A program that chose that very number for itself still makes the start fail, in words (B-746).
+
+## D-764 — A held command is his to allow, or to go on without (his first use, fault 1; the director's order of 2026-12-25)
+
+On his PC, at level Strong, an AI asked for `node --version` and then `env`. No trust level lists either, so all he could do was stop. Now every held command and every held web address is answered in one of three ways, in the app and in the terminal: "Allow once" (his signed approval of exactly this text in exactly this folder, used once), "Always allow in this project" (the same, added to the project's own approval, which he signs), and "No, go on without it" (the call does not run, the model is told he said no, and the work goes on). What JUNO never allows offers the last one too, beside the stop.
+
+What stays closed, whatever is signed: a tool's path outside the project; a command that starts a program no AI may run (D-131), also behind another program such as `timeout` or `sh -c`; a text that names a file with secrets (P3A-R3), also with quotes, escapes or a pattern such as `.en*`; a text too long to show whole (over 4096 characters). A path outside the project inside a command's own text is his to read before he signs, as with every fixed command since D-521: the box keeps the command from it, and at level Basic, which has no box, the approval says that it may reach everything he may. A name put together only while the command runs is not seen; there too the box is what holds (B-750).
+
+Rulings the order left open (autopilot rulings):
+
+1. **Exactly this one** is the text as it stands and the folder it runs in. One more space is another command. "Always" covers commands in the project's own folder; for one in another folder only "once" is offered.
+2. **One program with its words** runs as JUNO rebuilds it, found by its name on the machine where his list does not say its place. Any other text (`npm run build && npm test`) runs as he read it, in the shell of the AI's own program.
+3. **JUNO's own engine has no shell on Linux and macOS**, and rule 8 forbids one, so there a text with a pipe or `&&` is sent back to the model with words on how to ask, before it is held. On Windows its commands go through PowerShell (D-757), so there he may allow one.
+4. **His allowances live in the project's approval.** A renewal keeps them. Choosing a trust level again ends them, and the words he signs say which end. A new approval reaches the project's other conversations at once.
+5. **Declining is told to the model as his answer**, to that one call. If the model asks for the same again, he is asked again (B-747).
+
+Engine contract 1.7.0 (a park's target may name its folder and why it is never allowed; a resume may carry his answer) and Service API 1.23.0 (`tools.draft_call` takes `always`, `queue.decide` takes `decline`).
+
+## D-765 — His first real use of the public JUNO, and the director's rulings of 2026-12-25
+
+**The machine:** Windows 11 x64, build 28000.2956, a VPN that works as a network device beside a system proxy, the project on drive A:. He ran the public download of merge commit d469d02a on 2026-12-26 by his clock.
+
+**Proven there:** Setup; the move from the WSL installation; level Strong by JUNO's own container; Setup's real task with its undo, on Claude and on gemini-4-hydrogen; a write and an edit by Claude; an answer from a free OpenRouter model. This closes the "any Windows on a person's own computer" part of D-760's NOT PROVEN, for Windows 11.
+
+**Four faults, each mended in a pull request of its own, in this order:** a held command could only be stopped (D-764); Claude forgets the conversation after a stop; an undo ends in EPERM; gemini-4-hydrogen answers once and is then silent for 600 s, cause not known.
+
+**Then what his store needs:** `npm install` (B-616), a secret file for his own server (B-615), git in JUNO's own container (D-760 item 10), a web search for every model, and a model that knows its own name and provider. Function comes first; how the screens look is mended at the end (B-748).
+
+**Rulings on the six points of the report on step 3:** (1) the approval key at level Basic on Linux and macOS ships as it is; a passphrase as a choice comes later (B-749). (2) Git in JUNO's own container: the one named right of Windows, if every attack still fails with it; if not, JUNO itself makes the commit after the kernel's judgement. (3) npm's licence, Artistic-2.0, is accepted for npm unchanged. (4) JUNO's own licence is the operator's to choose, and still open. (5) Microsoft's parts are accepted, and the list goes on to the owner. (6) The architecture's lines are confirmed.
+
+## D-766 — A conversation goes on (his first use, fault 2; the director's order of 2026-12-25)
+
+After a stop, his next message to Claude began a new conversation: engine `claude-sdk` kept the name of Claude Code's conversation in memory only, and every stop, ended run or restart ends that memory. Now the engine tells the service that name when Claude Code has opened its record (event `kept`), the service journals it, and gives it back with every later run. Claude goes on with its own record after a stop, a held call, an ended run, a restart, an update, and a switch away and back. Tried with the real Claude Code.
+
+1. **Its own record is gone** (Claude Code answers "No conversation found"): nothing was asked of the model yet, so it is asked again with JUNO's record of the conversation, and he is told so in the conversation. Engine `open` does the same where its file is gone.
+2. **A switch hands over the conversation**, not a summary of 16 KB: his words, the model's answers and the tools used, the newest first to be kept, up to 40 percent of what the new model takes and 256 KB, both parameters. What tools gave back (a file's text) is not handed over: a model reads it again where it needs it.
+3. **A switch back** goes on with the first conversation on that engine, and hands over only what was said since. A switch in which he wrote nothing loses nothing.
+4. The record of a handoff no longer holds a copy of the words: the sessions it names hold them.
+5. A new Claude Code waits until an earlier one of the same conversation has ended, so two never write in one record.
+
+6. **What it has read stays counted** (found in review). The kernel starts each run's session anew, and until now a new run was a new conversation. Now the model still holds what it read, so the run's request says of what class that is (`already_heard`), and the kernel judges every call from there: a command held because confidential files were read is still held after a stop, a restart or a switch. This is a change to the kernel's session request (L1), which the fault required; it only ever makes a judgement stricter. Engine `open` kept its own file across runs before this and had the same gap. The router counts it too: a model that may receive less than the conversation holds neither goes on with it nor takes it over, though the project was approved for less since. For a run the kernel no longer holds, that is the most any approval of the project ever admitted.
+7. **An input a model did not take** (its provider failed before a word) counts as unheard: the next one brings what the model still has to know.
+8. **A session that goes on in another takes no more input** (found in review). The two share one conversation, so the earlier one, resumed, would have gone on with what the later one read, and JUNO would have counted only what it had read itself. It says where the conversation goes on; its changes can still be undone.
+
+Conversations from before this version have no such name in JUNO's journal. The next message in one is answered from JUNO's record, once, and he is told.
+
+Engine contract 1.8.0 (`conversations`, `kept`, `earlier`).
+
+## D-767 — An undo of a file another program holds (his first use, fault 3; the director's order of 2026-12-25)
+
+"hello.txt could not be put back (EPERM)", in a project on his drive A:. Windows gives a file's place to no other file while it is read-only or while another program has it open, and the undo asked once. Which of the two it was on his PC is not known; both are mended.
+
+1. **It waits** up to 5 seconds, as JUNO does for its own files (D-745), for reading, replacing and removing.
+2. **A read-only file, and one whose program lets others replace it,** is put back: the old file goes aside first, then the new one takes its name. A read-only file stays read-only. Should JUNO be ended between those two steps, the file is missing at its place, and stands beside it under a name that begins with `.juno-undo-`; what it held is in JUNO's store too (B-594).
+3. **All files or none:** when one stays held, the files put back before it get what they held again, and JUNO says that it changed no file. Only where that fails too is the undo called part way, with what it did put back.
+4. **The program is named** where Windows' Restart Manager tells it, and he can try again at once. Nothing is closed for him. The script that asks loads the one PowerShell module it needs by its place: searching for a command by name, PowerShell first read every module of a computer just started, which took 41 s, and JUNO waits 20 s for a name.
+5. **No hash is shown to him.** The names of the kept contents stand in the journal (`change_undo`, field `kept`).
+6. In the app, "Nothing was undone" and "Not everything could be put back" are two headings, never both.
+7. **What he saves while JUNO waits is his** (the first review of this change). The program that holds the file is often the editor he is writing in. After each wait JUNO reads the file again, set aside, and removes it only while it holds what JUNO read before; otherwise it has its name again, and nothing was undone. Nothing takes a name that is not free: when he saved a new file there meanwhile, both files stay, and he is told under which name the other one is.
+
+The sealed container on Linux keeps its own order (it removes, then writes), as before.
+
+## D-768 — A provider that goes silent (his first use, fault 4; the director's order of 2026-12-25)
+
+gemini-4-hydrogen answered "hello", and then nothing came for 600 s, twice. **The cause is not proven**, since no key may be used in a test. What the reading and the trials rule out, and what is left:
+
+- **A dead kept connection** can explain at most the first of the two waits, and only for a message sent within 5 s of the answer before: Node's own agent throws a kept connection away after 5 s, and a try that was called off never gives its connection back. The second wait was on a new one.
+- **The system's proxy** was not used by the engine, that is so; but "hello" was answered the same straight way.
+- **The form of the second question** (history, tools, kept thoughts): Google answers a wrong form with an error within a second, and is not known to answer it with silence.
+- **Left:** Google's own side did not answer (its forum has reports of the same: https://discuss.ai.google.dev/t/gemini-api-hanging-without-response-what-to-do/91196), or the VPN dropped a line on which nothing was said while the model thought. Both look the same from here, and both are met by the same means. JUNO's log tells them apart from now on.
+
+1. **15 s to connect** (`engine.open.connect_seconds`), then **60 s for the first sign of life** of a provider on the internet (`engine.open.first_seconds`). Each further try after a silence waits twice as long, so a model that truly thinks for minutes is still heard. A server on his own computer keeps the 600 s of `engine.open.stall_seconds` alone.
+2. **A new connection for every question**, not only for every new try. It costs one handshake a turn.
+3. The system checks every 15 s that a silent line still stands (`engine.open.line_check_seconds`), which also keeps a VPN from forgetting it.
+4. **The other way:** where the line itself failed or stayed silent, the next try goes through the system's proxy when there is one, as a browser does, and the way that answered is kept for that provider. No proxy is used for an address of this computer.
+5. **At most two more tries after silence** (`engine.open.silent_retries`): about 7 minutes in all, not an hour.
+6. **He is told** after 20 s, and each time the wait has doubled, how long JUNO has waited and until when it waits (`engine.open.silence_told_seconds`).
+7. **JUNO's log** has one line for each question: when it started, the provider's address, the model, which try and which way, how many messages and tools, and when it connected, was first answered and ended, and how. No word of the conversation, no key, and of a failure its code alone.
+8. **A question ends at once when he stops, and in its time, in every phase** (found in review): also while a proxy takes the connection and says nothing, which Node.js tells nobody of, and while the system is asked which proxy it has. That answer may take as long as a line may take to stand.
+
+## D-769 — `npm install` works, and opens the registry alone (item 5 of the director's order of 2026-12-25; closes B-616)
+
+1. **A trust level names which commands may open which addresses** (`reach` in `trust-levels.jsonc`): at `build`, a command that begins with `npm ci`, `npm install`, `npx` and the like, and `registry.npmjs.org`. It allows no command: each still needs the level's list or his approval. The approval says it in words, his signature covers it, and the approval of one held command names the address too.
+2. **It is open only while that command runs**, over TLS, through the box's one way out. `npm test`, `node`, a level `read` or `edit`, and every other command reach nothing, as before. The kernel says which hosts an allowed command reaches (`reachOf`, THE rule), the journal keeps it, and both engines open exactly those.
+3. **He adds addresses for a project** beside the project's name in the app, or with `/address` in the terminal: a host's full name, no number, no pattern, by a new approval. It holds at once in a conversation that is open, and so does taking one away. Picking a trust level again ends what he added, and says so (as D-764).
+4. **An approval from before** opens nothing until he renews it; the app and the terminal say so.
+5. **What this does not hold:** a package he installs may run a program at once, and what that sends to the registry leaves his computer. That is so with npm everywhere; the approval says it. On Claude, whose commands share one box, another command beside it, or a program an earlier one left running, reaches the registry too while an install runs (B-757). When the install is over, every line to the registry is cut, those still open included (found in review).
+6. **A fault of item 1, found here:** `/approve always` in the terminal could not find its draft in JUNO's own window (`grants.held` knew only drafts for one call or tool). It answers every draft that waits now, with a test.
+
+Tried in the sandbox with npm itself and its real registry, on engine `open` and on the real Claude Code: the package comes, the project's own script run by the install reaches the registry at port 443 and neither port 80 nor another host, a test run reaches nothing, an added address opens for the next install and shuts when he takes it away. Service API 1.24.0.
+
+## D-770 — A secret file for his own web server (item 6 of the director's order of 2026-12-25; closes B-615)
+
+1. **He names it for one project**, in the app beside the project's name or with `/server file add .env` in the terminal, by a new approval of the project. The approval lists the files, and his signature covers them. A renewal keeps them; picking a trust level again ends them, and says so (as D-764); an approval that has ended gives none.
+2. **Only a file JUNO keeps from every AI, and no link.** What an AI may open needs no right, and a link could lead elsewhere later. A link that stands in its place when the server starts opens nothing.
+3. **Only the project's own server reads it,** the one `/server` or the app starts, and it cannot change it. An engine's box is made by another function that has no way to be given such a file, so no AI and no command of an AI reads it, also not an AI's own `npm run dev`.
+4. **Taken away, it ends at once:** a server that runs with it is stopped as he signs. What he adds holds from the server's next start.
+5. **What this cannot hold, and the approval says so:** the server runs the project's own code, which an AI may have written. Such code could copy what it reads into the project, where an AI can read it. JUNO therefore asks him to keep only keys for testing there. The server still reaches no address on the internet but those of `project.server.hosts` (none, unless he sets some).
+6. **The app starts and stops the server too** and opens it in his browser: until now only the terminal could, and he works in the app.
+
+Service API 1.25.0.
+
+## D-771 — Web search for every model, free (item 8 of the director's order of 2026-12-25; replaces D-758 item 4 where it says a search needs a service of his; closes B-705 and B-713)
+
+1. **Two free services, no key, no account:** Parallel (`mcp.parallel.ai`) first, and Exa (`mcp.exa.ai`) only where Parallel gave no answer. Both were asked live on 2026-12-26 and answered without a key. Both offer the use without a key themselves, with lower limits than with one. They are other companies: their terms hold, their limits may change, and Exa does not offer it to teams in the European Union. JUNO sends the words of the search and a random number for the conversation, and nothing that names him.
+2. **What he approves names them.** Each trust level that may search lists the services by their addresses, the approval says so in words, and his signature covers it. The kernel says with each allowed search which addresses may get its words, and the journal keeps it; JUNO's own engine asks no other. An approval from before lets nothing out until he renews it, and JUNO tells him and the model so.
+3. **He sees who gets the words:** the first time in a conversation that a service is to be asked, JUNO says its name and its address, before the first word goes to it.
+4. **Claude keeps Anthropic's own search,** as before. A provider's own search tool (Google's, for one) is not used: it is a paid feature on some of them, and works only with that provider's models.
+5. **What stays:** the words of a search are what the model writes, so text of the project up to the class `internal` can be in them, as with Claude's (D-529). What the services answer is untrusted, as every page is (B-136).
+
+Parameter: `engine.open.search_services`, the order in which they are asked. It cannot add a service: only the approval can. The services themselves are data in `packages/open/providers/search.json`, each with the form it is asked in.
+
+## D-772 — A model is told its own name and its provider (item 9 of the director's order of 2026-12-25)
+
+1. **JUNO tells it, with every question,** since a model does not know its own name: many answer with another's. On JUNO's own engine it is the name JUNO asks the provider for and the provider's name in his settings, read at that moment, so it is right after a switch too. Claude is told that it is Claude, made by Anthropic and served by it, and which model he chose. The words are data (`loop.json` and `claude-sdk.json`).
+2. **It is what JUNO asked for.** A provider may answer with another model than the one asked (Google's page says that requests for `gemini-4-hydrogen` go to `gemini-4-carbon` since 2026-12-15). JUNO says the name it asked for.
+
+## D-773 — Git works in JUNO's own container on Windows, on a drive of its own (item 7 of the director's order of 2026-12-25; replaces D-760 item 10 where it speaks of git)
+
+1. **The one named right cannot be used.** Tried on Windows 11 ARM64 and Windows Server 2025 on 2026-12-26: a program in a container for apps does not start with `isolatedWin32-profilesRootMinimal` (error 87). Windows keeps these rights for its other kind of isolated app. Others report the same.
+2. **What stopped git** was wider than the commit: git asks for the full name of the folder it works in, and for that looks at every folder above it. Windows lets a container look at none, so in a folder below others not even `git status` ran.
+3. **So git gets a drive that begins at the project.** The container already has a small table of names of its own (D-760, for `\\.\pipe` and `NUL`); a free drive letter in it leads to the project's folder. On that drive no folder is above. Only the programs of that container see the drive, and it opens nothing: Windows asks each file who may use it, by whatever name it is reached. No right was added, and every attack of 3A.0 still fails. A box that was not given git's settings (a tool server's, a plugin's) has no such drive, and where every letter is taken git goes without.
+4. **The order's second way, JUNO making the commit itself, is not needed,** and would have been weaker: git outside the container reads what an AI wrote into the repository. Git stays held, and does all of its work, not the commit alone.
+5. **On Windows 11 git left that drive by itself**: it asks Windows for its folder's full name, which Windows 11 tells even a held program, and then looked at the folders above again; the first commit failed. In the names git gets (and no other program), Windows' part that turns a folder into its drive's letter is not found, so git goes on with the name it has. In Microsoft's own sandbox git works as it is on Windows' own drive: tried on Windows 11 ARM64 (item 10 has the others).
+6. **Only git stands there,** when it is the command. git that another program starts (a script of npm's) still finds no folder. An absolute path (`C:/...`) in a git command is outside the drive, and git says so.
+7. **On every system git in a box now knows his name,** at every level but Basic. A box's home is its own, so git there had no name to commit in. JUNO gives it a file no box can change, with his `user.name`, `user.email` and `core.autocrlf`, and no other setting of his: nothing in it runs a program. git's own check of who owns the folder is off in a box, since the box holds what that check guards against. At Basic nothing holds a program, so git gets no such file there and its check stays on (the first review's finding).
+8. **git is found where its setup puts it.** Where git is on no PATH, as its setup lets him choose, the level said that this computer has no git, and `git add -A` waited (the proof on a clean Windows Server 2022, 2026-12-26). And a program in a box gets a PATH of JUNO's own without git, so an approved text of more than one command could not start it. Both now use the git JUNO itself uses, in Program Files.
+9. **On macOS** `/usr/bin/git` starts the real git in Apple's developer tools. Where the person chose Xcode's, a held program could not open them, so git did not run in a box at all. A held program may now read that one folder of tools, never change it; of Xcode all of the program, since `git` may first ask Xcode's own `xcodebuild`, which cannot start without the parts beside that folder; and the one settings file that says which of Xcode's licences were agreed to on this Mac. Tried on macOS 15 and 26 (run 51921082432; the acceptance on macOS 26 in run 51921747851).
+10. **Microsoft's sandbox keeps git from a project on another drive than Windows' own** (tried on Windows 11 ARM64, 2026-12-26: Windows refuses a held program the letter of every other drive, so git ends with "Unable to read current working directory"). JUNO's own container has no such fault, since git stands on a drive of its own there. So where Microsoft's sandbox holds, a program at work on another drive is held by JUNO's own container instead, if that one passes the same trial with the same attacks and he may change the rights on the project's folder and on every closed and kept file in it. Where one belongs to another account, or the disk keeps no rights, Microsoft's holds as before and git alone fails. Both give level Strong, and `/doctor` says so.
+
+## D-774 — Hang guards of the acceptance tests are sized from Windows
+- Date: 2026-12-26
+- Status: autopilot ruling (Phase 3A Increment 3A.13; D-471, D-687)
+- The guards of the engines' acceptance were sized on Linux or from one early run on Windows. On 2026-12-26 GitHub's Windows Server 2025, a machine that at times takes twice as long as at others, cut two of the tests off: an agent from a package on claude-sdk, at 90 s in run 51906216846, which ends in 22 to 46 s there otherwise; and the tool servers on open, at 90 s in the first attempt of run 51902144602, which end in 58 s at most otherwise.
+- Each guard that was under 3 times the slowest run of its test is now that, rounded up to 10 s. The runs looked at are eleven attempts of ten runs of 2026-12-25 and 26, two of which did not run on every machine, on Windows Server 2022, 2025 and Windows 11 ARM64: 51831746606 (main before this increment), 51856357886, 51884541653, 51886410086, 51889732432, 51889956269, 51890354306, 51896639915, 51902144602 (both attempts) and 51906216846. Only a run that came to its end counts. The number, the machine and the run stand beside each guard.
+- No sign was found that the increment made them slower: the times of the one full run of main lie within or near those after it, and one slow machine is slow in nearly all of them. One run of main cannot rule out a small difference (B-770). No assertion changed, and no test judges by time.
+
+## D-775 — The hang guard of the proof on a clean machine is sized from Windows 11
+- Date: 2026-12-26
+- Status: autopilot ruling (Phase 3A Increment 3A.13; D-471, D-687)
+- The proof now takes JUNO through a small shop's whole day on both engines, one after the other. Its guard of 20 min was ten times what the shorter one took on Linux. On Windows 11 ARM64 both ways of holding a program passed every step to the restart in run 51916645311, and the guard ended them at 20 min, one with only the uninstall left. The guard is 3 times what that machine needed to the end in run 51921747851, 23.2 min: 70 min. The steps and what they assert are as they were.

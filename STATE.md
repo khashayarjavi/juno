@@ -1,11 +1,43 @@
 # STATE
 
-**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
+**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), merged into `main` and published (step 3 below); the director has ruled on it (D-765), and Increment 3A.13 is under way. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
 **Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
 **Accepted by the director** (D-747): 3A.5 to 3A.8, and 3B.0 to 3B.6 on `phase-3b`.
-**Main** took the director's Part 1 (PR #147, merge commit 40bc5f6) and stays frozen until step 3 below.
-**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing, both ordered. **Then STOP and report.** Step 4 (B-616, B-615) after that.
+**Main** took the director's Part 1 (PR #147, merge commit 40bc5f6), and since 2026-12-25 all of Phase 3A and 3B (PR #180, merge commit d469d02a). New work branches from `main`.
+**Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing (done). **STOPPED there, as ordered, with the report.** Step 4 (B-616, B-615) comes next, after his word.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
+
+## Phase 3A, Increment 3A.13: what his first use showed (D-764, D-765; under way)
+
+The director's order of 2026-12-25, limit 6 build days from that day: nine items, one pull request each into `phase-3a`, then one into `main`, which publishes. In order: (1) held commands, (2) Claude keeps its conversation, (3) undo and EPERM, (4) Gemini's silence, (5) `npm install`, (6) a secret file for his own server, (7) git in JUNO's own container, (8) web search for every model, (9) a model knows its name. Then the proof end to end on a clean Windows on both engines, the publishing, an installed JUNO updating itself from the public address, the report, STOP.
+
+**Four pull requests carry items 1 to 4, one each; #187 carries 5 to 9, the README and the proof.** The proof (`scripts/clean-machine/shop.mjs`): a small shop's whole day on an installed JUNO, on both engines, with the real Claude Code: install a package from the real registry, run the server with its secret file, edit, test, commit, undo, stop, go on, start JUNO again, go on. It passes on a clean Windows Server 2022 and on Windows 11 ARM64, held by Microsoft's sandbox and by JUNO's own container, on both engines (run 51921747851, 2026-12-26). It passed on Linux by hand, and on Windows Server 2025 on a branch made for trying (run 51910426286, that job of it), before the last changes; no job runs it on Server 2025 but the one from the public address, and none on Linux. NOT PROVEN: Windows 11 on x64, which GitHub gives nobody, and Windows 10.
+
+**Item 7, git in JUNO's own container (D-773): merged.** Windows refuses the named right; git works on a drive of the container's own instead, with every attack still failing. A commit in his name is tried on Windows 11 ARM64, Windows Server 2025 and Server 2022, and in Microsoft's own sandbox on Windows 11 ARM64. A project on another drive than Windows' own is held by JUNO's own container also where Microsoft's sandbox holds the rest, since that one keeps git from other drives; if he may not change the rights there, Microsoft's holds and git alone fails.
+
+**Item 9, a model knows its name and provider (D-772): merged.**
+
+**Item 8, web search for every model (D-771): merged.** Both free services answered JUNO's own code live on 2026-12-26. Parameter added: `engine.open.search_services`.
+
+**Item 6, a secret file for his own server (D-770): merged.** Tried in Linux' sandbox with a server that reads it, and an AI's box that cannot; on Windows by the proof.
+
+**Item 5, `npm install` (D-769): merged.** Tried in Linux' sandbox with npm and its real registry on both engines; on Windows by the proof.
+
+**Item 4, a provider that goes silent (D-768): merged.** Tested on real connections with a provider that answers once and then goes silent. NOT PROVEN: the cause on his PC, and a real Gemini; JUNO's log will tell the next time. Parameters added: `engine.open.connect_seconds`, `engine.open.first_seconds`, `engine.open.silent_retries`, `engine.open.silence_told_seconds`, `engine.open.line_check_seconds`.
+
+**Item 3, undo of a held file (D-767): merged.** Tried on real Windows (x64 and ARM, drives C: and D:) with files held by another program, read-only, and with a container's rights. NOT PROVEN: which program held `hello.txt` on his PC.
+
+**Item 2, a conversation goes on (D-766): merged.** Tried with the real Claude Code and JUNO's own engine: a stop, a held call, a restart, a lost record. Parameter added: `service.handoff.context_percent`; `service.handoff.summary_bytes` is 262144 now.
+
+**Item 1, held commands (D-764): merged.** PR #182, merge commit 7d727233, pinned head 6d9b1f8f, CI runs 51864944539 and 51872337329 (88 checks, all green), review MERGE in round 3. Tried with the real Claude Code and JUNO's own engine on Linux. On Windows, in JUNO's own container, by the proof.
+
+**Items 5 to 9, the README and the proof: merged.** #187 (D-769 to D-775): merge commit 1b687227, pinned head 4db8de75, run 51921747851 (48 of 48; four Mac jobs asked for again up to three times, GitHub had no Mac free) and the North Star check, review MERGE on that head. It went through more small reviews than five, each on the mend of the one before; the last three found no blocking fault but a red job, mended.
+
+**The update, tried before the publishing:** the JUNO that is public now (d469d02a), used as a person uses it on a clean Windows Server 2025, Windows 11 ARM64 and Linux, took the one to come: the project, its packages, the settings, the key and every line of both conversations stayed, an edit from before was undone after it, both conversations went on (run 51931750775).
+
+**Items 2, 3 and 4: merged.** #183 (D-766): merge commit 29a76131, pinned head 29501d33, runs 51881028536 and 51889732432, review MERGE in round 4. #184 (D-767): merge commit 289717d0, pinned head 47e1bd0d, runs 51885538438 and 51902144602, review MERGE in round 3. #185 (D-768): merge commit 6de2bb7b, pinned head fa589af7, run 51889956269, review MERGE in round 2 and for the mend after it. Every job of the full run was green on each head. **#186 is closed without a merge:** its commits (items 5 and 6) are in #187, reviewed on both. On `phase-3a` after these merges: #183's run 51906216846 is red in one of its jobs, a test cut off by its guard on a slow Windows machine (mended in #187, D-774); #184's and #185's runs were cancelled before they began, since #187's merge holds both. That merge's own run was cancelled too: its tree is the one run 51921747851 passed on, and #188's run reads it again.
+
+**For the director:** the kernel specification (§8.3) says a command written by a model that parks at `integrity_floor` is never overridable. His signature on exactly that command now opens it, on the director's order (D-764), as it has opened a listed command since D-521. No Override does. The text of §8.3 could say so.
 
 ## Phase 3A, Increment 3A.9: JUNO's own engine (D-757; merged, #173; OpenCode's removal merged, #174)
 
@@ -17,11 +49,11 @@
 
 **Parameters added:** `engine.open.clear_percent`, `engine.open.command_look_seconds`, `engine.open.command_most_seconds`, `engine.open.command_seconds`, `engine.open.context_tokens`, `engine.open.file_bytes`, `engine.open.found`, `engine.open.keep_percent`, `engine.open.line_chars`, `engine.open.output_told_tokens`, `engine.open.page_bytes`, `engine.open.page_seconds`, `engine.open.read_lines`, `engine.open.repairs`, `engine.open.result_chars`, `engine.open.retries`, `engine.open.retry_seconds`, `engine.open.search_seconds`, `engine.open.search_skips`, `engine.open.shorten_percent`, `engine.open.stall_seconds`, `engine.open.wait_seconds`, `service.view.partial_ms`.
 
-## Step 3: into `main`, and the public download (D-761, D-762; the publishing merged into `phase-3a`, #178)
+## Step 3: into `main`, and the public download (D-761 to D-763; done, #178 and #180)
 
-**NOT PROVEN:** the publishing itself, until `phase-3a` is merged into `main`: it runs nowhere else.
+**NOT PROVEN:** a second publication over the first: the archives of the JUNO before, the moved tag, and an installed JUNO that updates itself from the public address (B-745).
 
-**Done:** the workflow, its rules held by a test, and the licence text of every part in each download.
+**Done:** `main` publishes JUNO at `https://github.com/khashayarjavi/juno/releases/tag/next` after every test is green, by one job that alone may write, with the licence text of every part in each download. Clean machines then set it up from there: Linux on both processors, macOS, Windows Server 2025, and Windows 11 on ARM64.
 
 **For the owner:** JUNO itself has no licence (D-761 item 7).
 
@@ -461,6 +493,14 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, step 3: everything into `main`, PR #180
+
+- **PR:** [khashayarjavi/juno#180](https://github.com/khashayarjavi/juno/pull/180), merged into `main` 2026-12-25 as `d469d02a06cbb2e06819389780f8bdc7094dd320`, pinned to head `3f74c365706266148b470732258109f1f138e231`, branch `claude/into-main-17982159199162`. It took the place of #179 (D-762).
+- **CI on the head:** `verify` 51818649001 and GitHub's code scan, all 54 checks green (four Mac jobs GitHub had not started were run again).
+- **CI on `main`:** `publish` 51831746606: every test green (three Mac jobs run again), published, then set up from the public address on all five clean machines (the Mac at the sixth attempt, once GitHub had one free). The run is green. The code scan 51831712366, green.
+- **Review:** MERGE on `phase-3a` as a whole (3821db96), and a look at each of the three commits after it; the last on `3f74c365`. The rest is B-744 to B-746.
+- **On `phase-3a` before it:** 51813544319 for #177 red at Basic on Windows Server 2025, the fault D-763 mends; 51813598611 for #178, nothing red, four Mac jobs got no machine.
 
 ### Phase 3A, step 3: the publishing, PR #178
 

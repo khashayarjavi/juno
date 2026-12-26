@@ -17,7 +17,7 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
  * The app's actions, each a command may name. `add`, `sendback`, `renew` and `trust` (Increment 1.12 items 3 and 4;
  * D-576) are the desk's, which asks in this window (D-732); so is where the package of `install` lies.
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve", "server"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve", "server", "address"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -70,6 +70,9 @@ const Words = z.strictObject({
   parked: z.string(),
   parked_target: z.string(),
   remedy: z.string(),
+  park_once: z.string(),
+  park_always: z.string(),
+  park_decline: z.string(),
   park_choice: z.string(),
   cannot_send: z.string(),
   no_session: z.string(),
@@ -93,8 +96,12 @@ const Words = z.strictObject({
   server_ended: z.string(),
   server_none: z.string(),
   server_line: z.string(),
+  server_files: z.string(),
   grant_approved: z.string(),
   approval_now: z.string(),
+  addresses: z.string(),
+  addresses_none: z.string(),
+  addresses_level: z.string(),
   help_line: z.string(),
   not_offered: z.string(),
   undo_done: z.string(),
@@ -299,6 +306,7 @@ const Words = z.strictObject({
   tools_class_now: z.string(),
   tools_class_pick: z.string(),
   call_approved: z.string(),
+  call_always: z.string(),
 });
 export type Words = z.infer<typeof Words>;
 
@@ -311,7 +319,7 @@ export const TuiConfig = z.strictObject({
   model: z.string().min(1).nullable(),
   color: z.enum(["auto", "always", "never"]),
   theme: z.strictObject(Object.fromEntries(ROLES.map((role) => [role, Sgr])) as Record<Role, typeof Sgr>),
-  keys: z.strictObject({ resume: Key, stop: Key, more: Key }).refine((keys) => keys.resume !== keys.stop, "resume and stop need different keys"),
+  keys: z.strictObject({ resume: Key, stop: Key, more: Key, once: Key, always: Key, decline: Key }).refine(({ resume, stop, once, always, decline }) => new Set([resume, stop, once, always, decline]).size === 5, "the keys that answer a held call must all differ"),
   commands: z.record(z.string().regex(/^\/[a-z][a-z0-9-]{0,31}$/, "a command is / and lower-case letters"), z.strictObject({ action: z.enum(TUI_ACTIONS), help: z.string() })),
   /** How many models `/keys` lists at a time. */
   page: z.int().min(5).max(500),

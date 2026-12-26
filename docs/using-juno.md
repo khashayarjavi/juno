@@ -36,7 +36,9 @@ Type what you want done, in plain words, and press Enter. JUNO's AIs work in the
 
 In the window press **New project** and choose the folder. In a terminal type **/add**, then the folder: type it, paste it, or drag it in. Choose how much JUNO may do there, read what you are approving, and approve it.
 
-Files that hold secrets (such as `.env`) stay closed to every AI, and JUNO tells you which. To see a web project in your browser, type **/server**: JUNO runs the project's own start script closed in and shows the address; **/server stop** ends it.
+Files that hold secrets (such as `.env`) stay closed to every AI, and JUNO tells you which. To see a web project in your browser, type **/server**: JUNO runs the project's own start script closed in and shows the address; **/server stop** ends it. If the server itself needs such a file, let it read that one with **/server file add .env** or with the settings button beside the project's name; no AI may read it even then. The app starts the server there too.
+
+At level build, a command that installs a project's packages opens the package registry and nothing else on the internet. If a package needs another address, add it with the settings button beside the project's name, or type **/address** in a terminal.
 
 ## Approving
 
@@ -57,7 +59,7 @@ JUNO shows the project, the action and what it may do, and you press **Approve**
 
 - **/undo** takes back the last change (**/changes** lists them). If you changed the file since, JUNO shows what differs and asks first.
 - **/trust** and a level: change how much JUNO may do in this project. **/renew** extends a project's approval, which lasts 30 days as JUNO comes.
-- **/approve** allows the one call a session waits on. **/projects**: your projects. **/help**, **/quit**.
+- When a session waits on a command or a web address, type **once** to allow exactly that once, **always** to allow exactly that in this project from now on, or **no** to go on without it. **/approve** and **/approve always** do the same. **/projects**: your projects. **/help**, **/quit**.
 
 ## If something is wrong
 

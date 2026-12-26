@@ -6,7 +6,7 @@ import { Sensitivity, HostAddress } from "../../contracts/src/index.js";
 import { EngineRegistry, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { type HostIo, systemHostIo } from "../../enforcement/src/index.js";
 import { type EngineHostModule, type HookServeIo, type HostedEngine, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
-import { engineBoxes } from "./boxes.js";
+import { engineBoxes, serverBox } from "./boxes.js";
 import { BoxedProjectServers } from "./project-servers.js";
 import { SERVICE_INTERNET_SENSITIVITY, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, runRequest } from "../../service/src/index.js";
 
@@ -88,7 +88,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
       const notes: string[] = [];
       const on = new Map<string, HostedEngine["on"]>();
       let providers: HostedEngines["providers"];
-      const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, read);
+      const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, protection, read);
       const launcher = boxes !== null ? boxLauncher(protection, platform().accounts.self.acting) : file.launcher === undefined ? null : agentAccountLauncher(file.launcher);
       const layers = scratchLayers({ folder: file.scratch ?? temporaryFolder(), host: options.host ?? systemHostIo() });
       for (const { name, module } of loaded) {
@@ -112,7 +112,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, boxes: engineBoxes(file.exchange, parameters), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, box: (cwd, files) => serverBox(file.exchange, parameters, protection, cwd, files), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools, run.heard), exchange: file.exchange };
     },
   };
 }

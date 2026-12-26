@@ -6,6 +6,9 @@ export { type ScriptedTool, ScriptedToolClient } from "./scripted-tools.js";
 export {
   ENGINE_CONTRACT_VERSION,
   ENGINE_STATES,
+  HELD_ANSWERS,
+  type HeldAnswer,
+  type ParkTarget,
   type Engine,
   type EngineDescription,
   EngineError,

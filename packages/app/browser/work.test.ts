@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -280,7 +280,8 @@ describe("a conversation", () => {
     await open({ settings: { "app.language": language } });
     const box = page.locator(".composer textarea");
     const hidden = (): Promise<number> => box.evaluate((area) => Math.max(area.scrollHeight - area.clientHeight, area.scrollWidth - area.clientWidth));
-    const more = page.locator(".rail .icon-button:visible");
+    // The first button beside a project's name opens a new conversation there.
+    const more = page.locator(".rail h2 .icon-button:first-of-type:visible");
     await more.first().click();
     await expect.poll(hidden).toBe(0);
     await box.fill("one\ntwo\nthree\nfour");
@@ -357,6 +358,56 @@ describe("a conversation", () => {
   });
 });
 
+describe("what JUNO may do in a project", () => {
+  // proves D-769: he sees which addresses an installation may open, adds one and takes it away, each by his own approval;
+  // what is no address is refused in the service's words, and nothing changes without him
+  it("lets him add an address an installation may open, and take it away", async () => {
+    await stage.project("shop", "build");
+    await open();
+    await page.getByRole("button", { name: "What JUNO may do in shop" }).click();
+    const window = page.getByRole("dialog");
+    const addresses = (): Promise<string[]> => window.locator(".addresses bdi").allInnerTexts();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    const add = async (text: string): Promise<void> => {
+      await window.getByRole("textbox").fill(text);
+      await window.getByRole("button", { name: "Add it" }).click();
+    };
+    await add("not an address");
+    await window.getByRole("alert").waitFor();
+    app.driver.signs = () => null;
+    await add("files.example.com");
+    await window.getByText("it was not approved").waitFor();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    app.driver.signs = stage.sign;
+    await add("files.example.com");
+    await expect.poll(addresses).toEqual(["registry.npmjs.org", "files.example.com"]);
+    await window.getByRole("button", { name: "Remove files.example.com" }).click();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    expect(app.driver.errors).toEqual([]);
+  });
+
+  // proves D-770: he sees which files are closed to every AI, lets the project's own server read one by his approval, and
+  // takes it away; the server starts with exactly that file, and is found in his browser
+  it("lets him name a secret file his own server may read, and starts it", async () => {
+    const project = await stage.project("shop", "build");
+    writeFileSync(join(stage.folder(project), ".env"), "PAY_KEY=decoy");
+    await open();
+    await page.getByRole("button", { name: "What JUNO may do in shop" }).click();
+    const window = page.getByRole("dialog");
+    await window.getByRole("button", { name: "Let the server read .env" }).click();
+    await window.getByRole("button", { name: "Close .env to the server" }).waitFor();
+    await window.getByRole("button", { name: "Start it" }).click();
+    await window.getByRole("button", { name: "Open it in the browser" }).click();
+    await expect.poll(() => app.driver.opened).toEqual(["http://127.0.0.1:4173/"]);
+    expect(stage.servers.served).toEqual([[".env"]]);
+    await window.getByRole("button", { name: "Close .env to the server" }).click();
+    // The server that had it is ended with it.
+    await window.getByRole("button", { name: "Start it" }).waitFor();
+    await window.getByRole("button", { name: "Let the server read .env" }).waitFor();
+    expect(app.driver.errors).toEqual([]);
+  });
+});
+
 describe("a call that may not run", () => {
   const held = (target: { readonly field: string; readonly value: string }, capability: string, reason = "awaiting_grant") =>
     stage.engine.parts.set("go", (say) => {
@@ -401,9 +452,37 @@ describe("a call that may not run", () => {
     await card.waitFor();
     await expect.poll(() => card.innerText()).toContain("It wants to reach outside this project's folder:");
     expect(await page.locator("main").innerText()).not.toContain("scope_violation");
-    await expect.poll(() => card.getByRole("button").allInnerTexts()).toEqual(["Stop here"]);
+    await expect.poll(() => card.getByRole("button").allInnerTexts()).toEqual(["No, go on without it", "Stop here"]);
     await card.getByRole("button", { name: "Stop here" }).click();
     await page.getByText("You stopped it here.").waitFor();
+  });
+
+  // proves D-764: a command no trust level lists offers once, always in this project, no, and stop. Each approval names
+  // exactly this command, and going on without it needs none
+  it("lets him allow a command once or always, or go on without it", async () => {
+    held({ field: "command", value: "node --version" }, "Bash");
+    stage.engine.parts.set("resumed", (say) => {
+      say({ type: "text", text: "I went on." });
+      return "ended" as const;
+    });
+    await stage.conversation(await stage.project("shop"));
+    await open();
+    const card = page.getByRole("region", { name: "Waiting for you" });
+    for (const [times, name] of ["Allow once", "Always allow in this project", "No, go on without it"].entries()) {
+      await write("go");
+      await card.waitFor();
+      await expect.poll(() => card.innerText()).toContain("node --version");
+      await expect.poll(() => card.getByRole("button").allInnerTexts()).toEqual(["Allow once", "Always allow in this project", "No, go on without it", "Stop here"]);
+      const before = app.driver.drafts.length;
+      app.driver.signs = stage.sign;
+      await card.getByRole("button", { name }).click();
+      await page.getByText("I went on.").nth(times).waitFor();
+      await card.waitFor({ state: "detached" });
+      const drafts = app.driver.drafts.slice(before);
+      expect(drafts).toHaveLength(name.startsWith("No") ? 0 : 1);
+      for (const draft of drafts) expect(draft).toMatchObject({ grant: { max_invocations: name === "Allow once" ? 1 : null, enumerated_targets: expect.arrayContaining([{ field: "command", value: "node --version" }]) as unknown } });
+    }
+    expect(app.driver.errors).toEqual([]);
   });
 
   // proves B-573: a denied call is marked where it stands, with why
@@ -487,6 +566,26 @@ describe("undo", () => {
     expect(keeper.kept[0]?.files[0]?.undone).toBe(true);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Changes" }).waitFor({ state: "hidden" });
+  });
+
+  // proves D-767: a file another program holds is said with that program, he can try again where he is, and "nothing" and "not everything" are never said of one undo
+  it("says why a file could not be put back, and lets him try again", async () => {
+    keeper.kept.push({ session: "run", call_seq: 1, tool: "Write", files: [{ path: "/work/shop/hello.txt", undone: false, made: true }] });
+    await stage.conversation(await stage.project("shop"), "go");
+    await open();
+    await page.getByRole("button", { name: "Changes" }).click();
+    const dialog = page.getByRole("dialog");
+    const undo = dialog.getByRole("button", { name: "Undo the last change" });
+    keeper.stops = { outcome: "refused", reason: "hello.txt is open in Notepad. JUNO changed no file. Close it there, then undo again" };
+    await undo.click();
+    await dialog.getByText("hello.txt is open in Notepad").waitFor();
+    await expect.poll(() => dialog.locator(".problem .strong").allInnerTexts()).toEqual(["Nothing was undone"]);
+    keeper.stops = { outcome: "failed", reason: "b.txt is open in Notepad. Close it there, then undo again" };
+    await undo.click();
+    await dialog.getByText("b.txt is open in Notepad").waitFor();
+    await expect.poll(() => dialog.locator(".problem .strong").allInnerTexts()).toEqual(["Not everything could be put back"]);
+    await undo.click();
+    await dialog.getByText("Put back: ").waitFor();
   });
 });
 

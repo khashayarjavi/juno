@@ -1,0 +1,28 @@
+{
+  "$comment": "Search services that need no key and cost nothing. JUNO asks one as an MCP client asks a tool: `tool` with `arguments`, where {query} stands for the words of the search and {session} for a number that belongs to one conversation and names nobody. A service is asked only where the project's approval names its host.",
+  "services": [
+    {
+      "id": "parallel",
+      "title": "Parallel",
+      "url": "https://mcp.parallel.ai/mcp",
+      "tool": "web_search",
+      "arguments": {
+        "objective": "{query}",
+        "search_queries": [
+          "{query}"
+        ],
+        "session_id": "{session}"
+      }
+    },
+    {
+      "id": "exa",
+      "title": "Exa",
+      "url": "https://mcp.exa.ai/mcp",
+      "tool": "web_search_exa",
+      "arguments": {
+        "query": "{query}",
+        "objective": "{query}"
+      }
+    }
+  ]
+}

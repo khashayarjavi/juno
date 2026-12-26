@@ -1,13 +1,13 @@
 import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, Grant, InternetHost, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin, maxSensitivity } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
 import { ID, PACKAGE_HASH } from "./ids.js";
 import { PLUGIN_POINTS } from "./plugins.js";
 import { PROTECTION_LEVELS, type ProtectionLevel } from "../../platform/src/index.js";
-import { ENGINE_STATES } from "../../engine/src/index.js";
+import { ENGINE_STATES, type ParkTarget } from "../../engine/src/index.js";
 import { type ProjectTools, ToolsApproval, approvalHash } from "./tools.js";
 
 /**
@@ -44,9 +44,30 @@ const packageNote = <T extends string, F extends z.ZodRawShape>({ type }: { read
 const Values = z.record(z.string(), z.unknown());
 const EngineEventNote = z.record(z.string(), z.unknown()).and(z.object({ type: z.string() }));
 
+/** What he may decide on a park. */
+export const PARK_DECISIONS = ["resume", "decline", "stop"] as const;
+export type ParkDecision = (typeof PARK_DECISIONS)[number];
+
 /** What a session can be in: the engine's states, and the service's own two. */
 export const SESSION_STATES = [...ENGINE_STATES, "interrupted", "damaged"] as const;
 export type SessionState = (typeof SESSION_STATES)[number];
+
+/** Which commands reach which hosts while they run (D-769): a command by the words it begins with. */
+export const Reach = z.strictObject({ commands: z.array(z.string().regex(/^\S+(?: \S+)*$/).max(256)).max(64), hosts: z.array(InternetHost).max(64) });
+export type Reach = z.infer<typeof Reach>;
+
+/** The services a web search's words may go to, where the model's own provider has none (D-771). */
+export const SearchHosts = z.array(InternetHost).max(16);
+
+/** A file of a project by its path in it, with `/` between its folders. */
+export const ProjectFile = z.string().min(1).max(1024).refine((path) => !path.includes("\\") && path.split("/").every((part) => part !== "" && part !== "." && part !== ".."), "the path of a file in the project, such as .env or config/.env");
+
+/**
+ * What he always allows in one project beside its level: commands and web addresses, each exactly as written (D-764), and
+ * the hosts he added to those its level's commands may reach (D-769), and the secret files its own web server may read (D-770).
+ */
+const OwnAllowed = z.strictObject({ commands: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), web: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), hosts: z.array(InternetHost).max(64).optional(), server_files: z.array(ProjectFile).max(16).optional() });
+export type OwnAllowed = z.infer<typeof OwnAllowed>;
 
 /** The notes the service writes (each a journal note's payload; their types are placed in `ENTRY_PLACEMENT`). */
 export const ServiceNote = z.discriminatedUnion("type", [
@@ -73,6 +94,12 @@ export const ServiceNote = z.discriminatedUnion("type", [
       names: z.array(z.strictObject({ name: z.string(), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) })),
       fixed_programs: z.array(z.strictObject({ name: z.string(), program: z.string() })),
       reversible: z.boolean(),
+      /** What its level lets commands reach (D-769); none in a record from before. */
+      reach: Reach.optional(),
+      /** The services its level lets a web search's words go to (D-771); none in a record from before. */
+      search: SearchHosts.optional(),
+      /** What he always allows in this project beside its level, word for word (D-764); none in a record from before. */
+      own: OwnAllowed.optional(),
     }),
     method: z.enum(APPROVAL_METHODS).optional(),
     /** How strongly the machine held an AI's program when he approved it (Phase 3A Increment 3A.4). */
@@ -95,7 +122,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
    * A switch across engines (Increment 1.6 item 2; D-544): in the new session, the session it continues and the
    * transcript summary it was seeded with; in the earlier session, the session that continues it.
    */
-  z.strictObject({ type: z.literal("service_handoff"), from: z.string().regex(ID).optional(), to: z.string().regex(ID).optional(), summary: z.string().optional() }),
+  z.strictObject({ type: z.literal("service_handoff"), from: z.string().regex(ID).optional(), to: z.string().regex(ID).optional(), /** The words handed over, in a record from before D-766. */ summary: z.string().optional(), /** The conversation it goes on with (D-766): the first session's that ran on the same engine. */ conversation: z.string().regex(ID).optional() }),
   /** An engine run started for the session (at its creation, or on a resume), or refused by the engine. */
   z.strictObject({ type: z.literal("service_run"), run: z.string().min(1), cause: z.enum(["created", "resumed"]), refused: z.string().nullable() }),
   /** The operator's input, sent to the engine; `skill` (Phase 2 Increment 2.2): the one he named for it. */
@@ -124,8 +151,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_event"), event: EngineEventNote }),
   /** Where the engine's send, resume or stop ended. */
   z.strictObject({ type: z.literal("service_outcome"), state: z.enum(ENGINE_STATES), reason: z.string().nullable(), goes_on: z.literal(true).optional() }),
-  /** The operator's decision on the session: resume a park (with grants), or stop. */
-  z.strictObject({ type: z.literal("service_decision"), decision: z.enum(["resume", "stop"]), grants: z.array(z.string().min(1)) }),
+  /** The operator's decision on the session: resume a park (with grants), decline its call and let the work go on (D-764), or stop. */
+  z.strictObject({ type: z.literal("service_decision"), decision: z.enum(PARK_DECISIONS), grants: z.array(z.string().min(1)) }),
   /**
    * The operator's undo of the session's changes (Phase 1 Increment 1.7; D-547): what was asked, the outcome and its
    * reason, and each file put back (relative to the project's folder when it lies there), removed when the change had
@@ -244,6 +271,8 @@ export type SessionView = {
   readonly attended: boolean;
   /** The session it continues (a switch across engines, D-544), and the one that continues it, if any. */
   readonly handoff: { readonly from: string | null; readonly to: string | null };
+  /** The conversation its engine goes on with (D-766), by the id of the session it began in: its own, or an earlier one's on the same engine. */
+  readonly conversation: string;
   readonly state: SessionState;
   /** Why it is in that state (a park's, an end's, a stop's or a failure's reason), when there is one. */
   readonly reason: string | null;
@@ -256,7 +285,7 @@ export type SessionView = {
   /** Its effective parameters, as last journalled. */
   readonly effective: Readonly<Record<string, unknown>>;
   /** While parked: the tool or capability the kernel parked, and the exact target value it would need allowed (D-522). */
-  readonly park: { readonly tool: string | null; readonly target: { readonly field: string; readonly value: string } | null } | null;
+  readonly park: { readonly tool: string | null; readonly target: ParkTarget | null } | null;
   /** The last entry's sequence number in its record. */
   readonly seq: number;
 };
@@ -275,9 +304,10 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
   let values: Record<string, unknown> = {};
   let effective: Readonly<Record<string, unknown>> = first.effective;
   let parkedTool: string | null = null;
-  let parkedTarget: { readonly field: string; readonly value: string } | null = null;
+  let parkedTarget: ParkTarget | null = null;
   let model = first.model;
   const handoff = { from: null as string | null, to: null as string | null };
+  let conversation = first.id;
   for (const { note } of entries.slice(1)) {
     // Only the last outcome says whether the run goes on: any later change of state is a new one.
     if (["service_input", "service_continued", "service_decision", "service_run", "service_interrupted"].includes(note.type)) goesOn = false;
@@ -293,7 +323,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         reason = null;
         break;
       case "service_decision":
-        if (note.decision === "resume") [state, reason] = ["running", null];
+        if (note.decision !== "stop") [state, reason] = ["running", null];
         break;
       case "service_outcome":
         [state, reason] = [note.state, note.reason];
@@ -319,13 +349,15 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
       case "service_handoff":
         if (note.from !== undefined) handoff.from = note.from;
         if (note.to !== undefined) handoff.to = note.to;
+        if (note.conversation !== undefined) conversation = note.conversation;
         break;
       case "service_event": {
         const event = note.event;
         if (event.type === "tool_decision" && event["decision"] === "park" && typeof event["tool"] === "string") parkedTool = event["tool"];
         const target = event["target"];
         if (event.type === "parked" && typeof target === "object" && target !== null && typeof (target as Record<string, unknown>)["field"] === "string" && typeof (target as Record<string, unknown>)["value"] === "string") {
-          parkedTarget = { field: (target as Record<string, string>)["field"] ?? "", value: (target as Record<string, string>)["value"] ?? "" };
+          const { cwd, never } = target as Record<string, unknown>;
+          parkedTarget = { field: (target as Record<string, string>)["field"] ?? "", value: (target as Record<string, string>)["value"] ?? "", ...(typeof cwd === "string" ? { cwd } : {}), ...(typeof never === "string" ? { never } : {}) };
         }
         break;
       }
@@ -336,7 +368,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
     if (state === "damaged") break;
   }
   const park = state === "parked" ? { tool: parkedTool, target: parkedTarget } : null;
-  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, packaged: first.packaged ?? null, agent: first.agent ?? null, attended: first.attended ?? true, handoff, state, reason, goes_on: goesOn, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
+  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, packaged: first.packaged ?? null, agent: first.agent ?? null, attended: first.attended ?? true, handoff, conversation, state, reason, goes_on: goesOn, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
 }
 
 /**
@@ -347,6 +379,14 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
  */
 export function sessionSensitivity(project: ProjectView): Sensitivity {
   return project.grant?.grant.data_class_bounds.max_sensitivity ?? "public";
+}
+
+/** The most sensitive data any approval of a project ever admitted, today's among them: no more reached what worked there. */
+export function everAdmitted(index: readonly NoteEntry[], project: string): Sensitivity {
+  return index.reduce<Sensitivity>((most, { note }) => {
+    const grant = note.type === "service_grant" && note.project === project ? Grant.safeParse(note.grant) : null;
+    return grant?.success === true ? maxSensitivity(most, grant.data.data_class_bounds.max_sensitivity) : most;
+  }, "public");
 }
 
 /**
@@ -371,29 +411,6 @@ export function earlierWork(entries: readonly NoteEntry[]): { readonly from: str
     if (note.type === "service_outcome" && note.state === "refused" && inputs.get(run) === 1) unread.add(run);
   }
   return { from, runs: [...inputs.keys()].map((name) => ({ run: name, admitted: !unread.has(name) })) };
-}
-
-/**
- * THE transcript summary a session hands to the session that continues it on another engine (D-413; Increment 1.6 item
- * 2; D-544): the operator's inputs and the model's texts, in order, each a line `operator: ...` or `model: ...`, the
- * newest kept whole up to `bytes` (UTF-8) and the oldest dropped first, with a count of what was left out.
- */
-export function transcriptSummary(entries: readonly NoteEntry[], bytes: number): string {
-  const lines: string[] = [];
-  for (const { note } of entries) {
-    if (note.type === "service_input") lines.push(`operator: ${note.skill === undefined ? "" : `(with the skill ${note.skill.name}) `}${note.text}`);
-    if (note.type === "service_event" && note.event.type === "text" && typeof note.event["text"] === "string") lines.push(`model: ${note.event["text"]}`);
-  }
-  const kept: string[] = [];
-  let used = 0;
-  for (const line of lines.toReversed()) {
-    const size = Buffer.byteLength(line, "utf8") + 1;
-    if (used + size > bytes) break;
-    kept.unshift(line);
-    used += size;
-  }
-  const dropped = lines.length - kept.length;
-  return [...(dropped === 0 ? [] : [`(${String(dropped)} earlier line(s) left out)`]), ...kept].join("\n");
 }
 
 /** The states in which a session holds a live engine run (D-516: after a start of the service, none does). */
@@ -428,9 +445,16 @@ export type Continuation = { readonly send: boolean; readonly steer: boolean; re
  * or has ended its last turn; stop while it has a live run; resume a park (with the operator's decision), or start a new
  * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, unless
  * its engine hears him while its model works (`hears`; `steer`, contract 1.6, D-757), and a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
- * D-547), whenever it is not running and not damaged: no change of its can be under way then.
+ * D-547), whenever it is not running and not damaged: no change of its can be under way then. One that goes on in another
+ * (`handoff.to`) says no more to a model: the other has its conversation, and may have read more in it (D-766 item 8).
  */
 export function continuation(view: SessionView, hears = false): Continuation {
+  const alone = aloneContinuation(view, hears);
+  if (view.handoff.to === null) return alone;
+  return { ...alone, send: false, steer: false, resume: false, switch: false, why: `session ${view.id} goes on as ${view.handoff.to}: go on there` };
+}
+
+function aloneContinuation(view: SessionView, hears: boolean): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":
@@ -451,7 +475,7 @@ export function continuation(view: SessionView, hears = false): Continuation {
 }
 
 /** What the operator may decide on a park, and what would allow its call (Increment 1.3 item 4, D-522). */
-export type ParkOffer = { readonly session: string; readonly project: string; readonly reason: string; readonly decisions: readonly ("resume" | "stop")[]; readonly resume_takes: string; readonly remedy: string | null };
+export type ParkOffer = { readonly session: string; readonly project: string; readonly reason: string; readonly decisions: readonly ParkDecision[]; readonly resume_takes: string; readonly remedy: string | null };
 
 /**
  * THE offer of a park (D-413; plan item 3, "what a park offers"): null for a session that is not parked. `remedy` is
@@ -464,7 +488,7 @@ export function parkOffer(view: SessionView, remedy: string | null = null): Park
     session: view.id,
     project: view.project,
     reason: view.reason ?? "no reason given",
-    decisions: ["resume", ...(allowed.stop === false ? [] : (["stop"] as const))],
+    decisions: ["resume", ...(view.park?.tool == null ? [] : (["decline"] as const)), ...(allowed.stop === false ? [] : (["stop"] as const))],
     resume_takes: "the ids of the operator-signed grants to bring in, if any",
     remedy,
   };
@@ -480,6 +504,8 @@ export type GrantStatus = {
   readonly days_left: number | null;
   /** A plain warning when it is expiring or expired, with the one-step renewal. */
   readonly warning: string | null;
+  /** Whether his approval is from before its level let a command reach an address (D-769): a renewal gives that. */
+  readonly older: boolean;
 };
 
 /**
@@ -493,14 +519,19 @@ export function grantCommand(words: string): string {
   return `in JUNO, on project ${project ?? "<project>"}, type /renew`;
 }
 
+/** The secret files a project's own web server may read (D-770): those he named, while the approval that names them stands. */
+export function filesForServer({ grant }: ProjectView, now: Date): readonly string[] {
+  return grant === null || instant(grant.grant.expires_at) <= now.getTime() ? [] : (grant.access.own?.server_files ?? []);
+}
+
 /** THE status of a project's grant at `now` (D-413; plan item 3): expiring once fewer than `warnDays` days are left. */
 export function grantStatus(project: ProjectView, now: Date, warnDays: number): GrantStatus {
-  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${grantCommand(`trust ${project.id} <level>`)}` };
+  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${grantCommand(`trust ${project.id} <level>`)}`, older: false };
   const { grant } = project.grant;
   const left = instant(grant.expires_at) - now.getTime();
   const days = Math.max(0, Math.floor(left / 86_400_000));
   const renew = grantCommand(`renew ${project.id}`);
-  if (left <= 0) return { state: "expired", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: 0, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expired at ${grant.expires_at}; its sessions can do nothing until you renew it: ${renew}` };
-  if (left <= warnDays * 86_400_000) return { state: "expiring", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expires at ${grant.expires_at}, in ${String(days)} day(s). Renew it in one step: ${renew}` };
-  return { state: "valid", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: null };
+  if (left <= 0) return { state: "expired", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: 0, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expired at ${grant.expires_at}; its sessions can do nothing until you renew it: ${renew}`, older: false };
+  if (left <= warnDays * 86_400_000) return { state: "expiring", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expires at ${grant.expires_at}, in ${String(days)} day(s). Renew it in one step: ${renew}`, older: false };
+  return { state: "valid", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: null, older: false };
 }

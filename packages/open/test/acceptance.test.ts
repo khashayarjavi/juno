@@ -1,6 +1,6 @@
 import { describe, it } from "vitest";
 import { type EngineHostModule, standInBoxes } from "../../mediated/src/index.js";
-import { type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../runner/test/index.js";
+import { type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runConversationAcceptance, runHeardAcceptance, runHeldAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, type ScriptedAnswer, ScriptedProvider, StandInLauncher, hostEngine } from "../src/index.js";
 import { scriptedProviders } from "./scripted-providers.js";
 
@@ -87,34 +87,39 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
     // CPU each). verify-slow holds every test process together to half of one CPU, shared by up to 4 vitest workers (an
     // eighth each): 7.9 s x (1/3) / (1/8) = 21.1 s, about 3 times that is 63 s. Slower yet is Windows 11 ARM64
     // (run 51744105945): 84.2 s beside the engine's other files; 3 times that is 253 s, rounded up to 260 s.
-  }, 260_000);
+    // On Windows 11 ARM64 (run 51889956269): 118.7 s; 3 times that is 356 s, rounded up to 360 s (D-774).
+  }, 360_000);
 
   // proves Phase 2 Increment 2.2, done when, and P2-R1, P2-R2, P2-R4, on engine open (the steps are in
   // packages/runner/test/skill-acceptance.ts)
   it("uses a skill with a script and a reference file, whose allowed-tools gives it nothing", async () => {
     await runSkillAcceptance(open);
     // Hang guard (D-471): two service starts with the engine's conformance suite, as above, and fewer model turns.
-  }, 260_000);
+    // On Windows Server 2025 (run 51906216846): 170.4 s; 3 times that is 511 s, rounded up to 520 s (D-774).
+  }, 520_000);
 
   // proves Phase 2 Increment 2.3, done when, on engine open (the steps are in packages/runner/test/agent-acceptance.ts)
   it("works as an agent from a package, which gains nothing by asking for more than the grant", async () => {
     await runAgentAcceptance(open);
     // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
-  }, 260_000);
+    // On Windows 11 ARM64 (run 51889956269): 105.4 s; 3 times that is 316 s, rounded up to 320 s (D-774).
+  }, 320_000);
 
   // proves Phase 2 Increment 2.4, done when, and its items 1 to 4 and 6, on engine open (the steps are in
   // packages/runner/test/tool-acceptance.ts)
   it("uses a local and a remote tool server, each call through the kernel, each key only at its server", async () => {
     await runToolAcceptance(open);
-    // Hang guard (D-471): one service start with the engine's conformance suite: 28.3 s on Windows 11 ARM64 (run 51744105945); 3 times that is 85 s, rounded up to 90 s.
-  }, 90_000);
+    // Hang guard (D-471): one service start with the engine's conformance suite.
+    // On Windows 11 ARM64 (run 51889956269): 58.3 s; 3 times that is 175 s, rounded up to 180 s (D-774).
+  }, 180_000);
 
   // proves Phase 2 Increment 2.5, done when, on engine open: the monotonic rule and what each point does, in a whole session (the
   // steps are in packages/runner/test/plugin-acceptance.ts)
   it("asks its plugins, which only ever make a call stricter, and turns them off", async () => {
     await runPluginAcceptance(open);
-    // Hang guard (D-471): one service start with the engine's conformance suite: 28.3 s on Windows 11 ARM64 (run 51744105945); 3 times that is 85 s, rounded up to 90 s.
-  }, 90_000);
+    // Hang guard (D-471): one service start with the engine's conformance suite.
+    // On Windows Server 2025 (run 51889732432): 76.5 s; 3 times that is 230 s, rounded up to 230 s (D-774).
+  }, 230_000);
 
   // proves Phase 2 Increment 2.6, done when, on engine open: an invented system with a document of over 23,000 words (the
   // steps are in packages/runner/test/system-acceptance.ts)
@@ -132,7 +137,30 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
     // claude-sdk and 11.6 s on open, this file and its twin sharing one CPU with a busy loop (a third of a CPU each).
     // At an eighth, as verify-slow gives each worker: 11.7 s x (1/3) / (1/8) = 31.2 s; 3 times that is 94 s. On Windows 11 ARM64
     // (run 51744105945): 93.7 s; 3 times that is 281 s, rounded up to 290 s.
-  }, 290_000);
+    // On Windows 11 ARM64 (run 51889956269): 106.2 s; 3 times that is 319 s, rounded up to 320 s (D-774).
+  }, 320_000);
+
+  // proves D-764: what no trust level lists may be allowed once or always, or declined, and the work goes on (the steps are
+  // in packages/runner/test/held-acceptance.ts)
+  it("lets him allow a held command once or always, or go on without it", async () => {
+    await runHeldAcceptance(open);
+    // Hang guard (D-471): as the basic one's below: one service start with the engine's conformance suite, few model turns.
+    // On Windows 11 ARM64 (run 51896639915): 43.7 s; 3 times that is 131 s, rounded up to 140 s (D-774).
+  }, 140_000);
+
+  // proves D-766: a conversation goes on after a stop, a held call, a restart and the loss of the engine's own record (the
+  // steps are in packages/runner/test/conversation-acceptance.ts)
+  it("goes on with the conversation after a stop, a held call and a restart, and says so when its record is gone", async () => {
+    await runConversationAcceptance(open);
+    // Hang guard (D-471): as the first one's above: two service starts with the engine's conformance suite, fewer model turns.
+  }, 260_000);
+
+  // proves D-766, spec §3.1: what a conversation has read stays counted when it goes on after a stop and a restart (the steps
+  // are in packages/runner/test/conversation-acceptance.ts)
+  it("still counts what the conversation has read when it goes on", async () => {
+    await runHeardAcceptance(open);
+    // Hang guard (D-471): as the one's above: two service starts with the engine's conformance suite, fewer model turns.
+  }, 260_000);
 
   // proves D-749 item B4 and architecture §5.6: level Basic works on this engine (the steps are in packages/runner/test/basic-acceptance.ts)
   it("works where nothing holds a program, and asks for each command, word for word", async () => {

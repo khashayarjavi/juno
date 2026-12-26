@@ -78,6 +78,10 @@ export interface PlatformFiles {
   withNames(text: string): string;
   /** Gives what lies at `from` the name `to`, in place of a file there, in one step. Where another program can stand in the way for a moment (a virus scanner on Windows), it is tried again for a short time. */
   replace(from: string, to: string): void;
+  /** Runs `step`, and again for a short time while the system says that another program stands in the way, as `replace` does; its last error then. */
+  patiently<T>(step: () => T): T;
+  /** The programs that have the file at `path` open, by the names their makers gave them, where the system tells (D-767); empty when it names none. */
+  whoHolds(path: string): Promise<readonly string[]>;
   /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
   syncFolder(path: string): void;
   /**
@@ -182,7 +186,7 @@ export interface PlatformPrograms {
    * after (§2.3.2): its name, how a judged program and its words are written for it (null: not exactly), and the program
    * itself. Null: it is that one.
    */
-  readonly commandShell: { readonly name: string; readonly program: string; readonly write: (program: string, argv: readonly string[]) => string | null; /** The arguments of `program` with which it runs a text `write` made, and ends as that ended. */ readonly run: (text: string) => readonly string[] } | null;
+  readonly commandShell: { readonly name: string; readonly program: string; readonly write: (program: string, argv: readonly string[]) => string | null; /** A text he approved word for word (D-764), which this shell itself reads. */ readonly asWritten: (text: string) => string; /** The arguments of `program` with which it runs a text `write` or `asWritten` made, and ends as that ended. */ readonly run: (text: string) => readonly string[] } | null;
 }
 
 /** How JUNO's own service is run, and what the operator types about it. Argument vectors; JUNO never runs these strings. */
@@ -236,6 +240,8 @@ export interface Confines {
   readonly keep: readonly string[];
   /** JUNO's end of a connection to its one address, `JUNO_ADDRESS` in the program's words and environment; null: it has none. */
   readonly address: (() => Duplex) | null;
+  /** Variables each program there gets, unless it is started with its own of that name. */
+  readonly variables?: Readonly<Record<string, string>>;
 }
 
 export interface FoundConfinement {
@@ -245,6 +251,8 @@ export interface FoundConfinement {
   readonly why: string | null;
   /** Starts a program so held; at Basic it starts it held by nothing (D-760); null where the accounts' launchers start it (Medium). */
   readonly start: ((launch: AgentLaunch, confines: Confines) => AgentProcess) | null;
+  /** Looks at the folder programs are about to start in, and at what in it is closed or kept, where this machine has more than one way to hold them (D-773). */
+  readonly ready?: (cwd: string, closed: readonly string[]) => Promise<void>;
 }
 
 /** Where a secret is kept so that only the user's own programs under JUNO read it. */

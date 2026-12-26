@@ -43,6 +43,8 @@ export const files: PlatformFiles = {
   held: (folder, name) => `/proc/self/fd/${String(folder)}${name === undefined ? "" : `/${name}`}`,
   withNames: (text) => text.replace(DESCRIPTOR, (prefix: string, fd: string) => heldFolder(prefix, fd) ?? `(a folder JUNO held open as descriptor ${fd} and has closed)`),
   replace: renameSync,
+  patiently: (step) => step(),
+  whoHolds: () => Promise.resolve([]),
   syncFolder: (path) => {
     const fd = openSync(path, "r");
     try {

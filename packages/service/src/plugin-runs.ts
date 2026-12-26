@@ -106,11 +106,11 @@ export class PluginRuns {
     return says.length === 0 ? null : `${[...new Set(says)].join("; ")}. Resuming lets this one call through once, if the model makes it again and no plugin denies it. ${TURN_OFF}`;
   }
 
-  /** The operator resumed the park: the calls that were held may go through, each once. */
-  release(run: string): void {
+  /** The operator resumed the park: the calls that were held may go through, each once; or, declined (`through` false), stay held. */
+  release(run: string, through = true): void {
     const opened = this.#runs.get(run);
     if (opened === undefined) return;
-    for (const key of opened.held.keys()) opened.released.add(key);
+    if (through) for (const key of opened.held.keys()) opened.released.add(key);
     opened.held.clear();
   }
 

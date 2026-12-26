@@ -1,4 +1,4 @@
-import type { Send, Sent } from "./send.js";
+import type { Line, Send, Sent } from "./send.js";
 
 /**
  * A scripted provider (D-002; Phase 3A Increment 3A.9): it answers in the form most providers speak, by no network and
@@ -23,7 +23,7 @@ export type ScriptedAnswer = {
   readonly end?: "stop" | "length" | "content_filter";
 };
 /** One question, as the provider was asked it. */
-export type AskedOf = { readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly body: Readonly<Record<string, unknown>> };
+export type AskedOf = { readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly body: Readonly<Record<string, unknown>>; /** How its line was to be made. */ readonly line: Line | undefined };
 
 export class ScriptedProvider {
   readonly asked: AskedOf[] = [];
@@ -33,9 +33,10 @@ export class ScriptedProvider {
     this.#answers = [...answers];
   }
 
-  readonly send: Send = async (url, { headers, body, signal }): Promise<Sent> => {
+  readonly send: Send = async (url, { headers, body, signal, line }): Promise<Sent> => {
+    line?.connected();
     const question = JSON.parse(body) as Record<string, unknown>;
-    this.asked.push({ url, headers, body: question });
+    this.asked.push({ url, headers, body: question, line });
     const mayCall = Array.isArray(question["tools"]) && question["tool_choice"] !== "none";
     const answer = this.#answers.length > 0 && (mayCall || this.#answers[0]?.refuses !== undefined || this.#answers[0]?.text !== undefined) ? (this.#answers.shift() ?? {}) : { text: "done" };
     const gone = new Promise<never>((_resolve, reject) => {
@@ -46,7 +47,7 @@ export class ScriptedProvider {
     if (answer.silent === true) return gone;
     if (answer.held !== undefined) await Promise.race([answer.held(), gone]);
     if (answer.refuses !== undefined) return { status: answer.refuses.status, headers: answer.refuses.headers ?? {}, body: pieces([answer.refuses.says]) };
-    return { status: 200, headers: { "content-type": "text/event-stream" }, body: pieces(streamed({ ...answer, calls: (answer.calls ?? []).map(({ input, ...each }) => ({ ...each, input: typeof input === "function" ? (input as (asked: AskedOf) => unknown)({ url, headers, body: question }) : input })) })) };
+    return { status: 200, headers: { "content-type": "text/event-stream" }, body: pieces(streamed({ ...answer, calls: (answer.calls ?? []).map(({ input, ...each }) => ({ ...each, input: typeof input === "function" ? (input as (asked: AskedOf) => unknown)({ url, headers, body: question, line }) : input })) })) };
   };
 }
 

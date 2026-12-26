@@ -60,6 +60,9 @@ describe("Increment 0.4 item 1: what the engine asks the SDK for", () => {
       expect(options?.tools).not.toContain("Patch");
       expect(options?.disallowedTools).toEqual([...CLAUDE_SDK_DISABLED_TOOLS]);
       expect(options).toMatchObject({ settingSources: [], strictMcpConfig: true, mcpServers: {}, permissionMode: "default", systemPrompt: { type: "preset", preset: "claude_code" } });
+      // D-772: Claude is told its own name, who serves it, and the model he chose.
+      expect(options?.systemPrompt.append).toContain("You are Claude, made by Anthropic");
+      expect(options?.systemPrompt.append).toContain("The user chose the model sonnet");
       for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const) {
         expect(options?.hooks[event]).toHaveLength(1);
         expect(options?.hooks[event][0]).toMatchObject({ onFailure: "block" });

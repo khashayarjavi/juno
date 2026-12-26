@@ -2,7 +2,7 @@ import { programOf } from "../../../test/support/programs.js";
 import { WorkFolders } from "../../contracts/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js";
 import {
+  accessOf,
   type DraftAnswer,
   INDEX_RECORD,
   PROJECT_DRAFT_MINUTES,
@@ -22,6 +23,7 @@ import {
   ServiceApiServer,
   type ServiceClient,
   SessionManager,
+  type ProjectView,
   type TrustLevel,
   TrustLevelError,
   connectService,
@@ -61,6 +63,8 @@ const MEDIUM: Protection = { level: "medium", how: "an account of its own holds 
 const BASIC: Protection = { level: "basic", how: "only JUNO's own judgement of every call holds an AI's program", why: "the sandbox did not start" };
 
 let free: number;
+const brought: [string, string][] = [];
+const served: (readonly string[])[] = [];
 
 async function start(): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
@@ -72,13 +76,24 @@ async function start(): Promise<void> {
     settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
     registry: REGISTRY,
     base: () => base,
-    trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal },
+    trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal, bring: (run, grant) => void brought.push([run, grant]) },
     clock: () => now,
     models: scriptModels(),
     protection,
     room: () => ({ free, path: join(dir, "journal") }),
   });
-  server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
+  server = new ServiceApiServer(layer, {
+    manager,
+    parameters: () => store.current,
+    // Nothing runs here: what each start and each new approval gives a project's server is written down.
+    servers: {
+      start: ({ id, files }, script) => (served.push(files), Promise.resolve({ project: id, script, alive: true, address: null, says: [], files })),
+      only: (_id, files) => (served.push(files), Promise.resolve()),
+      show: () => null,
+      stop: () => Promise.resolve(),
+      close: () => undefined,
+    },
+  });
   await server.listen(socket);
   client = await connectService(socket);
 }
@@ -354,13 +369,13 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: the level whose allowlist holds the command, and the command that moves the project to it
   it("names the trust level whose allowlist holds a parked command", async () => {
     await addProject("edit");
-    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in JUNO, on project app, type /trust build');
+    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in JUNO, on project app, type /trust build. To allow only this one, type /approve');
   });
 
-  // proves item 4: a command no level lists names the allowlist to add it to
-  it("names the allowlist entry to add for a command no level lists", async () => {
+  // proves item 4 and D-764: a command no level lists is his to allow, once or always
+  it("says how to allow a command no level lists", async () => {
     await addProject("build");
-    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toMatch(/No trust level lists the command `git push`\. In the JUNO app, type \/approve to look at it and allow it once\. To allow it always, add it exactly to the "commands" allowlist/);
+    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toBe("The command `git push` waits for you. In the JUNO app, type /approve to look at it and allow it once, or /approve always to always allow exactly this in this project.");
   });
 
   // proves item 4: a capability the project's level lacks names the first level that has it
@@ -462,5 +477,165 @@ describe("Phase 3A Increment 3A.4: the protection level (spec/architecture.md §
     expect(await ok("sessions.resume", { session: session.id })).toMatchObject({ state: "ready" });
     await again({ ...MEDIUM, level: "strong" });
     expect((await shown()).refusal).toBeNull();
+  });
+});
+
+describe("D-764: what a session waits on, allowed exactly as it is, or declined (the operator's first use, fault 1)", () => {
+  const waiting = async (input: string): Promise<string> => {
+    const { id } = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    expect(await ok("sessions.send", { session: id, text: input })).toMatchObject({ state: "parked" });
+    return id;
+  };
+  const fixOf = async (session: string): Promise<unknown> => (await ok<{ fix: unknown }>("sessions.show", { session })).fix;
+
+  // proves D-764: once is one signed use of exactly this command in its folder, or of exactly this address, even where the
+  // project's own approval is missing
+  it("drafts his approval of one command or address, for one use", async () => {
+    await addProject("read");
+    const draft = await ok<DraftAnswer>("tools.draft_call", { session: await waiting("need Bash command=node --version") });
+    expect(draft.grant).toMatchObject({ capability_selector: { capabilities: ["cc.bash.fixed"] }, enumerated_targets: [{ field: "command", value: "node --version" }, { field: "cwd", value: "/work/app" }], max_invocations: 1 });
+    const web = await ok<DraftAnswer>("tools.draft_call", { session: await waiting("need cc.webfetch url=https://example.com/a") });
+    expect(web.grant).toMatchObject({ capability_selector: { capabilities: ["cc.webfetch"] }, enumerated_targets: [{ field: "url", value: "https://example.com/a" }], max_invocations: 1 });
+    expect(web.says.join(" ")).toContain("Exactly this one: https://example.com/a");
+  });
+
+  // proves D-764: always is the project's own grant, at its level, with exactly this in it; it adds up, its words name it,
+  // a renewal and a restart keep it, and picking a trust level again ends it and says so
+  it("adds what he always allows to the project's grant, until he picks a trust level again", async () => {
+    await addProject("read");
+    const always = async (input: string): Promise<DraftAnswer> => {
+      const draft = await ok<DraftAnswer>("tools.draft_call", { session: await waiting(input), always: true });
+      await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+      return draft;
+    };
+    const first = await always("need Bash command=node --version");
+    expect(first).toMatchObject({ trust: "read", project: { id: "app" }, grant: { max_invocations: null } });
+    expect(first.grant.capability_selector.capabilities).toEqual(expect.arrayContaining(["cc.read", "cc.bash.fixed"]));
+    expect(first.grant.capability_selector.capabilities).not.toContain("cc.write");
+    const second = await always("need cc.webfetch url=https://example.com/a");
+    const both = [{ field: "command", value: "node --version" }, { field: "cwd", value: "/work/app" }, { field: "url", value: "https://example.com/a" }];
+    expect(second.grant.enumerated_targets).toEqual(both);
+    await stopService();
+    await start();
+    const renewal = await ok<DraftAnswer>("grants.draft", { project: "app" });
+    expect(renewal.grant.enumerated_targets).toEqual(both);
+    expect(renewal.says.join(" ")).toMatch(/You also always allow these commands here, exactly as written: node --version\. You also always allow these web addresses here: https:\/\/example\.com\/a\./);
+    const again = await ok<DraftAnswer>("grants.draft", { project: "app", trust: "read" });
+    expect(again.grant.enumerated_targets).toBeNull();
+    expect(again.says.join(" ")).toContain("What you always allowed here until now ends: node --version | https://example.com/a.");
+  });
+
+  // proves D-769: the approval of level build names the registry and who may reach it; he adds addresses, each a host's
+  // full name, by his own signature, a renewal keeps them, and a level whose commands reach nothing takes none
+  it("names the addresses an install may reach, and lets him add more", async () => {
+    await addProject("build");
+    const shown = async (args: Record<string, unknown>): Promise<string> => (await ok<DraftAnswer>("grants.draft", { project: "app", ...args })).says.join(" ");
+    expect(await shown({})).toMatch(/begins with npm ci, npm install,[^.]* may reach registry\.npmjs\.org on the internet/);
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app", hosts: ["files.example.com"] });
+    expect(draft.says.join(" ")).toContain("You also let those commands reach these addresses: files.example.com.");
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect(await shown({})).toContain("files.example.com");
+    expect(sessionAccess((await ok<{ project: ProjectView }>("projects.show", { project: "app" })).project).reach.hosts).toEqual(["registry.npmjs.org", "files.example.com"]);
+    expect(await shown({ hosts: [] })).toContain("What you always allowed here until now ends: files.example.com.");
+    for (const host of ["https://example.com/a", "*.example.com", "10.0.0.1", "localhost", "EXAMPLE.com", ""]) expect((await refusal("grants.draft", { project: "app", hosts: [host] })).code, host).toBe("bad_request");
+    await addProject("edit", "other");
+    expect((await refusal("grants.draft", { project: "other", hosts: ["files.example.com"] })).message).toContain("no command reaches the internet");
+  });
+
+  // proves D-770: the project's own server is given exactly the secret files he named with his signature: one that is there,
+  // under its own name, no link, and kept from every AI. The approval says what such a server can do with it, a renewal
+  // keeps it, his next signature takes it away at once, and an approval that has ended gives none
+  it("lets him name the secret files his own server may read", async () => {
+    await addProject("build");
+    for (const [file, holds] of [[".env", "PAY_KEY=decoy"], ["page.html", "the shop"], ["my keys.pem", "decoy"]] as const) writeFileSync(join(work, "app", file), holds);
+    symlinkSync(join(work, "app", ".env"), join(work, "app", ".env.local"));
+    const signed = async (args: Record<string, unknown>): Promise<string> => {
+      const draft = await ok<DraftAnswer>("grants.draft", { project: "app", ...args });
+      await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+      return draft.says.join(" ");
+    };
+    const given = async (): Promise<unknown> => (await ok<{ files: string[] }>("projects.serve", { project: "app" })).files;
+    expect(await given()).toEqual([]);
+    const refused = async (file: string): Promise<string> => (await refusal("grants.draft", { project: "app", server_files: [file] })).message;
+    for (const file of ["gone.env", ".env.local"]) expect(await refused(file), file).toContain("is no file of this project");
+    expect(await refused("page.html")).toContain("reads it already");
+    for (const file of ["../other/.env", "/etc/passwd", "a//b", "a\\b", ""]) expect((await refusal("grants.draft", { project: "app", server_files: [file] })).code, file).toBe("bad_request");
+    expect(await signed({ server_files: [".env", "my keys.pem"] })).toMatch(/may read these secret files: \.env \| my keys\.pem\. No AI .* could copy what it reads/);
+    expect(await given()).toEqual([".env", "my keys.pem"]);
+    expect(await signed({ hosts: ["files.example.com"] })).toContain("may read these secret files");
+    expect(await signed({ server_files: [".env"] })).toContain("until now ends: my keys.pem");
+    expect(served.at(-1)).toEqual([".env"]);
+    await signed({ trust: "build" });
+    expect(served.at(-1)).toEqual([]);
+    await signed({ server_files: [".env"] });
+    now = new Date(now.getTime() + 400 * 86_400_000);
+    expect(await given()).toEqual([]);
+  });
+
+  // proves D-764 and D-769: JUNO's own window finds every draft that waits by its name, a project's own included, so that
+  // /approve always and /address can be approved in the terminal
+  it("answers a project's draft again to the window that asks him", async () => {
+    await addProject("build");
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app", hosts: ["files.example.com"] });
+    expect(await ok<DraftAnswer>("grants.held", { draft: draft.draft })).toEqual(draft);
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect((await refusal("grants.held", { draft: draft.draft })).code).toBe("not_found");
+  });
+
+  // proves D-769: an approval from before stands as it was signed, opens no address, and says how to have it
+  it("says when an approval is from before an install could reach the registry", async () => {
+    const { reach, search, ...rest } = levels.find(({ name }) => name === "build") as TrustLevel;
+    levels = [{ ...rest, reach: { commands: [], hosts: [] }, search: [] }];
+    await addProject("build");
+    levels = shipped();
+    const { project, grant_status: status } = await ok<{ project: ProjectView; grant_status: { warning: string } }>("projects.show", { project: "app" });
+    expect(sessionAccess(project).reach).toEqual({ commands: [], hosts: [], search: [] });
+    expect(status.warning).toContain(`from before JUNO could let npm ci reach ${reach.hosts.join(" ")}`);
+    expect(status.warning).toContain(`let every model search the web, through ${search.join(" or ")}`);
+  });
+
+  // proves D-771: every level that may search the web names the free services, says so before he approves, and the signed
+  // approval carries them to its AIs
+  it("names the search services in the approval, and gives them to the AIs", async () => {
+    expect(levels.map(({ search }) => search)).toEqual(levels.map(() => ["mcp.parallel.ai", "mcp.exa.ai"]));
+    for (const level of levels) expect(accessOf(level).search, level.name).toEqual(["mcp.parallel.ai", "mcp.exa.ai"]);
+    await addProject("read");
+    expect((await ok<{ grant_says: string[] }>("projects.show", { project: "app" })).grant_says.join(" ")).toContain("the words of its search go to mcp.parallel.ai or mcp.exa.ai");
+    expect(sessionAccess((await ok<{ project: ProjectView }>("projects.show", { project: "app" })).project).reach.search).toEqual(["mcp.parallel.ai", "mcp.exa.ai"]);
+  });
+
+  // proves D-764: he may go on without it, whatever stopped it; what JUNO never allows is never more than that
+  it("lets the work go on without a call, and never drafts what JUNO never allows", async () => {
+    await addProject("build");
+    const outside = await waiting("park scope_violation command=cat /etc/passwd");
+    expect(await fixOf(outside)).toMatchObject({ what: "outside", way: "none", once: false, always: false });
+    const never = await waiting("park integrity_floor command=ssh host never=no AI may run ssh");
+    expect(await fixOf(never)).toMatchObject({ what: "command", way: "none", once: false, always: false, why: "no AI may run ssh" });
+    const elsewhere = await waiting("park integrity_floor command=node a.js cwd=/work/app/sub");
+    expect(await fixOf(elsewhere)).toMatchObject({ way: "approve_call", once: true, always: false });
+    const said = await ok<DraftAnswer>("tools.draft_call", { session: elsewhere });
+    expect(said.grant.enumerated_targets).toContainEqual({ field: "cwd", value: "/work/app/sub" });
+    expect(said.says.join(" ")).toContain(`It runs in ${join(work, "app", "sub")}`);
+    const long = await waiting(`park integrity_floor command=${"x".repeat(4097)}`);
+    expect(await fixOf(long)).toMatchObject({ way: "none", once: false, why: expect.stringContaining("4096") as unknown });
+    const spent = await waiting("park sensitivity_ceiling command=node b.js");
+    expect(await fixOf(spent)).toMatchObject({ way: "none", once: false, always: false });
+    for (const session of [outside, never, long, spent]) {
+      for (const always of [{}, { always: true }]) expect((await refusal("tools.draft_call", { session, ...always })).code).toBe("refused");
+      expect(await ok("queue.decide", { session, decision: "decline" })).toMatchObject({ state: "ended" });
+      expect((await ok<{ entries: { note: unknown }[] }>("sessions.history", { session })).entries.map(({ note }) => note)).toContainEqual({ type: "service_decision", decision: "decline", grants: [] });
+    }
+    expect((await refusal("queue.decide", { session: elsewhere, decision: "decline", grants: ["g"] })).code).toBe("bad_request");
+  });
+
+  // proves D-764: what he signs for a project reaches its other conversations that are under way, since what it replaced opens nothing more
+  it("brings a new approval into the project's other conversations", async () => {
+    await addProject("read");
+    const [one, other] = [await waiting("need Bash command=node --version"), await waiting("need cc.write")];
+    const runs = async (session: string): Promise<string> => (await ok<{ runs: string[] }>("sessions.show", { session })).runs.at(-1) ?? "";
+    const draft = await ok<DraftAnswer>("tools.draft_call", { session: one, always: true });
+    brought.length = 0;
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect(brought.sort()).toEqual([[await runs(one), draft.grant.id], [await runs(other), draft.grant.id]].sort());
   });
 });

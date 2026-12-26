@@ -52,8 +52,13 @@ const LOOKED_AT: &str = "D:(A;;GA;;;OW)(A;;GRGX;;;WD)(A;;GRGX;;;AC)";
 
 /// A folder of names of JUNO's own for a container's programs. `\\.\pipe\` leads to the pipes a container may make: Node.js
 /// makes one for each program it starts, under the system's name, is refused there, and asks again for ever (libuv before
-/// 1.53). And `NUL` leads to an empty file where the system's own empty device lets no container in.
-fn names(nothing: &str) -> Said<HANDLE> {
+/// 1.53). `NUL` leads to an empty file where the system's own empty device lets no container in. And each of `drives` leads to a
+/// folder: a program that looks at every folder above its own finds none there it may not look at (D-773). It opens nothing:
+/// who may use a file is asked of the file, by whatever name it is reached.
+///
+/// `git`: for git alone, which asks Windows for the full name of the folder it works in and would leave its drive for that name. Windows' part that turns a folder into its drive's letter is not found there, so git
+/// goes on with the name it has. Every other program finds it.
+fn names(nothing: &str, drives: &[(String, String)], git: bool) -> Said<HANDLE> {
     unsafe {
         let mut rules: PSECURITY_DESCRIPTOR = null_mut();
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(LOOKED_AT).as_ptr(), SDDL_REVISION_1, &mut rules, null_mut()) == 0 {
@@ -70,6 +75,10 @@ fn names(nothing: &str) -> Said<HANDLE> {
             std::fs::write(nothing, "").map_err(|error| format!("{nothing} could not be made: {error}"))?;
             leads.push(("NUL", format!(r"\GLOBAL??\{nothing}")));
         }
+        if git {
+            leads.push(("MountPointManager", r"\Device\JunoHasNone".to_string()));
+        }
+        leads.extend(drives.iter().map(|(letter, folder)| (letter.as_str(), format!(r"\GLOBAL??\{folder}"))));
         for (name, to) in leads {
             let (name, to) = (wide(name), wide(&to));
             let words = |text: &[u16]| Words { length: (text.len() as u16 - 1) * 2, room: text.len() as u16 * 2, at: text.as_ptr() };
@@ -85,7 +94,20 @@ fn names(nothing: &str) -> Said<HANDLE> {
     }
 }
 
-fn give_names(process: HANDLE, names: HANDLE) -> i32 {
+/// The names for every program, and those for git.
+#[derive(Clone, Copy)]
+struct Names {
+    all: usize,
+    git: usize,
+}
+
+fn is_git(process: HANDLE) -> bool {
+    let (mut path, mut length) = ([0u16; 1024], 1024u32);
+    unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) != 0 && String::from_utf16_lossy(&path[..length as usize]).to_lowercase().ends_with("\\git.exe") }
+}
+
+fn give_names(process: HANDLE, names: Names) -> i32 {
+    let names = (if is_git(process) { names.git } else { names.all }) as HANDLE;
     unsafe { NtSetInformationProcess(process, NAMES_OF_A_PROCESS, &names as *const _ as _, size_of::<HANDLE>() as u32) }
 }
 
@@ -108,7 +130,7 @@ fn job(contained: bool) -> Said<(HANDLE, HANDLE)> {
 }
 
 /// Gives each program that starts in the container its names, which none inherits; ends once none is left.
-fn watch(port: HANDLE, names: Option<HANDLE>) {
+fn watch(port: HANDLE, names: Option<Names>) {
     loop {
         let (mut what, mut key, mut which) = (0u32, 0usize, null_mut());
         if unsafe { GetQueuedCompletionStatus(port, &mut what, &mut key, &mut which, INFINITE) } == 0 || what == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO {
@@ -135,7 +157,8 @@ pub fn run(asked: Asked) -> Said<i32> {
             Some(sid)
         }
     };
-    let names = sid.map(|_| names(&asked.nothing)).transpose()?;
+    let made = |git| names(&asked.nothing, &asked.drives, git).map(|folder| folder as usize);
+    let names = if sid.is_some() { Some(Names { all: made(false)?, git: made(true)? }) } else { None };
     let (job, port) = job(sid.is_some())?;
     unsafe {
         // The program gets this one's input and output, and nothing else that is open here.
@@ -187,8 +210,8 @@ pub fn run(asked: Asked) -> Said<i32> {
                 return Err(format!("the container's names could not be given to it ({said:#x})"));
             }
         }
-        let (port, names) = (port as usize, names.map(|each| each as usize));
-        let watching = std::thread::spawn(move || watch(port as HANDLE, names.map(|each| each as HANDLE)));
+        let port = port as usize;
+        let watching = std::thread::spawn(move || watch(port as HANDLE, names));
         ResumeThread(process.hThread);
         WaitForSingleObject(process.hProcess, INFINITE);
         let mut code = 0u32;

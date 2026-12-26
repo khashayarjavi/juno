@@ -101,13 +101,23 @@ const keysSent = (): string[] => provider.asked.map(({ headers }) => (headers["a
 
 /** Every file under `folder`, with its bytes. */
 function filesUnder(folder: string): { readonly path: string; readonly text: string }[] {
-  return readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name))
+  return filesIn(folder)
     // Windows lets nobody open the service's sign of life while it holds it: a file of no bytes.
     .filter((path) => !path.endsWith(".lock.pipe"))
-    .map((path) => ({ path, text: readFileSync(path).toString("latin1") }));
+    .map((path) => ({ path, text: bytesOf(path) }));
 }
+/** What `read` gives. The service works meanwhile: a file or folder that is gone since its folder was listed holds nothing. */
+function unlessGone<Read>(read: () => Read, nothing: Read): Read {
+  try {
+    return read();
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return nothing;
+    throw error;
+  }
+}
+const filesIn = (folder: string): string[] =>
+  unlessGone(() => readdirSync(folder, { withFileTypes: true }), []).flatMap((entry) => (entry.isDirectory() ? filesIn(join(folder, entry.name)) : entry.isFile() ? [join(folder, entry.name)] : []));
+const bytesOf = (path: string): string => unlessGone(() => readFileSync(path).toString("latin1"), "");
 /** The files that hold a key, in any of the forms a leak would take. */
 function holding(key: string): string[] {
   const forms = [key, Buffer.from(key).toString("base64").replace(/=+$/, ""), Buffer.from(key).toString("hex"), encodeURIComponent(key)];

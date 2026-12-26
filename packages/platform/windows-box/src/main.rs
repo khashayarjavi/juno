@@ -2,7 +2,8 @@
 //!
 //!   juno-box <request>         starts what the request names, and ends with it, with its exit code. Everything it started
 //!                              is ended with it, and with this program: a job of Windows' holds them all;
-//!   juno-box --undo <ledger>   takes back every right the ledger names, and the ledger with it.
+//!   juno-box --undo <ledger>   takes back every right the ledger names, and the ledger with it;
+//!   juno-box --may <paths>     ends with 0 where the person may change the rights on every one that is there. It changes nothing.
 //!
 //! A request with a `name` starts the program in Windows' own container for apps: a program there reaches no network and,
 //! of the person's files, only what the container was given. What it is given stands in the ledger before it is given, so
@@ -33,6 +34,9 @@ struct Asked {
     /// What lies in a folder of `write`, and is closed.
     #[serde(default)]
     refuse: Vec<String>,
+    /// Drives the container's programs see and nobody else does: each letter, as `J:`, with the folder it begins at.
+    #[serde(default)]
+    drives: Vec<(String, String)>,
     /// An empty file for a Windows whose own empty device lets no container in.
     #[serde(default)]
     nothing: String,
@@ -79,6 +83,7 @@ fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let done = match &words[..] {
         [undo, ledger] if undo == "--undo" => rights::undo(ledger).map(|()| 0),
+        [may, paths @ ..] if may == "--may" && !paths.is_empty() => rights::as_anybody().and_then(|()| paths.iter().try_for_each(|path| rights::may(path))).map(|()| 0),
         [request] => std::fs::read_to_string(request).map_err(|error| error.to_string()).and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string())).and_then(held::run),
         _ => Err("it takes one request".into()),
     };

@@ -85,6 +85,20 @@ export const ISSUANCES = ["interactive", "preissued"] as const;
 export const Issuance = z.enum(ISSUANCES);
 export type Issuance = z.infer<typeof Issuance>;
 
+/** How many exact targets one grant may name, and how long one of them may be. */
+export const GRANT_TARGETS = 256;
+export const GRANT_TARGET_CHARACTERS = 4096;
+
+/** A host of the internet by its full name, in small letters: no address by number, no name of a home network, no pattern. */
+export const InternetHost = z.string().max(253).regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/, "an address is a host's full name, such as registry.example.com");
+
+/** THE hosts an allowed command may reach while it runs (D-413, D-769): all of them when it begins with the words of one that may, else none. */
+export function reachOf(reach: { readonly commands: readonly string[]; readonly hosts: readonly string[] }, command: string): readonly string[] {
+  const words = (text: string): string[] => text.trim().split(/\s+/);
+  const said = words(command);
+  return reach.commands.some((begins) => words(begins).every((word, at) => word === said[at])) ? reach.hosts : [];
+}
+
 /**
  * One exact value an `untrusted` target field may take for an `external` or `irreversible` effect (§3.2
  * `enumerated_targets`, §2.2.2). It names the target field it is for, and counts for that field only; the value is
@@ -92,9 +106,10 @@ export type Issuance = z.infer<typeof Issuance>;
  */
 export const EnumeratedTarget = z.strictObject({
   field: z.string().regex(/^[a-z_][a-z0-9_]*$/, "must name an interface field"),
-  value: z.union([z.string().min(1).max(4096), z.number(), z.boolean()]),
+  value: z.union([z.string().min(1).max(GRANT_TARGET_CHARACTERS), z.number(), z.boolean()]),
 });
 export type EnumeratedTarget = z.infer<typeof EnumeratedTarget>;
+
 
 /**
  * The longest signature a grant may carry, in base64 characters (D-573). Not a tunable: it is the format's size. An
@@ -115,7 +130,7 @@ export const Grant = z
      * §3.2 `list | null`: absent and `null` both mean none. Not defaulted, so a grant signed without the field keeps
      * its canonical bytes (D-133).
      */
-    enumerated_targets: z.array(EnumeratedTarget).max(256).nullable().optional(),
+    enumerated_targets: z.array(EnumeratedTarget).max(GRANT_TARGETS).nullable().optional(),
     /** When the grant was created, not what it permits (§3.2). */
     issuance: Issuance,
     issued_by: Ref,

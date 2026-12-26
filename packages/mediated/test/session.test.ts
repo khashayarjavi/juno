@@ -268,7 +268,7 @@ describe("§2.3.2 Bash in hook mode", () => {
   // proves D-706: the judged program and words are written for the shell the AI's program has, and a command that shell
   // cannot be given exactly is denied
   it("writes a judged command for the shell it is told of, or denies it", async () => {
-    const shell = { name: "Other", program: "/other", write: (program: string, argv: readonly string[]) => (argv.includes("other.txt") ? null : `run <${program}> ${argv.map((word) => `<${word}>`).join(" ")}`), run: (text: string) => [text] };
+    const shell = { name: "Other", program: "/other", write: (program: string, argv: readonly string[]) => (argv.includes("other.txt") ? null : `run <${program}> ${argv.map((word) => `<${word}>`).join(" ")}`), asWritten: (text: string) => `as written: ${text}`, run: (text: string) => [text] };
     const other = new MediatedSessions({ commandShell: shell, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
     await other.admit(request({ session_id: "shell-1" }));
     const asked = (command: string) => other.preToolUse({ ...(pre("Bash", { command }) as Record<string, unknown>), session_id: "shell-1" });
@@ -1096,6 +1096,46 @@ describe("Phase 1 Increment 1.3 (D-521): commands the operator fixes run as his 
     expect(await ask(session, "fixed-1", "git status")).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/git 'status'" } });
   });
 
+  // proves D-769: only a command that begins with the words of one that may reaches the hosts, its whole words counted; an
+  // approval he brings in changes them for the calls after it, and a restarted service takes them again from the journal
+  it("lets only the commands his approval names reach its hosts", async () => {
+    const commands = ["npm install", "npm installer", "npm test"];
+    grants.add(grant("grant-reach", ["cc.bash.fixed"], { enumerated_targets: [...commands.map((value) => ({ field: "command", value })), { field: "cwd", value: "/work/project" }] }));
+    grants.add(grant("grant-reach-2", ["cc.read"]));
+    const options = { commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now };
+    const session = new MediatedSessions(options);
+    const reach = { commands: ["npm install"], hosts: ["registry.example.com"] };
+    expect(await session.admit(request({ session_id: "reach-1", grants: ["grant-reach"], fixed_programs: programs, reach, sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }] }))).toMatchObject({ admitted: true });
+    const reaches = async (by: MediatedSessions): Promise<unknown[]> => {
+      const said: unknown[] = [];
+      for (const command of commands) said.push((await ask(by, "reach-1", command) as { reaches?: unknown }).reaches);
+      return said;
+    };
+    expect(await reaches(session)).toEqual([["registry.example.com"], undefined, undefined]);
+    expect(session.addGrants("reach-1", ["grant-reach-2"], { commands: ["npm install"], hosts: ["other.example.com"] })).toMatchObject({ ok: true });
+    expect(await reaches(session)).toEqual([["other.example.com"], undefined, undefined]);
+    await layer.close();
+    layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(dir, "checkpoints"), kind: "dir" }], clock: () => now });
+    const kept = new GrantStore(TEST_ANCHOR);
+    kept.add(grant("grant-reach", ["cc.bash.fixed"], { enumerated_targets: [...commands.map((value) => ({ field: "command", value })), { field: "cwd", value: "/work/project" }] }));
+    kept.add(grant("grant-reach-2", ["cc.read"]));
+    const again = new MediatedSessions({ ...options, layer, grants: kept });
+    expect(await reaches(again)).toEqual([["other.example.com"], undefined, undefined]);
+  });
+
+  // proves D-771: an allowed web search says which services may get its words, those of his approval and no other tool's;
+  // what is not allowed names none, and the journal keeps what was said
+  it("names the services a web search may go to", async () => {
+    grants.add(grant("grant-search", ["cc.websearch", "cc.read"], { enumerated_targets: null }));
+    const session = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
+    for (const [id, given] of [["search-1", ["grant-search"]], ["search-2", []]] as const) expect(await session.admit(request({ session_id: id, grants: [...given], reach: { commands: [], hosts: [], search: ["search.example.com"] }, sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }, { id: "internet", selector: { kind: "internet" }, data_class: { sensitivity: "public", integrity: "untrusted" } }] }))).toMatchObject({ admitted: true });
+    const asked = (id: string, tool: string, input: Record<string, unknown>): Promise<HookDecision> => session.preToolUse({ ...(pre(tool, input) as Record<string, unknown>), session_id: id });
+    expect(await asked("search-1", "WebSearch", { query: "a page" })).toEqual({ decision: "none", searches: ["search.example.com"] });
+    expect(readTrajectory(journal.root, "session-search-1").map(payload).find((body) => body?.["type"] === "authorized")).toMatchObject({ searches: ["search.example.com"] });
+    expect(await asked("search-1", "WebSearch", { query: "" })).toMatchObject({ decision: "deny" });
+    expect(await asked("search-2", "WebSearch", { query: "a page" })).not.toHaveProperty("searches");
+  });
+
   // proves D-521 with §2.2.2: any text the grant does not enumerate parks, even with a fixed program's own name
   it("parks a fixed program's command the grant does not enumerate", async () => {
     grants.add(grant("grant-fixed-2", ["cc.bash.fixed"], { enumerated_targets: enumerated }));
@@ -1119,5 +1159,89 @@ describe("Phase 1 Increment 1.3 (D-521): commands the operator fixes run as his 
     const session = new MediatedSessions({ commandShell: null, layer, grants, paths: new PathMap(work), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
     expect(await session.admit(request({ session_id: "fixed-bad-1", fixed_programs: [{ name: "ssh-keygen", program: "/usr/bin/ssh-keygen" }] }))).toMatchObject({ admitted: false });
     expect(await session.admit(request({ session_id: "fixed-bad-2", fixed_programs: [{ name: "cat", program: "/usr/bin/cat" }] }))).toMatchObject({ admitted: false });
+  });
+});
+
+describe("D-764: a held command is his to allow, exactly as it is (the operator's first use, fault 1)", () => {
+  const once = (id: string, command: string, cwd = "/work/project"): string => grants.add(grant(id, ["cc.bash.fixed"], { max_invocations: 1, enumerated_targets: [{ field: "command", value: command }, { field: "cwd", value: cwd }] })).id;
+  // The session the service asks for (trust.ts, `runRequest`): the project and the internet, and no folder inside it of its own.
+  beforeEach(async () => {
+    expect(await sessions.admit(request({ session_id: HELD, sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }, { id: "internet", selector: { kind: "internet" }, data_class: { sensitivity: "public", integrity: "untrusted" } }] }))).toMatchObject({ admitted: true });
+  });
+  const HELD = "held-1";
+  const ask = (tool: string, input: Record<string, unknown>, extra: Record<string, unknown> = {}): Promise<HookDecision> => sessions.preToolUse(pre(tool, input, { session_id: HELD, ...extra }));
+  const held = () => readTrajectory(journal.root, `session-${HELD}`).filter((entry) => entry.kind === "park").map(payload);
+  const last = () => held().at(-1);
+
+  // proves D-764 and §2.2.2: a command no list names parks with its whole text and folder; his signature on it lets it run
+  // by its program's own name, once, and the same text again parks
+  it("runs a command nobody listed once he signs exactly it, and once only", async () => {
+    for (const [id, command, runs] of [["o1", "node --version", "/usr/bin/env 'node' '--version'"], ["o2", "env", "/usr/bin/env 'env'"], ["o3", "npm run build && npm test | tail -5", "npm run build && npm test | tail -5"], ["o4", "echo done", "echo done"]] as const) {
+      expect(await ask("Bash", { command }), command).toMatchObject({ decision: "deny" });
+      expect(last()).toMatchObject({ reason: "integrity_floor", command, cwd: "/work/project" });
+      expect(sessions.addGrants(HELD, [once(id, command)])).toEqual({ ok: true, added: [id] });
+      expect(await ask("Bash", { command: `${command} ` }), "one more space is another command").toMatchObject({ decision: "deny" });
+      const asked = pre("Bash", { command, description: "look" }, { session_id: HELD });
+      expect(await sessions.preToolUse(asked), command).toEqual({ decision: "allow", updatedInput: { command: runs, description: "look" } });
+      expect(await sessions.postToolUse(post(asked, "said"))).toEqual({ recorded: true });
+      expect(await ask("Bash", { command }), command).toMatchObject({ decision: "deny" });
+    }
+  });
+
+  // proves D-764: a call that would run elsewhere than he signed parks, and one he signed for a folder in the project runs
+  it("binds the folder it runs in", async () => {
+    mkdirSync(join(work, "project", "sub"));
+    const cwd = join(work, "project", "sub");
+    sessions.addGrants(HELD, [once("f1", "node a.js")]);
+    expect(await ask("Bash", { command: "node a.js" }, { cwd })).toMatchObject({ decision: "deny" });
+    expect(last()).toMatchObject({ command: "node a.js", cwd: "/work/project/sub" });
+    sessions.addGrants(HELD, [once("f2", "node a.js", "/work/project/sub")]);
+    expect(await ask("Bash", { command: "node a.js" }, { cwd })).toMatchObject({ decision: "allow" });
+  });
+
+  // proves D-764 with D-558: a deletion JUNO could not undo parks with its command, not with one of its words
+  it("names the whole command where the kernel refused one of its words", async () => {
+    grants.add(grant("grant-only-read", ["cc.bash.read"]));
+    await sessions.admit(request({ session_id: "rm-1", grants: ["grant-only-read"], name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }] }));
+    await sessions.preToolUse({ ...(pre("Bash", { command: "rm notes.txt" }) as Record<string, unknown>), session_id: "rm-1" });
+    const parked = readTrajectory(journal.root, "session-rm-1").filter((entry) => entry.kind === "park").map(payload).at(-1);
+    expect(parked).toMatchObject({ reason: "awaiting_grant", command: "rm notes.txt", cwd: "/work/project" });
+  });
+
+  // proves D-764 with D-131 and P3A-R3: no signature opens a program no AI may run, nor a file that holds a secret, and the
+  // park says why
+  it("keeps closed what JUNO never allows, whatever is signed", async () => {
+    const never = ["ssh host", "ls && ssh-keygen -y", "FOO=1 /usr/bin/ssh host", "env ssh host", "sudo -n ssh-add", "powershell -c ls", "cmd.exe /c dir", 'echo "$(ssh host)"', "cat .env", "node -e \"require('fs').readFileSync('.env')\"", "cat < config/.env.production", "cp .env /tmp/x", "cat .en*", "cat [.]env", "cat .e\\nv", "head .e\"n\"v", "cat .??v", "cat id_r?a"];
+    for (const [index, command] of never.entries()) {
+      sessions.addGrants(HELD, [once(`n${String(index)}`, command)]);
+      expect(await ask("Bash", { command }), command).toMatchObject({ decision: "deny" });
+    }
+    const said = held().filter((park) => typeof park["never"] === "string").map((park) => park["command"]);
+    expect(said).toEqual(expect.arrayContaining(never.filter((command) => command !== "cat .env")));
+  });
+
+  // proves D-764: an ordinary pattern of files is no secret's name, so he may allow it (the box keeps the secret ones)
+  it("lets him allow a command on many ordinary files", async () => {
+    for (const [index, command] of ["prettier --check *.json", "rm -rf dist/*", "cat src/a?.ts"].entries()) {
+      await ask("Bash", { command });
+      expect(last()?.["never"], command).toBeUndefined();
+      expect(last(), command).toMatchObject({ command });
+      sessions.addGrants(HELD, [once(`g${String(index)}`, command)]);
+      const asked = pre("Bash", { command }, { session_id: HELD });
+      expect(await sessions.preToolUse(asked), command).toMatchObject({ decision: "allow" });
+      await sessions.postToolUse(post(asked, "done"));
+    }
+  });
+
+  // proves D-764: a web address waits with the whole of it, also where no grant opens any, and his signature opens that one
+  it("opens exactly the web address he signs", async () => {
+    const url = "https://example.com/a?b=1";
+    expect(await ask("WebFetch", { url, prompt: "read" })).toMatchObject({ decision: "deny" });
+    expect(last()).toMatchObject({ url });
+    grants.add(grant("u1", ["cc.webfetch"], { max_invocations: 1, enumerated_targets: [{ field: "url", value: url }] }));
+    sessions.addGrants(HELD, ["u1"]);
+    expect(await ask("WebFetch", { url: `${url}2`, prompt: "read" })).toMatchObject({ decision: "deny" });
+    expect(await ask("WebFetch", { url, prompt: "read" })).toEqual({ decision: "none" });
+    expect(await ask("WebFetch", { url, prompt: "read" })).toMatchObject({ decision: "deny" });
   });
 });

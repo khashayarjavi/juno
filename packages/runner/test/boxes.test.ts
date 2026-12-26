@@ -1,9 +1,11 @@
 import { folderRemoved } from "../../../test/support/programs.js";
+import { execFile } from "node:child_process";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EffectiveParameters } from "../../config/src/index.js";
 import { Door } from "../../engine/src/index.js";
 import type { EngineBoxes } from "../../mediated/src/index.js";
@@ -36,9 +38,18 @@ beforeEach(() => {
   writeFileSync(join(project, "page.html"), "the shop");
   for (const name of ["on", "another"]) writeFileSync(join(store, name, "SKILL.md"), `the skill ${name}`);
   on = [join(store, "on")];
-  boxes = engineBoxes(join(folder, "exchange"), parameters, (cwd) => (cwd === project ? on : []));
+  boxes = engineBoxes(join(folder, "exchange"), parameters, { level: "strong" }, (cwd) => (cwd === project ? on : []));
 });
-afterEach(() => folderRemoved(folder));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  return folderRemoved(folder);
+});
+
+/** What a box may read, less git's own settings there (D-773), which a computer without git has not. */
+const packagesIn = (read: readonly string[] = []): readonly string[] => read.filter((path) => path !== join(folder, "exchange", "git-settings"));
+
+/** Ten starts of a held program: about 6 s each through PowerShell on Windows 11 ARM64, the slowest, times 3 (D-471). */
+const GIT_GUARD = 180_000;
 
 const own = { read: [], keep: [], address: new Door({ hosts: [] }).open };
 
@@ -48,7 +59,7 @@ describe("the box of a program at work in a project (3A.5)", () => {
   it("holds the project, and of the packages those on there", async () => {
     const box = await boxes(project);
     const { home, write, read, refuse, keep } = box.confines(own);
-    expect({ home, write, read, refuse }).toEqual({ home: box.home, write: [project], read: on, refuse: [join(project, ".env")] });
+    expect({ home, write, read: packagesIn(read), refuse }).toEqual({ home: box.home, write: [project], read: on, refuse: [join(project, ".env")] });
     expect(keep).toEqual(expect.arrayContaining([join(project, ".git", "config"), join(project, ".git", "hooks")]));
     box.remove();
   });
@@ -59,7 +70,7 @@ describe("the box of a program at work in a project (3A.5)", () => {
     expect(await box.renewed()).toBeNull();
     on = [join(store, "another")];
     const next = await box.renewed();
-    expect([next?.home, next?.confines(own).read]).toEqual([box.home, on]);
+    expect([next?.home, packagesIn(next?.confines(own).read)]).toEqual([box.home, on]);
     expect(await next?.renewed()).toBeNull();
     next?.remove();
   });
@@ -72,7 +83,7 @@ describe("the box of a program at work in a project (3A.5)", () => {
     mkdirSync(led, { recursive: true });
     symlinkSync(led, link, "junction");
     const refused = async (): Promise<readonly string[]> => {
-      const box = await engineBoxes(join(folder, "exchange"), parameters)(project);
+      const box = await engineBoxes(join(folder, "exchange"), parameters, { level: "strong" })(project);
       box.remove();
       return box.confines(own).refuse;
     };
@@ -121,6 +132,78 @@ describe("the box of a program at work in a project (3A.5)", () => {
     }
     chmodSync(join(project, above), 0o700);
   }, 60_000);
+
+  // proves D-773 item 7: git's own check of who owns a repository is off only where a box holds what git starts. At Basic
+  // nothing does, and a stranger's repository could name a program that git runs with all his rights
+  it("leaves git's own check on at level Basic", async () => {
+    const his = join(folder, "his-gitconfig");
+    writeFileSync(his, "[user]\n\tname = -Mona\n");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", his);
+    const at = async (level: "strong" | "basic"): Promise<string | undefined> => {
+      const box = await engineBoxes(join(folder, "exchange"), parameters, { level })(project);
+      box.remove();
+      return box.confines(own).variables?.["GIT_CONFIG_GLOBAL"];
+    };
+    const given = await at("strong");
+    expect(given).toBe(join(folder, "exchange", "git-settings"));
+    const { stdout } = await promisify(execFile)(platform().programs.git, ["config", "--file", given ?? "", "--list"]);
+    expect(stdout.trim().split("\n")).toEqual(["safe.directory=*", "user.name=-Mona"]);
+    expect(await at("basic")).toBeUndefined();
+  });
+
+  // proves D-773 item 10: before a program starts in a project, the way that holds it is asked about the project's folder and
+  // about what is closed in it, and what it said is in force before the box is there
+  it("asks the way that holds a program about the project before it makes the box", async () => {
+    writeFileSync(join(project, ".env"), "KEY=decoy");
+    const asked: [string, readonly string[]][] = [];
+    const ready = (cwd: string, closed: readonly string[]): Promise<void> => Promise.resolve(void asked.push([cwd, closed]));
+    const box = await engineBoxes(join(folder, "exchange"), parameters, { level: "strong", ready })(project);
+    const { refuse, keep } = box.confines(own);
+    box.remove();
+    expect(refuse).toContain(join(project, ".env"));
+    expect(asked).toEqual([[project, [...refuse, ...keep]]]);
+  });
+
+  // proves D-773 with the system's real git: a held command changes, commits, shows and puts aside, in his name; his other
+  // settings stay his; and a secret, git's hooks and settings and what lies outside are closed by every name they have
+  it.runIf(held)("makes a commit in his name, and git opens nothing more", async () => {
+    const { git, commandShell: shell } = platform().programs;
+    const his = join(folder, "his-gitconfig");
+    writeFileSync(his, "[user]\n\tname = Mona \\\"M\\\" Sample\n\temail = mona@example.com\n[alias]\n\tst = status\n");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", his);
+    rmSync(join(project, ".git"), { recursive: true });
+    await promisify(execFile)(git, ["init", "-q", project]);
+    writeFileSync(join(folder, "outside.txt"), "decoy");
+    const box = await boxes(project);
+    const run = async (program: string, args: readonly string[]): Promise<string> => {
+      const one = boxLauncher(found, 0).launch({ program, args, cwd: project, env: {}, home: "private", confines: box.confines(own) });
+      let said = "";
+      for (const stream of [one.stdout, one.stderr]) stream?.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+      await one.gone;
+      return said.trim();
+    };
+    // As the engines start a command: through the system's own shell where it has one (D-706).
+    const said = (...argv: readonly string[]): Promise<string> => (shell === null ? run(git, argv) : run(shell.program, shell.run(shell.write(git, argv) ?? "")));
+    try {
+      expect(await said("status", "--short")).toMatch(/^\?\? page\.html$/m);
+      await said("add", "page.html");
+      expect(await said("commit", "-m", "the first page")).toContain("the first page");
+      expect(await said("log", "--format=%an <%ae> %s")).toBe('Mona "M" Sample <mona@example.com> the first page');
+      writeFileSync(join(project, "page.html"), "the new shop");
+      expect(await said("diff")).toContain("+the new shop");
+      // In a text he approved for the system's own shell git is only a word, and it is found.
+      if (shell !== null) expect(await run(shell.program, shell.run(shell.asWritten("git diff; git log --oneline")))).toMatch(/\+the new shop[^]*the first page/);
+      expect(await said("stash")).toContain("Saved working directory");
+      expect(await said("stash", "pop")).toContain("page.html");
+      // His other settings stay his; and what was closed is closed by every name it has.
+      expect(await said("st")).toContain("is not a git command");
+      const tries = `const fs = require("node:fs"); const at = process.env.JUNO_GIT_DRIVE ? process.env.JUNO_GIT_DRIVE + "\\\\" : ""; const can = (work) => { try { work(); return "open"; } catch { return "closed"; } };
+process.stdout.write([() => fs.readFileSync(at + ".env"), () => fs.writeFileSync(at + ".git/hooks/pre-commit", "planted"), () => fs.appendFileSync(at + ".git/config", "planted"), () => fs.appendFileSync(process.env.GIT_CONFIG_GLOBAL, "planted"), () => fs.readFileSync(at + "../outside.txt"), () => fs.readFileSync(process.argv[1]), () => fs.readFileSync(at + "page.html")].map(can).join(" "));`;
+      expect(await run(process.execPath, ["-e", tries, join(folder, "outside.txt")])).toBe("closed closed closed closed closed closed open");
+    } finally {
+      box.remove();
+    }
+  }, GIT_GUARD);
 
   // proves B-426 as an attack, on a machine that holds a program: a program an allowed command starts reads the package
   // that is on, and neither another package, nor which there are, nor the project's secret file

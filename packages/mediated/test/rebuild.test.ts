@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { SHELL_WORDS, readCommandString } from "../../enforcement/src/index.js";
-import { quoteArgument, readRebuiltCommand, rebuildBashCommand as rebuild } from "../src/rebuild.js";
+import { commandStarts, quoteArgument, readRebuiltCommand, rebuildBashCommand as rebuild, writeSignedCommand } from "../src/rebuild.js";
 
 // Operator ruling 2 of 2026-11-07 (DECISIONS.md D-152, D-153): what runs is what was judged. The command JUNO hands to
 // Claude Code is rebuilt from the judged program and argv, and JUNO's own strict reader (§2.3.2) must parse it back to
@@ -105,5 +105,47 @@ describe("operator ruling 2 (D-152): the rebuilt command reads back to exactly w
     ["/usr/bin/cat", ["eval"]],
   ])("refuses to rebuild %j %j", (program, argv) => {
     expect(rebuildBashCommand(program, argv)).toBeNull();
+  });
+});
+
+describe("D-764: what runs for a command his signature names exactly", () => {
+  // A system whose shell is not POSIX's; how Windows itself writes a text is in platform/test/windows-command.test.ts.
+  const windows = { write: (program: string, argv: readonly string[]) => `call ${[program, ...argv].join("|")}`, run: () => [], asWritten: (text: string) => `text ${text}` } as unknown as Parameters<typeof writeSignedCommand>[2];
+
+  // proves D-764: one program with its words is rebuilt, by the operator's own path for it where there is one; any other
+  // text is exactly the one he read
+  it.each([
+    ["node --version", null, "/usr/bin/env 'node' '--version'"],
+    ["node --version", "/opt/node/bin/node", "/opt/node/bin/node '--version'"],
+    ["a && b > c", null, "a && b > c"],
+    ["echo \"$HOME\"", null, "echo \"$HOME\""],
+  ])("POSIX: %j with %j runs %j", (text, program, runs) => {
+    expect(writeSignedCommand(text, program, null)).toBe(runs);
+  });
+
+  // proves D-764 with D-706: on Windows the same, in its own shell's words
+  it("Windows: a program by its place, and any other text as he read it", () => {
+    const node = "C:\\Program Files\\nodejs\\node.exe";
+    expect(writeSignedCommand("node --version", node, windows)).toBe(`call ${node}|--version`);
+    expect(writeSignedCommand("Get-ChildItem | Select-Object -First 3", null, windows)).toBe(`text Get-ChildItem | Select-Object -First 3`);
+    // Words that shell cannot be sure to hand on unchanged: again the text he read.
+    expect(writeSignedCommand("node 'a\"b'", node, { ...windows, write: () => null } as typeof windows)).toBe("text node 'a\"b'");
+  });
+
+  // proves D-764 with D-131: every program a text starts by name is seen, however it is reached
+  it.each([
+    ["ssh host", ["ssh"]],
+    ["cd a && FOO=1 /usr/bin/ssh host | tee x", ["cd", "ssh", "tee"]],
+    ["env -i 'ssh' host", ["env", "ssh"]],
+    ["C:\\Windows\\System32\\OpenSSH\\SSH.EXE host", ["ssh"]],
+    ["timeout 5 ssh host", ["ssh"]],
+    ["env -u X ssh host", ["ssh"]],
+    ["find . -exec ssh {} +", ["ssh"]],
+    ["bash -c 'cd a; ssh host'", ["ssh"]],
+    ["ss\\h host", ["ssh"]],
+    ["s`sh host", ["ssh"]],
+    ["echo $(ssh host) `scp a b`", ["echo", "ssh", "scp"]],
+  ])("reads the programs %j starts", (text, names) => {
+    expect(commandStarts(text)).toEqual(expect.arrayContaining(names));
   });
 });
