@@ -19,5 +19,6 @@ jobs:
           for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
       - run: npx vitest run packages/platform/test/git-try.test.ts --reporter=verbose
       - name: attacks
-        env: {JUNO_TEST_LEVEL: strong, JUNO_TRY_RIGHTS: isolatedWin32-profilesRootMinimal}
+        if: always()
+        env: {JUNO_TEST_LEVEL: strong}
         run: npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose

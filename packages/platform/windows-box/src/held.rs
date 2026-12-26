@@ -53,7 +53,7 @@ const LOOKED_AT: &str = "D:(A;;GA;;;OW)(A;;GRGX;;;WD)(A;;GRGX;;;AC)";
 /// A folder of names of JUNO's own for a container's programs. `\\.\pipe\` leads to the pipes a container may make: Node.js
 /// makes one for each program it starts, under the system's name, is refused there, and asks again for ever (libuv before
 /// 1.53). And `NUL` leads to an empty file where the system's own empty device lets no container in.
-fn names(nothing: &str) -> Said<HANDLE> {
+fn names(nothing: &str, drives: &[(String, String)]) -> Said<HANDLE> {
     unsafe {
         let mut rules: PSECURITY_DESCRIPTOR = null_mut();
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(LOOKED_AT).as_ptr(), SDDL_REVISION_1, &mut rules, null_mut()) == 0 {
@@ -69,6 +69,9 @@ fn names(nothing: &str) -> Said<HANDLE> {
         if !nothing.is_empty() && !nothing_is_open() {
             std::fs::write(nothing, "").map_err(|error| format!("{nothing} could not be made: {error}"))?;
             leads.push(("NUL", format!(r"\GLOBAL??\{nothing}")));
+        }
+        for (letter, folder) in drives {
+            leads.push((letter, format!(r"\GLOBAL??\{folder}")));
         }
         for (name, to) in leads {
             let (name, to) = (wide(name), wide(&to));
@@ -135,7 +138,14 @@ pub fn run(asked: Asked) -> Said<i32> {
             Some(sid)
         }
     };
-    let names = sid.map(|_| names(&asked.nothing)).transpose()?;
+    let names = sid.map(|_| names(&asked.nothing, &asked.drives)).transpose()?;
+    if let Some(names) = names.filter(|_| !asked.drives.is_empty()) {
+        // Windows reads the folder a program starts in by this program's names.
+        let said = give_names(unsafe { GetCurrentProcess() }, names);
+        if said < 0 {
+            return Err(format!("the container's names could not be taken ({said:#x})"));
+        }
+    }
     let (job, port) = job(sid.is_some())?;
     unsafe {
         // The program gets this one's input and output, and nothing else that is open here.

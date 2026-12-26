@@ -36,6 +36,9 @@ struct Asked {
     /// Windows' own named rights the container gets, each opened by the system to who has it and to nobody else.
     #[serde(default)]
     rights: Vec<String>,
+    /// Letters of drives the container's programs see, each with the folder it begins at.
+    #[serde(default)]
+    drives: Vec<(String, String)>,
     /// An empty file for a Windows whose own empty device lets no container in.
     #[serde(default)]
     nothing: String,

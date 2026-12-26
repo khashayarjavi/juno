@@ -135,7 +135,7 @@ export function containerBoxer(program: string, ledgers: string): Boxer {
           name, ledger: win32.join(ledger, `${name}.jsonl`), cwd, words, nothing,
           env: Object.entries(settings).map(([variable, value]) => `${variable}=${value}`),
           write: roots, read: [...new Set([node, ...read].filter((each) => existsSync(each)).map((each) => realpathSync.native(each)))].filter((path) => !inRoot(path)),
-          keep: kept, refuse: closed, rights: (process.env["JUNO_TRY_RIGHTS"] ?? "").split(" ").filter((each) => each !== ""),
+          keep: kept, refuse: closed, drives: process.env["JUNO_TRY_DRIVE"] === undefined ? [] : [["J:", realpathSync.native(process.env["JUNO_TRY_DRIVE"])], ["K:", realpathSync.native(home)]],
         });
         undo.push(asked.gone);
         for (const fd of heldOpen(closed, kept)) undo.push(() => closeSync(fd));
