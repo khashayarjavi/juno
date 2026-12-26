@@ -128,6 +128,15 @@ export async function runHeardAcceptance(engine: ToolEngine): Promise<void> {
     expect(await world.serving(file, async (client) => {
       await ok(client, "sessions.resume", { session });
       await held(client, session);
+      await ok(client, "sessions.stop", { session });
+      // He approves the project for less, and the model may receive no more than that from now on.
+      await signProject(client, { project: "app", trust: "edit" });
+    }, modules, extra), world.said.join("")).toBe(0);
+    writeFileSync(models, JSON.stringify({ schema: 1, models: { [`${engine.name}/${engine.model}`]: { says: "The session's model.", ceiling: "internal" } } }));
+    expect(await world.serving(file, async (client) => {
+      expect(await ok<SessionView>(client, "sessions.resume", { session })).toMatchObject({ state: "failed", reason: expect.stringContaining("the router refuses") as unknown });
+      const fresh = (await ok<SessionView>(client, "sessions.create", { project: "app", engine: engine.name, model: engine.model })).id;
+      expect((await ok<SessionView>(client, "sessions.send", { session: fresh, text: "A new one." })).reason ?? "").not.toContain("the router refuses");
     }, modules, extra), world.said.join("")).toBe(0);
   } finally {
     await world.close();
