@@ -178,6 +178,8 @@ describe("the box of a program at work in a project (3A.5)", () => {
       expect(await said("log", "--format=%an <%ae> %s")).toBe('Mona "M" Sample <mona@example.com> the first page');
       writeFileSync(join(project, "page.html"), "the new shop");
       expect(await said("diff")).toContain("+the new shop");
+      // In a text he approved git is only a word, and every system finds it.
+      if (shell !== null) expect(await run(shell.program, shell.run(shell.asWritten("git diff; git log --oneline")))).toMatch(/\+the new shop[^]*the first page/);
       expect(await said("stash")).toContain("Saved working directory");
       expect(await said("stash", "pop")).toContain("page.html");
       // His other settings stay his; and what was closed is closed by every name it has.
