@@ -112,7 +112,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, boxes: engineBoxes(file.exchange, parameters), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, boxes: engineBoxes(file.exchange, parameters), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools, run.heard), exchange: file.exchange };
     },
   };
 }

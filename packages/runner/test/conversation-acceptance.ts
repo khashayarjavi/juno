@@ -93,3 +93,43 @@ export async function runConversationAcceptance(engine: ToolEngine): Promise<voi
     await world.close();
   }
 }
+
+/**
+ * What a conversation has read stays counted when it goes on (D-766; spec §3.1, §5.4: the kernel judges a call from the
+ * class of what the model holds). The project's files are confidential and a command takes nothing above internal: after
+ * the notes are read the command is held by that ceiling, and it still is after a stop and after a restart, though the
+ * kernel's own session is a new one each time.
+ */
+export async function runHeardAcceptance(engine: ToolEngine): Promise<void> {
+  const world = new HostingWorld();
+  try {
+    const project = join(world.dir, "work", "app");
+    mkdirSync(project, { recursive: true });
+    const notes = join(project, "notes.txt");
+    writeFileSync(notes, "the light is red\n");
+    const [levels, models] = [join(world.dir, "etc", "trust-levels.jsonc"), join(world.dir, "etc", "models.jsonc")];
+    writeFileSync(levels, JSON.stringify({ schema: 1, levels: { private: { extends: "build", says: "Its files are confidential.", data: { max_sensitivity: "confidential", min_integrity: "untrusted" } } } }));
+    writeFileSync(models, JSON.stringify({ schema: 1, models: { [`${engine.name}/${engine.model}`]: { says: "The session's model.", ceiling: "confidential" } } }));
+    const test: AcceptanceStep = { kind: "command", command: "npm test" };
+    const module = engine.module([{ kind: "read", path: notes }, test, test, test], () => undefined);
+    const modules = (name: string): Promise<EngineHostModule | null> => Promise.resolve(name === engine.name ? module : null);
+    const file = world.enginesFile({ [engine.name]: engine.settings });
+    const extra = ["--trust-levels", levels, "--models", models];
+    const held = async (client: Parameters<typeof ok>[0], session: string): Promise<void> => void expect(await ok<SessionView>(client, "sessions.send", { session, text: "Go on." }), world.said.join("")).toMatchObject({ state: "parked", reason: "sensitivity_ceiling" });
+    let session = "";
+    expect(await world.serving(file, async (client) => {
+      await signProject(client, { name: "app", path: project, trust: "private" });
+      session = (await ok<SessionView>(client, "sessions.create", { project: "app", engine: engine.name, model: engine.model })).id;
+      await held(client, session);
+      await ok(client, "sessions.stop", { session });
+      await ok(client, "sessions.resume", { session });
+      await held(client, session);
+    }, modules, extra), world.said.join("")).toBe(0);
+    expect(await world.serving(file, async (client) => {
+      await ok(client, "sessions.resume", { session });
+      await held(client, session);
+    }, modules, extra), world.said.join("")).toBe(0);
+  } finally {
+    await world.close();
+  }
+}

@@ -162,6 +162,11 @@ export const SessionRequest = z.strictObject({
   /** The session provider's declared sensitivity clearance (§4.3 V6-7). */
   provider_clearance: SensitivitySchema,
   /**
+   * D-766: the class of what the model has already heard when the session begins (the conversation it goes on with, or the
+   * record it is handed). Every call is judged from there, as if this session had read it.
+   */
+  already_heard: SensitivitySchema.default("public"),
+  /**
    * What the operator declares the session can read, each with its class (§1.5): paths, URL origins, the public internet,
    * and the results of named tools JUNO does not support (D-162, D-164). A read no source positively matches is read at
    * the highest class declared here.
@@ -711,7 +716,7 @@ export class MediatedSessions {
     }
     const built = this.#registryFor(request);
     let task = admitted.task;
-    let floor: Sensitivity = "public";
+    let floor: Sensitivity = request.already_heard;
     // D-201, D-266: the calls JUNO allowed whose result has not arrived, by THE replay, which `juno journal report` reads too.
     const malformed = record.replay.malformed[0];
     if (malformed !== undefined) throw new MediatedError(malformed);
@@ -904,7 +909,7 @@ export class MediatedSessions {
       closure_mode: "accepted",
       attendance: request.attendance,
       strategy: "hook",
-      sensitivity_floor: "public",
+      sensitivity_floor: request.already_heard,
       context_ownership: "native",
       model_policy: { permitted_providers: ["claude-code"], posture: "harness", conversation_state: "any" },
       budget: { tokens: 0, currency: 0, wall_clock_ms: request.budget.wall_clock_ms, turns: request.budget.tool_calls },
@@ -964,7 +969,7 @@ export class MediatedSessions {
         ...(origin.grantFiles === undefined ? {} : { grant_files: [...origin.grantFiles] }),
       },
     });
-    const session: Session = { task, request, governed, floor: "public", pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map(), commands: new Map() };
+    const session: Session = { task, request, governed, floor: request.already_heard, pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map(), commands: new Map() };
     this.#sessions.set(id, session);
     for (const checkpoint of checkpoints) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, { type: "checkpoint", ...checkpoint });
     for (const listing of listings) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, listing);

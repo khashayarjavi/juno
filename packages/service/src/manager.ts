@@ -68,7 +68,7 @@ export type ApiLayer = (typeof API_LAYERS)[number];
  * What an engine needs to start one run of a session, beyond its model (its workspace, its kernel request): the
  * hosting service's to build (each engine reads its own settings; architecture §4.1 `start(session, config)`).
  */
-export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; /** How strongly this machine holds an AI's program now. */ readonly protection: ProtectionLevel; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
+export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; /** How strongly this machine holds an AI's program now. */ readonly protection: ProtectionLevel; /** The class of the work its conversation brings along (D-766). */ readonly heard: Sensitivity; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
 
 export type ManagerOptions = {
   readonly journal: ServiceJournal;
@@ -1142,19 +1142,20 @@ export class SessionManager {
 
   /**
    * THE part of a session's chain its engine's model has not heard (D-413, D-766): the sessions after the last one of the
-   * same conversation that took an input, on an engine that goes on with one; else all the earlier ones.
+   * same conversation whose model took an input, on an engine that goes on with one; else all the earlier ones.
    */
   #unheard(id: string): { readonly heard: readonly SessionView[]; readonly unheard: readonly SessionView[] } {
     const before = this.#chain(id).slice(0, -1);
     const { conversation, engine } = this.#view(id);
     const keeps = this.#options.engines.engine(engine)?.describe().conversations === true;
-    const last = keeps ? before.findLastIndex((view) => view.conversation === conversation && this.#asked(view.id)) : -1;
+    const last = keeps ? before.findLastIndex((view) => view.conversation === conversation && this.#took(this.#sessions.get(view.id) ?? [])) : -1;
     return { heard: before.slice(0, last + 1), unheard: before.slice(last + 1) };
   }
 
-  /** Whether the operator has written in a session. */
-  #asked(id: string): boolean {
-    return (this.#sessions.get(id) ?? []).some(({ note }) => note.type === "service_input");
+  /** THE rule of whether a session's model has heard an input (D-413, D-766): it said or did something after one. */
+  #took(entries: readonly NoteEntry[]): boolean {
+    const asked = entries.findIndex(({ note }) => note.type === "service_input");
+    return asked !== -1 && entries.slice(asked).some(({ note }) => note.type === "service_event" && (note.event.type === "text" || note.event.type === "tool_call"));
   }
 
   /** Entries of a conversation as words for this session's model, as far as they fit it (D-766). */
@@ -1166,11 +1167,11 @@ export class SessionManager {
   }
 
   /**
-   * What the engine is sent for the operator's input (D-544, D-766): the input itself, or, on the first input of a session
-   * that continues others, the handoff prompt before it, with what was said in them that its model has not heard.
+   * What the engine is sent for the operator's input (D-544, D-766): the input itself, or, until the model of a session
+   * that continues others has taken an input, the handoff prompt before it, with what was said in them that its model has not heard.
    */
   #seeded(id: string, text: string): string {
-    const earlier = this.#asked(id) ? [] : this.#unheard(id).unheard;
+    const earlier = this.#took(this.#sessions.get(id) ?? []) ? [] : this.#unheard(id).unheard;
     const last = earlier.at(-1);
     const said = this.#words(id, earlier.flatMap((view) => this.#sessions.get(view.id) ?? []));
     if (last === undefined || said === "") return text;
@@ -1182,8 +1183,7 @@ export class SessionManager {
     const own = this.#sessions.get(id) ?? [];
     const under = own.findLastIndex(({ note }) => note.type === "service_input" || note.type === "service_decision");
     const before = own.slice(0, own[under]?.note.type === "service_input" ? under : own.length);
-    const first = !before.some(({ note }) => note.type === "service_input");
-    const views = first ? this.#unheard(id).heard : this.#chain(id).slice(0, -1);
+    const views = !this.#took(before) ? this.#unheard(id).heard : this.#chain(id).slice(0, -1);
     return this.#words(id, [...views.flatMap((view) => this.#sessions.get(view.id) ?? []), ...before]);
   }
 
@@ -1208,12 +1208,14 @@ export class SessionManager {
       const parameters = this.#resolution(this.#inputs({ project, session: view }));
       // D-539: a new run is judged again (a project's grant, the catalogue or the operator's parameters may have changed
       // since the route); a model that may no longer serve the session does not start.
+      // D-766: the model goes on with, or is handed, the conversation's earlier work, so the kernel counts from it.
+      const heard = this.#workOf(id);
       const refusal = modelRefusal({ engine: view.engine, model: view.model }, this.#routing(project, view.attended, parameters));
       if (refusal !== null) throw new Error(`the router refuses ${keyOf({ engine: view.engine, model: view.model })} now: ${refusal}`);
       const offered = engine.describe().tools === true ? this.#toolsFor(project, view.agent) : [];
       const sensitivity = this.#toolSensitivity();
-      const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
-      this.#plugins?.open(run, { project: project.id, given: this.#workOf(id), write: (note) => this.#write(id, note) });
+      const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, heard, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
+      this.#plugins?.open(run, { project: project.id, given: heard, write: (note) => this.#write(id, note) });
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
       const kept = this.#keptAs(id);
       const started = await engine.start({ id: run, conversation: view.conversation, ...(engine.describe().conversations === true ? { ...(kept === null ? {} : { kept }), earlier: () => this.#earlier(id) } : {}), model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });

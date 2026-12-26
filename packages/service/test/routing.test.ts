@@ -283,6 +283,22 @@ describe("D-766: a conversation goes on (the operator's first use, fault 2)", ()
     expect(other.sent).toEqual([expect.stringContaining("operator: make the button blue")]);
   });
 
+  // proves D-766: what a model did not take is handed to it again with his next input, also on the way back
+  it("hands over again what an input that failed did not bring", async () => {
+    const first = await conversing();
+    await say(first.id, "make the button blue");
+    const there = await to(first.id, "other");
+    await say(there.id, "and the border");
+    const back = await to(there.id, "script");
+    await say(back.id, "silent");
+    await ok("sessions.resume", { session: back.id });
+    await say(back.id, "thanks");
+    expect(script.sent.at(-1)).toContain("operator: and the border\nmodel: done");
+    expect(script.sent.at(-1)).not.toContain("make the button blue");
+    await say(back.id, "more");
+    expect(script.sent.at(-1)).toBe("more");
+  });
+
   // proves D-766: a new run is given the engine's own name for its record, as it last said it
   it("gives the engine back the name of its own record", async () => {
     const first = await conversing();
