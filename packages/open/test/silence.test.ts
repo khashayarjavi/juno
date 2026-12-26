@@ -154,6 +154,54 @@ describe("a provider that answers once and then goes silent (D-768)", () => {
     expect(connected).toEqual([]);
   });
 
+  /** A proxy that takes the question of where to go, says `first`, and then nothing ever: a VPN whose own way out is dead. */
+  const deadProxy = async (first: string): Promise<{ readonly address: string; readonly asked: Promise<void> }> => {
+    let tell = (): void => undefined;
+    const asked = new Promise<void>((resolve) => (tell = resolve));
+    const server = createNetServer((socket) => {
+      sockets.add(socket.on("error", () => undefined));
+      socket.once("data", () => {
+        socket.write(first);
+        tell();
+      });
+    });
+    open.push(server);
+    await new Promise<void>((resolve) => void server.listen(0, "127.0.0.1", resolve));
+    return { address: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`, asked };
+  };
+
+  // Node.js tells nobody that a question was ended while its proxy keeps silent: without JUNO's own word the turn never ended.
+  it.each([["never answers", ""], ["opens the way and then keeps silent", "HTTP/1.1 200 OK\r\n\r\n"]])("ends in time, and at once when he stops, behind a proxy that %s", async (_what, first) => {
+    const late = await deadProxy(first);
+    const line = { connectMs: 20, checkMs: 1_000, proxy: { HTTPS_PROXY: late.address }, connected: () => undefined };
+    await expect(machineSend("https://provider.invalid/v1", { headers: {}, body: "{}", signal: new AbortController().signal, line })).rejects.toMatchObject({ code: UNREACHED });
+    const { address, asked } = await deadProxy(first);
+    const { answer, stop, log } = question("https://provider.invalid/v1", new HandClock(), { proxy: () => Promise.resolve({ HTTPS_PROXY: address }), last: new Map([["provider.invalid", "proxy"]]) });
+    await asked;
+    stop.abort();
+    await expect(answer).rejects.toThrow();
+    expect(log.at(-1)).toMatch(/: stopped$/);
+  });
+
+  it("waits for the system to name its proxy no longer than for a line, and stops at once meanwhile", async () => {
+    const send: Send = () => Promise.reject(Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" }));
+    const never = { send, proxy: () => new Promise<null>(() => undefined) };
+    const clock = new HandClock();
+    const slow = question("https://provider.invalid/v1", clock, never);
+    await clock.comes(15_000);
+    clock.pass(15_000);
+    // It goes on without one.
+    await clock.comes(2_000);
+    slow.stop.abort();
+    await expect(slow.answer).rejects.toThrow();
+    const second = new HandClock();
+    const stopped = question("https://provider.invalid/v1", second, never);
+    await second.comes(15_000);
+    stopped.stop.abort();
+    await expect(stopped.answer).rejects.toThrow();
+    expect(stopped.notices).toEqual([]);
+  });
+
   // A browser goes by the system's proxy; JUNO goes straight, and by the proxy where that leads nowhere.
   it("tries the system's proxy when the straight way leads nowhere, and keeps the way that answered", async () => {
     const proxies: (string | undefined)[] = [];

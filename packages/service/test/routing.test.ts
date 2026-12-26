@@ -213,6 +213,11 @@ describe("Increment 1.6 item 2: switching (D-542, D-544)", () => {
     expect(notes(sessionRecord(made.id)).filter((note) => note.type === "service_decision")).toEqual([]);
     // The earlier session is continued: it switches no more.
     expect((await refusal("sessions.switch", { session: made.id, engine: "script", model: "script-big" })).message).toMatch(/goes on as/);
+    // proves D-766 item 8: nor does it take a word or a new run. The other holds their conversation, and may have read
+    // what the model here may not have; its changes can still be undone.
+    expect(await ok("sessions.show", { session: made.id })).toMatchObject({ next: { send: false, steer: false, resume: false, switch: false, undo: true } });
+    expect((await refusal("sessions.resume", { session: made.id })).message).toContain(`goes on as ${next.id}`);
+    expect((await refusal("sessions.send", { session: made.id, text: "are you there?" })).message).toContain(`goes on as ${next.id}`);
   });
 
   // proves item 2: an engine that cannot switch a live run in place continues on a new session, and a switch the router

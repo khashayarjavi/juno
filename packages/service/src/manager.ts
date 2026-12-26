@@ -1044,7 +1044,6 @@ export class SessionManager {
    */
   async switchModel(id: string, request: { readonly engine?: string; readonly model: string } & SessionValues): Promise<SessionView> {
     const view = this.session(id);
-    if (view.handoff.to !== null) throw new ServiceError("refused", `session ${id} goes on as ${view.handoff.to}; switch that session`);
     const allowed = continuation(view);
     if (!allowed.switch) throw new ServiceError("refused", `the switch is refused: ${allowed.why}`);
     const asked = { engine: request.engine ?? view.engine, model: request.model };

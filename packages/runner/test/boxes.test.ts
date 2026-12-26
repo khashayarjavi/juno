@@ -20,7 +20,6 @@ import { engineBoxes } from "../src/index.js";
 
 const found = await platform().confinement.find(process.env["JUNO_TEST_PARTS"] ?? join(tmpdir(), "juno-no-parts"), realpathSync.native(tmpdir()));
 const held = found.level === "strong";
-process.stdout.write(`BOX: ${JSON.stringify(found, (_k, v: unknown) => typeof v === "function" ? undefined : v)}\n`);
 const parameters = EffectiveParameters.defaults(serviceRegistry([]));
 
 let folder: string;
@@ -155,8 +154,6 @@ describe("the box of a program at work in a project (3A.5)", () => {
     // As the engines start a command: through the system's own shell where it has one (D-706).
     const said = (...argv: readonly string[]): Promise<string> => (shell === null ? run(git, argv) : run(shell.program, shell.run(shell.write(git, argv) ?? "")));
     try {
-      for (const words of [["rev-parse", "--show-toplevel", "--absolute-git-dir"], ["config", "--list", "--show-origin"]]) process.stdout.write(`GIT ${words.join(" ")}: ${await said(...words)}\n`);
-      if (shell !== null) process.stdout.write(`PS: ${await run(shell.program, shell.run("$PWD.Path; [IO.Directory]::GetCurrentDirectory(); $env:JUNO_GIT_DRIVE; $env:JUNO_GIT_FOLDER; Test-Path ($env:JUNO_GIT_DRIVE + '\\\\')"))}\n`);
       expect(await said("status", "--short")).toMatch(/^\?\? page\.html$/m);
       await said("add", "page.html");
       expect(await said("commit", "-m", "the first page")).toContain("the first page");

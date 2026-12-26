@@ -9168,6 +9168,7 @@ After a stop, his next message to Claude began a new conversation: engine `claud
 
 6. **What it has read stays counted** (found in review). The kernel starts each run's session anew, and until now a new run was a new conversation. Now the model still holds what it read, so the run's request says of what class that is (`already_heard`), and the kernel judges every call from there: a command held because confidential files were read is still held after a stop, a restart or a switch. This is a change to the kernel's session request (L1), which the fault required; it only ever makes a judgement stricter. Engine `open` kept its own file across runs before this and had the same gap. The router counts it too: a model that may receive less than the conversation holds neither goes on with it nor takes it over, though the project was approved for less since. For a run the kernel no longer holds, that is the most any approval of the project ever admitted.
 7. **An input a model did not take** (its provider failed before a word) counts as unheard: the next one brings what the model still has to know.
+8. **A session that goes on in another takes no more input** (found in review). The two share one conversation, so the earlier one, resumed, would have gone on with what the later one read, and JUNO would have counted only what it had read itself. It says where the conversation goes on; its changes can still be undone.
 
 Conversations from before this version have no such name in JUNO's journal. The next message in one is answered from JUNO's record, once, and he is told.
 
@@ -9183,6 +9184,7 @@ Engine contract 1.8.0 (`conversations`, `kept`, `earlier`).
 4. **The program is named** where Windows' Restart Manager tells it, and he can try again at once. Nothing is closed for him. The script that asks loads the one PowerShell module it needs by its place: searching for a command by name, PowerShell first read every module of a computer just started, which took 41 s, and JUNO waits 20 s for a name.
 5. **No hash is shown to him.** The names of the kept contents stand in the journal (`change_undo`, field `kept`).
 6. In the app, "Nothing was undone" and "Not everything could be put back" are two headings, never both.
+7. **What he saves while JUNO waits is his** (the first review of this change). The program that holds the file is often the editor he is writing in. After each wait JUNO reads the file again, set aside, and removes it only while it holds what JUNO read before; otherwise it has its name again, and nothing was undone. Nothing takes a name that is not free: when he saved a new file there meanwhile, both files stay, and he is told under which name the other one is.
 
 The sealed container on Linux keeps its own order (it removes, then writes), as before.
 
@@ -9202,6 +9204,7 @@ gemini-4-hydrogen answered "hello", and then nothing came for 600 s, twice. **Th
 5. **At most two more tries after silence** (`engine.open.silent_retries`): about 7 minutes in all, not an hour.
 6. **He is told** after 20 s, and each time the wait has doubled, how long JUNO has waited and until when it waits (`engine.open.silence_told_seconds`).
 7. **JUNO's log** has one line for each question: when it started, the provider's address, the model, which try and which way, how many messages and tools, and when it connected, was first answered and ended, and how. No word of the conversation, no key, and of a failure its code alone.
+8. **A question ends at once when he stops, and in its time, in every phase** (found in review): also while a proxy takes the connection and says nothing, which Node.js tells nobody of, and while the system is asked which proxy it has. That answer may take as long as a line may take to stand.
 
 ## D-769 — `npm install` works, and opens the registry alone (item 5 of the director's order of 2026-12-25; closes B-616)
 
@@ -9246,5 +9249,6 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 2. **What stopped git** was wider than the commit: git asks for the full name of the folder it works in, and for that looks at every folder above it. Windows lets a container look at none, so in a folder below others not even `git status` ran.
 3. **So git gets a drive that begins at the project.** The container already has a small table of names of its own (D-760, for `\\.\pipe` and `NUL`); a free drive letter in it leads to the project's folder. On that drive no folder is above. Only the programs of that container see the drive, and it opens nothing: Windows asks each file who may use it, by whatever name it is reached. No right was added, and every attack of 3A.0 still fails.
 4. **The order's second way, JUNO making the commit itself, is not needed,** and would have been weaker: git outside the container reads what an AI wrote into the repository. Git stays held, and does all of its work, not the commit alone.
-5. **Only git stands there,** when it is the command. git that another program starts (a script of npm's) still finds no folder. An absolute path (`C:/...`) in a git command is outside the drive, and git says so.
-6. **On every system git in a box now knows his name.** A box's home is its own, so git there had no name to commit in. JUNO gives it a file no box can change, with his `user.name`, `user.email` and `core.autocrlf`, and no other setting of his: nothing in it runs a program. git's own check of who owns the folder is off in a box, since the box holds what that check guards against.
+5. **On Windows 11 git left that drive by itself**: it asks Windows for its folder's full name, which Windows 11 tells even a held program, and then looked at the folders above again; the first commit failed. In the names git gets (and no other program), Windows' part that turns a folder into its drive's letter is not found, so git goes on with the name it has. In Microsoft's own sandbox git works as it is: tried on Windows 11 ARM64.
+6. **Only git stands there,** when it is the command. git that another program starts (a script of npm's) still finds no folder. An absolute path (`C:/...`) in a git command is outside the drive, and git says so.
+7. **On every system git in a box now knows his name.** A box's home is its own, so git there had no name to commit in. JUNO gives it a file no box can change, with his `user.name`, `user.email` and `core.autocrlf`, and no other setting of his: nothing in it runs a program. git's own check of who owns the folder is off in a box, since the box holds what that check guards against.
