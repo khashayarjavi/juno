@@ -2,7 +2,7 @@ import process from "node:process";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
-import { runMachineProgram, runProgramWithInput } from "../../mediated/src/index.js";
+import { runMachineProgram, runProgramWithInput, systemProxy } from "../../mediated/src/index.js";
 import { type EarlierJuno, platform, temporaryFolder } from "../../platform/src/index.js";
 import { type SessionView, connectService } from "../../service/src/index.js";
 import { approvalState } from "./approval-cli.js";
@@ -15,7 +15,7 @@ import { inBackground, runOwnService, systemOwnServiceIo } from "./own-service.j
 import { type MoveIo, runMove } from "./own-move.js";
 import { type SetupIo, claudePlaced, runSetup, signedInNow, runUninstall, started, tried } from "./own-setup.js";
 import { claudeFolder, claudeNamed, claudeReady, claudeIn } from "./own-claude.js";
-import { DOWNLOAD_PARAMETERS, type Patience, type Waiting, patienceOf, systemNet, systemProxy } from "./own-download.js";
+import { DOWNLOAD_PARAMETERS, type Patience, type Waiting, patienceOf, systemNet } from "./own-download.js";
 import { UPDATE_AUTOMATIC, UPDATE_CHECK_HOURS, type UpdateIo, releaseOf, runUpdate, updateDue } from "./own-update.js";
 import { operatorSettings } from "./settings.js";
 

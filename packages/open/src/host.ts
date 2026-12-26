@@ -1,7 +1,9 @@
 import { dirname, join } from "node:path";
+import process from "node:process";
 import { z } from "zod";
 import { HostAddress } from "../../contracts/src/index.js";
-import type { EngineHostContext, HostedEngine } from "../../mediated/src/index.js";
+import { type EngineHostContext, type HostedEngine, runMachineProgram, systemProxy } from "../../mediated/src/index.js";
+import type { Ways } from "./ask.js";
 import { LiveProviders } from "./live.js";
 import { loopSubject } from "./loop-conformance.js";
 import { LoopEngine } from "./loop.js";
@@ -50,6 +52,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     now: () => Date.now(),
     changed: () => models?.changed(),
   });
+  const ways: Ways = { proxy: (url) => systemProxy(url, runMachineProgram), last: new Map(), log: (line) => void process.stdout.write(`${line}\n`) };
   const on: HostedEngine["on"] = (kernel, journal) => new LoopEngine({
     kernel,
     journal,
@@ -62,6 +65,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     ...(context.boxes === undefined ? {} : { boxes: context.boxes }),
     conversations: conversationsFolder(providers),
     ...(send === undefined ? {} : { send }),
+    ways,
   });
   return Promise.resolve({ engine: on(context.kernel, context.journal), on, subject: loopSubject({ layers: context.layers }), ...(models === undefined ? {} : { providers: live }) });
 }

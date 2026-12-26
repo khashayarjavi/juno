@@ -9182,3 +9182,20 @@ Engine contract 1.8.0 (`conversations`, `kept`, `earlier`).
 6. In the app, "Nothing was undone" and "Not everything could be put back" are two headings, never both.
 
 The sealed container on Linux keeps its own order (it removes, then writes), as before.
+
+## D-768 — A provider that goes silent (his first use, fault 4; the director's order of 2026-12-25)
+
+gemini-4-hydrogen answered "hello", and then nothing came for 600 s, twice. **The cause is not proven**, since no key may be used in a test. What the reading and the trials rule out, and what is left:
+
+- **A dead kept connection** can explain at most the first of the two waits, and only for a message sent within 5 s of the answer before: Node's own agent throws a kept connection away after 5 s, and a try that was called off never gives its connection back. The second wait was on a new one.
+- **The system's proxy** was not used by the engine, that is so; but "hello" was answered the same straight way.
+- **The form of the second question** (history, tools, kept thoughts): Google answers a wrong form with an error within a second, and is not known to answer it with silence.
+- **Left:** Google's own side did not answer (its forum has reports of the same: https://discuss.ai.google.dev/t/gemini-api-hanging-without-response-what-to-do/91196), or the VPN dropped a line on which nothing was said while the model thought. Both look the same from here, and both are met by the same means. JUNO's log tells them apart from now on.
+
+1. **15 s to connect** (`engine.open.connect_seconds`), then **60 s for the first sign of life** of a provider on the internet (`engine.open.first_seconds`). Each further try after a silence waits twice as long, so a model that truly thinks for minutes is still heard. A server on his own computer keeps the 600 s of `engine.open.stall_seconds` alone.
+2. **A new connection for every question**, not only for every new try. It costs one handshake a turn.
+3. The system checks every 15 s that a silent line still stands (`engine.open.line_check_seconds`), which also keeps a VPN from forgetting it.
+4. **The other way:** where the line itself failed or stayed silent, the next try goes through the system's proxy when there is one, as a browser does, and the way that answered is kept for that provider. No proxy is used for an address of this computer.
+5. **At most two more tries after silence** (`engine.open.silent_retries`): about 7 minutes in all, not an hour.
+6. **He is told** after 20 s, and each time the wait has doubled, how long JUNO has waited and until when it waits (`engine.open.silence_told_seconds`).
+7. **JUNO's log** has one line for each question: when it started, the provider's address, the model, which try and which way, how many messages and tools, and when it connected, was first answered and ended, and how. No word of the conversation, no key, and of a failure its code alone.

@@ -171,6 +171,71 @@ export const OPEN_WAIT_SECONDS = defineParameter({
   doc: "The longest wait a provider may ask for before the open engine ends the turn and says so instead.",
 });
 
+export const OPEN_CONNECT_SECONDS = defineParameter({
+  id: "engine.open.connect_seconds",
+  type: "integer",
+  range: { min: 1, max: 600 },
+  default: 15,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How long the open engine tries to reach a provider's address before it takes the line for dead and tries again.",
+});
+
+export const OPEN_FIRST_SECONDS = defineParameter({
+  id: "engine.open.first_seconds",
+  type: "integer",
+  range: { min: 1, max: 86_400 },
+  default: 60,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How long the open engine waits for the first sign of life of a provider on the internet; each further try waits twice as long, and none longer than engine.open.stall_seconds, which alone counts for a model on your own computer.",
+});
+
+export const OPEN_SILENT_RETRIES = defineParameter({
+  id: "engine.open.silent_retries",
+  type: "integer",
+  range: { min: 0, max: 100 },
+  default: 2,
+  unit: "tries",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "How often the open engine asks a provider again that sent nothing at all, before the turn fails.",
+});
+
+export const OPEN_SILENCE_TOLD_SECONDS = defineParameter({
+  id: "engine.open.silence_told_seconds",
+  type: "integer",
+  range: { min: 1, max: 86_400 },
+  default: 20,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "After how long without a sign of life you are told how long the open engine has waited; told again each time that wait has doubled.",
+});
+
+export const OPEN_LINE_CHECK_SECONDS = defineParameter({
+  id: "engine.open.line_check_seconds",
+  type: "integer",
+  range: { min: 1, max: 7_200 },
+  default: 15,
+  unit: "seconds",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "After how long without a word the system checks that the line to a provider still stands, which also keeps a VPN from forgetting it.",
+});
+
 export const OPEN_STALL_SECONDS = defineParameter({
   id: "engine.open.stall_seconds",
   type: "integer",
@@ -407,7 +472,7 @@ export const OPEN_SEARCH_SKIPS = defineParameter({
 });
 
 /** What a session on JUNO's own engine runs with: its conformance suite proves that each applies. */
-export const LOOP_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT, OPEN_OUTPUT_TOLD_TOKENS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_WAIT_SECONDS, OPEN_STALL_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_CLEAR_PERCENT, OPEN_SHORTEN_PERCENT, OPEN_KEEP_PERCENT, OPEN_RESULT_CHARS, OPEN_READ_LINES, OPEN_LINE_CHARS, OPEN_FILE_BYTES, OPEN_FOUND, OPEN_SEARCH_SECONDS, OPEN_COMMAND_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_LOOK_SECONDS, OPEN_PAGE_SECONDS, OPEN_PAGE_BYTES, OPEN_REPAIRS, OPEN_SEARCH_SKIPS]);
+export const LOOP_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT, OPEN_OUTPUT_TOLD_TOKENS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_WAIT_SECONDS, OPEN_CONNECT_SECONDS, OPEN_FIRST_SECONDS, OPEN_SILENT_RETRIES, OPEN_SILENCE_TOLD_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_STALL_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_CLEAR_PERCENT, OPEN_SHORTEN_PERCENT, OPEN_KEEP_PERCENT, OPEN_RESULT_CHARS, OPEN_READ_LINES, OPEN_LINE_CHARS, OPEN_FILE_BYTES, OPEN_FOUND, OPEN_SEARCH_SECONDS, OPEN_COMMAND_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_LOOK_SECONDS, OPEN_PAGE_SECONDS, OPEN_PAGE_BYTES, OPEN_REPAIRS, OPEN_SEARCH_SKIPS]);
 
 /** The parameters of /keys (D-594), which concern the operator's providers, not a session. */
 export const OPEN_PROVIDER_PARAMETERS = Object.freeze([OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES]);

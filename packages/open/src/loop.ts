@@ -4,14 +4,14 @@ import type { EffectiveParameters } from "../../config/src/index.js";
 import { HostAddress, type TrajectoryEntry } from "../../contracts/src/index.js";
 import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
 import { type EngineBoxes, type HookDecision, hookEngineEvents, withinTools } from "../../mediated/src/index.js";
-import { AskFailed, type Limits, type To, ask } from "./ask.js";
+import { AskFailed, type Limits, type To, type Ways, ask } from "./ask.js";
 import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { Commands, ownShell } from "./commands.js";
 import { Conversation, type Message } from "./conversation.js";
 import { CallFailed } from "./files.js";
 import type { Answer, Asked, Effort, Form, Offered, Sampling } from "./forms/form.js";
 import { FORM_NAMES, formNamed } from "./forms/forms.js";
-import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONTEXT_TOKENS, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
+import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FIRST_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
 import { OpenProvider } from "./providers-file.js";
 import { type Read, readCall, writtenCalls } from "./repair.js";
 import { type Send, machineSend } from "./send.js";
@@ -65,6 +65,8 @@ export type LoopEngineOptions = {
   readonly send?: Send;
   readonly fetchPage?: FetchPage;
   readonly clock?: Clock;
+  /** The ways to a provider, and the log of each question (D-768); without them, straight to it and unlogged. */
+  readonly ways?: Ways;
 };
 
 const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string(), z.unknown()) });
@@ -75,7 +77,7 @@ const REFERENCE = /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g;
 const isOwn = (url: URL): boolean => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 
 /** THE judgement of where and how a provider is asked (D-413), or why it cannot be. */
-export function providerWay(id: string, provider: OpenProvider, key: (name: string) => string | undefined): { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly secrets: readonly string[] } {
+export function providerWay(id: string, provider: OpenProvider, key: (name: string) => string | undefined): { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly secrets: readonly string[]; readonly own: boolean } {
   const settings = provider.settings ?? {};
   const refuse = (why: string): never => {
     throw new EngineError(`the provider ${id} cannot be asked: ${why}`);
@@ -95,7 +97,7 @@ export function providerWay(id: string, provider: OpenProvider, key: (name: stri
   const more = typeof own === "object" && own !== null ? Object.fromEntries(Object.entries(own).flatMap(([name, value]) => (typeof value === "string" ? [[name.toLowerCase(), read(value)]] : []))) : {};
   // A key, and what he writes, cross no network unread by others but over TLS.
   if (base.protocol === "http:" && !isOwn(base)) refuse("its address is not an https address, so JUNO sends it nothing");
-  return { form, base: base.href.replace(/\/+$/, ""), headers: { ...form.key(given), ...more }, secrets };
+  return { form, base: base.href.replace(/\/+$/, ""), headers: { ...form.key(given), ...more }, secrets, own: isOwn(base) };
 }
 
 export class LoopEngine implements Engine {
@@ -457,12 +459,12 @@ class LoopSession implements EngineSession {
   async #ask(tools: readonly Offered[], mayCall: boolean): Promise<{ readonly answer: Answer; readonly by: string; readonly form: Form }> {
     const model = this.#engine.model(this.#model);
     if (model === null) throw new EngineError(this.#engine.noModel(this.#model));
-    const { form, base, headers, secrets } = providerWay(model.provider, model.configured, this.#options.key);
+    const { form, base, headers, secrets, own } = providerWay(model.provider, model.configured, this.#options.key);
     const by = this.#model;
-    const to: To = { form, base, headers, model: model.id, secrets };
+    const to: To = { form, base, headers, model: model.id, own, secrets };
     const system = this.#system();
     const beside = tokensOf(system) + tokensOf(JSON.stringify(tools));
-    const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock);
+    const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock, this.#options.ways);
     for (let tries = 0; ; tries += 1) {
       await this.#makeRoom(model, by, beside, (messages) => say(messages, false));
       const estimate = this.#estimate(beside);
@@ -482,7 +484,7 @@ class LoopSession implements EngineSession {
 
   #limits(): Limits {
     const parameters = this.#parameters;
-    return { retries: parameters.read(OPEN_RETRIES), retrySeconds: parameters.read(OPEN_RETRY_SECONDS), waitSeconds: parameters.read(OPEN_WAIT_SECONDS), stallSeconds: parameters.read(OPEN_STALL_SECONDS) };
+    return { retries: parameters.read(OPEN_RETRIES), retrySeconds: parameters.read(OPEN_RETRY_SECONDS), waitSeconds: parameters.read(OPEN_WAIT_SECONDS), stallSeconds: parameters.read(OPEN_STALL_SECONDS), connectSeconds: parameters.read(OPEN_CONNECT_SECONDS), firstSeconds: parameters.read(OPEN_FIRST_SECONDS), silentRetries: parameters.read(OPEN_SILENT_RETRIES), silenceToldSeconds: parameters.read(OPEN_SILENCE_TOLD_SECONDS), lineCheckSeconds: parameters.read(OPEN_LINE_CHECK_SECONDS) };
   }
 
   /** How many tokens the next question has, as the provider counts them. */
