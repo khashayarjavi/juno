@@ -33,6 +33,9 @@ struct Asked {
     /// What lies in a folder of `write`, and is closed.
     #[serde(default)]
     refuse: Vec<String>,
+    /// Drives the container's programs see and nobody else does: each letter, as `J:`, with the folder it begins at.
+    #[serde(default)]
+    drives: Vec<(String, String)>,
     /// An empty file for a Windows whose own empty device lets no container in.
     #[serde(default)]
     nothing: String,

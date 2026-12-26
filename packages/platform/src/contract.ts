@@ -240,6 +240,8 @@ export interface Confines {
   readonly keep: readonly string[];
   /** JUNO's end of a connection to its one address, `JUNO_ADDRESS` in the program's words and environment; null: it has none. */
   readonly address: (() => Duplex) | null;
+  /** Variables each program there gets, unless it is started with its own of that name. */
+  readonly variables?: Readonly<Record<string, string>>;
 }
 
 export interface FoundConfinement {

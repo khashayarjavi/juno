@@ -159,7 +159,7 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   // hands to every program (from 49152 on macOS): another program that has it makes the bridge end, and with it the start.
   const port = boxer.onePort === true ? randomInt(30_000, 49_152) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
-  const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
+  const made = boxer.box(words, port, launch.cwd, { ...confines.variables, ...launch.env }, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
   boxers.add(boxer);
   const box = begun(boxer, uid, launch, confines, made);
   boxes.add(box);

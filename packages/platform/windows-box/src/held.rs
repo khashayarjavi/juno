@@ -52,8 +52,10 @@ const LOOKED_AT: &str = "D:(A;;GA;;;OW)(A;;GRGX;;;WD)(A;;GRGX;;;AC)";
 
 /// A folder of names of JUNO's own for a container's programs. `\\.\pipe\` leads to the pipes a container may make: Node.js
 /// makes one for each program it starts, under the system's name, is refused there, and asks again for ever (libuv before
-/// 1.53). And `NUL` leads to an empty file where the system's own empty device lets no container in.
-fn names(nothing: &str) -> Said<HANDLE> {
+/// 1.53). `NUL` leads to an empty file where the system's own empty device lets no container in. And each of `drives` leads to a
+/// folder: a program that looks at every folder above its own finds none there it may not look at (D-773). It opens nothing:
+/// who may use a file is asked of the file, by whatever name it is reached.
+fn names(nothing: &str, drives: &[(String, String)]) -> Said<HANDLE> {
     unsafe {
         let mut rules: PSECURITY_DESCRIPTOR = null_mut();
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(LOOKED_AT).as_ptr(), SDDL_REVISION_1, &mut rules, null_mut()) == 0 {
@@ -70,6 +72,7 @@ fn names(nothing: &str) -> Said<HANDLE> {
             std::fs::write(nothing, "").map_err(|error| format!("{nothing} could not be made: {error}"))?;
             leads.push(("NUL", format!(r"\GLOBAL??\{nothing}")));
         }
+        leads.extend(drives.iter().map(|(letter, folder)| (letter.as_str(), format!(r"\GLOBAL??\{folder}"))));
         for (name, to) in leads {
             let (name, to) = (wide(name), wide(&to));
             let words = |text: &[u16]| Words { length: (text.len() as u16 - 1) * 2, room: text.len() as u16 * 2, at: text.as_ptr() };
@@ -135,7 +138,7 @@ pub fn run(asked: Asked) -> Said<i32> {
             Some(sid)
         }
     };
-    let names = sid.map(|_| names(&asked.nothing)).transpose()?;
+    let names = sid.map(|_| names(&asked.nothing, &asked.drives)).transpose()?;
     let (job, port) = job(sid.is_some())?;
     unsafe {
         // The program gets this one's input and output, and nothing else that is open here.

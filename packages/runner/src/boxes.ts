@@ -1,6 +1,7 @@
+import { execFile } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { ContentScanner, isOwnFile, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
@@ -46,6 +47,38 @@ function behindLinks(file: string, cwd: string, secrets: readonly string[]): rea
   return [...now].filter(([, there]) => there).map(([path]) => join(project, path));
 }
 
+/** What of his own git's settings git in a box works with: who makes a commit, and the line ends he uses. None of them runs anything. */
+const HIS_GIT = ["user.name", "user.email", "core.autocrlf"] as const;
+const run = promisify(execFile);
+const gitFiles = new Map<string, Promise<string | null>>();
+
+/**
+ * The settings of git for every box (D-773), in a file in `exchange` that no box may change: a box's home is its own, so git
+ * there would know no name to make a commit in. A folder of another account is no reason to refuse either: a box
+ * holds whatever its settings would start. Null: this computer has no git.
+ */
+function gitFile(exchange: string): Promise<string | null> {
+  const made = gitFiles.get(exchange) ?? (async () => {
+    const { git } = platform().programs;
+    const file = join(exchange, "git-settings");
+    const set = (key: string, value: string): Promise<unknown> => run(git, ["config", "--file", file, key, value], { windowsHide: true });
+    try {
+      writeFileSync(file, "", { mode: 0o644 });
+      await set("safe.directory", "*");
+    } catch {
+      return null;
+    }
+    for (const key of HIS_GIT) {
+      // It ends with a number of its own where he has no such setting.
+      const value = await run(git, ["config", "--global", "--includes", "--get", key], { windowsHide: true }).then(({ stdout }) => stdout.trim(), () => "");
+      if (value !== "") await set(key, value);
+    }
+    return file;
+  })();
+  gitFiles.set(exchange, made);
+  return made;
+}
+
 /**
  * The box of an engine's program at work in a project (level Strong; spec/architecture.md §5.6; Phase 3A Increment 3A.5):
  * the project's folder and one of its own, less the project's secret files (P3A-R3) and with what the operator's own
@@ -74,9 +107,10 @@ function makeBox(exchange: string, parameters: EffectiveParameters, readable: (c
     const { secrets, repositories } = await lookedThrough(cwd, scanner, parameters);
     const refuse = [...new Set([...secrets.map((path) => join(cwd, path)), ...behindLinks(join(exchange, "behind-links.json"), cwd, secrets)])].filter((path) => !opened.includes(path));
     const also = readable(cwd);
+    const git = await gitFile(exchange);
     return {
       home,
-      confines: ({ read, write = [], keep, address }) => ({ home, write: [cwd, ...write], read: [...also, ...read], refuse, keep: [...keptIn(cwd, repositories, parameters), ...opened, ...keep], address }),
+      confines: ({ read, write = [], keep, address }) => ({ home, write: [cwd, ...write], read: [...also, ...(git === null ? [] : [git]), ...read], refuse, keep: [...keptIn(cwd, repositories, parameters), ...opened, ...keep], address, ...(git === null ? {} : { variables: { GIT_CONFIG_GLOBAL: git } }) }),
       renewed: () => (isDeepStrictEqual(readable(cwd), also) ? Promise.resolve(null) : box(cwd, home, remove)),
       remove,
     };

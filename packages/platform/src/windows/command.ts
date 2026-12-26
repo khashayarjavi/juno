@@ -21,9 +21,18 @@ const quoted = (word: string): string => `'${word.replace(SINGLE_QUOTES, (sign) 
  * was started in, puts it there, and it is told the one folder its commands are in. Elsewhere it stands where it was
  * started, and this does nothing. The text never varies.
  */
-export const STANDS =
-  "if (-not $PWD.Path) { $env:PSModulePath = $PSHOME + '\\Modules'; $s = $ExecutionContext.SessionState; " +
-  "[void]$s.Drive.New([Management.Automation.PSDriveInfo]::new('juno', $s.Provider.GetOne('FileSystem'), [IO.Directory]::GetCurrentDirectory(), '', $null), 'global'); [void]$s.Path.SetLocation('juno:\\') }; ";
+const stand = (folder: string): string =>
+  `if (-not $PWD.Path) { $env:PSModulePath = $PSHOME + '\\Modules'; $at = ${folder}; $s = $ExecutionContext.SessionState; ` +
+  "[void]$s.Drive.New([Management.Automation.PSDriveInfo]::new('juno', $s.Provider.GetOne('FileSystem'), $at, '', $null), 'global'); [void]$s.Path.SetLocation('juno:\\') }; ";
+const HERE = "[IO.Directory]::GetCurrentDirectory()";
+export const STANDS = stand(HERE);
+
+/** The variables that name the container's drive for git, as `J:`, and the folder it begins at (D-773). */
+export const GIT_DRIVE = "JUNO_GIT_DRIVE";
+export const GIT_FOLDER = "JUNO_GIT_FOLDER";
+/** The same for git, which in the container works on that drive: it looks at every folder above its own, and on the drive there is none. */
+export const GIT_STANDS = stand(`$(if ($env:${GIT_DRIVE}) { (${HERE} -replace ('^' + [regex]::Escape($env:${GIT_FOLDER})), ($env:${GIT_DRIVE} + '\\')).Replace(':\\\\', ':\\') } else { ${HERE} })`);
+const stands = (git: boolean): string => (git ? GIT_STANDS : STANDS);
 
 /** The text for PowerShell that runs `program` with exactly `argv`, or null when none is sure to. */
 export function powershellCommand(program: string, argv: readonly string[]): string | null {
@@ -35,12 +44,12 @@ export function powershellCommand(program: string, argv: readonly string[]): str
     if (word === "" || word === "--%" || word.includes('"') || word.includes("\0") || (/\s/.test(word) && word.endsWith("\\"))) return null;
     if (batch && !PLAIN_FOR_CMD.test(word)) return null;
   }
-  return `${STANDS}${["&", quoted(program), ...argv.map(quoted)].join(" ")}`;
+  return `${stands(/\\git\.exe$/i.test(program))}${["&", quoted(program), ...argv.map(quoted)].join(" ")}`;
 }
 
 /** A text he approved word for word (D-764), for PowerShell to read as it is, standing where every other command does. */
 export function powershellAsWritten(text: string): string {
-  return `${STANDS}${text}`;
+  return `${stands(/^\s*(?:&\s*)?git(?:\.exe)?\s/i.test(text))}${text}`;
 }
 
 /**
