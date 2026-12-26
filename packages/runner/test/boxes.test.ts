@@ -38,7 +38,7 @@ beforeEach(() => {
   writeFileSync(join(project, "page.html"), "the shop");
   for (const name of ["on", "another"]) writeFileSync(join(store, name, "SKILL.md"), `the skill ${name}`);
   on = [join(store, "on")];
-  boxes = engineBoxes(join(folder, "exchange"), parameters, (cwd) => (cwd === project ? on : []));
+  boxes = engineBoxes(join(folder, "exchange"), parameters, "strong", (cwd) => (cwd === project ? on : []));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -83,7 +83,7 @@ describe("the box of a program at work in a project (3A.5)", () => {
     mkdirSync(led, { recursive: true });
     symlinkSync(led, link, "junction");
     const refused = async (): Promise<readonly string[]> => {
-      const box = await engineBoxes(join(folder, "exchange"), parameters)(project);
+      const box = await engineBoxes(join(folder, "exchange"), parameters, "strong")(project);
       box.remove();
       return box.confines(own).refuse;
     };
@@ -132,6 +132,24 @@ describe("the box of a program at work in a project (3A.5)", () => {
     }
     chmodSync(join(project, above), 0o700);
   }, 60_000);
+
+  // proves D-773 item 7: git's own check of who owns a repository is off only where a box holds what git starts. At Basic
+  // nothing does, and a stranger's repository could name a program that git runs with all his rights
+  it("leaves git's own check on at level Basic", async () => {
+    const his = join(folder, "his-gitconfig");
+    writeFileSync(his, "[user]\n\tname = -Mona\n");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", his);
+    const at = async (level: "strong" | "basic"): Promise<string | undefined> => {
+      const box = await engineBoxes(join(folder, "exchange"), parameters, level)(project);
+      box.remove();
+      return box.confines(own).variables?.["GIT_CONFIG_GLOBAL"];
+    };
+    const given = await at("strong");
+    expect(given).toBe(join(folder, "exchange", "git-settings"));
+    const { stdout } = await promisify(execFile)(platform().programs.git, ["config", "--file", given ?? "", "--list"]);
+    expect(stdout.trim().split("\n")).toEqual(["safe.directory=*", "user.name=-Mona"]);
+    expect(await at("basic")).toBeUndefined();
+  });
 
   // proves D-773 with the system's real git: a held command changes, commits, shows and puts aside, in his name; his other
   // settings stay his; and a secret, git's hooks and settings and what lies outside are closed by every name they have
