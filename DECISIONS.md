@@ -9183,5 +9183,6 @@ Engine contract 1.8.0 (`conversations`, `kept`, `earlier`).
 4. **The program is named** where Windows' Restart Manager tells it, and he can try again at once. Nothing is closed for him. The script that asks loads the one PowerShell module it needs by its place: searching for a command by name, PowerShell first read every module of a computer just started, which took 41 s, and JUNO waits 20 s for a name.
 5. **No hash is shown to him.** The names of the kept contents stand in the journal (`change_undo`, field `kept`).
 6. In the app, "Nothing was undone" and "Not everything could be put back" are two headings, never both.
+7. **What he saves while JUNO waits is his** (the first review of this change). The program that holds the file is often the editor he is writing in. After each wait JUNO reads the file again, set aside, and removes it only while it holds what JUNO read before; otherwise it has its name again, and nothing was undone. Nothing takes a name that is not free: when he saved a new file there meanwhile, both files stay, and he is told under which name the other one is.
 
 The sealed container on Linux keeps its own order (it removes, then writes), as before.
