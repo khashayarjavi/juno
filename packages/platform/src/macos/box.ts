@@ -54,7 +54,20 @@ const above = (path: string): string[] => (dirname(path) === path ? [] : [dirnam
  * `/System` only parts are named, because `/System/Volumes/Data` is the person's own disk.
  */
 const INSTALLED = ["/opt/homebrew", "/usr/local"].flatMap((place) => ["bin", "sbin", "lib", "opt", "Cellar", "Frameworks", "include", "share", "etc/openssl@3/openssl.cnf", "etc/openssl@3/cert.pem", "etc/ca-certificates"].map((part) => `${place}/${part}`));
-const SYSTEM = ["/usr/bin", "/usr/lib", "/usr/libexec", "/usr/sbin", "/usr/share", ...INSTALLED, "/bin", "/sbin", "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
+/**
+ * Where the person's own choice of Apple's developer tools lies (`xcode-select`): Xcode, or the command line tools alone.
+ * Null: neither is installed. macOS's `/usr/bin/git` is only a small program that looks for the one in there.
+ */
+const DEVELOPER = ((): string | null => {
+  try {
+    return realpathSync.native("/private/var/db/xcode_select_link");
+  } catch {
+    return null;
+  }
+})();
+/** THE git of this computer (D-413), also on the PATH of a program JUNO starts. */
+export const GIT_PROGRAM = ["/usr/bin/git", ...(DEVELOPER === null ? [] : [join(DEVELOPER, "usr", "bin", "git")])].findLast((path) => existsSync(path)) ?? "/usr/bin/git";
+const SYSTEM = [...(DEVELOPER === null ? [] : [DEVELOPER]), "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/sbin", "/usr/share", ...INSTALLED, "/bin", "/sbin", "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
 const SETTINGS = ["/private/etc/hosts", "/private/etc/localtime", "/private/etc/passwd", "/private/etc/protocols", "/private/etc/services", "/private/etc/shells", "/private/etc/ssl/openssl.cnf", "/private/etc/ssl/cert.pem", "/private/etc/zshenv", "/private/etc/zprofile", "/private/etc/zshrc", "/private/etc/bashrc", "/private/etc/profile", "/Library/Preferences/com.apple.networkd.plist"];
 const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper"];
 
@@ -113,7 +126,7 @@ function places(path: string, write: readonly string[]): readonly string[] {
 }
 
 /** What every program JUNO starts here is told, held or not. */
-const plain = (home: string): Readonly<Record<string, string>> => ({ PATH: [dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"), HOME: home, TMPDIR: ownFolder(home, "tmp"), LANG: "en_US.UTF-8" });
+const plain = (home: string): Readonly<Record<string, string>> => ({ PATH: [dirname(process.execPath), ...(DEVELOPER === null ? [] : [join(DEVELOPER, "usr", "bin")]), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"), HOME: home, TMPDIR: ownFolder(home, "tmp"), LANG: "en_US.UTF-8" });
 
 /** The programs alive that carry `mark` in their environment, as the system's own list shows it of this account's programs. */
 const marked = (mark: string): Promise<readonly number[]> =>

@@ -106,7 +106,16 @@ function filesUnder(folder: string): { readonly path: string; readonly text: str
     .map((entry) => join(entry.parentPath, entry.name))
     // Windows lets nobody open the service's sign of life while it holds it: a file of no bytes.
     .filter((path) => !path.endsWith(".lock.pipe"))
-    .map((path) => ({ path, text: readFileSync(path).toString("latin1") }));
+    .map((path) => ({ path, text: bytesOf(path) }));
+}
+/** A file's bytes. The service works meanwhile: one that is gone since the folder was listed holds nothing. */
+function bytesOf(path: string): string {
+  try {
+    return readFileSync(path).toString("latin1");
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw error;
+  }
 }
 /** The files that hold a key, in any of the forms a leak would take. */
 function holding(key: string): string[] {

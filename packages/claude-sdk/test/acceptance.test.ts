@@ -109,7 +109,9 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
     // Measured: 7.6 s with this file and its claude-sdk/open twin sharing one CPU with a busy loop (about a third of a
     // CPU each). verify-slow holds every test process together to half of one CPU, shared by up to 4 vitest workers (an
     // eighth each): 7.6 s x (1/3) / (1/8) = 20.3 s, about 3 times that is 61 s, rounded up to 90 s.
-  }, 90_000);
+    // On Windows 11 ARM64 (run 51831746606, main before Increment 3A.13): 39.8 s; 3 times
+    // that is 119 s, rounded up to 120 s (D-774).
+  }, 120_000);
 
   // proves Phase 2 Increment 2.2, done when, and P2-R1, P2-R2, P2-R4, on engine claude-sdk (the steps are in
   // packages/runner/test/skill-acceptance.ts)
@@ -153,7 +155,9 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
     // Hang guard (D-471): four service starts, each with the engine's conformance suite. Measured: 11.7 s on
     // claude-sdk and 11.6 s on open, this file and its twin sharing one CPU with a busy loop (a third of a CPU each).
     // At an eighth, as verify-slow gives each worker: 11.7 s x (1/3) / (1/8) = 31.2 s; 3 times that is 94 s, rounded up to 120 s.
-  }, 120_000);
+    // On Windows 11 ARM64 (run 51831746606, main before Increment 3A.13): 63.4 s; 3 times
+    // that is 190 s, rounded up to 200 s (D-774).
+  }, 200_000);
 
   // proves D-764: what no trust level lists may be allowed once or always, or declined, and the work goes on (the steps are
   // in packages/runner/test/held-acceptance.ts)

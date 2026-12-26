@@ -106,15 +106,17 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
   // packages/runner/test/tool-acceptance.ts)
   it("uses a local and a remote tool server, each call through the kernel, each key only at its server", async () => {
     await runToolAcceptance(open);
-    // Hang guard (D-471): one service start with the engine's conformance suite: 28.3 s on Windows 11 ARM64 (run 51744105945); 3 times that is 85 s, rounded up to 90 s.
-  }, 90_000);
+    // Hang guard (D-471, D-774): one service start with the engine's conformance suite: 41.4 s on Windows 11 ARM64 (run
+    // 51831746606, on main before Increment 3A.13); 3 times that is 124 s, rounded up to 130 s.
+  }, 130_000);
 
   // proves Phase 2 Increment 2.5, done when, on engine open: the monotonic rule and what each point does, in a whole session (the
   // steps are in packages/runner/test/plugin-acceptance.ts)
   it("asks its plugins, which only ever make a call stricter, and turns them off", async () => {
     await runPluginAcceptance(open);
-    // Hang guard (D-471): one service start with the engine's conformance suite: 28.3 s on Windows 11 ARM64 (run 51744105945); 3 times that is 85 s, rounded up to 90 s.
-  }, 90_000);
+    // Hang guard (D-471, D-774): one service start with the engine's conformance suite: 40.7 s on Windows 11 ARM64 (run
+    // 51831746606, on main before Increment 3A.13); 3 times that is 122 s, rounded up to 130 s.
+  }, 130_000);
 
   // proves Phase 2 Increment 2.6, done when, on engine open: an invented system with a document of over 23,000 words (the
   // steps are in packages/runner/test/system-acceptance.ts)
