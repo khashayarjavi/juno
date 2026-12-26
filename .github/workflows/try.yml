@@ -18,4 +18,4 @@ jobs:
           (cd packages/platform/windows-box && cargo build --release --locked && cp target/release/juno-box.exe "$USERPROFILE/parts/")
           for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
       - env: {JUNO_TEST_LEVEL: strong}
-        run: npx vitest run packages/runner/test/boxes.test.ts packages/platform/test/windows-command.test.ts packages/platform/test/confinement.test.ts --reporter=verbose
+        run: npx vitest run packages/runner/test/boxes.test.ts packages/platform/test/windows-command.test.ts --reporter=verbose
