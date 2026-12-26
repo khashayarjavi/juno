@@ -7,7 +7,7 @@ import type { EffectiveParameters } from "../../config/src/index.js";
 import { type AgentLauncher, type AgentProcess, Door } from "../../engine/src/index.js";
 import { displayLine, platform } from "../../platform/src/index.js";
 import { PROJECT_SERVER_HOSTS, PROJECT_SERVER_LINES, PROJECT_SERVER_START_SECONDS, type ProjectServerView, type ProjectServers, type ServedProject } from "../../service/src/index.js";
-import type { EngineBox } from "../../mediated/src/index.js";
+import type { ServerBox } from "./boxes.js";
 
 /**
  * A project's own web server (Phase 3A Increment 3A.5): one script of its package.json, run by npm in a box of the
@@ -23,13 +23,13 @@ const LISTENS = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d
 
 export class BoxedProjectServers implements ProjectServers {
   readonly #launcher: AgentLauncher;
-  readonly #box: (cwd: string, files: readonly string[]) => Promise<EngineBox>;
+  readonly #box: (cwd: string, files: readonly string[]) => Promise<ServerBox>;
   readonly #parameters: EffectiveParameters;
   readonly #servers = new Map<string, Running>();
   /** A project's start or stop that is not over yet: the next one waits for it. */
   readonly #changing = new Map<string, Promise<unknown>>();
 
-  constructor(options: { readonly launcher: AgentLauncher; /** Makes the box of one start: of the project at `cwd`, whose secret `files` it may read. */ readonly box: (cwd: string, files: readonly string[]) => Promise<EngineBox>; readonly parameters: EffectiveParameters }) {
+  constructor(options: { readonly launcher: AgentLauncher; /** Makes the box of one start: of the project at `cwd`, whose secret `files` it may read. */ readonly box: (cwd: string, files: readonly string[]) => Promise<ServerBox>; readonly parameters: EffectiveParameters }) {
     this.#launcher = options.launcher;
     this.#box = options.box;
     this.#parameters = options.parameters;
