@@ -11,6 +11,10 @@
 
 The director's order of 2026-12-25, limit 6 build days from that day: nine items, one pull request each into `phase-3a`, then one into `main`, which publishes. In order: (1) held commands, (2) Claude keeps its conversation, (3) undo and EPERM, (4) Gemini's silence, (5) `npm install`, (6) a secret file for his own server, (7) git in JUNO's own container, (8) web search for every model, (9) a model knows its name. Then the proof end to end on a clean Windows on both engines, the publishing, an installed JUNO updating itself from the public address, the report, STOP.
 
+**Item 9, a model knows its name and provider (D-772): built, in review.**
+
+**Item 8, web search for every model (D-771): built, in review.** Both free services answered JUNO's own code live on 2026-12-26. Parameter added: `engine.open.search_services`.
+
 **Item 6, a secret file for his own server (D-770): built, in review.** Tried in Linux' sandbox with a server that reads it, and an AI's box that cannot. NOT PROVEN yet: on Windows.
 
 **Item 5, `npm install` (D-769): built, in review.** Tried in Linux' sandbox with npm and its real registry on both engines. NOT PROVEN yet: on Windows.

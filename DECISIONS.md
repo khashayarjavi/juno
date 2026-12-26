@@ -9224,3 +9224,18 @@ Tried in the sandbox with npm itself and its real registry, on engine `open` and
 6. **The app starts and stops the server too** and opens it in his browser: until now only the terminal could, and he works in the app.
 
 Service API 1.25.0.
+
+## D-771 — Web search for every model, free (item 8 of the director's order of 2026-12-25; replaces D-758 item 4 where it says a search needs a service of his; closes B-705 and B-713)
+
+1. **Two free services, no key, no account:** Parallel (`mcp.parallel.ai`) first, and Exa (`mcp.exa.ai`) only where Parallel gave no answer. Both were asked live on 2026-12-26 and answered without a key. Both offer the use without a key themselves, with lower limits than with one. They are other companies: their terms hold, their limits may change, and Exa does not offer it to teams in the European Union. JUNO sends the words of the search and a random number for the conversation, and nothing that names him.
+2. **What he approves names them.** Each trust level that may search lists the services by their addresses, the approval says so in words, and his signature covers it. The kernel says with each allowed search which addresses may get its words, and the journal keeps it; JUNO's own engine asks no other. An approval from before lets nothing out until he renews it, and JUNO tells him and the model so.
+3. **He sees who gets the words:** the first time in a conversation that a service is to be asked, JUNO says its name and its address, before the first word goes to it.
+4. **Claude keeps Anthropic's own search,** as before. A provider's own search tool (Google's, for one) is not used: it is a paid feature on some of them, and works only with that provider's models.
+5. **What stays:** the words of a search are what the model writes, so text of the project up to the class `internal` can be in them, as with Claude's (D-529). What the services answer is untrusted, as every page is (B-136).
+
+Parameter: `engine.open.search_services`, the order in which they are asked. It cannot add a service: only the approval can. The services themselves are data in `packages/open/providers/search.json`, each with the form it is asked in.
+
+## D-772 — A model is told its own name and its provider (item 9 of the director's order of 2026-12-25)
+
+1. **JUNO tells it, with every question,** since a model does not know its own name: many answer with another's. On JUNO's own engine it is the name JUNO asks the provider for and the provider's name in his settings, read at that moment, so it is right after a switch too. Claude is told that it is Claude, made by Anthropic and served by it, and which model he chose. The words are data (`loop.json` and `claude-sdk.json`).
+2. **It is what JUNO asked for.** A provider may answer with another model than the one asked (Google's page says that requests for `gemini-4-hydrogen` go to `gemini-4-carbon` since 2026-12-15). JUNO says the name it asked for.

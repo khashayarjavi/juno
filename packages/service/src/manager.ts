@@ -12,7 +12,7 @@ import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type Reach, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, filesForServer, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, filesForServer, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
 import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
@@ -94,7 +94,7 @@ export type ManagerOptions = {
     readonly workspace: string | WorkFolders;
     readonly checkCommand: (command: string, programs: TrustAccess["fixed_programs"]) => string | null;
     /** Brings a project's new grant into a run of it that is under way (D-764). */
-    readonly bring?: (run: string, grant: string, /** What its commands may reach from now on (D-769). */ reach: Reach) => void;
+    readonly bring?: (run: string, grant: string, /** What its commands may reach from now on (D-769), and where its searches go (D-771). */ reach: ReturnType<typeof sessionAccess>["reach"]) => void;
     /** The trust anchor's own text, as the grant store's anchor was read from it: it names each key's approval method (D-586). */
     readonly anchorText?: string;
   };
@@ -511,7 +511,8 @@ export class SessionManager {
     const grant = this.#signed(draft.grant, signature);
     if (draft.isNew) this.#newProject(this.#newProjectId(draft.project.name), draft.project.name, draft.project.path);
     const previous = this.project(draft.project.id).grant;
-    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? ""), protection: this.protection.level });
+    const { search, ...access } = draft.access;
+    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...access, names: [...access.names], fixed_programs: [...access.fixed_programs], ...(search === undefined ? {} : { search: [...search] }) }, method: approvedWith(signature, trust.anchorText ?? ""), protection: this.protection.level });
     this.#drafts.delete(draft.project.id);
     trust.grants.add(grant);
     if (previous !== null && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());
@@ -732,12 +733,16 @@ export class SessionManager {
     return { ...status, older: older !== null, warning: warnings.length === 0 ? null : warnings.join(" ") };
   }
 
-  /** What to say of an approval from before its level let a command reach an address (D-769): what he signed stands until he renews it. */
+  /** What to say of an approval from before its level opened an address to a command (D-769) or a web search (D-771): what he signed stands until he renews it. */
   #olderThanLevel(id: string): string | null {
     const { grant, trust } = this.project(id);
     const level = this.#trust().levels().find(({ name }) => name === trust);
-    if (grant === null || grant.access.reach !== undefined || level === undefined || level.reach.commands.length === 0) return null;
-    return `Project ${id}'s approval is from before JUNO could let ${level.reach.commands[0] ?? ""} reach ${level.reach.hosts.join(" ")}. Renew it to allow that: ${grantCommand(`renew ${id}`)}.`;
+    if (grant === null || level === undefined) return null;
+    const more = [
+      ...(grant.access.reach === undefined && level.reach.commands.length > 0 ? [`let ${level.reach.commands[0] ?? ""} reach ${level.reach.hosts.join(" ")}`] : []),
+      ...(grant.access.search === undefined && level.search.length > 0 ? [`let every model search the web, through ${level.search.join(" or ")}`] : []),
+    ];
+    return more.length === 0 ? null : `Project ${id}'s approval is from before JUNO could ${more.join(", and ")}. Renew it to allow that: ${grantCommand(`renew ${id}`)}.`;
   }
 
   /** THE judgement of the free space on the journal's drive (D-750): null while there is enough; else what to say, and whether new work still starts. */

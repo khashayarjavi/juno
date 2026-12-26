@@ -85,6 +85,20 @@ describe("3A.9: providers that misbehave", () => {
     expect(JSON.stringify([outcome, world.session.events()])).not.toContain("scripted-stand-in");
   });
 
+  // proves D-772: a model is told its own name and who serves it, and the next model after a switch its own
+  it("tells each model its own name and its provider", async () => {
+    const providers = { "a-b": { name: "A and B", settings: { baseURL: "http://127.0.0.1:9/v1" }, models: { "vendor/first:free": {} } }, plain: { settings: { baseURL: "http://127.0.0.1:9/v1" }, models: { second: {} } } };
+    const { world } = await open([{ text: "I am the first." }, { text: "I am the second." }], { providers, model: "a-b/vendor/first:free" });
+    await world.session.send("Who are you?");
+    await (world.session as unknown as { switchModel: (name: string) => Promise<void> }).switchModel("plain/second");
+    await world.session.send("And you?");
+    const said = world.provider.asked.map(({ body }) => (body["messages"] as { role: string; content: string }[])[0]?.content ?? "");
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain("You are the AI model vendor/first:free, and A and B serves you");
+    expect(said[1]).toContain("You are the AI model second, and plain serves you");
+    expect(said[1]).not.toContain("vendor/first");
+  });
+
   // proves the same for an error inside a stream, which is asked again and told as it goes on
   it("shows no key a provider repeats inside its stream", async () => {
     const { world } = await open([{ fails: "upstream did not take Bearer scripted-stand-in" }, { text: "Hello." }]);

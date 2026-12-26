@@ -15,13 +15,13 @@ That means:
 
 | Layer | What it is | State today |
 |---|---|---|
-| L8 Surfaces | Terminal, command line, desktop app, phone: thin clients with no logic | The terminal app `juno`, opened with a click; the console for supervising and the phone relay. The desktop app is Phase 3. |
+| L8 Surfaces | Terminal, command line, desktop app, phone: thin clients with no logic | The desktop app, which a click on JUNO opens, in English and Persian; the terminal app `juno`; the console for supervising and the phone relay. |
 | L7 Memory | Governed memory, knowledge, retrieval, projects as context | Projects as security boundaries. Memory itself is not built (Phase 4). |
 | L6 Orchestration | Sessions, agents, sub-agents, teams, Bots, scheduler, triggers | Sessions: create, stream, stop, resume; the concurrency limit and resource locks. Agents working together and Bots are Phase 4. |
 | L5 Extensions | Skills, plugins, MCP servers, systems, packs as governed packages | Packages of six kinds install, upgrade, go back and are removed (`packages/extensions`); installing runs nothing. Skills, agents, tool servers, plugins and systems work on both engines, tested with scripted models. |
 | L4 Capabilities | Typed tools with field roles, adapters, conformance suites | Typed tools for coding, each with a typed definition by which the kernel judges every call before it runs: read, search, write, edit, several edits at once (engine `open` only), shell, to-do list, web fetch and web search. |
 | L3 Models | Providers, model profiles, a router | A router and a model catalogue; Claude on the operator's plan; free models through Groq, OpenRouter or Google Gemini with his own key. |
-| L2 Engines | `claude-sdk`, `open`, `native`, `guest` | `claude-sdk` (Claude through the Claude Agent SDK on the operator's plan) and `open` (JUNO's own agent loop, for any other model; NS-10) work in the terminal app, both held by the system's own sandbox, and with every tool call judged by the kernel. `native` (JUNO's own sealed loop) passes the same conformance suite and is not offered in the terminal app yet. The guest modes govern Claude Code (hooks) and MCP (gateway). |
+| L2 Engines | `claude-sdk`, `open`, `native`, `guest` | `claude-sdk` (Claude through the Claude Agent SDK on the operator's plan) and `open` (JUNO's own agent loop, for any other model; NS-10) work in the app and the terminal, both held by the system's own sandbox, and with every tool call judged by the kernel. `native` (JUNO's own sealed loop) passes the same conformance suite and is not offered there yet. The guest modes govern Claude Code (hooks) and MCP (gateway). |
 | L1 Kernel | Grants, parks, provenance, the injection boundary, the journal, locks, budgets, secret detection | **Built** (Slices 1 and 2; spec v0.7.1). |
 | L0 Service | One service per journal, the Service API, configuration, the Parameter Registry, events, stores | One service per journal, the versioned Service API, layered configuration, the Parameter Registry, the event stream; one-line setup and updates by itself. |
 
@@ -29,22 +29,22 @@ Every outside thing JUNO uses, with its licence and how to replace it, is in `do
 
 ## What works today
 
-You can open JUNO and work in it, on Windows 11, macOS and Linux, with nothing installed first (`docs/using-juno.md`; the downloads are published once Phase 3A is merged into `main`):
+You can open JUNO and work in it, on Windows 11, macOS and Linux, with nothing installed first (`docs/using-juno.md`). JUNO updates itself from this repository's public releases:
 
-- **Open it.** One pasted line sets JUNO up, with one question; after that you click **JUNO**, and it opens on your last project or your list of projects. A JUNO inside WSL is brought over (`juno move`) and taken away on your word.
-- **Add a project.** `/add` takes a folder where it is, at a trust level you choose and approve. Files JUNO recognises as secrets stay closed to every AI.
+- **Open it.** One pasted line sets JUNO up, with one question; after that you click **JUNO**, and the app opens on your last project or your list of projects. A JUNO inside WSL is brought over (`juno move`) and taken away on your word.
+- **Add a project.** You pick a folder in the app (or `/add` in the terminal), and it stays where it is, at a trust level you choose and approve. Files JUNO recognises as secrets stay closed to every AI.
 - **Held by the computer itself.** Each AI's program runs in the system's own sandbox: it reads and writes the project and nothing else of yours, and reaches only its own model. On Windows JUNO brings its own way to do that, for a computer where Microsoft's does not run. Where nothing can hold a program (level Basic), JUNO works all the same and says so: every command waits for your yes, and nothing runs while you are away.
-- **Work in it.** You chat in plain words. The AI reads, edits, runs commands and reads web pages (Claude also searches the web) within the project's trust level; you see each step and each change, and JUNO pauses and asks when a step goes further. `/undo` takes back a file change; sessions can be stopped and resumed (a resumed AI does not remember the earlier conversation yet; a paused step you approve goes on with it).
+- **Work in it.** You chat in plain words. The AI reads, edits, runs commands and reads web pages and searches the web within the project's trust level; you see each step and each change, and JUNO pauses and asks when a step goes further: you allow it once, allow it always in this project, or let the work go on without it. Undo takes back a file change. A conversation goes on where it was after a stop, a restart, an update and a change of model.
+- **A project with packages and a server.** `npm install` reaches the package registry and nothing else, unless you add an address. JUNO starts the project's own web server for you, and you may name a secret file that this server alone reads.
 - **Choose the model.** Claude on your own Claude plan, or a free model with your own key (`/keys`, `/model`).
 - **Add to it.** `/install` brings in a skill, an agent, an MCP server, a plugin or a whole system from a folder, a zip file or a git address, turned off until you turn it on; `/extensions` manages them. No real AI model has used one yet.
 - **The kernel.** Before an agent's action runs, JUNO checks it against permissions the operator signed in advance (grants). It lets through what a grant allows, blocks or parks (holds for the operator) what it does not, and records every decision in a hash-chained journal whose heads are copied off the machine. When JUNO cannot decide, it blocks.
 - **The guest modes and the console.** JUNO can also govern Claude Code run outside it (through a hook) and an MCP server behind its gateway, and has a console and a phone relay for supervising: the decision queue, Steer, Override, resource locks and estate budgets.
 
-**How far this is proven.** CI sets the download up on clean Windows, macOS and Linux machines and works in it with the real Claude Code and with JUNO's own engine, in the sandbox; the models are scripted. A real small open model works on JUNO's own engine there too. What each check replaces, and what is not proven, is in `STATE.md`. The operator has used the earlier JUNO, inside WSL, on his own project (2026-12-23); this one not yet.
+**How far this is proven.** CI sets the download up on clean Windows, macOS and Linux machines and works in it with the real Claude Code and with JUNO's own engine, in the sandbox; the models are scripted. A real small open model works on JUNO's own engine there too. What each check replaces, and what is not proven, is in `STATE.md`. The operator used the public JUNO on his own Windows 11 on 2026-12-26: Setup, the move from WSL, a real task with undo on Claude and on a free Gemini, and an answer from a free OpenRouter model. What he found is in `DECISIONS.md` from D-764 on.
 
 What does **not** work yet:
 
-- **A desktop app.** JUNO is a terminal app until Phase 3.
 - **Many agents at once, Bots and memory.** Phase 4.
 - **A page for tuning every setting, images, audio and a browser.** Phase 5.
 

@@ -30,6 +30,8 @@ export type ToolsOptions = {
   readonly commands: Commands;
   readonly clock: Clock;
   readonly fetchPage: FetchPage;
+  /** Asks one of `allowed` for a web search (D-771). */
+  readonly searchWeb: (query: string, allowed: readonly string[], signal: AbortSignal) => Promise<string>;
   readonly server: () => Promise<ToolServer | null>;
   /** Nothing of a command that ran on is alive any more. */
   readonly commandOver: (id: string) => void;
@@ -132,7 +134,7 @@ export class Tools {
     }
   }
 
-  /** Does what the kernel judged. Throws `CallFailed`, in words for the model, when it comes to nothing. */
+  /** Does what the kernel judged; `reaches`: the hosts it says a command, or a web search, may reach. Throws `CallFailed`, in words for the model, when it comes to nothing. */
   async run(tool: string, input: Input, signal: AbortSignal, reaches: readonly string[] = []): Promise<Done> {
     const done = (text: string): Done => ({ text: this.#cut(text), failed: false });
     switch (tool) {
@@ -173,6 +175,10 @@ export class Tools {
       }
       case "WebFetch":
         return done(await this.#page(input, signal));
+      case "WebSearch": {
+        const found = await this.#options.searchWeb(word(input, "query") ?? "", reaches, signal);
+        return done(found === "" ? ofCall("none_found") : found);
+      }
       case "TodoWrite":
         return done(ofCall("todos"));
       default: {

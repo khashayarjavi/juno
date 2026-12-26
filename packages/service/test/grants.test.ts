@@ -11,6 +11,7 @@ import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js";
 import {
+  accessOf,
   type DraftAnswer,
   INDEX_RECORD,
   PROJECT_DRAFT_MINUTES,
@@ -583,13 +584,24 @@ describe("D-764: what a session waits on, allowed exactly as it is, or declined 
 
   // proves D-769: an approval from before stands as it was signed, opens no address, and says how to have it
   it("says when an approval is from before an install could reach the registry", async () => {
-    const { reach, ...rest } = levels.find(({ name }) => name === "build") as TrustLevel;
-    levels = [{ ...rest, reach: { commands: [], hosts: [] } }];
+    const { reach, search, ...rest } = levels.find(({ name }) => name === "build") as TrustLevel;
+    levels = [{ ...rest, reach: { commands: [], hosts: [] }, search: [] }];
     await addProject("build");
     levels = shipped();
     const { project, grant_status: status } = await ok<{ project: ProjectView; grant_status: { warning: string } }>("projects.show", { project: "app" });
-    expect(sessionAccess(project).reach).toEqual({ commands: [], hosts: [] });
+    expect(sessionAccess(project).reach).toEqual({ commands: [], hosts: [], search: [] });
     expect(status.warning).toContain(`from before JUNO could let npm ci reach ${reach.hosts.join(" ")}`);
+    expect(status.warning).toContain(`let every model search the web, through ${search.join(" or ")}`);
+  });
+
+  // proves D-771: every level that may search the web names the free services, says so before he approves, and the signed
+  // approval carries them to its AIs
+  it("names the search services in the approval, and gives them to the AIs", async () => {
+    expect(levels.map(({ search }) => search)).toEqual(levels.map(() => ["mcp.parallel.ai", "mcp.exa.ai"]));
+    for (const level of levels) expect(accessOf(level).search, level.name).toEqual(["mcp.parallel.ai", "mcp.exa.ai"]);
+    await addProject("read");
+    expect((await ok<{ grant_says: string[] }>("projects.show", { project: "app" })).grant_says.join(" ")).toContain("the words of its search go to mcp.parallel.ai or mcp.exa.ai");
+    expect(sessionAccess((await ok<{ project: ProjectView }>("projects.show", { project: "app" })).project).reach.search).toEqual(["mcp.parallel.ai", "mcp.exa.ai"]);
   });
 
   // proves D-764: he may go on without it, whatever stopped it; what JUNO never allows is never more than that

@@ -56,6 +56,9 @@ export type SessionState = (typeof SESSION_STATES)[number];
 export const Reach = z.strictObject({ commands: z.array(z.string().regex(/^\S+(?: \S+)*$/).max(256)).max(64), hosts: z.array(InternetHost).max(64) });
 export type Reach = z.infer<typeof Reach>;
 
+/** The services a web search's words may go to, where the model's own provider has none (D-771). */
+export const SearchHosts = z.array(InternetHost).max(16);
+
 /** A file of a project by its path in it, with `/` between its folders. */
 export const ProjectFile = z.string().min(1).max(1024).refine((path) => !path.includes("\\") && path.split("/").every((part) => part !== "" && part !== "." && part !== ".."), "the path of a file in the project, such as .env or config/.env");
 
@@ -93,6 +96,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
       reversible: z.boolean(),
       /** What its level lets commands reach (D-769); none in a record from before. */
       reach: Reach.optional(),
+      /** The services its level lets a web search's words go to (D-771); none in a record from before. */
+      search: SearchHosts.optional(),
       /** What he always allows in this project beside its level, word for word (D-764); none in a record from before. */
       own: OwnAllowed.optional(),
     }),

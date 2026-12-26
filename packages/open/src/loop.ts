@@ -1,17 +1,17 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { HostAddress, type TrajectoryEntry } from "../../contracts/src/index.js";
 import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
 import { type EngineBoxes, type HookDecision, hookEngineEvents, withinTools } from "../../mediated/src/index.js";
-import { AskFailed, type Limits, type To, type Ways, ask } from "./ask.js";
+import { AskFailed, type Limits, type To, ONE_WAY, type Ways, ask } from "./ask.js";
 import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { Commands, ownShell } from "./commands.js";
 import { Conversation, type Message } from "./conversation.js";
 import { CallFailed } from "./files.js";
 import type { Answer, Asked, Effort, Form, Offered, Sampling } from "./forms/form.js";
 import { FORM_NAMES, formNamed } from "./forms/forms.js";
-import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FIRST_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
+import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FIRST_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_PAGE_BYTES, OPEN_PAGE_SECONDS, OPEN_SEARCH_SERVICES, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
 import { OpenProvider } from "./providers-file.js";
 import { type Read, readCall, writtenCalls } from "./repair.js";
 import { type Send, machineSend } from "./send.js";
@@ -19,6 +19,7 @@ import { cutAt, sizeOf, toClear, tokensOf } from "./shorten.js";
 import { ToolServer } from "./tool-server.js";
 import { Tools } from "./tools.js";
 import { type FetchPage, pageFetcher } from "./web.js";
+import { hostOf, readSearchServices, searchWeb } from "./web-search.js";
 import { WORDS, filled, notice, ofCall } from "./words.js";
 
 /**
@@ -31,6 +32,7 @@ import { WORDS, filled, notice, ofCall } from "./words.js";
  * back. Calls run one after another, in the order the model wrote them.
  */
 export const LOOP_ENGINE_VERSION = "1.0.0";
+const SEARCH_SERVICES = readSearchServices();
 
 /** The kernel, as this engine reaches it (`MediatedSessions` satisfies it). */
 export interface LoopKernel {
@@ -182,6 +184,9 @@ class LoopSession implements EngineSession {
   #kernelDenied = false;
   #abort = new AbortController();
   #partial = "";
+  /** What a search service tells this conversation's searches from others by: it names nobody. */
+  readonly #searches = randomUUID();
+  readonly #searchedAt = new Set<string>();
   #server: Promise<ToolServer | null> | null = null;
   #unobserve: (() => void) | null = null;
   /** What the kernel is told of commands that ended, one after another. */
@@ -211,6 +216,7 @@ class LoopSession implements EngineSession {
       commands: this.#commands,
       clock,
       fetchPage: options.fetchPage ?? pageFetcher(),
+      searchWeb: (query, allowed, signal) => this.#searched(query, allowed, signal),
       server: () => this.#toolServer(),
       // As much as stays whole when the conversation is shortened, at three letters a token.
       room: () => Math.floor(((this.#context(this.#engine.model(this.#model), this.#model) * this.#parameters.read(OPEN_KEEP_PERCENT)) / 100) * LETTERS_A_TOKEN),
@@ -312,6 +318,18 @@ class LoopSession implements EngineSession {
     if (events.length === 0) return;
     this.#events.push(...events);
     this.#tell();
+  }
+
+  /** One web search. He is told which service gets its words, before it does, the first time each is asked. */
+  #searched(query: string, allowed: readonly string[], signal: AbortSignal): Promise<string> {
+    const p = this.#parameters;
+    const { send = machineSend, ways = ONE_WAY, clock = machineClock } = this.#options;
+    const limit = { connectSeconds: p.read(OPEN_CONNECT_SECONDS), seconds: p.read(OPEN_PAGE_SECONDS), checkSeconds: p.read(OPEN_LINE_CHECK_SECONDS), bytes: p.read(OPEN_PAGE_BYTES) };
+    return searchWeb(query, p.read(OPEN_SEARCH_SERVICES).split(" "), allowed, limit, { services: SEARCH_SERVICES, send, ways, clock, session: this.#searches }, signal, (service) => {
+      if (this.#searchedAt.has(service.id)) return;
+      this.#searchedAt.add(service.id);
+      this.#notice(notice("searches", { service: service.title, host: hostOf(service) }));
+    });
   }
 
   #notice(text: string): void {
@@ -451,8 +469,8 @@ class LoopSession implements EngineSession {
     return { temperature: temperature < 0 ? null : temperature, topP: topP < 0 ? null : topP, output: output === 0 ? null : output, outputTold: parameters.read(OPEN_OUTPUT_TOLD_TOKENS), effort: effort === "provider" ? null : (effort as Effort) };
   }
 
-  #system(): string {
-    return [filled(WORDS.system.join("\n"), { folder: this.#settings.cwd }), ...(ownShell() ? [WORDS.own_shell] : []), this.#spec.instructions?.() ?? ""].filter((text) => text !== "").join("\n\n");
+  #system(model: { readonly provider: string; readonly id: string; readonly configured: OpenProvider }): string {
+    return [filled(WORDS.who, { model: model.id, provider: model.configured.name ?? model.provider }), filled(WORDS.system.join("\n"), { folder: this.#settings.cwd }), ...(ownShell() ? [WORDS.own_shell] : []), this.#spec.instructions?.() ?? ""].filter((text) => text !== "").join("\n\n");
   }
 
   /** One answer of the model as it is now; a conversation too long for it is shortened, before it is sent or once the provider says so. */
@@ -462,7 +480,7 @@ class LoopSession implements EngineSession {
     const { form, base, headers, secrets, own } = providerWay(model.provider, model.configured, this.#options.key);
     const by = this.#model;
     const to: To = { form, base, headers, model: model.id, own, secrets };
-    const system = this.#system();
+    const system = this.#system(model);
     const beside = tokensOf(system) + tokensOf(JSON.stringify(tools));
     const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock, this.#options.ways);
     for (let tries = 0; ; tries += 1) {
@@ -595,7 +613,7 @@ class LoopSession implements EngineSession {
     const judged = decision.decision === "allow" ? decision.updatedInput : input;
     let done: { readonly text: string; readonly failed: boolean; readonly runs?: string };
     try {
-      done = await this.#tools.run(tool, judged, signal, decision.decision === "allow" ? decision.reaches : []);
+      done = await this.#tools.run(tool, judged, signal, decision.decision === "allow" ? decision.reaches : decision.searches);
     } catch (error: unknown) {
       done = { text: error instanceof CallFailed ? error.message : ofCall("failed", { why: error instanceof Error ? error.message : String(error) }), failed: true };
     }

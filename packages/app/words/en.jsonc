@@ -28,7 +28,7 @@
     "project.new": "New project",
     "project.of": "What JUNO may do in {project}",
     "project.level": "Level",
-    "project.older": "JUNO can now let an installation open the package registry. Approve this project again to allow that.",
+    "project.older": "JUNO can now do more here than you approved: an installation can open the package registry, and every model can search the web. Approve this project again to allow that; JUNO shows you exactly what before you do.",
     "project.reach": "Addresses an installation may open",
     "project.reach.says": "A command that installs packages opens these addresses and nothing else. The packages it installs may run programs, which can send things there too, so add only an address you trust.",
     "project.reach.none": "At this level no command opens an address.",

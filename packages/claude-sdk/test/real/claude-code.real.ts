@@ -230,7 +230,11 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
   // proves Phase 2 Increment 2.5, done when, on the real programs
   it("asks its plugins, which only ever make a call stricter", () => runPluginAcceptance(claude), GUARD);
   // proves Phase 2 Increment 2.6, done when, on the real programs: a document of over 23,000 words
-  it("works with a system, its large document given whole when it is used", () => runSystemAcceptance(claude), GUARD);
+  it("works with a system, its large document given whole when it is used", async () => {
+    await runSystemAcceptance(claude);
+    // D-772: what reaches the model says who it is.
+    expect(claude.instructed().at(-1)).toMatch(/You are Claude, made by Anthropic[^]*The user chose the model sonnet/);
+  }, GUARD);
   // proves Phase 2 Increment 2.7 item 1 on the real programs
   it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(claude), GUARD);
 

@@ -150,9 +150,11 @@ const ProgramsFile = z.object({
   programs: z.array(z.strictObject({ program: z.string(), /** It is the one that prints a file, whatever a system calls its own. */ prints: z.boolean().default(false), minimum_effect: z.enum(SIDE_EFFECTS), surface: z.union([z.literal("shell.run"), FlagSurface]) })),
 });
 
-/** Which commands may reach which hosts: his level's, and those he added (D-769). */
-const SessionReach = z.strictObject({ commands: z.array(z.string().min(1).max(256)).max(64), hosts: z.array(InternetHost).max(128) });
+/** Which commands may reach which hosts: his level's, and those he added (D-769); and which services get the words of a web search (D-771). */
+const SessionReach = z.strictObject({ commands: z.array(z.string().min(1).max(256)).max(64), hosts: z.array(InternetHost).max(128), search: z.array(InternetHost).max(16).default([]) });
 export type SessionReach = z.infer<typeof SessionReach>;
+/** As it is handed in: `search` may be left out. */
+export type SessionReachGiven = z.input<typeof SessionReach>;
 
 /** What the operator declares to admit a session (§4.3 V6-6). */
 export const SessionRequest = z.strictObject({
@@ -191,7 +193,7 @@ export const SessionRequest = z.strictObject({
    * D-769 (B-616): the addresses an allowed command may reach while it runs, and which commands: those that begin with one
    * of these words. What holds a command opens nothing else to it, and nothing to any other.
    */
-  reach: SessionReach.default({ commands: [], hosts: [] }),
+  reach: SessionReach.default({ commands: [], hosts: [], search: [] }),
   /** §2.7.1 A4: consecutive rejections that park `rejection_limit`; per session in hook mode. */
   rejection_limit: z.int().min(1).max(10).default(3),
   /** §2.2.2 (plan Increment 4 item 9): workspaces checkpointed at admission, before the session's first effect (D-136). */
@@ -257,7 +259,8 @@ export type HookInput = z.infer<typeof HookInput>;
  * (D-152; hooks reference: `updatedInput` "replaces the entire input object").
  */
 export type HookDecision =
-  | { readonly decision: "none" }
+  /** `searches`: the services this web search's words may go to (D-771), for the engine that has none of its own. */
+  | { readonly decision: "none"; readonly searches?: readonly string[] }
   | { readonly decision: "deny"; readonly reason: string }
   /** `reaches`: the hosts this one command may reach while it runs (D-769), for the engine that holds it in a box. */
   | { readonly decision: "allow"; readonly updatedInput: Readonly<Record<string, unknown>>; readonly reaches?: readonly string[] };
@@ -836,7 +839,7 @@ export class MediatedSessions {
    * journalled (`grants_added`) before they take effect, and a session rebuilt after a restart takes them again from
    * its journal; a grant the rebuilt store does not hold is absent there, so its calls park (restrictive).
    */
-  addGrants(sessionId: string, grantIds: readonly string[], reach?: SessionReach): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] } {
+  addGrants(sessionId: string, grantIds: readonly string[], reach?: SessionReachGiven): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] } {
     const id = `session-${sessionId}`;
     const session = this.#sessions.get(id);
     if (session === undefined) return { ok: false, failures: [`session ${sessionId} is not admitted`] };
@@ -1164,8 +1167,9 @@ export class MediatedSessions {
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.
       if (mapped.updated === undefined) {
-        this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "authorized", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, reads });
-        return { decision: "none" };
+        const searches = input.tool_name === "WebSearch" ? session.reach.search : [];
+        this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "authorized", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, ...(searches.length === 0 ? {} : { searches }), reads });
+        return { decision: "none", ...(searches.length === 0 ? {} : { searches }) };
       }
       // D-152: what runs is what was judged. The command Claude Code runs is the one rebuilt from the judged program and
       // argv (a patch: the one written again with the judged paths, D-527), recorded against the call before it is

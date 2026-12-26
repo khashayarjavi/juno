@@ -471,8 +471,22 @@ export const OPEN_SEARCH_SKIPS = defineParameter({
   doc: "Folders a search of the open engine passes over unless it starts in one, separated by spaces; * matches any characters.",
 });
 
+/** Which search service gets a web search's words first (D-771). */
+export const OPEN_SEARCH_SERVICES = defineParameter({
+  id: "engine.open.search_services",
+  type: "string",
+  pattern: "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$",
+  max_length: 256,
+  default: "parallel exa",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "free",
+  hot: false,
+  owner: "open",
+  doc: "The search services a web search of the open engine asks, in this order, separated by spaces: the next one only where the one before gave no answer, and each only where the project's approval names it.",
+});
+
 /** What a session on JUNO's own engine runs with: its conformance suite proves that each applies. */
-export const LOOP_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT, OPEN_OUTPUT_TOLD_TOKENS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_WAIT_SECONDS, OPEN_CONNECT_SECONDS, OPEN_FIRST_SECONDS, OPEN_SILENT_RETRIES, OPEN_SILENCE_TOLD_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_STALL_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_CLEAR_PERCENT, OPEN_SHORTEN_PERCENT, OPEN_KEEP_PERCENT, OPEN_RESULT_CHARS, OPEN_READ_LINES, OPEN_LINE_CHARS, OPEN_FILE_BYTES, OPEN_FOUND, OPEN_SEARCH_SECONDS, OPEN_COMMAND_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_LOOK_SECONDS, OPEN_PAGE_SECONDS, OPEN_PAGE_BYTES, OPEN_REPAIRS, OPEN_SEARCH_SKIPS]);
+export const LOOP_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT, OPEN_OUTPUT_TOLD_TOKENS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_WAIT_SECONDS, OPEN_CONNECT_SECONDS, OPEN_FIRST_SECONDS, OPEN_SILENT_RETRIES, OPEN_SILENCE_TOLD_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_STALL_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_CLEAR_PERCENT, OPEN_SHORTEN_PERCENT, OPEN_KEEP_PERCENT, OPEN_RESULT_CHARS, OPEN_READ_LINES, OPEN_LINE_CHARS, OPEN_FILE_BYTES, OPEN_FOUND, OPEN_SEARCH_SECONDS, OPEN_COMMAND_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_LOOK_SECONDS, OPEN_PAGE_SECONDS, OPEN_PAGE_BYTES, OPEN_REPAIRS, OPEN_SEARCH_SKIPS, OPEN_SEARCH_SERVICES]);
 
 /** The parameters of /keys (D-594), which concern the operator's providers, not a session. */
 export const OPEN_PROVIDER_PARAMETERS = Object.freeze([OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES]);

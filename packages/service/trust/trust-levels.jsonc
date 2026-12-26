@@ -8,13 +8,16 @@
   "levels": {
     "read": {
       // Plain words the terminal shows before you sign. A level that extends another shows both.
-      "says": "Read, list and search every file in the project folder, and keep a to-do list. Search the web, with Claude only: each search's words go to Anthropic's search service, and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).",
+      "says": "Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to a search service, and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).",
       // The kernel's capabilities (spec §2.1) the grant selects.
       "capabilities": ["cc.read", "cc.glob", "cc.grep", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"],
       // Shell names the read-only commands may use (spec §2.3.2), each with its program and effect.
       "names": { "cat": { "program": "/usr/bin/cat", "effect": "read" }, "ls": { "program": "/usr/bin/ls", "effect": "read" } },
       // Exact web addresses a fetch may name (spec §2.2.2: an outside address is allowed only when the grant lists it).
       "web": [],
+      // The services the words of a web search may go to, by their host names, for every model but Claude (which has
+      // Anthropic's). JUNO knows these two; `engine.open.search_services` says which is asked first.
+      "search": ["mcp.parallel.ai", "mcp.exa.ai"],
       // The data classes the grant admits (spec §3.2 data_class_bounds); a level that extends another inherits them.
       "data": { "max_sensitivity": "internal", "min_integrity": "untrusted" }
     },
