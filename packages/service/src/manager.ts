@@ -11,12 +11,13 @@ import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restric
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, wants } from "./records.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, everAdmitted, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
 import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedDocument, LoadedPackage, ProjectFolder } from "./extensions.js";
+import { transcript } from "./transcript.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
@@ -67,7 +68,7 @@ export type ApiLayer = (typeof API_LAYERS)[number];
  * What an engine needs to start one run of a session, beyond its model (its workspace, its kernel request): the
  * hosting service's to build (each engine reads its own settings; architecture §4.1 `start(session, config)`).
  */
-export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; /** How strongly this machine holds an AI's program now. */ readonly protection: ProtectionLevel; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
+export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; /** How strongly this machine holds an AI's program now. */ readonly protection: ProtectionLevel; /** The class of the work its conversation brings along (D-766). */ readonly heard: Sensitivity; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
 
 export type ManagerOptions = {
   readonly journal: ServiceJournal;
@@ -879,7 +880,7 @@ export class SessionManager {
 
   #view(id: string): SessionView {
     const view = sessionView(this.#sessions.get(id) ?? []);
-    if (view === null) return { id, project: "", engine: "", model: "", profile: null, packaged: null, agent: null, attended: true, handoff: { from: null, to: null }, state: "damaged", goes_on: false, reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
+    if (view === null) return { id, project: "", engine: "", model: "", profile: null, packaged: null, agent: null, attended: true, handoff: { from: null, to: null }, conversation: id, state: "damaged", goes_on: false, reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
     return view;
   }
 
@@ -893,9 +894,13 @@ export class SessionManager {
     }
   }
 
-  /** What the router reads for a session of `project`: the registered engines' models, the catalogue, its parameters. */
-  #routing(project: ProjectView, attended: boolean, parameters: EffectiveParameters): Parameters<typeof route>[1] {
-    return { offered: (name) => this.#options.engines.engine(name)?.describe().models ?? null, catalogue: this.#catalogue(), parameters, attended, sensitivity: sessionSensitivity(project) };
+  /**
+   * What the router reads for a session of `project`: the registered engines' models, the catalogue, its parameters. A model
+   * that goes on with the work of `session` is given what it heard, which an approval for less since does not take back
+   * (D-766 item 6); a run the kernel no longer holds heard no more than an approval of the project ever admitted.
+   */
+  #routing(project: ProjectView, attended: boolean, parameters: EffectiveParameters, session: string | null = null): Parameters<typeof route>[1] {
+    return { offered: (name) => this.#options.engines.engine(name)?.describe().models ?? null, catalogue: this.#catalogue(), parameters, attended, sensitivity: session === null ? sessionSensitivity(project) : maxSensitivity(sessionSensitivity(project), this.#workOf(session, everAdmitted(this.#index, project.id))) };
   }
 
   /**
@@ -998,12 +1003,10 @@ export class SessionManager {
    * Switches a session's model (plan item 2). The router judges the new choice as it judges a new session's. Within the
    * same engine the model changes in place: the live run takes it from its next model call (an engine that can,
    * contract 1.2), or the next run starts on it. Across engines (or on an engine that cannot switch a live run), a new
-   * session in the same project continues this one: seeded with this one's transcript summary and a reference to it,
-   * both journalled (D-544), while this one is stopped and names its successor. Answers the session that runs on.
+   * session in the same project continues this one, and its model is handed what it has not heard (D-544, D-766), while this one is stopped and names its successor. Answers the session that runs on.
    */
   async switchModel(id: string, request: { readonly engine?: string; readonly model: string } & SessionValues): Promise<SessionView> {
     const view = this.session(id);
-    if (view.handoff.to !== null) throw new ServiceError("refused", `session ${id} goes on as ${view.handoff.to}; switch that session`);
     const allowed = continuation(view);
     if (!allowed.switch) throw new ServiceError("refused", `the switch is refused: ${allowed.why}`);
     const asked = { engine: request.engine ?? view.engine, model: request.model };
@@ -1013,7 +1016,7 @@ export class SessionManager {
     if (asked.engine === view.engine && asked.model === view.model && !changed) throw new ServiceError("bad_request", `session ${id} already runs on ${keyOf(asked)}`);
     this.#agentStillOn(view);
     const parameters = this.#resolution(this.#inputs({ project, session: { ...view, values: { ...view.values, ...named } } }));
-    const decided = route(asked, this.#routing(project, view.attended, parameters));
+    const decided = route(asked, this.#routing(project, view.attended, parameters, id));
     if (decided.chosen === null) {
       this.#write(id, { type: "service_route", cause: "switch", route: { ...decided } });
       throw new ServiceError("refused", `no model may serve this session: ${routeRefusalText(decided)}`);
@@ -1031,7 +1034,7 @@ export class SessionManager {
         try {
           await live.switchModel?.(chosen.model);
         } catch (error: unknown) {
-          if (error instanceof NeedsNewRun) return this.#handoff(view, project, decided, chosen, parameters, named);
+          if (error instanceof NeedsNewRun) return this.#handoff(view, project, decided, chosen, named);
           throw new ServiceError("refused", `the engine did not switch the model: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
@@ -1039,7 +1042,7 @@ export class SessionManager {
       this.#write(id, { type: "service_switched", model: chosen.model, live: running });
       return this.#view(id);
     }
-    return this.#handoff(view, project, decided, chosen, parameters, named);
+    return this.#handoff(view, project, decided, chosen, named);
   }
 
   /** Whether any of `named` is another value than the session was last given, or than a run of it would start with now. */
@@ -1119,13 +1122,14 @@ export class SessionManager {
     };
   }
 
-  /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */
-  async #handoff(view: SessionView, project: ProjectView, decided: Route, chosen: ModelChoice, parameters: EffectiveParameters, more: Readonly<Record<string, unknown>> = {}): Promise<SessionView> {
-    const summary = transcriptSummary(this.#sessions.get(view.id) ?? [], parameters.read(SERVICE_HANDOFF_SUMMARY_BYTES));
+  /** A switch across engines (D-544): a new session continues `view`, and its model is handed what it has not heard (`#seeded`). */
+  async #handoff(view: SessionView, project: ProjectView, decided: Route, chosen: ModelChoice, more: Readonly<Record<string, unknown>> = {}): Promise<SessionView> {
     const values = { ...view.values, ...more };
     const effective = this.#resolution(this.#inputs({ project, session: { ...view, values } })).snapshot();
     const next = this.#newSession({ project, chosen, profile: view.profile, packaged: view.packaged, agent: view.agent, attended: view.attended, values, effective, decided, cause: "switch" });
-    this.#write(next, { type: "service_handoff", from: view.id, summary });
+    // It goes on with the first session's conversation on that engine, so a switch back finds what was said there (D-766).
+    const conversation = [...this.#chain(view.id)].find(({ engine }) => engine === chosen.engine)?.conversation;
+    this.#write(next, { type: "service_handoff", from: view.id, ...(conversation === undefined ? {} : { conversation }) });
     this.#write(view.id, { type: "service_handoff", to: next });
     // The earlier session's run is no longer needed: it stops, which the handoff says; the operator decided no stop (D-665).
     if (holdsRun(view) && this.#live.has(view.id)) await this.#stopSession(view.id, null);
@@ -1133,18 +1137,65 @@ export class SessionManager {
     return this.#view(next);
   }
 
+  /** The session and those it goes on from, the first one first. */
+  #chain(id: string): readonly SessionView[] {
+    const view = this.#view(id);
+    return [...(view.handoff.from === null ? [] : this.#chain(view.handoff.from)), view];
+  }
+
   /**
-   * What the engine is sent for the operator's input (D-544): the input itself, or, on the first input of a session
-   * that continues another, the handoff prompt with the earlier session's summary and reference before it.
+   * THE part of a session's chain its engine's model has not heard (D-413, D-766): the sessions after the last one of the
+   * same conversation whose model took an input, on an engine that goes on with one; else all the earlier ones.
+   */
+  #unheard(id: string): { readonly heard: readonly SessionView[]; readonly unheard: readonly SessionView[] } {
+    const before = this.#chain(id).slice(0, -1);
+    const { conversation, engine } = this.#view(id);
+    const keeps = this.#options.engines.engine(engine)?.describe().conversations === true;
+    const last = keeps ? before.findLastIndex((view) => view.conversation === conversation && this.#took(this.#sessions.get(view.id) ?? [])) : -1;
+    return { heard: before.slice(0, last + 1), unheard: before.slice(last + 1) };
+  }
+
+  /** THE rule of whether a session's model has heard an input (D-413, D-766): it said or did something after one. */
+  #took(entries: readonly NoteEntry[]): boolean {
+    const asked = entries.findIndex(({ note }) => note.type === "service_input");
+    return asked !== -1 && entries.slice(asked).some(({ note }) => note.type === "service_event" && (note.event.type === "text" || note.event.type === "tool_call"));
+  }
+
+  /** Entries of a conversation as words for this session's model, as far as they fit it (D-766). */
+  #words(id: string, entries: readonly NoteEntry[]): string {
+    const view = this.#view(id);
+    const parameters = this.#resolution(this.#inputs({ project: this.project(view.project), session: view }));
+    const room = Math.floor((contextOf(view, this.#catalogue(), parameters) * parameters.read(SERVICE_HANDOFF_CONTEXT_PERCENT) * parameters.read(SERVICE_DOCUMENTS_BYTES_PER_TOKEN)) / 100);
+    return transcript(entries, Math.min(room, parameters.read(SERVICE_HANDOFF_SUMMARY_BYTES)));
+  }
+
+  /**
+   * What the engine is sent for the operator's input (D-544, D-766): the input itself, or, until the model of a session
+   * that continues others has taken an input, the handoff prompt before it, with what was said in them that its model has not heard.
    */
   #seeded(id: string, text: string): string {
-    const entries = this.#sessions.get(id) ?? [];
-    if (entries.some(({ note }) => note.type === "service_input")) return text;
-    const handoff = entries.find((entry): entry is NoteEntry & { note: Extract<ServiceNote, { type: "service_handoff" }> } => entry.note.type === "service_handoff" && entry.note.from !== undefined);
-    const from = handoff?.note.from;
-    if (from === undefined || handoff === undefined) return text;
-    const earlier = this.#view(from);
-    return fill(PROMPTS.handoff, { session: from, engine: earlier.engine, model: earlier.model, summary: handoff.note.summary ?? "", input: text });
+    const earlier = this.#took(this.#sessions.get(id) ?? []) ? [] : this.#unheard(id).unheard;
+    const last = earlier.at(-1);
+    const said = this.#words(id, earlier.flatMap((view) => this.#sessions.get(view.id) ?? []));
+    if (last === undefined || said === "") return text;
+    return fill(PROMPTS.handoff, { session: last.id, engine: last.engine, model: last.model, summary: said, input: text });
+  }
+
+  /** Contract 1.8 (D-766): what the model of a session's engine said and heard before the input under way, as JUNO's record has it. */
+  #earlier(id: string): string {
+    const own = this.#sessions.get(id) ?? [];
+    const under = own.findLastIndex(({ note }) => note.type === "service_input" || note.type === "service_decision");
+    const before = own.slice(0, own[under]?.note.type === "service_input" ? under : own.length);
+    const views = !this.#took(before) ? this.#unheard(id).heard : this.#chain(id).slice(0, -1);
+    return this.#words(id, [...views.flatMap((view) => this.#sessions.get(view.id) ?? []), ...before]);
+  }
+
+  /** The name an engine gave its own record of a session's conversation, by its last `kept` event in it. */
+  #keptAs(id: string): string | null {
+    const { conversation } = this.#view(id);
+    const events = this.#chain(id).filter((view) => view.conversation === conversation).flatMap((view) => this.#sessions.get(view.id) ?? []);
+    for (const { note } of events.toReversed()) if (note.type === "service_event" && note.event.type === "kept" && typeof note.event["as"] === "string") return note.event["as"];
+    return null;
   }
 
   async #startRun(id: string, cause: "created" | "resumed"): Promise<void> {
@@ -1160,14 +1211,17 @@ export class SessionManager {
       const parameters = this.#resolution(this.#inputs({ project, session: view }));
       // D-539: a new run is judged again (a project's grant, the catalogue or the operator's parameters may have changed
       // since the route); a model that may no longer serve the session does not start.
-      const refusal = modelRefusal({ engine: view.engine, model: view.model }, this.#routing(project, view.attended, parameters));
+      // D-766: the model goes on with, or is handed, the conversation's earlier work, so the kernel counts from it.
+      const heard = this.#workOf(id);
+      const refusal = modelRefusal({ engine: view.engine, model: view.model }, this.#routing(project, view.attended, parameters, id));
       if (refusal !== null) throw new Error(`the router refuses ${keyOf({ engine: view.engine, model: view.model })} now: ${refusal}`);
       const offered = engine.describe().tools === true ? this.#toolsFor(project, view.agent) : [];
       const sensitivity = this.#toolSensitivity();
-      const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
-      this.#plugins?.open(run, { project: project.id, given: this.#workOf(id), write: (note) => this.#write(id, note) });
+      const settings = this.#options.settings(view.engine, { id: run, project, session: view, protection: this.protection.level, heard, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
+      this.#plugins?.open(run, { project: project.id, given: heard, write: (note) => this.#write(id, note) });
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
-      const started = await engine.start({ id: run, conversation: id, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
+      const kept = this.#keptAs(id);
+      const started = await engine.start({ id: run, conversation: view.conversation, ...(engine.describe().conversations === true ? { ...(kept === null ? {} : { kept }), earlier: () => this.#earlier(id) } : {}), model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
@@ -1379,7 +1433,7 @@ export class SessionManager {
   #modelsWithRoom(view: SessionView, need: number): string[] {
     const project = this.project(view.project);
     const parameters = this.#resolution(this.#inputs({ project, session: view }));
-    const routing = this.#routing(project, view.attended, parameters);
+    const routing = this.#routing(project, view.attended, parameters, view.id);
     return this.#options.engines.names().flatMap((engine) => (this.#options.engines.engine(engine)?.describe().models ?? []).map((model) => ({ engine, model }))).filter((choice) => modelRefusal(choice, routing) === null && contextOf(choice, routing.catalogue, parameters) >= need).map(keyOf);
   }
 
@@ -1459,11 +1513,11 @@ export class SessionManager {
   /**
    * How sensitive the data in a session's work so far may be: the kernel counts each run from nothing, so this is the most
    * it holds of any run of the session, and of the session it goes on from, whose words it was seeded with. A run that
-   * worked and that the kernel no longer holds counts as the highest class.
+   * worked and that the kernel no longer holds counts as `lost`: the highest class, unless the asker knows a lower bound.
    */
-  #workOf(id: string): Sensitivity {
+  #workOf(id: string, lost: Sensitivity = HIGHEST): Sensitivity {
     const { from, runs } = earlierWork(this.#sessions.get(id) ?? []);
-    return runs.reduce<Sensitivity>((held, { run, admitted }) => maxSensitivity(held, this.#options.sensitivityOf?.(run) ?? (admitted ? HIGHEST : "public")), from === null ? "public" : this.#workOf(from));
+    return runs.reduce<Sensitivity>((held, { run, admitted }) => maxSensitivity(held, this.#options.sensitivityOf?.(run) ?? (admitted ? lost : "public")), from === null ? "public" : this.#workOf(from, lost));
   }
 
   /** The same, with the words of the skills and the agent, which JUNO's own instructions hold. */

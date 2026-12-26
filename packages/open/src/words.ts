@@ -14,6 +14,8 @@ const File = z.strictObject({
   resume: Text,
   /** What he answered to a call that was held for him. */
   answered: z.strictObject({ allowed: Text, declined: Text, that_call: Text }),
+  /** A conversation whose own record is gone: JUNO's record of it, before his words (D-766). */
+  earlier: Text,
   /** What a model reads in the place of something: a result nobody has, one cleared away, the start of a long conversation. */
   conversation: z.strictObject({ interrupted: Text, cleared: Text, summary: Text }),
   summarise: Text,

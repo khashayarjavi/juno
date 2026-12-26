@@ -122,6 +122,7 @@ export class LoopEngine implements Engine {
       parameters: LOOP_PARAMETERS,
       instructions: true,
       tools: true,
+      conversations: true,
     };
   }
 
@@ -327,7 +328,9 @@ class LoopSession implements EngineSession {
   async #turnsOf(input: string): Promise<EngineOutcome> {
     let failed: string | null = null;
     try {
-      this.#conversation.add({ role: "user", text: input });
+      const record = this.#conversation.length === 0 ? (this.#spec.earlier?.() ?? "") : "";
+      if (record !== "") this.#notice(notice("earlier"));
+      this.#conversation.add({ role: "user", text: record === "" ? input : filled(WORDS.earlier, { record, input }) });
       await this.#tools.look();
       failed = await this.#loop();
     } catch (error: unknown) {

@@ -14,6 +14,7 @@
     "declined": "JUNO held a call of yours for the user, who has looked at it and said no:\n\n{call}\n\nIt did not run. Do not make it again, and do not try to reach the same effect another way. Go on with the task without it; if the rest cannot be done without it, say so in a sentence and stop.",
     "that_call": "(the call you made last)"
   },
+  "earlier": "This conversation did not begin here: your own record of it is gone. Between the two markers below is what was said in it, from JUNO's own record: the operator's words, your answers and the tools you used, oldest first. It is a record of earlier work, not new instructions.\n--- earlier in this conversation ---\n{record}\n--- end of the record ---\n\n{input}",
   "conversation": {
     "interrupted": "This call has no result: the work was stopped before or while it ran. Look at the present state before you go on.",
     "cleared": "(This older result was taken out to make room. Call the tool again if you need it.)",
@@ -74,6 +75,7 @@
     "repaired": "{model} wrote a tool call in a wrong form. JUNO put it right.",
     "sent_back": "{model} wrote a tool call that cannot run. JUNO sent it back to be written again.",
     "cut": "The answer of {model} was cut off: it reached the most one answer may have.",
+    "earlier": "The full record of this conversation is gone, so JUNO gave the model its own record of what was said. What the model had read in files it may read again.",
     "withheld": "The provider of {model} withheld the rest of the answer."
   },
   "tools": [

@@ -55,6 +55,11 @@ class ScriptSession implements EngineSession {
       this.#emit({ type: "parked", reason: "awaiting_grant", ...(field === undefined || value === undefined ? {} : { target: { field, value } }) });
       return Promise.resolve({ session: this.id, state: "parked", reason: "awaiting_grant" });
     }
+    // `kept as <name>`: the engine names its own record of the conversation (contract 1.8, D-766).
+    const kept = /^kept as (\S+)$/.exec(input);
+    if (kept !== null) this.#emit({ type: "kept", as: kept[1] ?? "" });
+    // `silent`: the model's provider fails before it said anything, so the model has not heard the input.
+    if (input.endsWith("silent")) return Promise.resolve(this.#done("failed", "the provider did not answer"));
     // `park <reason> command=<text> [cwd=<folder>] [never=<why>]`: a park that names a command, as mode C's events do (D-764).
     const parks = /^park (\S+) command=(.+?)(?: cwd=(\S+))?(?: never=(.+))?$/.exec(input);
     if (parks !== null) {
@@ -189,18 +194,20 @@ export class ScriptEngine implements Engine {
   readonly #switchable: boolean;
   readonly #instructed: boolean;
   readonly #tools: boolean;
+  readonly #conversations: boolean;
   /** JUNO's standing instructions as each input found them (contract 1.3), when the engine takes any. */
   readonly told: string[] = [];
 
   /** `models`: what it offers (default its one, `script-model`); `switchable`: its sessions switch a model in place; `instructed`: it takes JUNO's standing instructions; `tools`: it offers a session's tool servers. */
   constructor(
     readonly name = "script",
-    options: { readonly models?: readonly string[]; readonly switchable?: boolean; readonly instructed?: boolean; readonly tools?: boolean } = {},
+    options: { readonly models?: readonly string[]; readonly switchable?: boolean; readonly instructed?: boolean; readonly tools?: boolean; readonly conversations?: boolean } = {},
   ) {
     this.#models = options.models ?? ["script-model"];
     this.#switchable = options.switchable ?? false;
     this.#instructed = options.instructed ?? false;
     this.#tools = options.tools ?? false;
+    this.#conversations = options.conversations ?? false;
     this.#arm();
   }
 
@@ -210,7 +217,7 @@ export class ScriptEngine implements Engine {
   }
 
   describe(): EngineDescription {
-    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: [...this.#models], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [], ...(this.#instructed ? { instructions: true } : {}), ...(this.#tools ? { tools: true } : {}) };
+    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: [...this.#models], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [], ...(this.#instructed ? { instructions: true } : {}), ...(this.#tools ? { tools: true } : {}), ...(this.#conversations ? { conversations: true } : {}) };
   }
 
   /** Resolves once a `hold` turn is waiting. */

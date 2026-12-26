@@ -139,7 +139,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
 
   // proves item 1 (engines and models: list, with their parameters)
   it("lists the registered engines with their models and parameters", async () => {
-    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.7.0", models: ["script-model"], parameters: [] }]);
+    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.8.0", models: ["script-model"], parameters: [] }]);
   });
 
   // proves item 1 (parameters: the schema, the effective values) and architecture §5.2's descriptor fields

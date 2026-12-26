@@ -1,6 +1,6 @@
 import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { GRANT_TARGET_CHARACTERS, Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin, maxSensitivity } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -105,7 +105,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
    * A switch across engines (Increment 1.6 item 2; D-544): in the new session, the session it continues and the
    * transcript summary it was seeded with; in the earlier session, the session that continues it.
    */
-  z.strictObject({ type: z.literal("service_handoff"), from: z.string().regex(ID).optional(), to: z.string().regex(ID).optional(), summary: z.string().optional() }),
+  z.strictObject({ type: z.literal("service_handoff"), from: z.string().regex(ID).optional(), to: z.string().regex(ID).optional(), /** The words handed over, in a record from before D-766. */ summary: z.string().optional(), /** The conversation it goes on with (D-766): the first session's that ran on the same engine. */ conversation: z.string().regex(ID).optional() }),
   /** An engine run started for the session (at its creation, or on a resume), or refused by the engine. */
   z.strictObject({ type: z.literal("service_run"), run: z.string().min(1), cause: z.enum(["created", "resumed"]), refused: z.string().nullable() }),
   /** The operator's input, sent to the engine; `skill` (Phase 2 Increment 2.2): the one he named for it. */
@@ -254,6 +254,8 @@ export type SessionView = {
   readonly attended: boolean;
   /** The session it continues (a switch across engines, D-544), and the one that continues it, if any. */
   readonly handoff: { readonly from: string | null; readonly to: string | null };
+  /** The conversation its engine goes on with (D-766), by the id of the session it began in: its own, or an earlier one's on the same engine. */
+  readonly conversation: string;
   readonly state: SessionState;
   /** Why it is in that state (a park's, an end's, a stop's or a failure's reason), when there is one. */
   readonly reason: string | null;
@@ -288,6 +290,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
   let parkedTarget: ParkTarget | null = null;
   let model = first.model;
   const handoff = { from: null as string | null, to: null as string | null };
+  let conversation = first.id;
   for (const { note } of entries.slice(1)) {
     // Only the last outcome says whether the run goes on: any later change of state is a new one.
     if (["service_input", "service_continued", "service_decision", "service_run", "service_interrupted"].includes(note.type)) goesOn = false;
@@ -329,6 +332,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
       case "service_handoff":
         if (note.from !== undefined) handoff.from = note.from;
         if (note.to !== undefined) handoff.to = note.to;
+        if (note.conversation !== undefined) conversation = note.conversation;
         break;
       case "service_event": {
         const event = note.event;
@@ -347,7 +351,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
     if (state === "damaged") break;
   }
   const park = state === "parked" ? { tool: parkedTool, target: parkedTarget } : null;
-  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, packaged: first.packaged ?? null, agent: first.agent ?? null, attended: first.attended ?? true, handoff, state, reason, goes_on: goesOn, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
+  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, packaged: first.packaged ?? null, agent: first.agent ?? null, attended: first.attended ?? true, handoff, conversation, state, reason, goes_on: goesOn, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
 }
 
 /**
@@ -358,6 +362,14 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
  */
 export function sessionSensitivity(project: ProjectView): Sensitivity {
   return project.grant?.grant.data_class_bounds.max_sensitivity ?? "public";
+}
+
+/** The most sensitive data any approval of a project ever admitted, today's among them: no more reached what worked there. */
+export function everAdmitted(index: readonly NoteEntry[], project: string): Sensitivity {
+  return index.reduce<Sensitivity>((most, { note }) => {
+    const grant = note.type === "service_grant" && note.project === project ? Grant.safeParse(note.grant) : null;
+    return grant?.success === true ? maxSensitivity(most, grant.data.data_class_bounds.max_sensitivity) : most;
+  }, "public");
 }
 
 /**
@@ -382,29 +394,6 @@ export function earlierWork(entries: readonly NoteEntry[]): { readonly from: str
     if (note.type === "service_outcome" && note.state === "refused" && inputs.get(run) === 1) unread.add(run);
   }
   return { from, runs: [...inputs.keys()].map((name) => ({ run: name, admitted: !unread.has(name) })) };
-}
-
-/**
- * THE transcript summary a session hands to the session that continues it on another engine (D-413; Increment 1.6 item
- * 2; D-544): the operator's inputs and the model's texts, in order, each a line `operator: ...` or `model: ...`, the
- * newest kept whole up to `bytes` (UTF-8) and the oldest dropped first, with a count of what was left out.
- */
-export function transcriptSummary(entries: readonly NoteEntry[], bytes: number): string {
-  const lines: string[] = [];
-  for (const { note } of entries) {
-    if (note.type === "service_input") lines.push(`operator: ${note.skill === undefined ? "" : `(with the skill ${note.skill.name}) `}${note.text}`);
-    if (note.type === "service_event" && note.event.type === "text" && typeof note.event["text"] === "string") lines.push(`model: ${note.event["text"]}`);
-  }
-  const kept: string[] = [];
-  let used = 0;
-  for (const line of lines.toReversed()) {
-    const size = Buffer.byteLength(line, "utf8") + 1;
-    if (used + size > bytes) break;
-    kept.unshift(line);
-    used += size;
-  }
-  const dropped = lines.length - kept.length;
-  return [...(dropped === 0 ? [] : [`(${String(dropped)} earlier line(s) left out)`]), ...kept].join("\n");
 }
 
 /** The states in which a session holds a live engine run (D-516: after a start of the service, none does). */
@@ -439,9 +428,16 @@ export type Continuation = { readonly send: boolean; readonly steer: boolean; re
  * or has ended its last turn; stop while it has a live run; resume a park (with the operator's decision), or start a new
  * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, unless
  * its engine hears him while its model works (`hears`; `steer`, contract 1.6, D-757), and a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
- * D-547), whenever it is not running and not damaged: no change of its can be under way then.
+ * D-547), whenever it is not running and not damaged: no change of its can be under way then. One that goes on in another
+ * (`handoff.to`) says no more to a model: the other has its conversation, and may have read more in it (D-766 item 8).
  */
 export function continuation(view: SessionView, hears = false): Continuation {
+  const alone = aloneContinuation(view, hears);
+  if (view.handoff.to === null) return alone;
+  return { ...alone, send: false, steer: false, resume: false, switch: false, why: `session ${view.id} goes on as ${view.handoff.to}: go on there` };
+}
+
+function aloneContinuation(view: SessionView, hears: boolean): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":

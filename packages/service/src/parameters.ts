@@ -132,13 +132,27 @@ export const SERVICE_HANDOFF_SUMMARY_BYTES = defineParameter({
   id: "service.handoff.summary_bytes",
   type: "integer",
   range: { min: 0, max: 1_048_576 },
-  default: 16_384,
+  default: 262_144,
   unit: "bytes",
   scope: ["operator", "project", "session"],
   governance: "free",
   hot: true,
   owner: "service",
-  doc: "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with.",
+  doc: "The most bytes of a conversation that a model which has not heard it is given, after a switch or where its own record of it is gone; the newest are kept.",
+});
+
+/** The same, as a part of what the model takes (D-766): the smaller of the two counts. */
+export const SERVICE_HANDOFF_CONTEXT_PERCENT = defineParameter({
+  id: "service.handoff.context_percent",
+  type: "integer",
+  range: { min: 0, max: 80 },
+  default: 40,
+  unit: "percent",
+  scope: ["operator", "project", "session"],
+  governance: "free",
+  hot: true,
+  owner: "service",
+  doc: "How much of what a model takes at once a conversation it has not heard may fill, in percent; the rest stays for the work.",
 });
 
 /**
@@ -414,4 +428,4 @@ export const SERVICE_VIEW_PARTIAL_MS = defineParameter({
 });
 
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_HOSTS, PROJECT_SERVER_START_SECONDS, PROJECT_SERVER_LINES, SERVICE_ROOM_WARN_MB, SERVICE_ROOM_STOP_MB, SERVICE_VIEW_TITLE_CHARACTERS, SERVICE_VIEW_PARTIAL_MS]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_HOSTS, PROJECT_SERVER_START_SECONDS, PROJECT_SERVER_LINES, SERVICE_ROOM_WARN_MB, SERVICE_ROOM_STOP_MB, SERVICE_VIEW_TITLE_CHARACTERS, SERVICE_VIEW_PARTIAL_MS]);

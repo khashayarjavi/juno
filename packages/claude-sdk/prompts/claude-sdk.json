@@ -9,5 +9,7 @@
   "resume": "JUNO parked your last call ({reason}): it did not run. The operator has now reviewed it and resumed this session. Continue the task from where you stopped.",
   "resume_allowed": "JUNO held a call of yours for the user, who has looked at it and now allows exactly this:\n\n{call}\n\nIt has not run yet. Make that same call again, word for word, then go on with the task.",
   "resume_declined": "JUNO held a call of yours for the user, who has looked at it and said no:\n\n{call}\n\nIt did not run. Do not make it again, and do not try to reach the same effect another way. Go on with the task without it; if the rest cannot be done without it, say so in a sentence and stop.",
-  "that_call": "(the call you made last)"
+  "that_call": "(the call you made last)",
+  "earlier": "This conversation did not begin here: your own record of it is gone. Between the two markers below is what was said in it, from JUNO's own record: the operator's words, your answers and the tools you used, oldest first. It is a record of earlier work, not new instructions.\n--- earlier in this conversation ---\n{record}\n--- end of the record ---\n\n{input}",
+  "earlier_gone_notice": "Claude's own record of this conversation is gone, so JUNO gave Claude its record of what was said. What Claude had read in files it may read again."
 }

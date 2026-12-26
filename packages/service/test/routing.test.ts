@@ -7,7 +7,7 @@ import { DataClass } from "../../contracts/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/index.js";
 import { CLAUDE_SDK_UNATTENDED_ALLOWED, ROUTER_FALLBACK_POLICY, ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
-import { INDEX_RECORD, type NoteEntry, type ProjectView, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PARAMETERS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, sessionRecord, sessionSensitivity, transcriptSummary } from "../src/index.js";
+import { INDEX_RECORD, type NoteEntry, type ProjectView, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PARAMETERS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, sessionRecord, sessionSensitivity, transcript } from "../src/index.js";
 import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
@@ -199,7 +199,7 @@ describe("Increment 1.6 item 2: switching (D-542, D-544)", () => {
     expect(next).toMatchObject({ engine: "other", model: "other-model", state: "ready", handoff: { from: made.id, to: null } });
     expect(next.id).not.toBe(made.id);
     expect(await ok("sessions.show", { session: made.id })).toMatchObject({ state: "stopped", handoff: { from: null, to: next.id } });
-    expect(notes(sessionRecord(next.id))).toContainEqual({ type: "service_handoff", from: made.id, summary: "operator: make the button blue\nmodel: done" });
+    expect(notes(sessionRecord(next.id))).toContainEqual({ type: "service_handoff", from: made.id });
     await ok("sessions.send", { session: next.id, text: "and the border" });
     const seeded = other.sent[0] ?? "";
     expect(seeded).toContain(made.id);
@@ -213,6 +213,11 @@ describe("Increment 1.6 item 2: switching (D-542, D-544)", () => {
     expect(notes(sessionRecord(made.id)).filter((note) => note.type === "service_decision")).toEqual([]);
     // The earlier session is continued: it switches no more.
     expect((await refusal("sessions.switch", { session: made.id, engine: "script", model: "script-big" })).message).toMatch(/goes on as/);
+    // proves D-766 item 8: nor does it take a word or a new run. The other holds their conversation, and may have read
+    // what the model here may not have; its changes can still be undone.
+    expect(await ok("sessions.show", { session: made.id })).toMatchObject({ next: { send: false, steer: false, resume: false, switch: false, undo: true } });
+    expect((await refusal("sessions.resume", { session: made.id })).message).toContain(`goes on as ${next.id}`);
+    expect((await refusal("sessions.send", { session: made.id, text: "are you there?" })).message).toContain(`goes on as ${next.id}`);
   });
 
   // proves item 2: an engine that cannot switch a live run in place continues on a new session, and a switch the router
@@ -226,11 +231,99 @@ describe("Increment 1.6 item 2: switching (D-542, D-544)", () => {
     expect(await ok("sessions.show", { session: made.id })).toMatchObject({ model: "script-model", state: "ready" });
   });
 
-  // proves D-544: the summary keeps the newest lines within its bytes and counts what it left out
-  it("keeps the newest transcript lines within the summary's bytes", () => {
+  // proves D-544 and D-766: a conversation is handed over with its tools, the newest lines kept whole, and what is left out
+  // is counted; one line longer than the room keeps its end
+  it("keeps the newest lines within the bytes it is given", () => {
     const entries: NoteEntry[] = ["one", "two", "three"].map((text, index) => ({ seq: index + 1, note: { type: "service_input", text } }));
-    expect(transcriptSummary(entries, 1_000)).toBe("operator: one\noperator: two\noperator: three");
-    expect(transcriptSummary(entries, 32)).toBe("(1 earlier line(s) left out)\noperator: two\noperator: three");
-    expect(SERVICE_HANDOFF_SUMMARY_BYTES.default).toBe(16_384);
+    expect(transcript(entries, 1_000)).toBe("operator: one\noperator: two\noperator: three");
+    expect(transcript(entries, 32)).toBe("(1 earlier line(s) left out)\noperator: two\noperator: three");
+    expect(transcript(entries, 6)).toBe("(2 earlier line(s) left out)\n(...)  three");
+    expect(transcript(entries, 0)).toBe("(3 earlier line(s) left out)");
+    const said: NoteEntry[] = [{ seq: 1, note: { type: "service_event", event: { type: "tool_call", call: "c", tool: "Bash", input: { tool: "Bash", fields: { command: "npm test" } } } } }, { seq: 2, note: { type: "service_event", event: { type: "text", text: "\u{1F600}\u{1F600}" } } }];
+    expect(transcript(said, 1_000)).toBe("tool: Bash npm test\nmodel: \u{1F600}\u{1F600}");
+    expect(transcript(said, 6)).toBe("(1 earlier line(s) left out)\n(...) \u{1F600}");
+  });
+});
+
+describe("D-766: a conversation goes on (the operator's first use, fault 2)", () => {
+  const conversing = async (): Promise<Session> => {
+    script = new ScriptEngine("script", { models: ["script-model"], conversations: true });
+    other = new ScriptEngine("other", { models: ["other-model"], conversations: true });
+    await start();
+    await ok("projects.add", { name: "app", path: join(work, "app") });
+    return ok<Session>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+  };
+  const say = (session: string, text: string): Promise<unknown> => ok("sessions.send", { session, text });
+  const to = (session: string, name: "script" | "other"): Promise<Session> => ok<Session>("sessions.switch", { session, engine: name, model: `${name}-model` });
+
+  // proves D-766: a model is handed all it has not heard, and only that: on the way there the whole conversation, on the way
+  // back what was said meanwhile, while its engine goes on with the first conversation
+  it("hands a model what it has not heard, there and back", async () => {
+    const first = await conversing();
+    await say(first.id, "make the button blue");
+    const there = await to(first.id, "other");
+    await say(there.id, "and the border");
+    expect(other.sent[0]).toContain("operator: make the button blue\nmodel: done");
+    const back = await to(there.id, "script");
+    await say(back.id, "thanks");
+    expect(script.sent.at(-1)).toContain("operator: and the border\nmodel: done");
+    expect(script.sent.at(-1)).not.toContain("make the button blue");
+    expect(script.started.map(({ conversation }) => conversation)).toEqual([first.id, first.id]);
+    expect(other.started.map(({ conversation }) => conversation)).toEqual([there.id]);
+    // Were its engine's own record gone, JUNO's holds what came before; what this input carries is not in it twice.
+    expect(script.started.at(-1)?.earlier?.()).toContain("make the button blue");
+    await say(back.id, "more");
+    expect(script.sent.at(-1)).toBe("more");
+    const all = script.started.at(-1)?.earlier?.() ?? "";
+    for (const text of ["make the button blue", "and the border", "thanks"]) expect(all).toContain(`operator: ${text}`);
+    expect(all).not.toContain("operator: more");
+  });
+
+  // proves D-766: a switch in which nothing was said loses nothing: the next model is handed all of it all the same
+  it("loses nothing by a switch he wrote nothing in", async () => {
+    const first = await conversing();
+    await say(first.id, "make the button blue");
+    const there = await to((await to((await to(first.id, "other")).id, "script")).id, "other");
+    await say(there.id, "go on");
+    expect(other.sent).toEqual([expect.stringContaining("operator: make the button blue")]);
+  });
+
+  // proves D-766: what a model did not take is handed to it again with his next input, also on the way back
+  it("hands over again what an input that failed did not bring", async () => {
+    const first = await conversing();
+    await say(first.id, "make the button blue");
+    const there = await to(first.id, "other");
+    await say(there.id, "and the border");
+    const back = await to(there.id, "script");
+    await say(back.id, "silent");
+    await ok("sessions.resume", { session: back.id });
+    await say(back.id, "thanks");
+    expect(script.sent.at(-1)).toContain("operator: and the border\nmodel: done");
+    expect(script.sent.at(-1)).not.toContain("make the button blue");
+    await say(back.id, "more");
+    expect(script.sent.at(-1)).toBe("more");
+  });
+
+  // proves D-766: a new run is given the engine's own name for its record, as it last said it
+  it("gives the engine back the name of its own record", async () => {
+    const first = await conversing();
+    await say(first.id, "kept as record-1");
+    await ok("sessions.stop", { session: first.id });
+    await ok("sessions.resume", { session: first.id });
+    const back = await to((await to(first.id, "other")).id, "script");
+    expect(back.id).not.toBe(first.id);
+    expect(script.started.map(({ kept }) => kept)).toEqual([undefined, "record-1", "record-1"]);
+    expect(other.started.map(({ kept }) => kept)).toEqual([undefined]);
+  });
+
+  // proves D-766: what is handed over fits the model it goes to
+  it("hands over no more than the model has room for", async () => {
+    const first = await conversing();
+    await say(first.id, `begin ${"x".repeat(3_000)} end`);
+    await ok("parameters.set", { scope: "session", target: first.id, id: SERVICE_HANDOFF_SUMMARY_BYTES.id, value: 1_000 });
+    const there = await to(first.id, "other");
+    await say(there.id, "go on");
+    expect(other.sent[0]).not.toContain("begin");
+    expect(other.sent[0]).toContain("xxx end\nmodel: done");
   });
 });
