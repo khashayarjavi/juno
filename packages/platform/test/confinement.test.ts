@@ -12,7 +12,7 @@ import { platform } from "../src/index.js";
 import { unheldBoxer } from "../src/box/unheld.js";
 import { markedProcesses } from "../src/linux/agent-launcher.mjs";
 import type { AgentProcess } from "../src/linux/agent-account.js";
-import { WARDEN, profile } from "../src/macos/box.js";
+import { WARDEN, developerTools, gitIn, profile } from "../src/macos/box.js";
 import { keptOnWindows } from "../src/windows/box.js";
 import { runs } from "../src/windows/container.js";
 import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
@@ -228,6 +228,14 @@ describe("macOS's profile", () => {
 });
 
 describe("macOS's profile, for what may be read and never changed", () => {
+  // proves D-773 item 9: only Apple's own tools are opened, and git is named there only by a path the kernel can write
+  it("takes git from the chosen tools, and never from a folder that is none", () => {
+    const [xcode, spaced, lineTools] = ["/Applications/Xcode_26.6.app/Contents/Developer", "/Applications/Xcode 26.app/Contents/Developer", "/Library/Developer/CommandLineTools"];
+    expect([xcode, spaced, lineTools, "/", "/Users/mona", "/Users/mona/Contents/Developer"].map(developerTools)).toEqual([xcode, spaced, lineTools, null, null, null]);
+    const at = (tools: string | null, there = true): string => gitIn(tools, () => there);
+    expect([at(xcode), at(lineTools), at(spaced), at(xcode, false), at(null)]).toEqual([`${xcode}/usr/bin/git`, `${lineTools}/usr/bin/git`, "/usr/bin/git", "/usr/bin/git", "/usr/bin/git"]);
+  });
+
   // proves B-557: a kept path is refused in any letter case, there or not, and the folders above it stay where they are
   it("refuses a change of a kept path, however its letters are written", () => {
     const lines = profile(50_000, { write: ["/p"], read: [], refuse: [], keep: ["/p/.git/hooks"] }).split("\n").slice(-2);
