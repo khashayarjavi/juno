@@ -10,7 +10,7 @@ export type ProgramResult = { readonly code: number; readonly stdout: string; re
  */
 export function runMachineProgram(program: string, argv: readonly string[]): Promise<ProgramResult> {
   return new Promise((resolve) => {
-    execFile(program, [...argv], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(program, [...argv], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 127;
       resolve({ code, stdout, stderr: error !== null && stderr === "" ? error.message : stderr });
     });

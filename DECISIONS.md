@@ -9204,3 +9204,4 @@ gemini-4-hydrogen answered "hello", and then nothing came for 600 s, twice. **Th
 5. **At most two more tries after silence** (`engine.open.silent_retries`): about 7 minutes in all, not an hour.
 6. **He is told** after 20 s, and each time the wait has doubled, how long JUNO has waited and until when it waits (`engine.open.silence_told_seconds`).
 7. **JUNO's log** has one line for each question: when it started, the provider's address, the model, which try and which way, how many messages and tools, and when it connected, was first answered and ended, and how. No word of the conversation, no key, and of a failure its code alone.
+8. **A question ends at once when he stops, and in its time, in every phase** (found in review): also while a proxy takes the connection and says nothing, which Node.js tells nobody of, and while the system is asked which proxy it has. That answer may take as long as a line may take to stand.

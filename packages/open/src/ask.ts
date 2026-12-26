@@ -1,4 +1,4 @@
-import { type Clock, machineClock } from "./clock.js";
+import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { type Answer, type Asked, type Form, StreamFailure } from "./forms/form.js";
 import { failureKind, withoutSecrets } from "../../engine/src/index.js";
 import { type Proxy, type Send, events } from "./send.js";
@@ -177,8 +177,17 @@ export async function ask(to: To, asked: Asked, send: Send, limits: Limits, sign
   const { host } = new URL(to.base);
   const first = to.own ? limits.stallSeconds : Math.min(limits.firstSeconds, limits.stallSeconds);
   const retries = Math.max(limits.retries, limits.silentRetries);
-  // The system is asked for its proxy only where a question goes through it.
-  let proxy = ways.last.get(host) === "proxy" ? await ways.proxy(to.base) : null;
+  // The system is asked for its proxy only where a question goes through it, and has as long for its answer as a line to stand.
+  const systems = async (): Promise<Proxy | null> => {
+    const late = new AbortController();
+    const off = clock.after(limits.connectSeconds * 1000, () => { late.abort(); });
+    try {
+      return await unlessAborted(AbortSignal.any([signal, late.signal]), ways.proxy(to.base));
+    } finally {
+      off();
+    }
+  };
+  let proxy = ways.last.get(host) === "proxy" ? await systems() : null;
   let silences = 0;
   for (let tries = 0; ; tries += 1) {
     told.partial("");
@@ -199,14 +208,15 @@ export async function ask(to: To, asked: Asked, send: Send, limits: Limits, sign
     } catch (error: unknown) {
       told.partial("");
       if (error instanceof AskFailed) error.secrets = to.secrets;
-      // The code alone: a provider's own words may repeat what it was sent.
-      log(signal.aborted ? "stopped" : error instanceof AskFailed ? `failed (${String(error.code)})` : "failed");
+      // The code alone, and only one that is none of a provider's own sentences: those may repeat what it was sent.
+      log(signal.aborted ? "stopped" : error instanceof AskFailed && /^\w{1,40}$/.test(String(error.code)) ? `failed (${String(error.code)})` : "failed");
       if (signal.aborted || !(error instanceof AskFailed) || error.refused || error.overflow || tries >= retries) throw error;
       const silent = error.code === "stalled" && times.answered === null;
       if (silent ? silences >= limits.silentRetries : tries >= limits.retries) throw error;
       if (silent) silences += 1;
       // An address of this computer's own needs no proxy; any other is asked the other way once this one led nowhere.
-      if (ofLine(error) && !to.own) proxy = by === null ? await ways.proxy(to.base) : null;
+      if (ofLine(error) && !to.own) proxy = by === null ? await systems() : null;
+      if (signal.aborted) throw error;
       const named = (error as { wait?: number | null }).wait ?? null;
       const seconds = named ?? Math.min(limits.retrySeconds * 2 ** tries, limits.waitSeconds);
       if (seconds > limits.waitSeconds) throw error;
