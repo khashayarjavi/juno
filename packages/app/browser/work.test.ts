@@ -280,7 +280,8 @@ describe("a conversation", () => {
     await open({ settings: { "app.language": language } });
     const box = page.locator(".composer textarea");
     const hidden = (): Promise<number> => box.evaluate((area) => Math.max(area.scrollHeight - area.clientHeight, area.scrollWidth - area.clientWidth));
-    const more = page.locator(".rail .icon-button:visible");
+    // The first button beside a project's name opens a new conversation there.
+    const more = page.locator(".rail h2 .icon-button:first-of-type:visible");
     await more.first().click();
     await expect.poll(hidden).toBe(0);
     await box.fill("one\ntwo\nthree\nfour");
