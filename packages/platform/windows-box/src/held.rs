@@ -2,7 +2,7 @@
 
 use crate::{
     Asked, Said, quoted,
-    rights::{container, give, nothing_is_open, wide},
+    rights::{container, give, nothing_is_open, right, wide},
 };
 use std::{
     ffi::c_void,
@@ -147,8 +147,9 @@ pub fn run(asked: Asked) -> Said<i32> {
                 handles.push(end);
             }
         }
-        // No capability: no network, no library of the person's, no device.
-        let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid.unwrap_or(null_mut()), Capabilities: null_mut(), CapabilityCount: 0, Reserved: 0 };
+        // Only what the request names: no network, no library of the person's, no device is ever among it.
+        let mut rights = asked.rights.iter().map(|name| right(name)).collect::<Said<Vec<_>>>()?;
+        let capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid.unwrap_or(null_mut()), Capabilities: if rights.is_empty() { null_mut() } else { rights.as_mut_ptr() }, CapabilityCount: rights.len() as u32, Reserved: 0 };
         let mut attributes: Vec<(u32, *const c_void, usize)> = vec![
             (PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles.as_ptr() as _, handles.len() * size_of::<HANDLE>()),
             (PROC_THREAD_ATTRIBUTE_JOB_LIST, &job as *const _ as _, size_of::<HANDLE>()),

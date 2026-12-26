@@ -12,7 +12,7 @@ use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::*, Isolation::*, *},
     Storage::FileSystem::*,
-    System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE},
+    System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE, SE_GROUP_ENABLED},
 };
 
 pub fn wide(text: &str) -> Vec<u16> {
@@ -46,6 +46,17 @@ pub fn container(name: &str) -> Said<PSID> {
         }
     }
     Ok(sid)
+}
+
+/// The number of one of Windows' named rights, for as long as this program lives. A Windows that does not know the name makes one all the same, which opens nothing.
+pub fn right(name: &str) -> Said<SID_AND_ATTRIBUTES> {
+    let (mut groups, mut many_groups, mut sids, mut many) = (null_mut(), 0u32, null_mut(), 0u32);
+    unsafe {
+        if DeriveCapabilitySidsFromName(wide(name).as_ptr(), &mut groups, &mut many_groups, &mut sids, &mut many) == 0 || many == 0 {
+            return Err(format!("Windows gives no number for its right {name} ({})", GetLastError()));
+        }
+        Ok(SID_AND_ATTRIBUTES { Sid: *sids, Attributes: SE_GROUP_ENABLED as u32 })
+    }
 }
 
 /// What a file or folder says of who may use it.

@@ -1,0 +1,23 @@
+name: try
+on: push
+permissions: {contents: read}
+jobs:
+  try:
+    strategy: {fail-fast: false, matrix: {os: [windows-11-arm, windows-2025]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {fetch-depth: 1, persist-credentials: false}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: {node-version: "22"}
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts"
+          (cd packages/platform/windows-box && cargo build --release --locked && cp target/release/juno-box.exe "$USERPROFILE/parts/")
+          for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
+      - run: npx vitest run packages/platform/test/git-try.test.ts --reporter=verbose
+      - name: attacks
+        env: {JUNO_TEST_LEVEL: strong, JUNO_TRY_RIGHTS: isolatedWin32-profilesRootMinimal}
+        run: npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose

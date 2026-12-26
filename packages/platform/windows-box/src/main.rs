@@ -33,6 +33,9 @@ struct Asked {
     /// What lies in a folder of `write`, and is closed.
     #[serde(default)]
     refuse: Vec<String>,
+    /// Windows' own named rights the container gets, each opened by the system to who has it and to nobody else.
+    #[serde(default)]
+    rights: Vec<String>,
     /// An empty file for a Windows whose own empty device lets no container in.
     #[serde(default)]
     nothing: String,
