@@ -52,9 +52,15 @@ const step = `
   assert.deepEqual(on(now), on(before));
   for (const [index, lines] of before.said.entries()) assert.deepEqual(now.said[index].slice(0, lines.length), lines, "a conversation");
   said("After the update: the project, its packages, the settings, the key and every line of both conversations are as they were.");
-  const { code: ill, text: health } = await (claude?.play({ read: "notes.txt" }, { edit: "notes.txt", from: "red", to: "blue" }, { text: "Done." }), juno(["doctor"]));
+  // The newer JUNO names Claude's own programs again, as it must: the scripted model takes their place once more.
+  withScriptedClaude(claude, JSON.parse(readFileSync(INSTALL_LAYOUT.engines, "utf8").replace(/^\\/\\/.*$/m, "")), made);
+  await well(["service", "stop"]);
+  await well(["up"]);
+  claude.play({ read: "notes.txt" }, { edit: "notes.txt", from: "red", to: "blue" }, { text: "Done." });
+  const { text: health } = await juno(["doctor"]);
   said(health);
-  assert.equal(ill, 0);
+  // The scripted provider's address has no TLS, and JUNO rightly says so (5); nothing else is wrong.
+  assert.deepEqual([...health.matchAll(/^([0-9])\\. .*?: (OK|PROBLEM)\\./gm)].map(([, line, how]) => line + how), ["1OK", "2OK", "3OK", "4OK", "5PROBLEM", "6OK", "7OK"]);
   assert.match(health, /every record verifies and agrees with its anchors/);
   // An edit made before the update is undone after it, and both conversations go on.
   await talking(async (ok) => {
