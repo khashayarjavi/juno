@@ -112,7 +112,7 @@ export function modelRefusal(choice: ModelChoice, context: RouteContext): string
   if (!offered.includes(choice.model)) return `engine ${choice.engine} has no model ${choice.model} (it has ${offered.join(", ") || "none"})`;
   if (choice.engine === ATTENDED_ONLY_ENGINE && !context.attended && !context.parameters.read(CLAUDE_SDK_UNATTENDED_ALLOWED)) return `engine ${ATTENDED_ONLY_ENGINE} is for sessions the operator attends, and this one is unattended (R3; ${CLAUDE_SDK_UNATTENDED_ALLOWED.id} is false)`;
   const ceiling = ceilingOf(choice, context.catalogue, context.parameters);
-  if (compareSensitivity(ceiling, context.sensitivity) < 0) return `the model may receive data up to ${ceiling}, and this session's project admits, or its conversation holds, ${context.sensitivity} data (spec §10)`;
+  if (compareSensitivity(ceiling, context.sensitivity) < 0) return `the model may receive data up to ${ceiling}, and this session's project admits ${context.sensitivity} data, or its conversation holds some (spec §10)`;
   return null;
 }
 
