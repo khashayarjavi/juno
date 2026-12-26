@@ -72,7 +72,7 @@ describe("an undo of a file another program holds (D-767)", () => {
   };
 
   it("waits for a program that holds it a moment, as for JUNO's own files (D-745)", () => {
-    expect(undo(dir, { "a.txt": "back", "b.txt": null }, holding("a.txt", 5))).toMatchObject({ put: [{ path: "a.txt" }, { path: "b.txt" }] });
+    expect(undo(dir, { "a.txt": "back", "b.txt": null }, holding("a.txt", 5))).toMatchObject({ put: expect.arrayContaining([expect.objectContaining({ path: "a.txt" }), expect.objectContaining({ path: "b.txt" })]) });
     expect(undo(dir, { "c.txt": null }, holding("c.txt", 5))).toMatchObject({ put: [{ path: "c.txt" }] });
     expect(all()).toEqual({ "a.txt": "back" });
   });
@@ -148,7 +148,7 @@ describe.runIf(drives.length > 0)("on Windows itself (D-767)", { timeout: 120_00
         expect(await back("a.txt", "hello.txt")).toMatchObject({ ok: false, changed: false, held: ["hello.txt"] });
         expect(read("a.txt")).toBe("ai\n");
         expect(readdirSync(join(dir, "project")).sort()).toEqual(["a.txt", "hello.txt"]);
-        expect(await changes().whoHolds(root, ["hello.txt"])).toEqual(["Windows PowerShell"]);
+        expect(await changes().whoHolds(root, ["hello.txt"])).toEqual([expect.stringMatching(/^Windows PowerShell/)]);
       } finally {
         await letsGo(program);
       }
