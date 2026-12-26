@@ -143,7 +143,7 @@ export function openKeys(state: State): Opened {
       void attempt(
         () => link.ask<ProviderOffer>("providers.custom", { title: typed.title, address: typed.address, ...(provider === null ? {} : { provider: provider.name }), ...(secret === "" ? {} : { key: secret }), ...(form === "" ? {} : { form }), ...(typed.model === "" ? {} : { model: typed.model }) }),
         // It lists no models: he names one, and the same form stands with what he wrote.
-        (offer) => (offer.typed === true && offer.models.length === 0 ? another(provider, h("p", { class: "note", role: "status" }, words.say("keys.no_list")), typed) : choose({ ...(provider ?? BLANK), name: offer.provider, title: typed.title }, offer)),
+        (offer) => (offer.typed === true && offer.models.length === 0 ? another(provider, h("p", { class: "note", role: "status" }, words.say("keys.no_list")), typed) : choose({ ...(provider ?? BLANK), name: offer.provider, title: offer.title ?? offer.provider }, offer)),
         (why) => another(provider, why, typed),
       );
     });

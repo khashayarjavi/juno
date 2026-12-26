@@ -183,7 +183,7 @@ export class ScriptedProviders implements ProviderControl {
     if (input.address.startsWith("http://") && !input.address.startsWith("http://localhost")) return Promise.reject(new Error("nothing was saved: it is not an https address, so JUNO sends it nothing"));
     const typed = input.address.includes("nolist") && input.model === undefined;
     const models = typed ? [] : input.model === undefined ? ["own-large", "own-small"] : [input.model];
-    return Promise.resolve({ offer: "mine", provider: "mine", typed: typed || input.model !== undefined, models: models.map((model) => ({ model, chosen: false, paid: false })) });
+    return Promise.resolve({ offer: "mine", provider: "mine", title: input.title, typed: typed || input.model !== undefined, models: models.map((model) => ({ model, chosen: false, paid: false })) });
   }
 
   offer(provider: string, key: string | null): Promise<ProviderOffer> {

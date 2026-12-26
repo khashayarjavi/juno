@@ -159,7 +159,7 @@ export class LiveProviders implements ProviderControl {
     const chosen = this.#kept(provider)?.models ?? {};
     const preset = this.#known(provider);
     const models = [...new Set([...held.models, ...(held.typed ? Object.keys(chosen) : [])])];
-    return { offer, provider, typed: held.typed, models: models.map((model) => ({ model, chosen: Object.hasOwn(chosen, model), paid: preset !== null && needsPayment(preset, model) })) };
+    return { offer, provider, title: held.kept.name, typed: held.typed, models: models.map((model) => ({ model, chosen: Object.hasOwn(chosen, model), paid: preset !== null && needsPayment(preset, model) })) };
   }
 
   /** The way to a model of a provider not yet kept. */

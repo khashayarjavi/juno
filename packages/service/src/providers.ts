@@ -27,7 +27,7 @@ export type ProviderView = {
 export type CustomProvider = { readonly provider?: string; readonly title: string; readonly address: string; readonly key?: string; readonly form?: string; readonly model?: string };
 
 /** A key the provider accepted, held until the operator has picked from the provider's live models. */
-export type ProviderOffer = { readonly offer: string; readonly provider: string; /** It lists no models: he types their names. */ readonly typed?: boolean; readonly models: readonly { readonly model: string; readonly chosen: boolean; readonly paid: boolean }[] };
+export type ProviderOffer = { readonly offer: string; readonly provider: string; /** Its name, as JUNO keeps it. */ readonly title?: string; /** It lists no models: he types their names. */ readonly typed?: boolean; readonly models: readonly { readonly model: string; readonly chosen: boolean; readonly paid: boolean }[] };
 
 export interface ProviderControl {
   list(): readonly ProviderView[];
