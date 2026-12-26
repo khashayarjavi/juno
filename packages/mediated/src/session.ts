@@ -1338,11 +1338,11 @@ export class MediatedSessions {
     });
     const newest = held.at(-1);
     const asked = { count: ask.count, file: ask.file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) };
-    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"], since: readonly SinceView[] = []): UndoAnswer => {
+    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"], since: readonly SinceView[] = [], kept: NonNullable<UndoNote["kept"]> = []): UndoAnswer => {
       const journalIn = parts.length === 0 ? (newest === undefined ? [] : [newest]) : held.filter(({ run }) => parts.some((part) => part.session === run));
       for (const { session } of journalIn) {
         const own = parts.filter((part) => `session-${part.session}` === session.task.id).map(({ call_seq, path }) => ({ call_seq, path }));
-        this.#noteChange(session, { type: "change_undo", by, asked, outcome, reason, parts: own, restored });
+        this.#noteChange(session, { type: "change_undo", by, asked, outcome, reason, parts: own, restored, ...(kept.length === 0 ? {} : { kept }) });
       }
       return { outcome, reason, parts, restored, ...(since.length === 0 ? {} : { since }) };
     };
@@ -1365,6 +1365,7 @@ export class MediatedSessions {
       // D-685: a file somebody else changed since is never overwritten unasked. What JUNO left there is the record's; the
       // program that puts the files back compares it once more, in the step that changes them.
       const standing = await this.#standing(plan.files);
+      if (typeof standing !== "string" && "inTheWay" in standing) return settle("refused", standing.inTheWay, [], []);
       if (typeof standing === "string") return settle("refused", `JUNO could not read the files as they are now, so it can keep nothing of what they hold, and changed nothing: ${standing}`, [], []);
       const since = ask.anyway === true ? [] : this.#since(plan.files, standing);
       if (since.length > 0) return settle("refused", sinceText(since), [], [], since);
@@ -1388,10 +1389,11 @@ export class MediatedSessions {
         }
         done.push(...plan.parts.filter((part) => part.root === root && putBack.has(part.path)).map(({ session, call_seq, path }) => ({ session, call_seq, path })));
         if (!answer.ok) {
-          const outcome = answer.changed || done.length > 0 ? "failed" : "refused";
-          // What a file moved out of the way and not put back held is in the store: the name it has there is said.
-          const moved = answer.changed ? files.flatMap((file) => (putBack.has(file.path) ? [] : (standing.held.get(file.path) ?? []))) : [];
-          return settle(outcome, moved.length === 0 ? answer.reason : `${answer.reason}; what each file not put back held is kept as ${[...new Set(moved)].join(", ")}`, done, restored);
+          const part = answer.changed || done.length > 0;
+          const reason = answer.held === undefined ? answer.reason : await this.#inTheWay(root, answer.held, part);
+          // What a file moved out of the way and not put back held is in the store: the journal has its name there, and he is told that it is safe (D-767).
+          const kept = answer.changed ? files.flatMap((file) => { const held = putBack.has(file.path) ? null : (standing.held.get(file.path) ?? null); return held === null ? [] : [{ path: file.path, held }]; }) : [];
+          return settle(part ? "failed" : "refused", kept.length === 0 ? reason : `${reason}. JUNO keeps what ${kept.map(({ path }) => operatorPath(path)).join(", ")} held before`, done, restored, [], kept);
         }
       }
       return settle("undone", null, done, restored);
@@ -1425,12 +1427,21 @@ export class MediatedSessions {
     return deny(ASKER_GONE);
   }
 
+  /** Why the files `held` (below `root`) could not be put back, with the programs that have them open where the system names them (D-767). `part`: others were put back before. */
+  async #inTheWay(root: string, held: readonly string[], part: boolean): Promise<string> {
+    const names = (await this.#kept?.whoHolds(root, held)) ?? [];
+    const files = held.map((path) => operatorPath(path)).join(", ");
+    const why = names.length === 0 ? `${files} is open in another program, or you may not change it` : `${files} is open in ${operatorText(names.join(", "))}`;
+    return `${why}. ${part ? "" : "JUNO changed no file. "}Close it there, then undo again`;
+  }
+
   /** An undo's files as they stand: each one's hash (null: not there) and every content; or why one cannot be read. */
-  async #standing(files: readonly PlannedFile[]): Promise<Standing | string> {
+  async #standing(files: readonly PlannedFile[]): Promise<Standing | { readonly inTheWay: string } | string> {
     const held = new Map<string, string | null>();
     const contents = new Map<string, Buffer>();
     for (const root of new Set(files.map((file) => file.root))) {
       const read = await this.#kept?.files(root, files.filter((file) => file.root === root).map((file) => file.path.slice(root.length + 1)));
+      if (read?.ok === false && read.held !== undefined) return { inTheWay: await this.#inTheWay(root, read.held, false) };
       if (read === undefined || !read.ok) return read?.reason ?? "this service keeps no change";
       for (const file of read.files) held.set(`${root}/${file.path}`, file.sha256);
       for (const [hash, bytes] of read.contents) contents.set(hash, bytes);

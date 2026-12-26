@@ -59,6 +59,8 @@ export const files: PlatformFiles = {
       }
     }),
   replace: renameSync,
+  patiently: (step) => step(),
+  whoHolds: () => Promise.resolve([]),
   syncFolder: (path) => {
     const fd = openSync(path, "r");
     try {

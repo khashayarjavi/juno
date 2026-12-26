@@ -40,6 +40,8 @@ export const UndoNote = z.strictObject({
   reason: z.string().nullable(),
   parts: z.array(UndonePart),
   restored: z.array(z.strictObject({ path: WorkFile, to: Hash.nullable(), replaced: Hash.nullable() })),
+  /** What each file an undo did not finish held before it, by its name in the store (D-767): the user is told only that JUNO keeps it. */
+  kept: z.array(z.strictObject({ path: WorkFile, held: Hash })).optional(),
 });
 export type UndoNote = z.infer<typeof UndoNote>;
 
