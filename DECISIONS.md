@@ -9166,6 +9166,22 @@ After a stop, his next message to Claude began a new conversation: engine `claud
 4. The record of a handoff no longer holds a copy of the words: the sessions it names hold them.
 5. A new Claude Code waits until an earlier one of the same conversation has ended, so two never write in one record.
 
+6. **What it has read stays counted** (found in review). The kernel starts each run's session anew, and until now a new run was a new conversation. Now the model still holds what it read, so the run's request says of what class that is (`already_heard`), and the kernel judges every call from there: a command held because confidential files were read is still held after a stop, a restart or a switch. This is a change to the kernel's session request (L1), which the fault required; it only ever makes a judgement stricter. Engine `open` kept its own file across runs before this and had the same gap.
+7. **An input a model did not take** (its provider failed before a word) counts as unheard: the next one brings what the model still has to know.
+
 Conversations from before this version have no such name in JUNO's journal. The next message in one is answered from JUNO's record, once, and he is told.
 
 Engine contract 1.8.0 (`conversations`, `kept`, `earlier`).
+
+## D-767 — An undo of a file another program holds (his first use, fault 3; the director's order of 2026-12-25)
+
+"hello.txt could not be put back (EPERM)", in a project on his drive A:. Windows gives a file's place to no other file while it is read-only or while another program has it open, and the undo asked once. Which of the two it was on his PC is not known; both are mended.
+
+1. **It waits** up to 5 seconds, as JUNO does for its own files (D-745), for reading, replacing and removing.
+2. **A read-only file, and one whose program lets others replace it,** is put back: the old file goes aside first, then the new one takes its name. A read-only file stays read-only. Should JUNO be ended between those two steps, the file is missing at its place, and stands beside it under a name that begins with `.juno-undo-`; what it held is in JUNO's store too (B-594).
+3. **All files or none:** when one stays held, the files put back before it get what they held again, and JUNO says that it changed no file. Only where that fails too is the undo called part way, with what it did put back.
+4. **The program is named** where Windows' Restart Manager tells it, and he can try again at once. Nothing is closed for him.
+5. **No hash is shown to him.** The names of the kept contents stand in the journal (`change_undo`, field `kept`).
+6. In the app, "Nothing was undone" and "Not everything could be put back" are two headings, never both.
+
+The sealed container on Linux keeps its own order (it removes, then writes), as before.

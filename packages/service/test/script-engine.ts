@@ -58,6 +58,8 @@ class ScriptSession implements EngineSession {
     // `kept as <name>`: the engine names its own record of the conversation (contract 1.8, D-766).
     const kept = /^kept as (\S+)$/.exec(input);
     if (kept !== null) this.#emit({ type: "kept", as: kept[1] ?? "" });
+    // `silent`: the model's provider fails before it said anything, so the model has not heard the input.
+    if (input.endsWith("silent")) return Promise.resolve(this.#done("failed", "the provider did not answer"));
     // `park <reason> command=<text> [cwd=<folder>] [never=<why>]`: a park that names a command, as mode C's events do (D-764).
     const parks = /^park (\S+) command=(.+?)(?: cwd=(\S+))?(?: never=(.+))?$/.exec(input);
     if (parks !== null) {
