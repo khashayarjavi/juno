@@ -338,6 +338,8 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     },
   },
   "30-the-approval": {
+    // An address the approval names, no word's key.
+    texts: ["mcp.parallel.ai"],
     over: true,
     settings: { "app.approval_pause_seconds": 0 },
     set: (stage) => stage.up(),
