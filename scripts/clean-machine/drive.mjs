@@ -259,7 +259,7 @@ async function after(made) {
       const folder = join(windows && existsSync("D:\\") ? "D:\\" : homedir(), "Projects", `A small shop ${engine}`);
       await shop({
         folder, engine, model, scripted, talking, decisions,
-        git: windows ? join(process.env["ProgramFiles"], "Git", "cmd", "git.exe") : "git",
+        git: windows ? join(process.env["ProgramFiles"], "Git", "cmd", "git.exe") : "/usr/bin/git",
         add: async (place) => (await desk({ action: "add" }, place, String(trust), "yes")).project,
         approve: (draft) => desk({ action: "approve", draft }, "yes"),
         again: async () => {
