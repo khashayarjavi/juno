@@ -89,6 +89,16 @@ export type Issuance = z.infer<typeof Issuance>;
 export const GRANT_TARGETS = 256;
 export const GRANT_TARGET_CHARACTERS = 4096;
 
+/** A host of the internet by its full name, in small letters: no address by number, no name of a home network, no pattern. */
+export const InternetHost = z.string().max(253).regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/, "an address is a host's full name, such as registry.example.com");
+
+/** THE hosts an allowed command may reach while it runs (D-413, D-769): all of them when it begins with the words of one that may, else none. */
+export function reachOf(reach: { readonly commands: readonly string[]; readonly hosts: readonly string[] }, command: string): readonly string[] {
+  const words = (text: string): string[] => text.trim().split(/\s+/);
+  const said = words(command);
+  return reach.commands.some((begins) => words(begins).every((word, at) => word === said[at])) ? reach.hosts : [];
+}
+
 /**
  * One exact value an `untrusted` target field may take for an `external` or `irreversible` effect (§3.2
  * `enumerated_targets`, §2.2.2). It names the target field it is for, and counts for that field only; the value is

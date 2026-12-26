@@ -135,6 +135,10 @@
   .why { inline-size: min(26rem, 100%); margin: 0 auto var(--space-8); color: var(--ink-soft); font: var(--type-label); font-family: var(--family); font-weight: 400; text-align: center; overflow-wrap: anywhere; }
   .why summary { cursor: pointer; }
   .settings { display: grid; gap: var(--space-6); }
+  .addresses { list-style: none; padding: 0; }
+  .addresses li { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--space-target); overflow-wrap: anywhere; }
+  .addresses bdi { flex: 1; min-inline-size: 0; }
+  .older { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); padding-block-end: var(--space-2); }
 
   .project h2 bdi { flex: 1; }
   .project h2 .icon-button { inline-size: 1.75rem; block-size: 1.75rem; }

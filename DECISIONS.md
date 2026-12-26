@@ -9202,3 +9202,14 @@ gemini-4-hydrogen answered "hello", and then nothing came for 600 s, twice. **Th
 5. **At most two more tries after silence** (`engine.open.silent_retries`): about 7 minutes in all, not an hour.
 6. **He is told** after 20 s, and each time the wait has doubled, how long JUNO has waited and until when it waits (`engine.open.silence_told_seconds`).
 7. **JUNO's log** has one line for each question: when it started, the provider's address, the model, which try and which way, how many messages and tools, and when it connected, was first answered and ended, and how. No word of the conversation, no key, and of a failure its code alone.
+
+## D-769 — `npm install` works, and opens the registry alone (item 5 of the director's order of 2026-12-25; closes B-616)
+
+1. **A trust level names which commands may open which addresses** (`reach` in `trust-levels.jsonc`): at `build`, a command that begins with `npm ci`, `npm install`, `npx` and the like, and `registry.npmjs.org`. It allows no command: each still needs the level's list or his approval. The approval says it in words, his signature covers it, and the approval of one held command names the address too.
+2. **It is open only while that command runs**, over TLS, through the box's one way out. `npm test`, `node`, a level `read` or `edit`, and every other command reach nothing, as before. The kernel says which hosts an allowed command reaches (`reachOf`, THE rule), the journal keeps it, and both engines open exactly those.
+3. **He adds addresses for a project** beside the project's name in the app, or with `/address` in the terminal: a host's full name, no number, no pattern, by a new approval. It holds at once in a conversation that is open, and so does taking one away. Picking a trust level again ends what he added, and says so (as D-764).
+4. **An approval from before** opens nothing until he renews it; the app and the terminal say so.
+5. **What this does not hold:** a package he installs may run a program at once, and what that sends to the registry leaves his computer. That is so with npm everywhere; the approval says it. On Claude, whose commands share one box, a program an earlier command left running reaches the registry too while an install runs (B-757).
+6. **A fault of item 1, found here:** `/approve always` in the terminal could not find its draft in JUNO's own window (`grants.held` knew only drafts for one call or tool). It answers every draft that waits now, with a test.
+
+Tried in the sandbox with npm itself and its real registry, on engine `open` and on the real Claude Code: the package comes, the project's own script run by the install reaches the registry at port 443 and neither port 80 nor another host, a test run reaches nothing, an added address opens for the next install and shuts when he takes it away. Service API 1.24.0.

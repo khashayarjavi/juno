@@ -22,6 +22,7 @@ import {
   ServiceApiServer,
   type ServiceClient,
   SessionManager,
+  type ProjectView,
   type TrustLevel,
   TrustLevelError,
   connectService,
@@ -509,6 +510,44 @@ describe("D-764: what a session waits on, allowed exactly as it is, or declined 
     const again = await ok<DraftAnswer>("grants.draft", { project: "app", trust: "read" });
     expect(again.grant.enumerated_targets).toBeNull();
     expect(again.says.join(" ")).toContain("What you always allowed here until now ends: node --version | https://example.com/a.");
+  });
+
+  // proves D-769: the approval of level build names the registry and who may reach it; he adds addresses, each a host's
+  // full name, by his own signature, a renewal keeps them, and a level whose commands reach nothing takes none
+  it("names the addresses an install may reach, and lets him add more", async () => {
+    await addProject("build");
+    const shown = async (args: Record<string, unknown>): Promise<string> => (await ok<DraftAnswer>("grants.draft", { project: "app", ...args })).says.join(" ");
+    expect(await shown({})).toMatch(/begins with npm ci, npm install,[^.]* may reach registry\.npmjs\.org on the internet/);
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app", hosts: ["files.example.com"] });
+    expect(draft.says.join(" ")).toContain("You also let those commands reach these addresses: files.example.com.");
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect(await shown({})).toContain("files.example.com");
+    expect(sessionAccess((await ok<{ project: ProjectView }>("projects.show", { project: "app" })).project).reach.hosts).toEqual(["registry.npmjs.org", "files.example.com"]);
+    expect(await shown({ hosts: [] })).toContain("What you always allowed here until now ends: files.example.com.");
+    for (const host of ["https://example.com/a", "*.example.com", "10.0.0.1", "localhost", "EXAMPLE.com", ""]) expect((await refusal("grants.draft", { project: "app", hosts: [host] })).code, host).toBe("bad_request");
+    await addProject("edit", "other");
+    expect((await refusal("grants.draft", { project: "other", hosts: ["files.example.com"] })).message).toContain("no command reaches the internet");
+  });
+
+  // proves D-764 and D-769: JUNO's own window finds every draft that waits by its name, a project's own included, so that
+  // /approve always and /address can be approved in the terminal
+  it("answers a project's draft again to the window that asks him", async () => {
+    await addProject("build");
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app", hosts: ["files.example.com"] });
+    expect(await ok<DraftAnswer>("grants.held", { draft: draft.draft })).toEqual(draft);
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    expect((await refusal("grants.held", { draft: draft.draft })).code).toBe("not_found");
+  });
+
+  // proves D-769: an approval from before stands as it was signed, opens no address, and says how to have it
+  it("says when an approval is from before an install could reach the registry", async () => {
+    const { reach, ...rest } = levels.find(({ name }) => name === "build") as TrustLevel;
+    levels = [{ ...rest, reach: { commands: [], hosts: [] } }];
+    await addProject("build");
+    levels = shipped();
+    const { project, grant_status: status } = await ok<{ project: ProjectView; grant_status: { warning: string } }>("projects.show", { project: "app" });
+    expect(sessionAccess(project).reach).toEqual({ commands: [], hosts: [] });
+    expect(status.warning).toContain(`from before JUNO could let npm ci reach ${reach.hosts.join(" ")}`);
   });
 
   // proves D-764: he may go on without it, whatever stopped it; what JUNO never allows is never more than that

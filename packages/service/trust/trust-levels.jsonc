@@ -27,10 +27,16 @@
     },
     "build": {
       "extends": "edit",
-      "says": "Also run, in the project folder, exactly the commands on this level's allowlist (package managers, test runners, git without push). Any other command waits for you.",
+      "says": "Also run, in the project folder, exactly the commands on this level's allowlist (package managers, test runners, git without push). Any other command waits for you. A command that installs packages may reach the package registry (registry.npmjs.org), and nothing else on the internet.",
       "capabilities": ["cc.bash.fixed"],
       // The programs the allowlist's commands run, by the name each command starts with.
       "programs": { "npm": "/usr/bin/npm", "npx": "/usr/bin/npx", "git": "/usr/bin/git" },
+      // The commands that may reach an address while they run, each by the words it begins with, and the addresses (host names
+      // only, over TLS). It allows no command by itself: each still needs the allowlist below, or your approval.
+      "reach": {
+        "commands": ["npm ci", "npm install", "npm i", "npm add", "npm update", "npm uninstall", "npm outdated", "npm view", "npm audit", "npx"],
+        "hosts": ["registry.npmjs.org"]
+      },
       // The allowlist: each command exactly as the agent must write it. Edit it to suit your projects.
       "commands": [
         "npm ci",

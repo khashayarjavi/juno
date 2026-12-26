@@ -641,6 +641,11 @@ class ClaudeSdkSession implements EngineSession {
     this.#open.set(String(input["tool_use_id"]), input);
     const host = input["tool_name"] === "WebFetch" ? hostOf((input["tool_input"] as Readonly<Record<string, unknown>>)["url"]) : null;
     if (host !== null && this.#box !== null) this.#hosts.set(String(input["tool_use_id"]), this.#box.door.allow(host));
+    // The hosts the kernel let this one command reach (D-769), for as long as it runs.
+    if (decision.decision === "allow" && decision.reaches !== undefined && this.#box !== null) {
+      const shut = decision.reaches.map((each) => this.#box?.door.allow(each));
+      this.#hosts.set(String(input["tool_use_id"]), () => shut.forEach((each) => each?.()));
+    }
     if (decision.decision === "allow") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: decision.updatedInput } };
     // The kernel proceeded and left the call to Claude Code's own permission flow, which asks `canUseTool` (mode C, D-141).
     return {};

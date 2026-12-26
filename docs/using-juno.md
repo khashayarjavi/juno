@@ -38,6 +38,8 @@ In the window press **New project** and choose the folder. In a terminal type **
 
 Files that hold secrets (such as `.env`) stay closed to every AI, and JUNO tells you which. To see a web project in your browser, type **/server**: JUNO runs the project's own start script closed in and shows the address; **/server stop** ends it.
 
+At level build, a command that installs a project's packages opens the package registry and nothing else on the internet. If a package needs another address, add it with the settings button beside the project's name, or type **/address** in a terminal.
+
 ## Approving
 
 JUNO shows the project, the action and what it may do, and you press **Approve**, or type **yes** in a terminal. Your computer may then ask you itself: with Windows Hello (PIN, fingerprint or face), or with a window where you choose **Allow**. Say yes only right after you asked JUNO for something. **/grant** shows how you approve now.

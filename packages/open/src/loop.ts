@@ -595,7 +595,7 @@ class LoopSession implements EngineSession {
     const judged = decision.decision === "allow" ? decision.updatedInput : input;
     let done: { readonly text: string; readonly failed: boolean; readonly runs?: string };
     try {
-      done = await this.#tools.run(tool, judged, signal);
+      done = await this.#tools.run(tool, judged, signal, decision.decision === "allow" ? decision.reaches : []);
     } catch (error: unknown) {
       done = { text: error instanceof CallFailed ? error.message : ofCall("failed", { why: error instanceof Error ? error.message : String(error) }), failed: true };
     }

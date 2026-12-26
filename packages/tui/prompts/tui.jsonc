@@ -63,7 +63,8 @@
     "/skill": { "action": "skill", "help": "use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder" },
     "/agent": { "action": "agent", "help": "start a session as one of your agents: pick it from the list; also goes back to working without one" },
     "/approve": { "action": "approve", "help": "allow the one call this session waits on, exactly as it is, once (you approve it); /approve always for a command or address, in this project from now on" },
-    "/server": { "action": "server", "help": "run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it" }
+    "/server": { "action": "server", "help": "run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it" },
+    "/address": { "action": "address", "help": "the internet addresses an installation (npm install) may open in this project; /address add <address> or /address remove <address> changes them (you approve it)" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
   "words": {
@@ -126,6 +127,9 @@
     "profile_line": "  {number}. {profile}",
     "profile_pick": "Type the number of the profile to start a session with, or press Enter to go back.",
     "grant_none": "This project has no signed grant, so every call its sessions make waits for you.",
+    "addresses_level": "A command that installs packages may open: {hosts}",
+    "addresses": "You added: {hosts}. Type {command} add files.example.com to add one, {command} remove files.example.com to take it away.",
+    "addresses_none": "At this project's trust level, or under its approval so far, no command opens an address on the internet. A project at level build gets the package registry when you type /renew.",
     "grant_status": "Grant {grant}: {trust}, expires {expires} ({days} day(s) left).",
     "grant_line": "  {line}",
     "protection": "{line}",

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { type Server, type Socket, createServer } from "node:net";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
-import { GRANT_SIGNATURE_MAX } from "../../contracts/src/index.js";
+import { GRANT_SIGNATURE_MAX, InternetHost } from "../../contracts/src/index.js";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
@@ -119,8 +119,11 @@ import { SCREENS, type Screen } from "./view.js";
  *
  * Version 1.23 (the operator's first use, fault 1; D-764), additive: what a session is parked on may be allowed `always` in its project
  * (`tools.draft_call`), or declined, so that the work goes on without it (`queue.decide`); `fix` says which.
+ *
+ * Version 1.24 (D-769), additive: `grants.draft` takes `hosts`, the whole list of addresses he adds to those a project's
+ * installing commands may reach; a grant's status says whether it is `older` than that.
  */
-export const SERVICE_API_VERSION = "1.23.0";
+export const SERVICE_API_VERSION = "1.24.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -149,7 +152,7 @@ const OPERATIONS = {
   "projects.find": z.strictObject({ path: z.string().min(1).max(4096), screen: OnScreen }),
   "profiles.list": z.strictObject({ project: Id.optional() }),
   "grants.levels": z.strictObject({}),
-  "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
+  "grants.draft": z.union([z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }), z.strictObject({ project: Id, hosts: z.array(InternetHost).max(64) })]),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(GRANT_SIGNATURE_MAX) }),
   "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional(), values: Values.optional() }),
   "sessions.next": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional() }),
@@ -448,6 +451,7 @@ export class ServiceApiServer {
           ...(args["name"] === undefined ? {} : { name: text("name") }),
           ...(args["path"] === undefined ? {} : { path: text("path") }),
           ...(args["trust"] === undefined ? {} : { trust: text("trust") }),
+          ...(args["hosts"] === undefined ? {} : { hosts: args["hosts"] as string[] }),
         });
       case "grants.sign":
         return manager.signGrant(text("draft"), text("signature"));

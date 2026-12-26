@@ -1,5 +1,5 @@
 import type { AppSettings, Language, Opened, Place } from "../src/bridge.js";
-import type { ProjectView, SessionBrief, SessionView } from "../../service/src/index.js";
+import type { GrantStatus, ProjectView, SessionBrief, SessionView } from "../../service/src/index.js";
 import type { Choice } from "./models.js";
 import type { Link } from "./link.js";
 import { Refused } from "./link.js";
@@ -8,7 +8,7 @@ import { Words } from "./words.js";
 
 /** A conversation in the list, as the service gives it. */
 export type Conversation = SessionView & SessionBrief;
-export type Project = ProjectView & { /** Its folder, in words a page may show. */ readonly shown: string };
+export type Project = ProjectView & { /** Its folder, in words a page may show. */ readonly shown: string; readonly grant_status?: GrantStatus | null };
 
 /** The conversation another goes on as, however often it went on; itself when it did not. */
 export function lastOf(conversations: readonly Conversation[], of: Conversation): Conversation {

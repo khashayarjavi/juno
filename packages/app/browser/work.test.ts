@@ -357,6 +357,35 @@ describe("a conversation", () => {
   });
 });
 
+describe("what JUNO may do in a project", () => {
+  // proves D-769: he sees which addresses an installation may open, adds one and takes it away, each by his own approval;
+  // what is no address is refused in the service's words, and nothing changes without him
+  it("lets him add an address an installation may open, and take it away", async () => {
+    await stage.project("shop", "build");
+    await open();
+    await page.getByRole("button", { name: "What JUNO may do in shop" }).click();
+    const window = page.getByRole("dialog");
+    const addresses = (): Promise<string[]> => window.locator(".addresses bdi").allInnerTexts();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    const add = async (text: string): Promise<void> => {
+      await window.getByRole("textbox").fill(text);
+      await window.getByRole("button", { name: "Add it" }).click();
+    };
+    await add("not an address");
+    await window.getByRole("alert").waitFor();
+    app.driver.signs = () => null;
+    await add("files.example.com");
+    await window.getByText("it was not approved").waitFor();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    app.driver.signs = stage.sign;
+    await add("files.example.com");
+    await expect.poll(addresses).toEqual(["registry.npmjs.org", "files.example.com"]);
+    await window.getByRole("button", { name: "Remove files.example.com" }).click();
+    await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    expect(app.driver.errors).toEqual([]);
+  });
+});
+
 describe("a call that may not run", () => {
   const held = (target: { readonly field: string; readonly value: string }, capability: string, reason = "awaiting_grant") =>
     stage.engine.parts.set("go", (say) => {
