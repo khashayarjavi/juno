@@ -21,8 +21,8 @@ const quoted = (word: string): string => `'${word.replace(SINGLE_QUOTES, (sign) 
  * was started in, puts it there, and it is told the one folder its commands are in. Elsewhere it stands where it was
  * started, and this does nothing. The text never varies.
  */
-const stand = (folder: string): string =>
-  `if (-not $PWD.Path) { $env:PSModulePath = $PSHOME + '\\Modules'; $at = ${folder}; $s = $ExecutionContext.SessionState; ` +
+const stand = (folder: string, when = "-not $PWD.Path"): string =>
+  `if (${when}) { $env:PSModulePath = $PSHOME + '\\Modules'; $at = ${folder}; $s = $ExecutionContext.SessionState; ` +
   "[void]$s.Drive.New([Management.Automation.PSDriveInfo]::new('juno', $s.Provider.GetOne('FileSystem'), $at, '', $null), 'global'); [void]$s.Path.SetLocation('juno:\\') }; ";
 const HERE = "[IO.Directory]::GetCurrentDirectory()";
 export const STANDS = stand(HERE);
@@ -31,7 +31,7 @@ export const STANDS = stand(HERE);
 export const GIT_DRIVE = "JUNO_GIT_DRIVE";
 export const GIT_FOLDER = "JUNO_GIT_FOLDER";
 /** The same for git, which in the container works on that drive: it looks at every folder above its own, and on the drive there is none. */
-export const GIT_STANDS = stand(`$(if ($env:${GIT_DRIVE}) { (${HERE} -replace ('^' + [regex]::Escape($env:${GIT_FOLDER})), ($env:${GIT_DRIVE} + '\\')).Replace(':\\\\', ':\\') } else { ${HERE} })`);
+export const GIT_STANDS = stand(`$(if ($env:${GIT_DRIVE}) { (${HERE} -replace ('^' + [regex]::Escape($env:${GIT_FOLDER})), ($env:${GIT_DRIVE} + '\\')).Replace(':\\\\', ':\\') } else { ${HERE} })`, `$env:${GIT_DRIVE} -or -not $PWD.Path`);
 const stands = (git: boolean): string => (git ? GIT_STANDS : STANDS);
 
 /** The text for PowerShell that runs `program` with exactly `argv`, or null when none is sure to. */
