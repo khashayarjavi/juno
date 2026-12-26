@@ -56,6 +56,8 @@ export function engineBoxes(exchange: string, parameters: EffectiveParameters, r
   return (cwd, kept) => makeBox(exchange, parameters, readable, [])(cwd, kept);
 }
 
+export type ServerBox = EngineBox;
+
 /**
  * The box of a project's own web server (D-770): an engine's, but that it reads `files`, the project's secret files he
  * named for it, and never changes them. No engine is given this: an AI's program has only `engineBoxes`.
