@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import process from "node:process";
@@ -100,7 +100,8 @@ describe("an undo of a file another program holds (D-767)", () => {
     };
   };
   const inPlace = (): void => { writeFileSync(join(dir, "a.txt"), "HIS"); };
-  const asNew = (): void => { writeFileSync(join(dir, "his.tmp"), "HIS"); renameSync(join(dir, "his.tmp"), join(dir, "a.txt")); };
+  // The old one goes first: Windows puts no file over one that is open, and JUNO holds the folder by one of its files.
+  const asNew = (): void => { rmSync(join(dir, "a.txt")); inPlace(); };
 
   it.each([
     ["in place", "is put back", inPlace, "back"], ["in place", "is removed", inPlace, null],
