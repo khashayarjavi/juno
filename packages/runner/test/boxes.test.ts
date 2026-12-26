@@ -1,9 +1,10 @@
 import { folderRemoved } from "../../../test/support/programs.js";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EffectiveParameters } from "../../config/src/index.js";
 import { Door } from "../../engine/src/index.js";
@@ -140,7 +141,7 @@ describe("the box of a program at work in a project (3A.5)", () => {
     writeFileSync(his, "[user]\n\tname = Mona \\\"M\\\" Sample\n\temail = mona@example.com\n[alias]\n\tst = status\n");
     vi.stubEnv("GIT_CONFIG_GLOBAL", his);
     rmSync(join(project, ".git"), { recursive: true });
-    execFileSync(git, ["init", "-q", project]);
+    await promisify(execFile)(git, ["init", "-q", project]);
     writeFileSync(join(folder, "outside.txt"), "decoy");
     const box = await boxes(project);
     const run = async (program: string, args: readonly string[]): Promise<string> => {
