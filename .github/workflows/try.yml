@@ -1,93 +1,26 @@
 name: try
 on: push
-permissions: {contents: read, actions: read}
+permissions: {contents: read}
 jobs:
-  pack:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
-
-      - run: npm ci --no-audit --no-fund
-
-      - run: make build
-
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          pattern: window-*
-          path: build/windows
-          merge-multiple: true
-          run-id: 51896639915
-          github-token: ${{ github.token }}
-
-      # A draft runs no macOS (D-726), so its downloads for one have no window.
-      - name: A window for every kind of machine
-        if: ${{ !github.event.pull_request.draft }}
-        run: ls build/windows/linux-x64/juno-window build/windows/linux-arm64/juno-window build/windows/macos-x64/juno-window build/windows/macos-arm64/juno-window build/windows/windows-{x64,arm64}/{juno-window,juno-box}.exe
-
-      - run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"
-
-      - name: A certificate in the name of Anthropic's address, by an authority of this run's own
-        run: |
-          mkdir build/pack/certificate
-          cd build/pack/certificate
-          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=JUNO test authority" -keyout authority.key -out authority.pem
-          openssl req -newkey rsa:2048 -nodes -subj "/CN=api.anthropic.com" -keyout key.pem -out request.pem
-          echo "subjectAltName=DNS:api.anthropic.com" > names
-          openssl x509 -req -in request.pem -CA authority.pem -CAkey authority.key -days 2 -extfile names -out certificate.pem
-          rm authority.key request.pem names
-
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: juno
-          path: build/pack
-          retention-days: 3
-          compression-level: 0
-          if-no-files-found: error
-
-      # For the machines that set JUNO up from its public address (publish.yml).
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: certificate
-          path: build/pack/certificate
-          retention-days: 3
-          if-no-files-found: error
-
-  verify-clean-machine:
-    needs: pack
-    strategy:
-      fail-fast: false
-      matrix:
-        # `way`: what holds an AI's program there. Nothing said: the best the machine has, which on a Windows Server is JUNO's
-        # own container; `own`: JUNO's own, with Microsoft's program taken away; `basic`: nothing (D-760). No macOS on a draft (D-726).
-        include: [{os: windows-2022, way: ""}, {os: windows-2025, way: ""}, {os: windows-11-arm, way: ""}]
+  try:
+    strategy: {fail-fast: false, matrix: {include: [{os: windows-11-arm, with: own}, {os: windows-11-arm, with: mxc}]}}
     runs-on: ${{ matrix.os }}
-    # Measured on Linux: 2 min in all. The hang guard is ten times that, for the slowest disk (D-471).
-    timeout-minutes: 20
+    timeout-minutes: 40
+    defaults: {run: {shell: bash}}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          name: juno
-          path: juno-download
-
-      - name: On Linux and macOS
-        if: runner.os != 'Windows'
-        run: bash scripts/clean-machine/run.sh "$PWD/juno-download" ${{ matrix.way }}
-
-      - name: On Windows
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: scripts\clean-machine\run.cmd "%CD%\juno-download" ${{ matrix.way }}
-
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {fetch-depth: 1, persist-credentials: false}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: {node-version: "22"}
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts"
+          (cd packages/platform/windows-box && cargo build --release --locked && cp target/release/juno-box.exe "$USERPROFILE/parts/")
+          (cd probe && cargo build --release && cp target/release/probe.exe "$USERPROFILE/parts/")
+          if [ "${{ matrix.with }}" = mxc ]; then
+            cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$USERPROFILE/parts/"
+            npm ci --prefix "$USERPROFILE/parts" --ignore-scripts --no-audit --no-fund
+          fi
+          for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
+      - env: {JUNO_TEST_LEVEL: strong}
+        run: npx vitest run packages/runner/test/probe.test.ts --reporter=verbose
