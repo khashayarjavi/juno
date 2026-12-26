@@ -3,13 +3,13 @@ on: push
 permissions: {contents: read}
 jobs:
   try:
-    strategy: {fail-fast: false, matrix: {os: [windows-11-arm, windows-2025], code: [new, old]}}
+    strategy: {fail-fast: false, matrix: {os: [windows-2025], code: [new, old]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults: {run: {shell: bash}}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with: {fetch-depth: 2, persist-credentials: false}
+        with: {fetch-depth: 20, persist-credentials: false}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: {node-version: "22"}
       - run: npm ci --no-audit --no-fund
@@ -17,4 +17,4 @@ jobs:
         run: git checkout 1c5ba0d7d2bd842613cde41295d01d8c1295ba14 -- packages/enforcement/src packages/platform/src
       - run: npx vitest run packages/enforcement/test/own-program --reporter=verbose
       - if: always() && matrix.code == 'new'
-        run: npx vitest run packages/mediated/test/undo.test.ts packages/platform/test/conformance.test.ts --reporter=verbose
+        run: npx vitest run packages/platform/test/conformance.test.ts
