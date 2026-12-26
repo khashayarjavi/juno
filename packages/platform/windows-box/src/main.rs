@@ -2,6 +2,9 @@
 //!
 //!   juno-box <request>         starts what the request names, and ends with it, with its exit code. Everything it started
 //!                              is ended with it, and with this program: a job of Windows' holds them all;
+//!   juno-box --at <drive> <folder> <program> [word …]
+//!                              starts the program with a drive, as `J:`, that begins at the folder and that only it and
+//!                              what it starts see (D-774). It runs inside Microsoft's box, held like the program itself;
 //!   juno-box --undo <ledger>   takes back every right the ledger names, and the ledger with it.
 //!
 //! A request with a `name` starts the program in Windows' own container for apps: a program there reaches no network and,
@@ -12,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct Asked {
     /// The container's own name; none: no container.
     name: Option<String>,
@@ -82,6 +85,9 @@ fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let done = match &words[..] {
         [undo, ledger] if undo == "--undo" => rights::undo(ledger).map(|()| 0),
+        [at, drive, folder, program @ ..] if at == "--at" && !program.is_empty() => std::env::current_dir()
+            .map_err(|error| error.to_string())
+            .and_then(|cwd| held::run(Asked { cwd: cwd.to_string_lossy().into(), words: program.to_vec(), drives: vec![(drive.clone(), folder.clone())], ..Asked::default() })),
         [request] => std::fs::read_to_string(request).map_err(|error| error.to_string()).and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string())).and_then(held::run),
         _ => Err("it takes one request".into()),
     };

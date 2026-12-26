@@ -5,6 +5,7 @@ import process from "node:process";
 import type { Boxer } from "../box/boxed.js";
 import { holdsRoot, ledTo, linkNotKept } from "../box/links.js";
 import { ownFolder } from "../box/own-folder.js";
+import { GIT_DRIVE, GIT_FOLDER } from "./command.js";
 
 /**
  * Windows' own process isolation, through Microsoft's MXC (D-673, D-674): its program is started with a request file; its
@@ -106,7 +107,25 @@ export function request(home: string, what: unknown): { readonly path: string; r
   return { path, gone: () => rmSync(asked, { recursive: true, force: true }) };
 }
 
-export function windowsBoxer(program: string): Boxer {
+/** A letter no drive of this computer has, for the box's own. */
+function freeLetter(): string {
+  const letter = [..."JKLMNOPQRSTUVWXYZHGFED"].find((each) => !existsSync(`${each}:\\`));
+  if (letter === undefined) throw new Error("every letter from D to Z is a drive of this computer, so none is left for git");
+  return `${letter}:`;
+}
+
+/**
+ * git looks at every folder above its own, and Windows lets a held program look at none (D-773): it works on a drive that
+ * begins at the folder the program starts in. The setting is for a git that would ask for that folder's real name when it
+ * knows links; a link that is there stays one.
+ */
+export function driveForGit(cwd: string): { readonly drive: string; readonly place: string; readonly git: Readonly<Record<string, string>> } {
+  const [drive, place] = [freeLetter(), realpathSync.native(cwd)];
+  return { drive, place, git: { [GIT_DRIVE]: drive, [GIT_FOLDER]: place, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.symlinks", GIT_CONFIG_VALUE_0: "false" } };
+}
+
+/** `own`: JUNO's own program, which gives the held program the drive git needs from inside the box (D-774); null where Windows runs it not. */
+export function windowsBoxer(program: string, own: string | null): Boxer {
   // Windows PowerShell always looks in this folder too, and finds none of its own commands when it may not read it.
   const modules = win32.join(env("ProgramFiles") ?? "C:\\Program Files", "WindowsPowerShell");
   const alive = new Set<Reach>();
@@ -116,14 +135,15 @@ export function windowsBoxer(program: string): Boxer {
     sharesLoopback: false,
     box: (words, _port, cwd, given, { home, write, read, refuse: named, keep }) => {
       const { refused: refuse } = closedIn([home, ...write], named);
-      const variables = { ...plain(home), ...given };
+      const { drive, place, git } = driveForGit(cwd);
+      const variables = { ...plain(home), ...(own === null ? {} : git), ...given };
       const said = keep.flatMap((path) => keptOnWindows(path, [home, ...write], alive));
       const [mayRead, mayNot] = (["read", "refuse"] as const).map((how) => said.filter((each) => each.how === how).map(({ path }) => path)) as [string[], string[]];
       const asked = request(home, {
         version: "1.0.0",
         containment: "processcontainer",
         process: { cwd, env: Object.entries(variables).map(([name, value]) => `${name}=${value}`) },
-        filesystem: { readwritePaths: [home, ...write], readonlyPaths: [win32.dirname(process.execPath), ...(existsSync(modules) ? [modules] : []), ...read, ...mayRead], deniedPaths: [...refuse, ...mayNot] },
+        filesystem: { readwritePaths: [home, ...write], readonlyPaths: [win32.dirname(process.execPath), ...(existsSync(modules) ? [modules] : []), ...(own === null ? [] : [own]), ...read, ...mayRead], deniedPaths: [...refuse, ...mayNot] },
         ui: { disable: false, clipboard: "none", injection: false },
       });
       const held = heldOpen(refuse, keep);
@@ -131,7 +151,7 @@ export function windowsBoxer(program: string): Boxer {
       alive.add(reach);
       return {
         program,
-        args: [asked.path, "--", ...words],
+        args: [asked.path, "--", ...(own === null ? [] : [own, "--at", drive, place]), ...words],
         ...maker(),
         release: () => {
           alive.delete(reach);

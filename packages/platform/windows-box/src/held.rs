@@ -55,11 +55,17 @@ const LOOKED_AT: &str = "D:(A;;GA;;;OW)(A;;GRGX;;;WD)(A;;GRGX;;;AC)";
 /// 1.53). `NUL` leads to an empty file where the system's own empty device lets no container in. And each of `drives` leads to a
 /// folder: a program that looks at every folder above its own finds none there it may not look at (D-773). It opens nothing:
 /// who may use a file is asked of the file, by whatever name it is reached.
-fn names(nothing: &str, drives: &[(String, String)]) -> Said<HANDLE> {
+///
+/// `inside`: this program is held itself (`--at`). What it makes then belongs to its own box by the system's own rules, and
+/// that box has its pipes already.
+fn names(nothing: &str, drives: &[(String, String)], inside: bool) -> Said<HANDLE> {
     unsafe {
         let mut rules: PSECURITY_DESCRIPTOR = null_mut();
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(LOOKED_AT).as_ptr(), SDDL_REVISION_1, &mut rules, null_mut()) == 0 {
             return Err(format!("rules for the container's names could not be made ({})", GetLastError()));
+        }
+        if inside {
+            rules = null_mut();
         }
         let object = |root: HANDLE, name: *const Words| Object { length: size_of::<Object>() as u32, root, name, attributes: if name.is_null() { 0 } else { CASELESS }, security: rules, quality: null() };
         let mut folder: HANDLE = null_mut();
@@ -67,7 +73,7 @@ fn names(nothing: &str, drives: &[(String, String)]) -> Said<HANDLE> {
         if made < 0 {
             return Err(format!("a folder for the container's names could not be made ({made:#x})"));
         }
-        let mut leads = vec![("pipe", r"\Device\NamedPipe\LOCAL".to_string())];
+        let mut leads = if inside { vec![] } else { vec![("pipe", r"\Device\NamedPipe\LOCAL".to_string())] };
         if !nothing.is_empty() && !nothing_is_open() {
             std::fs::write(nothing, "").map_err(|error| format!("{nothing} could not be made: {error}"))?;
             leads.push(("NUL", format!(r"\GLOBAL??\{nothing}")));
@@ -138,7 +144,7 @@ pub fn run(asked: Asked) -> Said<i32> {
             Some(sid)
         }
     };
-    let names = sid.map(|_| names(&asked.nothing, &asked.drives)).transpose()?;
+    let names = if sid.is_some() || !asked.drives.is_empty() { Some(names(&asked.nothing, &asked.drives, sid.is_none())?) } else { None };
     let (job, port) = job(sid.is_some())?;
     unsafe {
         // The program gets this one's input and output, and nothing else that is open here.
@@ -179,8 +185,10 @@ pub fn run(asked: Asked) -> Said<i32> {
         let mut told = asked.env.clone();
         told.sort_by_key(|each| each.to_uppercase());
         let environment: Vec<u16> = told.iter().flat_map(|each| wide(each)).chain([0]).collect();
+        // Without a word on it, the program gets what this one has.
+        let environment = if asked.env.is_empty() { null() } else { environment.as_ptr() };
         let mut process: PROCESS_INFORMATION = std::mem::zeroed();
-        if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 1, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, environment.as_ptr() as _, wide(&asked.cwd).as_ptr(), &start.StartupInfo, &mut process) == 0 {
+        if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 1, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, environment as _, wide(&asked.cwd).as_ptr(), &start.StartupInfo, &mut process) == 0 {
             return Err(format!("{} did not start ({})", asked.words.first().map_or("the program", |word| word), GetLastError()));
         }
         if let Some(names) = names {
