@@ -72,6 +72,15 @@ function stand(path: string): () => void {
 
 /** Takes back what the ledgers in `folder` name, and the folder with them. What cannot be taken back now stays for the next time. */
 async function takenBack(program: string, folder: string): Promise<void> {
+  try {
+    await eachTakenBack(program, folder);
+  } catch (error: unknown) {
+    // Another JUNO that starts while this one stops may do the same work, and be done first.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+async function eachTakenBack(program: string, folder: string): Promise<void> {
   // The newest first: what it found on a file may be what an older one had put there.
   const ledgers = readdirSync(folder).filter((each) => each.endsWith(".jsonl")).map((name) => ({ name, made: statSync(win32.join(folder, name)).birthtimeMs })).sort((a, b) => b.made - a.made);
   for (const { name } of ledgers) await run(program, ["--undo", win32.join(folder, name)], { ...maker(), windowsHide: true }).catch(() => undefined);
