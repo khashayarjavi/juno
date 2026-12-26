@@ -264,7 +264,7 @@ describe("macOS's profile, for what may be read and never changed", () => {
   // proves D-773 item 9: of what `xcode-select` may lead to, only Apple's own tools are opened
   it("opens the chosen tools, and no folder that is none", () => {
     const [xcode, spaced, lineTools] = ["/Applications/Xcode_26.6.app/Contents/Developer", "/Applications/Xcode 26.app/Contents/Developer", "/Library/Developer/CommandLineTools"];
-    expect([xcode, spaced, lineTools, "/", "/Users/mona", "/Users/mona/Contents/Developer"].map(developerTools)).toEqual([xcode, spaced, lineTools, null, null, null]);
+    expect([xcode, spaced, lineTools, "/", "/Users/mona", "/Users/mona/Contents/Developer"].map(developerTools)).toEqual(["/Applications/Xcode_26.6.app/Contents", "/Applications/Xcode 26.app/Contents", lineTools, null, null, null]);
   });
 
   // proves B-557: a kept path is refused in any letter case, there or not, and the folders above it stay where they are

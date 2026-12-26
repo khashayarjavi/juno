@@ -2,11 +2,10 @@ name: try
 on: push
 permissions: {contents: read}
 jobs:
-  may:
-    strategy: {fail-fast: false, matrix: {os: [windows-2022, windows-11-arm]}}
+  mac:
+    strategy: {fail-fast: false, matrix: {os: [macos-latest, macos-15]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    defaults: {run: {shell: bash}}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with: {fetch-depth: 1, persist-credentials: false}
@@ -14,8 +13,15 @@ jobs:
         with: {node-version: "22"}
       - run: npm ci --no-audit --no-fund
       - run: |
-          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts"
-          (cd packages/platform/windows-box && cargo build --release --locked && cp target/release/juno-box.exe "$USERPROFILE/parts/")
-          for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
-      - run: '"$USERPROFILE/parts/juno-box.exe" --may "$(cygpath -w "$SYSTEMROOT")"; echo "said $?"; whoami //priv | grep -i "restore\|backup"'
-      - run: npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose
+          mkdir -p "$HOME/t" "$HOME/h" && echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
+          xcode-select -p; ls -la /private/var/db/xcode_select_link; sw_vers
+          D=$(xcode-select -p); X=${D%/Developer}; H=$(cd "$HOME/h" && pwd -P)
+          for open in "$D" "$X"; do
+            echo "== open: $open"; rm -rf "$H"/*
+            P="(version 1)(allow default)(deny file-read-data (subpath \"/Applications\"))(allow file-read* (subpath \"$open\"))(deny file-write*)(allow file-write* (subpath \"$H\") (subpath \"/dev\"))(deny mach-lookup)(allow mach-lookup (global-name \"com.apple.system.opendirectoryd.libinfo\") (global-name \"com.apple.system.logger\") (global-name \"com.apple.system.notification_center\"))"
+            for n in 1 2; do time env -i HOME="$H" TMPDIR="$H" PATH=/usr/bin:/bin sandbox-exec -p "$P" /usr/bin/git --version 2>&1 | cut -c1-600 || true; done
+            env -i HOME="$H" TMPDIR="$H" PATH=/usr/bin:/bin sandbox-exec -p "$P" "$D/usr/bin/git" --version 2>&1 | cut -c1-600 || true
+            ls -A "$H"
+          done
+      - env: {JUNO_TEST_LEVEL: strong}
+        run: npx vitest run packages/runner/test/boxes.test.ts packages/platform/test/confinement.test.ts --reporter=verbose

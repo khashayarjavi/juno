@@ -57,9 +57,10 @@ const INSTALLED = ["/opt/homebrew", "/usr/local"].flatMap((place) => ["bin", "sb
 /**
  * The folder of Apple's developer tools the person chose (`xcode-select`): Xcode's, or the command line tools alone. Null:
  * neither is there, or the choice leads to a folder that is neither. Only an administrator changes it. macOS's own
- * `/usr/bin/git` starts the git in there, so a held program may read that folder (D-773).
+ * `/usr/bin/git` starts the git in there, so a held program may read that folder; and of Xcode all of the program, for it
+ * may first ask Xcode's own `xcodebuild`, which lives on the parts beside that folder (D-773).
  */
-export const developerTools = (chosen: string): string | null => (/^\/Library\/Developer\/CommandLineTools$|\/[^/]+\.app\/Contents\/Developer$/.test(chosen) ? chosen : null);
+export const developerTools = (chosen: string): string | null => (chosen === "/Library/Developer/CommandLineTools" ? chosen : (/^(.*\/[^/]+\.app\/Contents)\/Developer$/.exec(chosen)?.[1] ?? null));
 const DEVELOPER = ((): string | null => {
   try {
     return developerTools(realpathSync.native("/private/var/db/xcode_select_link"));
