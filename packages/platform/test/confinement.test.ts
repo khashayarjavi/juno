@@ -1,7 +1,7 @@
 import { folderRemoved } from "../../../test/support/programs.js";
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +13,8 @@ import { unheldBoxer } from "../src/box/unheld.js";
 import { markedProcesses } from "../src/linux/agent-launcher.mjs";
 import type { AgentProcess } from "../src/linux/agent-account.js";
 import { WARDEN, developerTools, profile } from "../src/macos/box.js";
-import { keptOnWindows } from "../src/windows/box.js";
-import { runs } from "../src/windows/container.js";
+import { keptOnWindows, onAnotherDrive } from "../src/windows/box.js";
+import { containerProgram, mayGive, runs } from "../src/windows/container.js";
 import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
 
 let folder: string;
@@ -28,6 +28,7 @@ afterEach(() => {
 
 /** Where the programs JUNO brings for its boxes are; and the level a CI machine must give, so none is skipped unseen. */
 const PARTS = process.env["JUNO_TEST_PARTS"] ?? join(tmpdir(), "juno-no-parts");
+const OWN = containerProgram(PARTS);
 const EXPECTED = process.env["JUNO_TEST_LEVEL"];
 const found = await platform().confinement.find(PARTS, realpathSync.native(tmpdir()));
 
@@ -44,6 +45,16 @@ describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
     writeFileSync(join(folder, "juno-box.exe"), "no program");
     expect([await runs(platform().programs.git), await runs(join(folder, "juno-box.exe")), await runs(join(folder, "none.exe"))]).toEqual([true, false, false]);
     await folderRemoved(folder);
+  });
+
+  // proves D-773 item 10: JUNO's own container is used for a folder on another drive only where he may change the rights on
+  // it and on all that is closed in it. Windows' own folder belongs to another account; the drive is told by the real place
+  it.runIf(platform().system === "Windows" && existsSync(OWN))("sees whose folder it is before it uses its own container there", async () => {
+    const his = join(folder, "his");
+    mkdirSync(his);
+    const system = process.env["SystemRoot"] ?? "";
+    expect([await mayGive(OWN, [his]), await mayGive(OWN, [his, join(his, "none")]), await mayGive(OWN, [system]), await mayGive(OWN, [his, system])]).toEqual([true, true, false, false]);
+    expect([onAnotherDrive(system), onAnotherDrive("Q:\\shop")]).toEqual([false, true]);
   });
 
   // proves P9 (nothing is claimed that was not tried) and, in CI, that the machine's level is the one it is there for
@@ -79,10 +90,13 @@ describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
     } });
     const served = join(folder, "served");
     mkdirSync(served);
-    const box = await foundBox([{ level: "strong", boxer: named("first", true), beside: { boxer: named("second", holds), serves: (cwd) => cwd === served, how: "And the second." } }], unheld, 0, folder);
+    const box = await foundBox([{ level: "strong", boxer: named("first", true), beside: { boxer: named("second", holds), serves: (cwd) => Promise.resolve(cwd === served), how: "And the second." } }], unheld, 0, folder);
     expect(box).toMatchObject({ level: "strong", how: holds ? "first. And the second." : "first" });
     used.length = 0;
-    for (const cwd of [folder, served]) await box.start?.({ program: process.execPath, args: ["-e", ""], cwd, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null }).gone;
+    for (const cwd of [folder, served]) {
+      await box.ready?.(cwd, []);
+      await box.start?.({ program: process.execPath, args: ["-e", ""], cwd, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null }).gone;
+    }
     expect(used).toEqual(["first", holds ? "second" : "first"]);
   });
 });

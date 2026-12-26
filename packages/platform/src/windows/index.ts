@@ -16,7 +16,7 @@ import { UNHELD } from "../box/unheld.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
 import { GIT_PROGRAM, mxcProgram, onAnotherDrive, windowsBoxer } from "./box.js";
-import { containerBoxer, containerProgram, rightsTakenBack, runs, windowsUnheld } from "./container.js";
+import { containerBoxer, containerProgram, mayGive, rightsTakenBack, runs, windowsUnheld } from "./container.js";
 import { powershellAsWritten, powershellCommand, powershellRun } from "./command.js";
 
 /**
@@ -385,7 +385,7 @@ export const windows: Platform = Object.freeze({
           level: "strong",
           boxer: here && existsSync(program) ? windowsBoxer(program) : "Microsoft's program that asks Windows to hold others is not installed",
           // Microsoft's keeps git from every drive but Windows' own (D-773).
-          ...(here && existsSync(own) ? { beside: { boxer: containerBoxer(own, ledgers), serves: onAnotherDrive, how: "A project on another drive than Windows' own is held by JUNO's own container instead, where git can work" } } : {}),
+          ...(here && existsSync(own) ? { beside: { boxer: containerBoxer(own, ledgers), serves: async (cwd, closed) => onAnotherDrive(cwd) && (await mayGive(own, [cwd, ...closed])), how: "A project on another drive than Windows' own is held by JUNO's own container instead, where git can work, if you may change the rights on its folder: JUNO lets that one container in, and takes it back when it stops" } } : {}),
         },
         { level: "strong", boxer: here && existsSync(own) ? containerBoxer(own, ledgers) : "JUNO's own program that holds others is not installed" },
       ], windowsUnheld(await runs(own) ? own : null), 0, scratch);

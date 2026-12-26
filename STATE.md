@@ -23,15 +23,15 @@ The director's order of 2026-12-25, limit 6 build days from that day: nine items
 
 **Item 5, `npm install` (D-769): built, in review.** Tried in Linux' sandbox with npm and its real registry on both engines. NOT PROVEN yet: on Windows.
 
-**Item 4, a provider that goes silent (D-768): built, in review.** Tested on real connections with a provider that answers once and then goes silent. NOT PROVEN: the cause on his PC, and a real Gemini; JUNO's log will tell the next time. Parameters added: `engine.open.connect_seconds`, `engine.open.first_seconds`, `engine.open.silent_retries`, `engine.open.silence_told_seconds`, `engine.open.line_check_seconds`.
+**Item 4, a provider that goes silent (D-768): merged.** Tested on real connections with a provider that answers once and then goes silent. NOT PROVEN: the cause on his PC, and a real Gemini; JUNO's log will tell the next time. Parameters added: `engine.open.connect_seconds`, `engine.open.first_seconds`, `engine.open.silent_retries`, `engine.open.silence_told_seconds`, `engine.open.line_check_seconds`.
 
-**Item 3, undo of a held file (D-767): built, in review.** Tried on real Windows (x64 and ARM, drives C: and D:) with files held by another program, read-only, and with a container's rights. NOT PROVEN: which program held `hello.txt` on his PC.
+**Item 3, undo of a held file (D-767): merged.** Tried on real Windows (x64 and ARM, drives C: and D:) with files held by another program, read-only, and with a container's rights. NOT PROVEN: which program held `hello.txt` on his PC.
 
-**Item 2, a conversation goes on (D-766): built, in review.** Tried with the real Claude Code and JUNO's own engine: a stop, a held call, a restart, a lost record. Parameter added: `service.handoff.context_percent`; `service.handoff.summary_bytes` is 262144 now.
+**Item 2, a conversation goes on (D-766): merged.** Tried with the real Claude Code and JUNO's own engine: a stop, a held call, a restart, a lost record. Parameter added: `service.handoff.context_percent`; `service.handoff.summary_bytes` is 262144 now.
 
-**Item 1, held commands (D-764): merged.** PR #182, merge commit 7d727233, pinned head 6d9b1f8f, CI runs 51864944539 and 51872337329 (88 checks, all green), review MERGE in round 3.
+**Item 1, held commands (D-764): merged.** PR #182, merge commit 7d727233, pinned head 6d9b1f8f, CI runs 51864944539 and 51872337329 (88 checks, all green), review MERGE in round 3. Tried with the real Claude Code and JUNO's own engine on Linux. NOT PROVEN yet: on Windows, in JUNO's own container.
 
-**Items 2, 3 and 4: merged.** #183 (D-766): merge commit 29a76131, pinned head 29501d33, runs 51881028536 and 51889732432, review MERGE in round 4. #184 (D-767): merge commit 289717d0, pinned head 47e1bd0d, runs 51885538438 and 51902144602, review MERGE in round 3. #185 (D-768): merge commit 6de2bb7b, pinned head fa589af7, run 51889956269, review MERGE in round 2 and for the mend after it. Every job of the full run was green on each head. **#186 is closed without a merge:** its commits (items 5 and 6) are in #187, reviewed on both. Tried with the real Claude Code and JUNO's own engine on Linux. NOT PROVEN yet: on Windows, in JUNO's own container.
+**Items 2, 3 and 4: merged.** #183 (D-766): merge commit 29a76131, pinned head 29501d33, runs 51881028536 and 51889732432, review MERGE in round 4. #184 (D-767): merge commit 289717d0, pinned head 47e1bd0d, runs 51885538438 and 51902144602, review MERGE in round 3. #185 (D-768): merge commit 6de2bb7b, pinned head fa589af7, run 51889956269, review MERGE in round 2 and for the mend after it. Every job of the full run was green on each head. **#186 is closed without a merge:** its commits (items 5 and 6) are in #187, reviewed on both.
 
 **For the director:** the kernel specification (§8.3) says a command written by a model that parks at `integrity_floor` is never overridable. His signature on exactly that command now opens it, on the director's order (D-764), as it has opened a listed command since D-521. No Override does. The text of §8.3 could say so.
 

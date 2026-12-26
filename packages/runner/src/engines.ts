@@ -88,7 +88,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
       const notes: string[] = [];
       const on = new Map<string, HostedEngine["on"]>();
       let providers: HostedEngines["providers"];
-      const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, protection.level, read);
+      const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, protection, read);
       const launcher = boxes !== null ? boxLauncher(protection, platform().accounts.self.acting) : file.launcher === undefined ? null : agentAccountLauncher(file.launcher);
       const layers = scratchLayers({ folder: file.scratch ?? temporaryFolder(), host: options.host ?? systemHostIo() });
       for (const { name, module } of loaded) {
@@ -112,7 +112,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, box: (cwd, files) => serverBox(file.exchange, parameters, cwd, files), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools, run.heard), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, box: (cwd, files) => serverBox(file.exchange, parameters, protection, cwd, files), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools, run.heard), exchange: file.exchange };
     },
   };
 }
