@@ -878,9 +878,9 @@ export function putFiles(rootFd, items, content, options = {}) {
       const now = hashOf(readOne(parent.fd, name, path));
       if (now === hashOf(was)) return true;
       if (now !== items[index].sha256) return false;
-      if (was === null) system.patiently(() => system.unlink(at(parent.fd, name)));
+      if (was === null) takeAway(parent.fd, name, now);
       else if (now === null) writeNew(parent.fd, name, was, mode & 0o777);
-      else putOver(parent.fd, name, was, lstatSync(at(parent.fd, name), { bigint: true }), mode);
+      else putOver(parent.fd, name, was, lstatSync(at(parent.fd, name), { bigint: true }), now, mode);
       return true;
     } finally {
       close(parent.fd);
@@ -904,12 +904,15 @@ export function putFiles(rootFd, items, content, options = {}) {
         if (was !== null && items[index].now === undefined) replaced.set(was, now);
         const there = now === null ? null : lstatSync(at(parent.fd, name), { bigint: true });
         before.push({ index, was: now, mode: Number(there?.mode ?? 0) });
-        if (system.fixed || want === null) {
-          if (now !== null) system.patiently(() => system.unlink(at(parent.fd, name)));
+        if (system.fixed) {
+          if (now !== null) system.unlink(at(parent.fd, name));
           if (want !== null) writeNew(parent.fd, name, bytes.get(want));
-        } else putOver(parent.fd, name, bytes.get(want), there);
+        } else if (want !== null) putOver(parent.fd, name, bytes.get(want), there, was);
+        else if (now !== null) takeAway(parent.fd, name, was);
         put.push({ path, replaced: was });
       } catch (error) {
+        // It still is the file it was, with what somebody else may have written in it since: his, and not to be judged again.
+        if (error?.intact === true) before.pop();
         throw error instanceof Refusal ? error : inTheWay(error, path, `${JSON.stringify(path)} could not be put back (${code(error)})`);
       } finally {
         close(parent.fd);
@@ -944,8 +947,8 @@ function writeNew(dirFd, name, data, mode, place = () => name) {
 /** A name beside a file, for the moment JUNO needs one there. */
 const besideName = () => `.juno-undo-${randomBytes(8).toString("hex")}`;
 
-/** In the user's own project, a file is written whole beside its place, then takes it: never half a file there, whatever stops JUNO. `was`: the facts of the file it replaces. */
-function putOver(dirFd, name, data, was, mode = was === null ? undefined : Number(was.mode)) {
+/** In the user's own project, a file is written whole beside its place, then takes it: never half a file there, whatever stops JUNO. `was`: the facts of the file it replaces, and `held` the hash of what that holds. */
+function putOver(dirFd, name, data, was, held, mode = was === null ? undefined : Number(was.mode)) {
   if (was === null) return writeNew(dirFd, name, data);
   const beside = besideName();
   try {
@@ -953,7 +956,7 @@ function putOver(dirFd, name, data, was, mode = was === null ? undefined : Numbe
     writeNew(dirFd, beside, data, mode & 0o777, (still) => {
       // Where the folder is held by one of its files, that could be the very one to replace: from here the new one holds it.
       system.holdBy(dirFd, beside);
-      takePlace(dirFd, beside, name, was, still);
+      takePlace(dirFd, beside, name, held, hashOf(data), still);
       return name;
     });
   } catch (error) {
@@ -967,38 +970,93 @@ function putOver(dirFd, name, data, was, mode = was === null ? undefined : Numbe
   return undefined;
 }
 
-/**
- * Gives the new file `beside` the place of `name`, the file whose facts are `was` (D-767). Windows replaces no read-only
- * file, and none that another program has open, but it renames both when that program lets others delete it. So where the
- * one step is refused, the old file goes aside first. When any step fails, the old file has its name again.
- */
-function takePlace(dirFd, beside, name, was, still) {
-  const move = (from, to) => system.rename(at(dirFd, from), at(dirFd, to));
+const move = (dirFd, from, to) => system.rename(at(dirFd, from), at(dirFd, to));
+const changedMeanwhile = (name) => new Refusal(`${JSON.stringify(name)} was changed while it was put back`);
+
+// While JUNO waits for a program that holds a file, that program may write in it, or put another in its place: what a person
+// saves in that moment is his (D-767 item 7). So after each wait JUNO looks again: a file goes only as what JUNO read in it,
+// and nothing takes a name that is not free.
+
+/** Moves `name` aside and answers where it is, once it is sure to hold what JUNO read in it (`held`, a hash); else it has its name again. */
+function moveAside(dirFd, name, held) {
+  const aside = besideName();
   try {
-    move(beside, name);
+    system.patiently(() => move(dirFd, name, aside));
+  } catch (error) {
+    throw Object.assign(error, { intact: true });
+  }
+  try {
+    if (hashOf(readOne(dirFd, aside, name)) !== held) throw changedMeanwhile(name);
+  } catch (error) {
+    giveBack(dirFd, aside, name);
+    throw Object.assign(error, { intact: true });
+  }
+  return aside;
+}
+
+/** Gives the file `aside` its name again. When something else has the name by now, both stay, and the refusal says where. */
+function giveBack(dirFd, aside, name) {
+  try {
+    system.patiently(() => moveToFree(dirFd, aside, name));
+  } catch {
+    throw new Refusal(`${JSON.stringify(name)} could not have its place again; what it held is beside it, in ${JSON.stringify(aside)}`);
+  }
+}
+
+function moveToFree(dirFd, from, name) {
+  if (lstatSync(at(dirFd, name), { throwIfNoEntry: false }) !== undefined) throw changedMeanwhile(name);
+  move(dirFd, from, name);
+}
+
+/** Removes the file moved `aside`, once more only as what JUNO read in it. */
+const dropAside = (dirFd, aside, name, held) =>
+  system.patiently(() => {
+    if (hashOf(readOne(dirFd, aside, name)) !== held) throw changedMeanwhile(name);
+    system.unlink(at(dirFd, aside));
+  });
+
+/** Runs `step` while `name` is aside; when it fails, the file has its name again. */
+function whileAside(dirFd, name, held, step) {
+  const aside = moveAside(dirFd, name, held);
+  try {
+    step(aside);
+  } catch (error) {
+    giveBack(dirFd, aside, name);
+    throw Object.assign(error, { intact: true });
+  }
+}
+
+/** Removes the file `name` of the user's own project, which holds `held`. */
+function takeAway(dirFd, name, held) {
+  whileAside(dirFd, name, held, (aside) => dropAside(dirFd, aside, name, held));
+}
+
+/**
+ * Gives the new file `beside`, whose content has the hash `fresh`, the place of `name`, which holds `held` (D-767). Windows
+ * replaces no read-only file, and none that another program has open, but it renames both when that program lets others
+ * delete it. So where the one step is refused, the old file goes aside first. When any step fails, it has its name again.
+ */
+function takePlace(dirFd, beside, name, held, fresh, still) {
+  try {
+    move(dirFd, beside, name);
     return;
   } catch (error) {
     if (!HELD.includes(code(error))) throw error;
   }
-  // Nothing but the file JUNO wrote gets the place: a link to a folder would, once the old file is aside.
-  still(beside);
-  const aside = besideName();
-  system.patiently(() => move(name, aside));
-  try {
-    const found = lstatSync(at(dirFd, aside), { bigint: true });
-    if (found.dev !== was.dev || found.ino !== was.ino) throw new Refusal(`another program changed ${JSON.stringify(name)} while JUNO put it back`);
-    system.patiently(() => move(beside, name));
+  whileAside(dirFd, name, held, (aside) => {
+    system.patiently(() => {
+      // Nothing but the file JUNO wrote gets the place: a link to a folder would, once the old file is aside.
+      still(beside);
+      moveToFree(dirFd, beside, name);
+    });
     try {
-      system.patiently(() => system.unlink(at(dirFd, aside)));
+      dropAside(dirFd, aside, name, held);
     } catch (error) {
       // A program that runs can be renamed and not removed: the new file goes, and the old one stays.
-      system.patiently(() => move(name, beside));
+      system.unlink(at(dirFd, moveAside(dirFd, name, fresh)));
       throw error;
     }
-  } catch (error) {
-    system.patiently(() => move(aside, name));
-    throw error;
-  }
+  });
 }
 
 /**

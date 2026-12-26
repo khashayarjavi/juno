@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import process from "node:process";
@@ -82,6 +82,61 @@ describe("an undo of a file another program holds (D-767)", () => {
     const said = undo(dir, { "a.txt": "back", "b.txt": null, "new.txt": "back", "c.txt": to }, holding("c.txt", Number.POSITIVE_INFINITY));
     expect(said).toMatchObject({ unchanged: true, held: ["c.txt"] });
     expect(all()).toEqual(before);
+  });
+
+  /** The program that holds `name` writes in it while JUNO waits, and then lets go: `save` runs at the second try of the step on it. */
+  const saving = (name: string, save: () => void, which: (from: string, to: string) => boolean = (from) => from.endsWith(name)): Partial<CopySystem> => {
+    const held = holding(name, 0);
+    let tries = 0;
+    return {
+      ...held,
+      rename: (from, to) => {
+        // The one step is refused as long as the program has the file; so is the first try to move it aside.
+        if (String(to).endsWith(name) && !which(String(from), String(to))) throw refusal("EPERM");
+        if (which(String(from), String(to)) && (tries += 1) === 1) throw refusal("EPERM");
+        if (which(String(from), String(to)) && tries === 2) save();
+        own.rename(from, to);
+      },
+    };
+  };
+  const inPlace = (): void => { writeFileSync(join(dir, "a.txt"), "HIS"); };
+  const asNew = (): void => { writeFileSync(join(dir, "his.tmp"), "HIS"); renameSync(join(dir, "his.tmp"), join(dir, "a.txt")); };
+
+  it.each([
+    ["in place", "is put back", inPlace, "back"], ["in place", "is removed", inPlace, null],
+    ["as a new file", "is put back", asNew, "back"], ["as a new file", "is removed", asNew, null],
+  ] as const)("never loses what he saves %s while JUNO waits for a file that %s", (_how, _what, save, to) => {
+    const before = all();
+    const steps = saving("a.txt", save);
+    const { rename } = steps;
+    // Once it is aside, its own name is free to be given back.
+    let aside = false;
+    const said = undo(dir, { "b.txt": "back", "a.txt": to }, { ...steps, rename: (from, to_) => { if (aside) own.rename(from, to_); else { rename?.(from, to_); aside ||= String(from).endsWith("a.txt"); } } });
+    expect(said).toMatchObject({ unchanged: true, message: expect.stringContaining("was changed while it was put back") });
+    expect(all()).toEqual({ ...before, "a.txt": "HIS" });
+  });
+
+  it.each([["the undo", false], ["the way back", true]] as const)("never writes over a new file he saves in the place of one that is aside, in %s", (_step, wayBack) => {
+    let [aside, refused] = [false, 0];
+    const said = undo(dir, { "a.txt": "back" }, {
+      ...holding("a.txt", 0),
+      rename: (from, to) => {
+        if (String(to).endsWith("a.txt")) {
+          if (!aside) throw refusal("EPERM");
+          // Held for the whole of the first wait when the way back is tried; he saves at the last moment of it.
+          refused += 1;
+          if (refused === (wayBack ? 10 : 1)) inPlace();
+          if (refused <= (wayBack ? 10 : 1)) throw refusal("EPERM");
+        }
+        own.rename(from, to);
+        aside ||= String(from).endsWith("a.txt");
+      },
+    });
+    expect(said).not.toHaveProperty("unchanged");
+    expect(all()["a.txt"]).toBe("HIS");
+    const beside = readdirSync(dir).filter((name) => !name.endsWith(".txt"));
+    expect(beside.map((name) => all()[name])).toEqual(["ai a.txt\n"]);
+    expect((said as Error).message).toContain(beside[0]);
   });
 
   it("says that it stopped part way, and what it did put back, when a file cannot be given back what it held", () => {

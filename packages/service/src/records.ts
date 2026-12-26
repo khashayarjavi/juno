@@ -1,6 +1,6 @@
 import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { GRANT_TARGET_CHARACTERS, Grant, InternetHost, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
+import { GRANT_TARGET_CHARACTERS, Grant, InternetHost, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin, maxSensitivity } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -381,6 +381,14 @@ export function sessionSensitivity(project: ProjectView): Sensitivity {
   return project.grant?.grant.data_class_bounds.max_sensitivity ?? "public";
 }
 
+/** The most sensitive data any approval of a project ever admitted, today's among them: no more reached what worked there. */
+export function everAdmitted(index: readonly NoteEntry[], project: string): Sensitivity {
+  return index.reduce<Sensitivity>((most, { note }) => {
+    const grant = note.type === "service_grant" && note.project === project ? Grant.safeParse(note.grant) : null;
+    return grant?.success === true ? maxSensitivity(most, grant.data.data_class_bounds.max_sensitivity) : most;
+  }, "public");
+}
+
 /**
  * THE work a session's record holds so far (Phase 2 Increment 2.5): the session it goes on from, whose words it was seeded
  * with, and each engine run that was sent input. `admitted`: false when the run's first input was refused, so the kernel
@@ -437,9 +445,16 @@ export type Continuation = { readonly send: boolean; readonly steer: boolean; re
  * or has ended its last turn; stop while it has a live run; resume a park (with the operator's decision), or start a new
  * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, unless
  * its engine hears him while its model works (`hears`; `steer`, contract 1.6, D-757), and a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
- * D-547), whenever it is not running and not damaged: no change of its can be under way then.
+ * D-547), whenever it is not running and not damaged: no change of its can be under way then. One that goes on in another
+ * (`handoff.to`) says no more to a model: the other has its conversation, and may have read more in it (D-766 item 8).
  */
 export function continuation(view: SessionView, hears = false): Continuation {
+  const alone = aloneContinuation(view, hears);
+  if (view.handoff.to === null) return alone;
+  return { ...alone, send: false, steer: false, resume: false, switch: false, why: `session ${view.id} goes on as ${view.handoff.to}: go on there` };
+}
+
+function aloneContinuation(view: SessionView, hears: boolean): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":
