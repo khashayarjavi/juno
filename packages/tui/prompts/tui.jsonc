@@ -63,7 +63,7 @@
     "/skill": { "action": "skill", "help": "use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder" },
     "/agent": { "action": "agent", "help": "start a session as one of your agents: pick it from the list; also goes back to working without one" },
     "/approve": { "action": "approve", "help": "allow the one call this session waits on, exactly as it is, once (you approve it); /approve always for a command or address, in this project from now on" },
-    "/server": { "action": "server", "help": "run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it" },
+    "/server": { "action": "server", "help": "run this project's web server in the sandbox and open it in your browser; /server <script> another script of package.json; /server stop ends it; /server file names a secret file it may read" },
     "/address": { "action": "address", "help": "the internet addresses an installation (npm install) may open in this project; /address add <address> or /address remove <address> changes them (you approve it)" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
@@ -142,6 +142,7 @@
     "server_ended": "The web server ({script}) has ended. It said:",
     "server_none": "This project's web server is not running. {command} starts it.",
     "server_line": "  {line}",
+    "server_files": "Secret files this project's own web server may read: {files}. No AI may. Type {command} file add .env to allow one, {command} file remove .env to take it away; it holds from the server's next start.",
     "grant_approved": "Approved with {method}.",
     "approval_now": "You approve now with {method}. JUNO Setup changes it.",
     "help_line": "  {command}  {help}",

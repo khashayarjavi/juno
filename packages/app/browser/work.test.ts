@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -382,6 +382,27 @@ describe("what JUNO may do in a project", () => {
     await expect.poll(addresses).toEqual(["registry.npmjs.org", "files.example.com"]);
     await window.getByRole("button", { name: "Remove files.example.com" }).click();
     await expect.poll(addresses).toEqual(["registry.npmjs.org"]);
+    expect(app.driver.errors).toEqual([]);
+  });
+
+  // proves D-770: he sees which files are closed to every AI, lets the project's own server read one by his approval, and
+  // takes it away; the server starts with exactly that file, and is found in his browser
+  it("lets him name a secret file his own server may read, and starts it", async () => {
+    const project = await stage.project("shop", "build");
+    writeFileSync(join(stage.folder(project), ".env"), "PAY_KEY=decoy");
+    await open();
+    await page.getByRole("button", { name: "What JUNO may do in shop" }).click();
+    const window = page.getByRole("dialog");
+    await window.getByRole("button", { name: "Let the server read .env" }).click();
+    await window.getByRole("button", { name: "Close .env to the server" }).waitFor();
+    await window.getByRole("button", { name: "Start it" }).click();
+    await window.getByRole("button", { name: "Open it in the browser" }).click();
+    await expect.poll(() => app.driver.opened).toEqual(["http://127.0.0.1:4173/"]);
+    expect(stage.servers.served).toEqual([[".env"]]);
+    await window.getByRole("button", { name: "Close .env to the server" }).click();
+    // The server that had it is ended with it.
+    await window.getByRole("button", { name: "Start it" }).waitFor();
+    await window.getByRole("button", { name: "Let the server read .env" }).waitFor();
     expect(app.driver.errors).toEqual([]);
   });
 });

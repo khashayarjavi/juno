@@ -3,7 +3,7 @@ import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
-import { ContentScanner, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
+import { ContentScanner, isOwnFile, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { EngineBox, EngineBoxes } from "../../mediated/src/index.js";
 import { folderRemoved, ledTo, platform } from "../../platform/src/index.js";
 
@@ -53,14 +53,28 @@ function behindLinks(file: string, cwd: string, secrets: readonly string[]): rea
  * `readable`: what else a box at work in a project may read, the packages on there and no others (B-426).
  */
 export function engineBoxes(exchange: string, parameters: EffectiveParameters, readable: (cwd: string) => readonly string[] = () => []): EngineBoxes {
+  return (cwd, kept) => makeBox(exchange, parameters, readable, [])(cwd, kept);
+}
+
+/**
+ * The box of a project's own web server (D-770): an engine's, but that it reads `files`, the project's secret files he
+ * named for it, and never changes them. No engine is given this: an AI's program has only `engineBoxes`.
+ */
+export function serverBox(exchange: string, parameters: EffectiveParameters, cwd: string, files: readonly string[]): Promise<EngineBox> {
+  return makeBox(exchange, parameters, () => [], files)(cwd);
+}
+
+function makeBox(exchange: string, parameters: EffectiveParameters, readable: (cwd: string) => readonly string[], files: readonly string[]): EngineBoxes {
   const scanner = new ContentScanner(loadSecretPatterns(), { parameters });
   const box = async (cwd: string, home: string, remove: () => void): Promise<EngineBox> => {
+    // One that is a link by now, or gone, stays closed: only the file he named is his server's.
+    const opened = files.filter((file) => isOwnFile(cwd, file)).map((file) => join(cwd, file));
     const { secrets, repositories } = await lookedThrough(cwd, scanner, parameters);
-    const refuse = [...new Set([...secrets.map((path) => join(cwd, path)), ...behindLinks(join(exchange, "behind-links.json"), cwd, secrets)])];
+    const refuse = [...new Set([...secrets.map((path) => join(cwd, path)), ...behindLinks(join(exchange, "behind-links.json"), cwd, secrets)])].filter((path) => !opened.includes(path));
     const also = readable(cwd);
     return {
       home,
-      confines: ({ read, write = [], keep, address }) => ({ home, write: [cwd, ...write], read: [...also, ...read], refuse, keep: [...keptIn(cwd, repositories, parameters), ...keep], address }),
+      confines: ({ read, write = [], keep, address }) => ({ home, write: [cwd, ...write], read: [...also, ...read], refuse, keep: [...keptIn(cwd, repositories, parameters), ...opened, ...keep], address }),
       renewed: () => (isDeepStrictEqual(readable(cwd), also) ? Promise.resolve(null) : box(cwd, home, remove)),
       remove,
     };

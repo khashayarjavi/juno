@@ -990,6 +990,32 @@ describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the a
     expect(screen).toContain("/address add|remove <address>");
   });
 
+  // proves D-770: /server file names the files his own server may read, and asks for his approval of the whole new list
+  it("adds and removes a secret file his own server may read, by his approval", async () => {
+    const drafted: unknown[] = [];
+    const asked: unknown[] = [];
+    const { screen } = await juno(["/server file", "/server file add my keys.pem", "/server file remove .env", "/server file .env", "/quit"], {
+      desk: (request) => (asked.push(request), Promise.resolve({ status: "done", text: "You approved it.", project: "app" })),
+      connect: async (path) => {
+        const client = await connectService(path);
+        const request: ServiceClient["request"] = (op, args, version) => {
+          if (op === "projects.show") return client.request(op, args, version).then((shown) => ({ ...shown, result: { ...(shown["result"] as object), project: { ...(shown["result"] as { project: object }).project, grant: { access: { own: { server_files: [".env"] } } } } } }));
+          if (op !== "grants.draft") return client.request(op, args, version);
+          drafted.push(args);
+          return Promise.resolve({ ok: true, result: { draft: `d${String(drafted.length)}` } });
+        };
+        return new Proxy(client, { get: (held, name) => {
+          const value: unknown = name === "request" ? request : Reflect.get(held, name, held);
+          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(held) : value;
+        } });
+      },
+    });
+    expect(drafted).toEqual([{ project: "app", server_files: [".env", "my keys.pem"] }, { project: "app", server_files: [] }]);
+    expect(asked).toEqual([{ action: "approve", draft: "d1" }, { action: "approve", draft: "d2" }]);
+    expect(screen).toContain("own web server may read: .env.");
+    expect(screen).toContain("/server file add|remove <file>");
+  });
+
   // proves D-764: a held command is answered in place: once, always here, or no; an address too, and /approve always
   it("allows a held command once or always, or goes on without it", async () => {
     const asked: [string, unknown][] = [];

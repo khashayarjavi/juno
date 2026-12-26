@@ -96,6 +96,7 @@ const Words = z.strictObject({
   server_ended: z.string(),
   server_none: z.string(),
   server_line: z.string(),
+  server_files: z.string(),
   grant_approved: z.string(),
   approval_now: z.string(),
   addresses: z.string(),

@@ -2,7 +2,7 @@ import { programOf } from "../../../test/support/programs.js";
 import { WorkFolders } from "../../contracts/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -63,6 +63,7 @@ const BASIC: Protection = { level: "basic", how: "only JUNO's own judgement of e
 
 let free: number;
 const brought: [string, string][] = [];
+const served: (readonly string[])[] = [];
 
 async function start(): Promise<void> {
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
@@ -80,7 +81,18 @@ async function start(): Promise<void> {
     protection,
     room: () => ({ free, path: join(dir, "journal") }),
   });
-  server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
+  server = new ServiceApiServer(layer, {
+    manager,
+    parameters: () => store.current,
+    // Nothing runs here: what each start and each new approval gives a project's server is written down.
+    servers: {
+      start: ({ id, files }, script) => (served.push(files), Promise.resolve({ project: id, script, alive: true, address: null, says: [], files })),
+      only: (_id, files) => (served.push(files), Promise.resolve()),
+      show: () => null,
+      stop: () => Promise.resolve(),
+      close: () => undefined,
+    },
+  });
   await server.listen(socket);
   client = await connectService(socket);
 }
@@ -527,6 +539,36 @@ describe("D-764: what a session waits on, allowed exactly as it is, or declined 
     for (const host of ["https://example.com/a", "*.example.com", "10.0.0.1", "localhost", "EXAMPLE.com", ""]) expect((await refusal("grants.draft", { project: "app", hosts: [host] })).code, host).toBe("bad_request");
     await addProject("edit", "other");
     expect((await refusal("grants.draft", { project: "other", hosts: ["files.example.com"] })).message).toContain("no command reaches the internet");
+  });
+
+  // proves D-770: the project's own server is given exactly the secret files he named with his signature: one that is there,
+  // under its own name, no link, and kept from every AI. The approval says what such a server can do with it, a renewal
+  // keeps it, his next signature takes it away at once, and an approval that has ended gives none
+  it("lets him name the secret files his own server may read", async () => {
+    await addProject("build");
+    for (const [file, holds] of [[".env", "PAY_KEY=decoy"], ["page.html", "the shop"], ["my keys.pem", "decoy"]] as const) writeFileSync(join(work, "app", file), holds);
+    symlinkSync(join(work, "app", ".env"), join(work, "app", ".env.local"));
+    const signed = async (args: Record<string, unknown>): Promise<string> => {
+      const draft = await ok<DraftAnswer>("grants.draft", { project: "app", ...args });
+      await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+      return draft.says.join(" ");
+    };
+    const given = async (): Promise<unknown> => (await ok<{ files: string[] }>("projects.serve", { project: "app" })).files;
+    expect(await given()).toEqual([]);
+    const refused = async (file: string): Promise<string> => (await refusal("grants.draft", { project: "app", server_files: [file] })).message;
+    for (const file of ["gone.env", ".env.local"]) expect(await refused(file), file).toContain("is no file of this project");
+    expect(await refused("page.html")).toContain("reads it already");
+    for (const file of ["../other/.env", "/etc/passwd", "a//b", "a\\b", ""]) expect((await refusal("grants.draft", { project: "app", server_files: [file] })).code, file).toBe("bad_request");
+    expect(await signed({ server_files: [".env", "my keys.pem"] })).toMatch(/may read these secret files: \.env \| my keys\.pem\. No AI .* could copy what it reads/);
+    expect(await given()).toEqual([".env", "my keys.pem"]);
+    expect(await signed({ hosts: ["files.example.com"] })).toContain("may read these secret files");
+    expect(await signed({ server_files: [".env"] })).toContain("until now ends: my keys.pem");
+    expect(served.at(-1)).toEqual([".env"]);
+    await signed({ trust: "build" });
+    expect(served.at(-1)).toEqual([]);
+    await signed({ server_files: [".env"] });
+    now = new Date(now.getTime() + 400 * 86_400_000);
+    expect(await given()).toEqual([]);
   });
 
   // proves D-764 and D-769: JUNO's own window finds every draft that waits by its name, a project's own included, so that

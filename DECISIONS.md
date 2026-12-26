@@ -9213,3 +9213,14 @@ gemini-4-hydrogen answered "hello", and then nothing came for 600 s, twice. **Th
 6. **A fault of item 1, found here:** `/approve always` in the terminal could not find its draft in JUNO's own window (`grants.held` knew only drafts for one call or tool). It answers every draft that waits now, with a test.
 
 Tried in the sandbox with npm itself and its real registry, on engine `open` and on the real Claude Code: the package comes, the project's own script run by the install reaches the registry at port 443 and neither port 80 nor another host, a test run reaches nothing, an added address opens for the next install and shuts when he takes it away. Service API 1.24.0.
+
+## D-770 — A secret file for his own web server (item 6 of the director's order of 2026-12-25; closes B-615)
+
+1. **He names it for one project**, in the app beside the project's name or with `/server file add .env` in the terminal, by a new approval of the project. The approval lists the files, and his signature covers them. A renewal keeps them; picking a trust level again ends them, and says so (as D-764); an approval that has ended gives none.
+2. **Only a file JUNO keeps from every AI, and no link.** What an AI may open needs no right, and a link could lead elsewhere later. A link that stands in its place when the server starts opens nothing.
+3. **Only the project's own server reads it,** the one `/server` or the app starts, and it cannot change it. An engine's box is made by another function that has no way to be given such a file, so no AI and no command of an AI reads it, also not an AI's own `npm run dev`.
+4. **Taken away, it ends at once:** a server that runs with it is stopped as he signs. What he adds holds from the server's next start.
+5. **What this cannot hold, and the approval says so:** the server runs the project's own code, which an AI may have written. Such code could copy what it reads into the project, where an AI can read it. JUNO therefore asks him to keep only keys for testing there. The server still reaches no address on the internet but those of `project.server.hosts` (none, unless he sets some).
+6. **The app starts and stops the server too** and opens it in his browser: until now only the terminal could, and he works in the app.
+
+Service API 1.25.0.

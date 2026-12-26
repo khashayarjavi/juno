@@ -7,12 +7,12 @@ import { z } from "zod";
 import { reachOf, GRANT_TARGETS, GRANT_TARGET_CHARACTERS, type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, type HeldAnswer, NeedsNewRun } from "../../engine/src/index.js";
-import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
+import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, isOwnFile, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type Reach, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type Reach, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, filesForServer, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
 import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
@@ -432,7 +432,7 @@ export class SessionManager {
    * and folder), or an existing one (a changed level, or the same level renewed). Nothing is journalled or granted until
    * the operator's signature verifies (`signGrant`).
    */
-  draftGrant(request: { readonly project?: string; readonly name?: string; readonly path?: string; readonly trust?: string; /** The whole list of hosts he adds for this project's commands (D-769). */ readonly hosts?: readonly string[] }, more: OwnAllowed = { commands: [], web: [] }): DraftAnswer {
+  draftGrant(request: { readonly project?: string; readonly name?: string; readonly path?: string; readonly trust?: string; /** The whole list of hosts he adds for this project's commands (D-769). */ readonly hosts?: readonly string[]; /** The whole list of secret files its own web server may read (D-770); `draftServerFiles` looks at them first. */ readonly server_files?: readonly string[] }, more: OwnAllowed = { commands: [], web: [] }): DraftAnswer {
     const trust = this.#trust();
     let target: Draft["project"];
     let isNew: boolean;
@@ -445,7 +445,7 @@ export class SessionManager {
       target = { id: project.id, name: project.name, path: project.path };
       isNew = false;
       before = project.grant?.access.own ?? { commands: [], web: [] };
-      if (levelName === undefined) own = { commands: [...new Set([...before.commands, ...more.commands])], web: [...new Set([...before.web, ...more.web])], ...(request.hosts ?? before.hosts ?? []).length === 0 ? {} : { hosts: [...new Set(request.hosts ?? before.hosts)] } };
+      if (levelName === undefined) own = { commands: [...new Set([...before.commands, ...more.commands])], web: [...new Set([...before.web, ...more.web])], ...((request.hosts ?? before.hosts ?? []).length === 0 ? {} : { hosts: [...new Set(request.hosts ?? before.hosts)] }), ...((request.server_files ?? before.server_files ?? []).length === 0 ? {} : { server_files: [...new Set(request.server_files ?? before.server_files)] }) };
       levelName ??= project.trust ?? undefined;
       if (levelName === undefined) throw new ServiceError("bad_request", `project ${project.id} has no trust level yet; name one`);
     } else {
@@ -471,6 +471,26 @@ export class SessionManager {
     const answer: DraftAnswer = { draft: id, project: target, trust: level.name, grant, says: [...grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters()), { now: own, before }), ...protectionWords(this.protection)], signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
     this.#drafts.set(target.id, { id, project: target, isNew, grant, access, expiresAt, answer });
     return answer;
+  }
+
+  /**
+   * Drafts the project's grant with these as the secret files its own web server may read (D-770). One he adds is a file
+   * JUNO keeps from every AI, and no link: what an AI may open needs no right, and a link could lead to another later.
+   */
+  async draftServerFiles(id: string, files: readonly string[]): Promise<DraftAnswer> {
+    const project = this.project(id);
+    const had = project.grant?.access.own?.server_files ?? [];
+    const closed = await this.closedFiles(id);
+    for (const file of files.filter((each) => !had.includes(each))) {
+      if (!isOwnFile(project.path, file)) throw new ServiceError("refused", `${shownInput(file)} is no file of this project; name one by its path in the project, such as .env`);
+      if (!closed.includes(file)) throw new ServiceError("refused", `JUNO does not keep ${shownInput(file)} from anyone, so the project's server reads it already`);
+    }
+    return this.draftGrant({ project: id, server_files: files });
+  }
+
+  /** The secret files a project's own web server may read now (D-770): none once the approval has ended. */
+  serverFiles(id: string): readonly string[] {
+    return filesForServer(this.project(id), this.#now());
   }
 
   /**

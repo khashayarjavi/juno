@@ -15,11 +15,18 @@ export type ProjectServerView = {
   readonly address: string | null;
   /** The last lines it printed, made safe for a screen. */
   readonly says: readonly string[];
+  /** The secret files it may read (D-770). */
+  readonly files: readonly string[];
 };
+
+/** A project whose server starts, and the secret files of it he lets that server read (D-770), by their paths in it. */
+export type ServedProject = { readonly id: string; readonly path: string; readonly files: readonly string[] };
 
 export interface ProjectServers {
   /** Starts the project's server, and answers once it listens, has ended, or takes too long to say. One that runs stays. Throws, in plain words, when it cannot. */
-  start(project: { readonly id: string; readonly path: string }, script: string): Promise<ProjectServerView>;
+  start(project: ServedProject, script: string): Promise<ProjectServerView>;
+  /** Ends the project's server where it may read a file that is not among these any more. */
+  only(project: string, files: readonly string[]): Promise<void>;
   /** The project's server as it is now; null when none was started. */
   show(project: string): ProjectServerView | null;
   /** Ends the project's server, and resolves once nothing of it is alive. */

@@ -56,11 +56,14 @@ export type SessionState = (typeof SESSION_STATES)[number];
 export const Reach = z.strictObject({ commands: z.array(z.string().regex(/^\S+(?: \S+)*$/).max(256)).max(64), hosts: z.array(InternetHost).max(64) });
 export type Reach = z.infer<typeof Reach>;
 
+/** A file of a project by its path in it, with `/` between its folders. */
+export const ProjectFile = z.string().min(1).max(1024).refine((path) => !path.includes("\\") && path.split("/").every((part) => part !== "" && part !== "." && part !== ".."), "the path of a file in the project, such as .env or config/.env");
+
 /**
  * What he always allows in one project beside its level: commands and web addresses, each exactly as written (D-764), and
- * the hosts he added to those its level's commands may reach (D-769).
+ * the hosts he added to those its level's commands may reach (D-769), and the secret files its own web server may read (D-770).
  */
-const OwnAllowed = z.strictObject({ commands: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), web: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), hosts: z.array(InternetHost).max(64).optional() });
+const OwnAllowed = z.strictObject({ commands: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), web: z.array(z.string().min(1).max(GRANT_TARGET_CHARACTERS)), hosts: z.array(InternetHost).max(64).optional(), server_files: z.array(ProjectFile).max(16).optional() });
 export type OwnAllowed = z.infer<typeof OwnAllowed>;
 
 /** The notes the service writes (each a journal note's payload; their types are placed in `ENTRY_PLACEMENT`). */
@@ -494,6 +497,11 @@ export function grantCommand(words: string): string {
   if (command === "add") return "type /add in JUNO";
   if (command === "trust") return `in JUNO, on project ${project ?? "<project>"}, type /trust ${level ?? "<level>"}`;
   return `in JUNO, on project ${project ?? "<project>"}, type /renew`;
+}
+
+/** The secret files a project's own web server may read (D-770): those he named, while the approval that names them stands. */
+export function filesForServer({ grant }: ProjectView, now: Date): readonly string[] {
+  return grant === null || instant(grant.grant.expires_at) <= now.getTime() ? [] : (grant.access.own?.server_files ?? []);
 }
 
 /** THE status of a project's grant at `now` (D-413; plan item 3): expiring once fewer than `warnDays` days are left. */

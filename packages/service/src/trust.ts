@@ -156,7 +156,7 @@ export function accessOf(level: TrustLevel, own?: OwnAllowed): TrustAccess {
     fixed_programs: Object.entries(level.programs).sort(([a], [b]) => a.localeCompare(b)).map(([name, program]) => ({ name, program })),
     reversible: level.reversible,
     ...(level.reach.commands.length === 0 ? {} : { reach: { commands: [...level.reach.commands], hosts: [...level.reach.hosts] } }),
-    ...(own === undefined || own.commands.length + own.web.length + (own.hosts?.length ?? 0) === 0 ? {} : { own }),
+    ...(own === undefined || own.commands.length + own.web.length + (own.hosts?.length ?? 0) + (own.server_files?.length ?? 0) === 0 ? {} : { own }),
   };
 }
 
@@ -216,7 +216,7 @@ export function accessMatches(grantId: string, access: TrustAccess): boolean {
  * folder, the allowlist and web addresses it names, and when it expires.
  */
 export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLevel, folder: string, ignore: CheckpointIgnore, own?: { readonly now: OwnAllowed; readonly before: OwnAllowed }): string[] {
-  const ends = own === undefined ? [] : [...own.before.commands.filter((each) => !own.now.commands.includes(each)), ...own.before.web.filter((each) => !own.now.web.includes(each)), ...(own.before.hosts ?? []).filter((each) => own.now.hosts?.includes(each) !== true)];
+  const ends = own === undefined ? [] : [...own.before.commands.filter((each) => !own.now.commands.includes(each)), ...own.before.web.filter((each) => !own.now.web.includes(each)), ...(own.before.hosts ?? []).filter((each) => own.now.hosts?.includes(each) !== true), ...(own.before.server_files ?? []).filter((each) => own.now.server_files?.includes(each) !== true)];
   return [
     `Trust level "${level.name}" for the folder ${folder} (and everything under it), and nothing outside it.`,
     ...level.says,
@@ -226,6 +226,7 @@ export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLev
     ...(own === undefined || own.now.commands.length === 0 ? [] : [`You also always allow these commands here, exactly as written: ${own.now.commands.map(shownInput).join(" | ")}.`]),
     ...(own === undefined || own.now.web.length === 0 ? [] : [`You also always allow these web addresses here: ${own.now.web.map(shownInput).join(" ")}.`]),
     ...(own?.now.hosts === undefined || own.now.hosts.length === 0 ? [] : [`You also let those commands reach these addresses: ${own.now.hosts.join(" ")}.`]),
+    ...(own?.now.server_files === undefined || own.now.server_files.length === 0 ? [] : [`The project's own web server may read these secret files: ${own.now.server_files.map(shownInput).join(" | ")}. No AI and no command of an AI may. But the server runs this project's code, which an AI may have written, and such code could copy what it reads into the project, where an AI can read it: keep only keys for testing in them.`]),
     ...(ends.length === 0 ? [] : [`What you always allowed here until now ends: ${ends.map(shownInput).join(" | ")}.`]),
     ...(level.reversible
       ? [
