@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { RecordingLauncher } from "../../engine/src/index.js";
 import type { EngineHostModule, HostedEngine } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runConversationAcceptance, runHeldAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runConversationAcceptance, runHeardAcceptance, runHeldAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
 
 /**
@@ -167,6 +167,13 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
   it("goes on with the conversation after a stop, a held call and a restart, and says so when its record is gone", async () => {
     await runConversationAcceptance(claude);
     // Hang guard (D-471): as the first one's above: two service starts with the engine's conformance suite, fewer model turns.
+  }, 90_000);
+
+  // proves D-766, spec §3.1: what a conversation has read stays counted when it goes on after a stop and a restart (the steps
+  // are in packages/runner/test/conversation-acceptance.ts)
+  it("still counts what the conversation has read when it goes on", async () => {
+    await runHeardAcceptance(claude);
+    // Hang guard (D-471): as the one's above: two service starts with the engine's conformance suite, fewer model turns.
   }, 90_000);
 
   // proves D-749 item B4 and architecture §5.6: level Basic works on this engine (the steps are in packages/runner/test/basic-acceptance.ts)

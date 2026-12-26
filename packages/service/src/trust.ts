@@ -336,9 +336,9 @@ const programsAt = (level: ProtectionLevel, { name_map: names, fixed_programs: f
  * (D-540), and what it reads from the public internet at the class the operator set
  * (`service.run.internet_sensitivity`). It lasts `service.run.minutes` and makes at most `service.run.tool_calls` calls.
  * A project with no grant brings none, so every call parks. At protection level Basic only the commands the grant names
- * exactly run (D-689); every other parks.
+ * exactly run (D-689); every other parks. `heard`: the class of the work its conversation brings along (D-766).
  */
-export function runRequest(level: ProtectionLevel, project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, folders: WorkFolders, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
+export function runRequest(level: ProtectionLevel, project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, folders: WorkFolders, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }, heard: Sensitivity = "public"): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
   const access = sessionAccess(project);
   const sensitivity = sessionSensitivity(project);
   const work = folders.toWork(project.path);
@@ -353,6 +353,7 @@ export function runRequest(level: ProtectionLevel, project: ProjectView, session
       budget: { tool_calls: values.toolCalls, wall_clock_ms: ttl },
       unmetered_accepted: true,
       provider_clearance: sensitivity,
+      already_heard: heard,
       sources: [
         ...(work === null ? [] : [{ id: "project", selector: { kind: "path", prefix: work }, data_class: { sensitivity, integrity: "untrusted" } }]),
         { id: "internet", selector: { kind: "internet" }, data_class: { sensitivity: values.internet, integrity: "untrusted" } },
