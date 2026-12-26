@@ -3,15 +3,11 @@ on: push
 permissions: {contents: read}
 jobs:
   try:
-    strategy: {fail-fast: false, matrix: {os: [windows-11-arm, windows-2025]}}
+    strategy: {fail-fast: false, matrix: {os: [windows-11-arm], each: [1, 2, 3]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults: {run: {shell: bash}}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with: {fetch-depth: 1, persist-credentials: false}
-      - run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/try-hold.ps1
-      - run: |
-          mkdir -p /d/person/t
-          for each in 'USERPROFILE=D:\person' 'TEMP=D:\person\t' 'TMP=D:\person\t'; do echo "$each" >> "$GITHUB_ENV"; done
       - run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/try-hold.ps1

@@ -3,7 +3,11 @@
 # https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist
 param([Parameter(Mandatory = $true)][string]$File)
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+# Only the one part of PowerShell this needs, by its place: looking for a command by its name, PowerShell first reads every
+# module of the computer, which took 41 s on a Windows just started.
+$PSModuleAutoLoadingPreference = 'None'
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 Add-Type -TypeDefinition @'
 using System;
@@ -34,7 +38,7 @@ public static class JunoHolders {
       var found = new Info[count];
       Must(RmGetList(session, out needed, ref count, found, ref reasons));
       var names = new List<string>();
-      for (int each = 0; each < count; each++) if (!String.IsNullOrEmpty(found[each].name) && !names.Contains(found[each].name)) names.Add(found[each].name);
+      for (int each = 0; each < count; each++) if (!String.IsNullOrEmpty(found[each].name)) if (!names.Contains(found[each].name)) names.Add(found[each].name);
       return names;
     } finally { RmEndSession(session); }
   }
