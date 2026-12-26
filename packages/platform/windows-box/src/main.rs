@@ -83,7 +83,7 @@ fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let done = match &words[..] {
         [undo, ledger] if undo == "--undo" => rights::undo(ledger).map(|()| 0),
-        [may, paths @ ..] if may == "--may" && !paths.is_empty() => paths.iter().try_for_each(|path| rights::may(path)).map(|()| 0),
+        [may, paths @ ..] if may == "--may" && !paths.is_empty() => rights::as_anybody().and_then(|()| paths.iter().try_for_each(|path| rights::may(path))).map(|()| 0),
         [request] => std::fs::read_to_string(request).map_err(|error| error.to_string()).and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string())).and_then(held::run),
         _ => Err("it takes one request".into()),
     };
