@@ -4,23 +4,26 @@ import { describe, expect, it, vi } from "vitest";
 import { Door } from "../src/index.js";
 
 /** Every connection the door makes, in the place of a real one: port 443 of this machine is nobody's to take in a test. */
-const far = vi.hoisted(() => ({ made: [] as { readonly host: string; readonly line: Duplex }[], answers: true }));
+const far = vi.hoisted(() => ({ made: [] as { readonly host: string; readonly line: Duplex }[], answers: true, asked: (): void => undefined }));
 vi.mock("node:net", async (original) => ({
   ...(await original<typeof import("node:net")>()),
   connect: ({ host }: { readonly host: string }) => {
     const line = new PassThrough();
     far.made.push({ host, line });
+    far.asked();
     if (far.answers) setImmediate(() => line.emit("connect"));
     return line;
   },
 }));
 
 const through = async (door: Door, host: string): Promise<{ readonly box: Duplex; readonly line: Duplex }> => {
+  const asked = new Promise<void>((resolve) => (far.asked = resolve));
   const box = door.open();
   box.on("error", () => undefined);
   box.write(`CONNECT ${host}:443 HTTP/1.1\r\nhost: ${host}:443\r\n\r\n`);
   if (far.answers) expect(String((await once(box, "data"))[0])).toContain("200");
-  else await vi.waitFor(() => expect(far.made.at(-1)?.host).toBe(host));
+  await asked;
+  expect(far.made.at(-1)?.host).toBe(host);
   const line = far.made.at(-1)?.line;
   if (line === undefined) throw new Error("no line was made");
   return { box, line };
