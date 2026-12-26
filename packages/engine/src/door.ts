@@ -37,6 +37,8 @@ export class Door {
   readonly #sockets = new Set<Duplex>();
   /** The hosts opened for a while, each as often as it was opened. */
   readonly #opened = new Map<string, number>();
+  /** Each connection of the box that leads to a host, or is on its way there. */
+  readonly #carried = new Map<Duplex, string>();
   #closed = false;
 
   constructor(options: DoorOptions) {
@@ -63,7 +65,10 @@ export class Door {
     return box;
   };
 
-  /** Opens `host` until the answer is called: for as long as one call the kernel allowed runs. */
+  /**
+   * Opens `host` until the answer is called: for as long as one call the kernel allowed runs. Then what leads there is cut
+   * off too: a program the call left running keeps no line of it (D-769 item 5).
+   */
   allow(host: string): () => void {
     const name = host.toLowerCase();
     this.#opened.set(name, (this.#opened.get(name) ?? 0) + 1);
@@ -72,8 +77,9 @@ export class Door {
       if (!open) return;
       open = false;
       const left = (this.#opened.get(name) ?? 1) - 1;
-      if (left === 0) this.#opened.delete(name);
-      else this.#opened.set(name, left);
+      if (left > 0) return void this.#opened.set(name, left);
+      this.#opened.delete(name);
+      if (!this.#reaches(name)) for (const [socket, to] of this.#carried) if (to === name) socket.destroy();
     };
   }
 
@@ -104,6 +110,7 @@ export class Door {
     }
     const other = service?.() ?? connect({ host, port: Number(port), ...(this.#options.publicOnly === true ? { blockList: OWN_NETWORKS } : {}) });
     this.#keep(other);
+    if (service === undefined) this.#carried.set(socket, host.toLowerCase());
     let joined = false;
     let why = "";
     other.once("error", (error: NodeJS.ErrnoException) => (why = error.code ?? error.message));
@@ -119,6 +126,9 @@ export class Door {
       if (joined) socket.destroy();
       else socket.end(`HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain; charset=utf-8\r\nconnection: close\r\n\r\nJUNO could not reach it (${why})\n`);
     });
-    socket.on("close", () => other.destroy());
+    socket.on("close", () => {
+      this.#carried.delete(socket);
+      other.destroy();
+    });
   }
 }
