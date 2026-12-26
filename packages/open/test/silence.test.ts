@@ -24,6 +24,7 @@ afterEach(() => {
 /** A clock that only goes when it is told to: `pass` lets the wait of `ms` be over. */
 class HandClock implements Clock {
   readonly #waits: { readonly ms: number; readonly work: () => void }[] = [];
+  readonly #hoped: { readonly ms: number; readonly tell: () => void }[] = [];
   time = 0;
   now(): number {
     return this.time;
@@ -31,6 +32,7 @@ class HandClock implements Clock {
   after(ms: number, work: () => void): () => void {
     const wait = { ms, work };
     this.#waits.push(wait);
+    for (const hope of this.#hoped.filter((each) => each.ms === ms)) hope.tell();
     return () => {
       const at = this.#waits.indexOf(wait);
       if (at >= 0) this.#waits.splice(at, 1);
@@ -39,6 +41,10 @@ class HandClock implements Clock {
   /** What is being waited for now, shortest first. */
   get waits(): readonly number[] {
     return this.#waits.map(({ ms }) => ms).sort((a, b) => a - b);
+  }
+  /** Once somebody waits for `ms`: what comes before it runs on real sockets. */
+  comes(ms: number): Promise<void> {
+    return this.waits.includes(ms) ? Promise.resolve() : new Promise((tell) => this.#hoped.push({ ms, tell }));
   }
   pass(ms: number): void {
     const at = this.#waits.findIndex((wait) => wait.ms === ms);
@@ -84,10 +90,6 @@ function question(base: string, clock: Clock, more: { readonly own?: boolean; re
   const stop = new AbortController();
   return { notices, log, stop, answer: ask(to, ASKED, more.send ?? machineSend, LIMITS, stop.signal, { partial: () => undefined, notice: (text) => notices.push(text) }, clock, ways) };
 }
-/** Waits until the clock is asked for a wait of `ms`: what came before it runs on real sockets. */
-const until = async (clock: HandClock, ms: number): Promise<void> => {
-  while (!clock.waits.includes(ms)) await new Promise((resolve) => setImmediate(resolve));
-};
 
 describe("a provider that answers once and then goes silent (D-768)", () => {
   it("is asked again after a minute, on a new connection, and he is told how long JUNO has waited", async () => {
@@ -103,7 +105,7 @@ describe("a provider that answers once and then goes silent (D-768)", () => {
     clock.pass(20_000);
     expect(second.notices.at(-1)).toContain("nothing for 40 s");
     clock.pass(60_000);
-    await until(clock, 2_000);
+    await clock.comes(2_000);
     clock.pass(2_000);
     await expect(second.answer).resolves.toMatchObject({ text: "Hello." });
     expect(new Set(from).size).toBe(3);
@@ -123,7 +125,7 @@ describe("a provider that answers once and then goes silent (D-768)", () => {
       await asked(index + 1);
       clock.pass(seconds * 1_000);
       if (index === 2) break;
-      await until(clock, 2_000 * 2 ** index);
+      await clock.comes(2_000 * 2 ** index);
       clock.pass(2_000 * 2 ** index);
     }
     await failed;
@@ -163,7 +165,7 @@ describe("a provider that answers once and then goes silent (D-768)", () => {
     const clock = new HandClock();
     const more = { send, proxy: () => Promise.resolve({ HTTPS_PROXY: "http://127.0.0.1:7890" }), last: new Map<string, "direct" | "proxy">() };
     const first = question("https://provider.invalid/v1", clock, more);
-    await until(clock, 2_000);
+    await clock.comes(2_000);
     clock.pass(2_000);
     await expect(first.answer).resolves.toMatchObject({ text: "Hello." });
     expect(first.log[1]).toContain("through the system's proxy");

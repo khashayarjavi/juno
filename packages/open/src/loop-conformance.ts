@@ -223,8 +223,8 @@ async function shortens(run: Run, operator: Readonly<Record<string, unknown>>): 
   return (await run(true, answers, { operator }, inputs)).notices.length > 0 && (await run(false, answers, { operator }, inputs)).notices.length === 0;
 }
 
-/** A provider that is not on this computer. */
-const AWAY = { providers: { away: { name: "Away", settings: { baseURL: "https://provider.invalid/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "A model far away" } } } }, model: "away/model" } as const;
+/** A provider that is not on this computer, at an address kept for examples (RFC 5737). */
+const AWAY = { providers: { away: { name: "Away", settings: { baseURL: "https://192.0.2.1/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "A model far away" } } } }, model: "away/model" } as const;
 
 /** How each parameter shows: what the engine does with it at a value other than its default. */
 const TRIALS: Readonly<Record<string, Trial>> = {
