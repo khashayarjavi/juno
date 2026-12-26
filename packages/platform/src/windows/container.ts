@@ -101,11 +101,10 @@ export async function rightsTakenBack(program: string, ledgers: string): Promise
   }
 }
 
-/** A letter no drive of this computer has, for the container's own. */
-function freeLetter(): string {
+/** A letter no drive of this computer has, for the container's own; null where all of them are taken. */
+function freeLetter(): string | null {
   const letter = [..."JKLMNOPQRSTUVWXYZHGFED"].find((each) => !existsSync(`${each}:\\`));
-  if (letter === undefined) throw new Error("every letter from D to Z is a drive of this computer, so none is left for git");
-  return `${letter}:`;
+  return letter === undefined ? null : `${letter}:`;
 }
 
 /** The boxes of this JUNO: one container for each home, so that no project's program can use another's. `ledgers`: where every JUNO of this person writes down what it gave. */
@@ -149,12 +148,12 @@ export function containerBoxer(program: string, ledgers: string): Boxer {
         const nothing = win32.join(plain(home)["TEMP"] ?? home, "juno-nothing");
         // git looks at every folder above its own, and Windows lets a container look at none (D-773): it works on a drive
         // that begins at the folder the program starts in. The setting is for a git that would ask for that folder's real
-        // name when it knows links; a link that is there stays one.
-        const [drive, place] = [freeLetter(), realpathSync.native(cwd)];
-        const git = { [GIT_DRIVE]: drive, [GIT_FOLDER]: place, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.symlinks", GIT_CONFIG_VALUE_0: "false" };
+        // name when it knows links; a link that is there stays one. Only a box that was given git's settings has it.
+        const [drive, place] = [given["GIT_CONFIG_GLOBAL"] === undefined ? null : freeLetter(), realpathSync.native(cwd)];
+        const git = drive === null ? {} : { [GIT_DRIVE]: drive, [GIT_FOLDER]: place, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.symlinks", GIT_CONFIG_VALUE_0: "false" };
         const settings = { ...plain(home), ...git, NODE_OPTIONS: started([...roots, node, ...read]), ...given };
         const asked = request(home, {
-          name, ledger: win32.join(ledger, `${name}.jsonl`), cwd, words, nothing, drives: [[drive, place]],
+          name, ledger: win32.join(ledger, `${name}.jsonl`), cwd, words, nothing, drives: drive === null ? [] : [[drive, place]],
           env: Object.entries(settings).map(([variable, value]) => `${variable}=${value}`),
           write: roots, read: [...new Set([node, ...read].filter((each) => existsSync(each)).map((each) => realpathSync.native(each)))].filter((path) => !inRoot(path)),
           keep: kept, refuse: closed,

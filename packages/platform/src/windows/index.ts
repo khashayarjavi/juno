@@ -15,7 +15,7 @@ import { foundBox } from "../box/boxed.js";
 import { UNHELD } from "../box/unheld.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
-import { mxcProgram, windowsBoxer } from "./box.js";
+import { GIT_PROGRAM, mxcProgram, windowsBoxer } from "./box.js";
 import { containerBoxer, containerProgram, rightsTakenBack, runs, windowsUnheld } from "./container.js";
 import { powershellAsWritten, powershellCommand, powershellRun } from "./command.js";
 
@@ -350,7 +350,7 @@ export const windows: Platform = Object.freeze({
     lists: () => ({ accounts: null, groups: null }),
   },
   programs: Object.freeze({
-    git: win32.join(env("ProgramFiles") ?? "C:\\Program Files", "Git", "cmd", "git.exe"),
+    git: GIT_PROGRAM,
     // Git for Windows takes this name for itself, and cannot open the empty device by its full name.
     gitNothing: "/dev/null",
     ssh: system("OpenSSH", "ssh.exe"),
@@ -359,7 +359,7 @@ export const windows: Platform = Object.freeze({
     print: system("more.com"),
     containers: "docker",
     searchPath: `${system()};${root}`,
-    find: (name: string, written: string) => (win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
+    find: (name: string, written: string) => (name === "git" && existsSync(GIT_PROGRAM) ? GIT_PROGRAM : win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
     npm: () => npmProgram([".cmd"], env("PATH") ?? env("Path"), ";"),
     commandShell: { name: "PowerShell", program: powershell(), write: powershellCommand, asWritten: powershellAsWritten, run: powershellRun },
   }),

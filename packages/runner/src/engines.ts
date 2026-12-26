@@ -88,7 +88,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
       const notes: string[] = [];
       const on = new Map<string, HostedEngine["on"]>();
       let providers: HostedEngines["providers"];
-      const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, read);
+      const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, protection.level, read);
       const launcher = boxes !== null ? boxLauncher(protection, platform().accounts.self.acting) : file.launcher === undefined ? null : agentAccountLauncher(file.launcher);
       const layers = scratchLayers({ folder: file.scratch ?? temporaryFolder(), host: options.host ?? systemHostIo() });
       for (const { name, module } of loaded) {
