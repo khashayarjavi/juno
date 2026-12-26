@@ -1,20 +1,30 @@
-import { type Clock, machineClock } from "./clock.js";
+import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { type Answer, type Asked, type Form, StreamFailure } from "./forms/form.js";
 import { failureKind, withoutSecrets } from "../../engine/src/index.js";
-import { type Send, events } from "./send.js";
+import { type Proxy, type Send, events } from "./send.js";
 import { WORDS, notice } from "./words.js";
 
 /**
  * One answer of a model (Phase 3A Increment 3A.9): asked, read as it comes, and asked again where the provider is busy, at
  * its limit or cut off. A free tier's wait is waited out and said; one longer than the user allows ends the turn at once.
  */
-export type Limits = { readonly retries: number; readonly retrySeconds: number; readonly waitSeconds: number; readonly stallSeconds: number };
-export type To = { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly model: string; /** What of it is never shown, whatever the provider repeats. */ readonly secrets: readonly string[] };
+export type Limits = { readonly retries: number; readonly retrySeconds: number; readonly waitSeconds: number; readonly stallSeconds: number; readonly connectSeconds: number; readonly firstSeconds: number; readonly silentRetries: number; readonly silenceToldSeconds: number; readonly lineCheckSeconds: number };
+export type To = { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly model: string; /** It is on this computer: nothing is known of how long it thinks. */ readonly own: boolean; /** What of it is never shown, whatever the provider repeats. */ readonly secrets: readonly string[] };
 export type Told = {
   /** The words that came so far of this answer; "" when it begins anew. */
   readonly partial: (text: string) => void;
   readonly notice: (text: string) => void;
 };
+/** The ways a question may take, and where each one is written down (D-768). */
+export type Ways = {
+  /** This system's proxy for an address, or null. */
+  readonly proxy: (url: string) => Promise<Proxy | null>;
+  /** The way that answered last, by the provider's address. */
+  readonly last: Map<string, "direct" | "proxy">;
+  /** JUNO's own log: when a question connected, was first answered and ended. Never a word of it, and no key. */
+  readonly log: (line: string) => void;
+};
+export const ONE_WAY: Ways = { proxy: () => Promise.resolve(null), last: new Map(), log: () => undefined };
 
 /** Why a provider gave no answer. */
 export class AskFailed extends Error {
@@ -71,23 +81,45 @@ const pause = (seconds: number, signal: AbortSignal, clock: Clock): Promise<void
     signal.addEventListener("abort", over, { once: true });
   });
 
+/** One try: by which way, how long its first sign of life may take, and whether another try follows. */
+type Try = { readonly proxy: Proxy | null; readonly firstSeconds: number; readonly again: boolean };
+/** When a try connected and was first answered, in ms from its start. */
+type Times = { connected: number | null; answered: number | null };
+
 /** Asks once. `heard`: something came, so the line is alive. */
-async function once(to: To, asked: Asked, send: Send, stallSeconds: number, signal: AbortSignal, told: Told, time: Clock): Promise<Answer> {
+async function once(to: To, asked: Asked, send: Send, limits: Limits, how: Try, times: Times, signal: AbortSignal, told: Told, time: Clock): Promise<Answer> {
   const line = new AbortController();
-  let stalled = false;
+  const from = time.now();
+  let stalled: number | null = null;
   let off = (): void => undefined;
-  const heard = (): void => {
+  let quiet = (): void => undefined;
+  const within = (seconds: number): void => {
     off();
-    off = time.after(stallSeconds * 1000, () => {
-      stalled = true;
+    off = time.after(seconds * 1000, () => {
+      stalled = seconds;
       line.abort();
+    });
+  };
+  const heard = (): void => {
+    quiet();
+    within(limits.stallSeconds);
+  };
+  const tell = (after: number, waited: number): void => {
+    if (waited >= how.firstSeconds) return;
+    quiet = time.after(after * 1000, () => {
+      told.notice(notice(how.again ? "silent" : "silent_last", { model: to.model, waited, most: how.firstSeconds }));
+      tell(waited, waited * 2);
     });
   };
   const both = AbortSignal.any([signal, line.signal]);
   const { path, body } = to.form.ask(asked);
-  heard();
+  within(how.firstSeconds);
+  tell(limits.silenceToldSeconds, limits.silenceToldSeconds);
   try {
-    const answer = await send(`${to.base}${path}`, { headers: to.headers, body: JSON.stringify(body), signal: both });
+    const connected = (): void => void (times.connected = time.now() - from);
+    const answer = await send(`${to.base}${path}`, { headers: to.headers, body: JSON.stringify(body), signal: both, line: { connectMs: limits.connectSeconds * 1000, checkMs: limits.lineCheckSeconds * 1000, proxy: how.proxy, connected } });
+    times.answered = time.now() - from;
+    heard();
     if (answer.status < 200 || answer.status >= 300) {
       const pieces: Uint8Array[] = [];
       let bytes = 0;
@@ -124,7 +156,7 @@ async function once(to: To, asked: Asked, send: Send, stallSeconds: number, sign
     return { ...read, end };
   } catch (error: unknown) {
     if (error instanceof AskFailed || signal.aborted) throw error;
-    if (stalled) throw new AskFailed("stalled", `nothing came for ${String(stallSeconds)} s`, false);
+    if (stalled !== null) throw new AskFailed("stalled", `nothing came for ${String(stalled)} s`, false);
     if (error instanceof StreamFailure) throw Object.assign(new AskFailed(error.code, error.message, error.code !== null && !AGAIN.has(error.code)), { wait: waitOf({}, error.message) });
     // An event that is no JSON: the parser's own words quote a piece of it, whatever it holds.
     if (error instanceof SyntaxError) throw new AskFailed("cut", "the answer does not read", false);
@@ -133,23 +165,62 @@ async function once(to: To, asked: Asked, send: Send, stallSeconds: number, sign
     throw new AskFailed(code ?? "cut", `${error instanceof Error ? error.message : String(error)}${code === undefined || (error as Error).message.includes(code) ? "" : ` (${code})`}`, false);
   } finally {
     off();
+    quiet();
     line.abort();
   }
 }
 
-export async function ask(to: To, asked: Asked, send: Send, limits: Limits, signal: AbortSignal, told: Told, clock: Clock = machineClock): Promise<Answer> {
+/** Failures of the line, not of the provider: there the other way may lead. */
+const ofLine = (error: AskFailed): boolean => typeof error.code !== "number" && !AGAIN.has(error.code ?? "");
+
+export async function ask(to: To, asked: Asked, send: Send, limits: Limits, signal: AbortSignal, told: Told, clock: Clock = machineClock, ways: Ways = ONE_WAY): Promise<Answer> {
+  const { host } = new URL(to.base);
+  const first = to.own ? limits.stallSeconds : Math.min(limits.firstSeconds, limits.stallSeconds);
+  const retries = Math.max(limits.retries, limits.silentRetries);
+  // The system is asked for its proxy only where a question goes through it, and has as long for its answer as a line to stand.
+  const systems = async (): Promise<Proxy | null> => {
+    const late = new AbortController();
+    const off = clock.after(limits.connectSeconds * 1000, () => { late.abort(); });
+    try {
+      return await unlessAborted(AbortSignal.any([signal, late.signal]), ways.proxy(to.base));
+    } finally {
+      off();
+    }
+  };
+  let proxy = ways.last.get(host) === "proxy" ? await systems() : null;
+  let silences = 0;
   for (let tries = 0; ; tries += 1) {
     told.partial("");
+    const by = proxy;
+    const how: Try = { proxy: by, firstSeconds: Math.min(first * 2 ** silences, limits.stallSeconds), again: silences < limits.silentRetries };
+    const times: Times = { connected: null, answered: null };
+    const from = clock.now();
+    const at = new Date(from).toISOString();
+    const log = (end: string): void => {
+      const after = (ms: number | null): string => (ms === null ? "never" : `after ${String(Math.round(ms))} ms`);
+      ways.log(`${at} model request: ${host} ${to.model}, try ${String(tries + 1)}, ${by === null ? "direct" : "through the system's proxy"}, ${String(asked.messages.length)} messages, ${String(asked.tools.length)} tools; connected ${after(times.connected)}, first answered ${after(times.answered)}, ended ${after(clock.now() - from)}: ${end}`);
+    };
     try {
-      return await once(to, asked, send, limits.stallSeconds, signal, told, clock);
+      const answer = await once(to, asked, send, limits, how, times, signal, told, clock);
+      ways.last.set(host, by === null ? "direct" : "proxy");
+      log("answered");
+      return answer;
     } catch (error: unknown) {
       told.partial("");
       if (error instanceof AskFailed) error.secrets = to.secrets;
-      if (signal.aborted || !(error instanceof AskFailed) || error.refused || error.overflow || tries >= limits.retries) throw error;
+      // The code alone, and only one that is none of a provider's own sentences: those may repeat what it was sent.
+      log(signal.aborted ? "stopped" : error instanceof AskFailed && /^\w{1,40}$/.test(String(error.code)) ? `failed (${String(error.code)})` : "failed");
+      if (signal.aborted || !(error instanceof AskFailed) || error.refused || error.overflow || tries >= retries) throw error;
+      const silent = error.code === "stalled" && times.answered === null;
+      if (silent ? silences >= limits.silentRetries : tries >= limits.retries) throw error;
+      if (silent) silences += 1;
+      // An address of this computer's own needs no proxy; any other is asked the other way once this one led nowhere.
+      if (ofLine(error) && !to.own) proxy = by === null ? await systems() : null;
+      if (signal.aborted) throw error;
       const named = (error as { wait?: number | null }).wait ?? null;
       const seconds = named ?? Math.min(limits.retrySeconds * 2 ** tries, limits.waitSeconds);
       if (seconds > limits.waitSeconds) throw error;
-      const why = error.code === 429 || error.code === "RESOURCE_EXHAUSTED" || String(error.code).startsWith("rate_limit") ? "limit" : typeof error.code === "number" || AGAIN.has(error.code ?? "") ? "busy" : "line";
+      const why = error.code === 429 || error.code === "RESOURCE_EXHAUSTED" || String(error.code).startsWith("rate_limit") ? "limit" : ofLine(error) ? "line" : "busy";
       told.notice(named !== null || why !== "line" ? notice("waiting", { model: to.model, seconds: Math.ceil(seconds), why: notice(why) }) : notice("again", { model: to.model, why: withoutSecrets(error.message, to.secrets).slice(0, 200) }));
       await pause(seconds, signal, clock);
     }

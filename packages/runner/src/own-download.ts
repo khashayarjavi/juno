@@ -8,7 +8,6 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { getCACertificates } from "node:tls";
 import { type EffectiveParameters, defineParameter } from "../../config/src/index.js";
-import type { ProgramResult } from "../../mediated/src/index.js";
 import { platform, roomText } from "../../platform/src/index.js";
 
 /**
@@ -291,22 +290,7 @@ export async function fetchingEnded(juno: string): Promise<boolean> {
   return false;
 }
 
-type Run = (program: string, argv: readonly string[]) => Promise<ProgramResult>;
-
-/** The proxy for `url`, as Node's own agents take it: the environment's word first, then what this system is set to; null: none. */
-export async function systemProxy(url: string, run: Run, env: Readonly<Record<string, string | undefined>> = process.env): Promise<Record<string, string> | null> {
-  const given = env["HTTPS_PROXY"] ?? env["https_proxy"] ?? env["ALL_PROXY"] ?? env["all_proxy"];
-  const not = env["NO_PROXY"] ?? env["no_proxy"];
-  const both = (proxy: string): Record<string, string> => ({ HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ...(not === undefined ? {} : { NO_PROXY: not }) });
-  if (given !== undefined && given !== "") return both(given);
-  const asked = platform().setup.proxy(url);
-  const [program = "", ...argv] = asked.argv;
-  const ran = await run(program, argv).catch(() => null);
-  const proxy = ran?.code === 0 ? asked.read(ran.stdout) : null;
-  return proxy === null ? null : both(proxy);
-}
-
-/** The network itself. `proxy`: as `systemProxy` answers it. `opened`: how long a connection may take to answer. */
+/** The network itself. `proxy`: as mediated's `systemProxy` answers it. `opened`: how long a connection may take to answer. */
 export function systemNet(proxy: Readonly<Record<string, string>> | null, opened: number, lookup?: http.RequestOptions["lookup"]): Net {
   const options = { keepAlive: true, ...(proxy === null ? {} : { proxyEnv: { ...proxy } }) };
   // A company's proxy may sign with its own authority, which the system knows.

@@ -1,22 +1,65 @@
-import { type IncomingHttpHeaders, request as httpRequest } from "node:http";
-import { request as httpsRequest } from "node:https";
+import { Agent as HttpAgent, type IncomingHttpHeaders, request as httpRequest } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 
 /**
  * How engine `open` reaches a provider (Phase 3A Increment 3A.9): one POST from JUNO's own process, its answer read as it
  * comes. A redirect is an answer like any other and is never followed: a key goes to the address it was given for alone.
  */
 export type Sent = { readonly status: number; readonly headers: Readonly<Record<string, string | undefined>>; readonly body: AsyncIterable<Uint8Array> };
-export type Send = (url: string, init: { readonly headers: Readonly<Record<string, string>>; readonly body: string; readonly signal: AbortSignal }) => Promise<Sent>;
+/** The proxy a question goes through, as Node's own agents take it. */
+export type Proxy = Readonly<Record<string, string>>;
+export type Line = {
+  /** How long it may take until the line stands. */
+  readonly connectMs: number;
+  /** After how long without a word the system checks that the line still stands. */
+  readonly checkMs: number;
+  readonly proxy: Proxy | null;
+  /** The line stands. */
+  readonly connected: () => void;
+};
+export type Send = (url: string, init: { readonly headers: Readonly<Record<string, string>>; readonly body: string; readonly signal: AbortSignal; readonly line?: Line }) => Promise<Sent>;
 
 const plain = (headers: IncomingHttpHeaders): Record<string, string | undefined> => Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, Array.isArray(value) ? value.join(", ") : value]));
 
-/** The machine's own way; no time limit of its own, since a model on a slow computer may think for minutes (`stall_seconds` says how long). */
-export const machineSend: Send = (url, { headers, body, signal }) =>
+/** The line to a provider did not stand in time. */
+export const UNREACHED = "ECONNECTTIMEOUT";
+
+/**
+ * The machine's own way. Every question has a connection of its own (D-768): one kept from the question before may have
+ * died unseen behind a VPN. No limit here but the one for connecting: a model on a slow computer may think for minutes.
+ */
+export const machineSend: Send = (url, { headers, body, signal, line }) =>
   new Promise((resolve, reject) => {
     const target = new URL(url);
-    const call = (target.protocol === "https:" ? httpsRequest : httpRequest)(target, { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream", ...headers, "content-length": String(Buffer.byteLength(body)) }, signal }, (answer) => {
+    const secure = target.protocol === "https:";
+    const options = { keepAlive: false, ...(line?.proxy == null ? {} : { proxyEnv: { ...line.proxy } }) };
+    const agent = secure ? new HttpsAgent(options) : new HttpAgent(options);
+    const call = (secure ? httpsRequest : httpRequest)(target, { method: "POST", agent, headers: { "content-type": "application/json", accept: "text/event-stream", ...headers, "content-length": String(Buffer.byteLength(body)) }, signal }, (answer) => {
       resolve({ status: answer.statusCode ?? 0, headers: plain(answer.headers), body: answer });
     });
+    // While a proxy keeps silent, Node.js holds the line back and tells no one that the question was ended: it is said here.
+    const over = (error: Error): void => {
+      reject(error);
+      call.destroy(error);
+    };
+    const stopped = (): void => over(Object.assign(new Error("the question was stopped"), { code: "ABORT_ERR" }));
+    if (signal.aborted) stopped();
+    else signal.addEventListener("abort", stopped, { once: true });
+    call.once("close", () => { signal.removeEventListener("abort", stopped); });
+    if (line !== undefined) {
+      const late = setTimeout(() => over(Object.assign(new Error(`${target.host} could not be reached in ${String(line.connectMs / 1000)} s`), { code: UNREACHED })), line.connectMs);
+      call.once("close", () => { clearTimeout(late); });
+      call.once("socket", (socket) => {
+        const stands = (): void => {
+          clearTimeout(late);
+          socket.setKeepAlive(true, line.checkMs);
+          line.connected();
+        };
+        // Through a proxy the socket is given when its line stands already.
+        if (socket.connecting || (socket as typeof socket & { readonly secureConnecting?: boolean }).secureConnecting === true) socket.once(secure ? "secureConnect" : "connect", stands);
+        else stands();
+      });
+    }
     call.on("error", reject);
     call.end(body);
   });

@@ -6,9 +6,9 @@ import type { AddressInfo, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runMachineProgram } from "../../mediated/src/index.js";
+import { runMachineProgram, systemProxy } from "../../mediated/src/index.js";
 import { DRIVERS, platform } from "../../platform/src/index.js";
-import { type Net, type Patience, type Wanted, ToldToEnd, alone, download, fetchingEnded, systemNet, systemProxy } from "../src/own-download.js";
+import { type Net, type Patience, type Wanted, ToldToEnd, alone, download, fetchingEnded, systemNet } from "../src/own-download.js";
 
 // D-755 (the director's part A of 2026-12-25): JUNO's downloads on a bad network, over real connections to a server on
 // this machine that is slow, drops, stalls without closing, or is not found for a while; and through a proxy. The pauses
