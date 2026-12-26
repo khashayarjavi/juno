@@ -380,10 +380,11 @@ export const windows: Platform = Object.freeze({
     find: async (parts: string, scratch: string) => {
       const [program, own] = [mxcProgram(parts), containerProgram(parts)];
       await rightsTakenBack(own, ledgers);
+      const running = await runs(own) ? own : null;
       return foundBox([
-        { level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program) : "Microsoft's program that asks Windows to hold others is not installed" },
+        { level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program, running) : "Microsoft's program that asks Windows to hold others is not installed" },
         { level: "strong", boxer: here && existsSync(own) ? containerBoxer(own, ledgers) : "JUNO's own program that holds others is not installed" },
-      ], windowsUnheld(await runs(own) ? own : null), 0, scratch);
+      ], windowsUnheld(running), 0, scratch);
     },
   },
   secrets: {

@@ -10,8 +10,7 @@ import type { BoxKeeper, Boxer } from "../box/boxed.js";
 import { STAND_INS } from "../box/stand-ins.js";
 import { UNHELD, unheldBoxer } from "../box/unheld.js";
 import { identity, watched } from "../box/watched.js";
-import { GIT_DRIVE, GIT_FOLDER } from "./command.js";
-import { closedIn, heldOpen, keptOnWindows, maker, plain, request } from "./box.js";
+import { closedIn, driveForGit, heldOpen, keptOnWindows, maker, plain, request } from "./box.js";
 
 /**
  * JUNO's own way to hold a program on Windows, where Microsoft's does not run (Phase 3A Increment 3A.12; D-760): Windows'
@@ -101,13 +100,6 @@ export async function rightsTakenBack(program: string, ledgers: string): Promise
   }
 }
 
-/** A letter no drive of this computer has, for the container's own. */
-function freeLetter(): string {
-  const letter = [..."JKLMNOPQRSTUVWXYZHGFED"].find((each) => !existsSync(`${each}:\\`));
-  if (letter === undefined) throw new Error("every letter from D to Z is a drive of this computer, so none is left for git");
-  return `${letter}:`;
-}
-
 /** The boxes of this JUNO: one container for each home, so that no project's program can use another's. `ledgers`: where every JUNO of this person writes down what it gave. */
 export function containerBoxer(program: string, ledgers: string): Boxer {
   let own: { readonly folder: string; readonly sign: number } | null = null;
@@ -147,11 +139,7 @@ export function containerBoxer(program: string, ledgers: string): Boxer {
         for (const path of kept) undo.push(stand(path));
         const node = win32.dirname(process.execPath);
         const nothing = win32.join(plain(home)["TEMP"] ?? home, "juno-nothing");
-        // git looks at every folder above its own, and Windows lets a container look at none (D-773): it works on a drive
-        // that begins at the folder the program starts in. The setting is for a git that would ask for that folder's real
-        // name when it knows links; a link that is there stays one.
-        const [drive, place] = [freeLetter(), realpathSync.native(cwd)];
-        const git = { [GIT_DRIVE]: drive, [GIT_FOLDER]: place, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.symlinks", GIT_CONFIG_VALUE_0: "false" };
+        const { drive, place, git } = driveForGit(cwd);
         const settings = { ...plain(home), ...git, NODE_OPTIONS: started([...roots, node, ...read]), ...given };
         const asked = request(home, {
           name, ledger: win32.join(ledger, `${name}.jsonl`), cwd, words, nothing, drives: [[drive, place]],
