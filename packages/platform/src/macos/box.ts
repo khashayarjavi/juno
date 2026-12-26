@@ -56,7 +56,8 @@ const above = (path: string): string[] => (dirname(path) === path ? [] : [dirnam
 const INSTALLED = ["/opt/homebrew", "/usr/local"].flatMap((place) => ["bin", "sbin", "lib", "opt", "Cellar", "Frameworks", "include", "share", "etc/openssl@3/openssl.cnf", "etc/openssl@3/cert.pem", "etc/ca-certificates"].map((part) => `${place}/${part}`));
 /**
  * The folder of Apple's developer tools the person chose (`xcode-select`): Xcode's, or the command line tools alone. Null:
- * neither is there, or the choice leads to a folder that is neither. Only an administrator changes it.
+ * neither is there, or the choice leads to a folder that is neither. Only an administrator changes it. macOS's own
+ * `/usr/bin/git` starts the git in there, so a held program may read that folder (D-773).
  */
 export const developerTools = (chosen: string): string | null => (/^\/Library\/Developer\/CommandLineTools$|\/[^/]+\.app\/Contents\/Developer$/.test(chosen) ? chosen : null);
 const DEVELOPER = ((): string | null => {
@@ -66,15 +67,6 @@ const DEVELOPER = ((): string | null => {
     return null;
   }
 })();
-/**
- * THE git of this computer (D-413). macOS's own `/usr/bin/git` only looks for the one in the chosen tools, so JUNO names
- * that one itself, unless its path has a sign the kernel writes into no command, such as a space.
- */
-export function gitIn(tools: string | null, there: (path: string) => boolean = existsSync): string {
-  const git = tools === null ? "" : join(tools, "usr", "bin", "git");
-  return /^[A-Za-z0-9._+/-]+$/.test(git) && there(git) ? git : "/usr/bin/git";
-}
-export const GIT_PROGRAM = gitIn(DEVELOPER);
 const SYSTEM = [...(DEVELOPER === null ? [] : [DEVELOPER]), "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/sbin", "/usr/share", ...INSTALLED, "/bin", "/sbin", "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
 const SETTINGS = ["/private/etc/hosts", "/private/etc/localtime", "/private/etc/passwd", "/private/etc/protocols", "/private/etc/services", "/private/etc/shells", "/private/etc/ssl/openssl.cnf", "/private/etc/ssl/cert.pem", "/private/etc/zshenv", "/private/etc/zprofile", "/private/etc/zshrc", "/private/etc/bashrc", "/private/etc/profile", "/Library/Preferences/com.apple.networkd.plist"];
 const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper"];

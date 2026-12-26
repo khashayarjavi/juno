@@ -12,7 +12,7 @@ import { platform } from "../src/index.js";
 import { unheldBoxer } from "../src/box/unheld.js";
 import { markedProcesses } from "../src/linux/agent-launcher.mjs";
 import type { AgentProcess } from "../src/linux/agent-account.js";
-import { WARDEN, developerTools, gitIn, profile } from "../src/macos/box.js";
+import { WARDEN, developerTools, profile } from "../src/macos/box.js";
 import { keptOnWindows } from "../src/windows/box.js";
 import { runs } from "../src/windows/container.js";
 import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
@@ -65,6 +65,25 @@ describe("finding the level (spec/architecture.md §5.6; D-688)", () => {
     const { level, why } = await foundBox([{ level: "strong", boxer: broken }, { level: "medium", boxer: "no such program" }], unheld, 0, folder);
     expect(level).toBe("basic");
     expect(why).toMatch(/did not start.*; and no such program$/);
+  });
+
+  // proves D-773 item 10 and §5.6: what stands beside a box for some folders is used there alone, and only once it has
+  // withstood the same trial itself
+  it.each([true, false])("lets another box serve a folder only if that one holds too (%s)", async (holds) => {
+    const used: string[] = [];
+    // The trial's own program is put away for one that says it got nowhere.
+    const NOWHERE = 'console.log(JSON.stringify({ work: true, read: false, change: false, refused: false, reached: false, peeked: "closed" }))';
+    const named = (name: string, good: boolean): Boxer => ({ ...open, how: name, box: (words, ...rest) => {
+      used.push(name);
+      return open.box(good && words.includes("-e") ? [...words.slice(0, words.indexOf("-e") + 1), NOWHERE] : words, ...rest);
+    } });
+    const served = join(folder, "served");
+    mkdirSync(served);
+    const box = await foundBox([{ level: "strong", boxer: named("first", true), beside: { boxer: named("second", holds), serves: (cwd) => cwd === served, how: "And the second." } }], unheld, 0, folder);
+    expect(box).toMatchObject({ level: "strong", how: holds ? "first. And the second." : "first" });
+    used.length = 0;
+    for (const cwd of [folder, served]) await box.start?.({ program: process.execPath, args: ["-e", ""], cwd, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null }).gone;
+    expect(used).toEqual(["first", holds ? "second" : "first"]);
   });
 });
 
@@ -228,12 +247,10 @@ describe("macOS's profile", () => {
 });
 
 describe("macOS's profile, for what may be read and never changed", () => {
-  // proves D-773 item 9: only Apple's own tools are opened, and git is named there only by a path the kernel can write
-  it("takes git from the chosen tools, and never from a folder that is none", () => {
+  // proves D-773 item 9: of what `xcode-select` may lead to, only Apple's own tools are opened
+  it("opens the chosen tools, and no folder that is none", () => {
     const [xcode, spaced, lineTools] = ["/Applications/Xcode_26.6.app/Contents/Developer", "/Applications/Xcode 26.app/Contents/Developer", "/Library/Developer/CommandLineTools"];
     expect([xcode, spaced, lineTools, "/", "/Users/mona", "/Users/mona/Contents/Developer"].map(developerTools)).toEqual([xcode, spaced, lineTools, null, null, null]);
-    const at = (tools: string | null, there = true): string => gitIn(tools, () => there);
-    expect([at(xcode), at(lineTools), at(spaced), at(xcode, false), at(null)]).toEqual([`${xcode}/usr/bin/git`, `${lineTools}/usr/bin/git`, "/usr/bin/git", "/usr/bin/git", "/usr/bin/git"]);
   });
 
   // proves B-557: a kept path is refused in any letter case, there or not, and the folders above it stay where they are

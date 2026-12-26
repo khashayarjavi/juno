@@ -11,9 +11,9 @@
 
 The director's order of 2026-12-25, limit 6 build days from that day: nine items, one pull request each into `phase-3a`, then one into `main`, which publishes. In order: (1) held commands, (2) Claude keeps its conversation, (3) undo and EPERM, (4) Gemini's silence, (5) `npm install`, (6) a secret file for his own server, (7) git in JUNO's own container, (8) web search for every model, (9) a model knows its name. Then the proof end to end on a clean Windows on both engines, the publishing, an installed JUNO updating itself from the public address, the report, STOP.
 
-**Four pull requests carry items 1 to 4, one each; #186 carries 5 and 6; the last one carries 7, 8, 9, the README and the proof.** The proof (`scripts/clean-machine/shop.mjs`): a small shop's whole day on an installed JUNO, on both engines, with the real Claude Code: install a package from the real registry, run the server with its secret file, edit, test, commit, undo, stop, go on, start JUNO again, go on. It passes on Linux in the sandbox (2026-12-26); on clean Windows it runs in `verify-clean-machine`.
+**Four pull requests carry items 1 to 4, one each; #187 carries 5 to 9, the README and the proof.** The proof (`scripts/clean-machine/shop.mjs`): a small shop's whole day on an installed JUNO, on both engines, with the real Claude Code: install a package from the real registry, run the server with its secret file, edit, test, commit, undo, stop, go on, start JUNO again, go on. It passes on Linux in the sandbox and on a clean Windows Server 2022 and 2025 (run 51910426286, 2026-12-26), on both engines; Windows 11 is being tried.
 
-**Item 7, git in JUNO's own container (D-773): built.** Windows refuses the named right; git works on a drive of the container's own instead, with every attack still failing. A commit in his name is tried on Windows 11 ARM64, Windows Server 2025 and Server 2022, and in Microsoft's own sandbox on Windows 11 ARM64.
+**Item 7, git in JUNO's own container (D-773): built.** Windows refuses the named right; git works on a drive of the container's own instead, with every attack still failing. A commit in his name is tried on Windows 11 ARM64, Windows Server 2025 and Server 2022, and in Microsoft's own sandbox on Windows 11 ARM64. A project on another drive than Windows' own is held by JUNO's own container also where Microsoft's sandbox holds the rest, since that one keeps git from other drives.
 
 **Item 9, a model knows its name and provider (D-772): built, in review.**
 
@@ -29,7 +29,9 @@ The director's order of 2026-12-25, limit 6 build days from that day: nine items
 
 **Item 2, a conversation goes on (D-766): built, in review.** Tried with the real Claude Code and JUNO's own engine: a stop, a held call, a restart, a lost record. Parameter added: `service.handoff.context_percent`; `service.handoff.summary_bytes` is 262144 now.
 
-**Item 1, held commands (D-764): merged.** PR #182, merge commit 7d727233, pinned head 6d9b1f8f, CI runs 51864944539 and 51872337329 (88 checks, all green), review MERGE in round 3. Tried with the real Claude Code and JUNO's own engine on Linux. NOT PROVEN yet: on Windows, in JUNO's own container.
+**Item 1, held commands (D-764): merged.** PR #182, merge commit 7d727233, pinned head 6d9b1f8f, CI runs 51864944539 and 51872337329 (88 checks, all green), review MERGE in round 3.
+
+**Items 2, 3 and 4: merged.** #183 (D-766): merge commit 29a76131, pinned head 29501d33, runs 51881028536 and 51889732432, review MERGE in round 4. #184 (D-767): merge commit 289717d0, pinned head 47e1bd0d, runs 51885538438 and 51902144602, review MERGE in round 3. #185 (D-768): merge commit 6de2bb7b, pinned head fa589af7, run 51889956269, review MERGE in round 2 and for the mend after it. Every job of the full run was green on each head. **#186 is closed without a merge:** its commits (items 5 and 6) are in #187, reviewed on both. Tried with the real Claude Code and JUNO's own engine on Linux. NOT PROVEN yet: on Windows, in JUNO's own container.
 
 **For the director:** the kernel specification (§8.3) says a command written by a model that parks at `integrity_floor` is never overridable. His signature on exactly that command now opens it, on the director's order (D-764), as it has opened a listed command since D-521. No Override does. The text of §8.3 could say so.
 

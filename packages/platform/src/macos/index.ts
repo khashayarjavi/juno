@@ -1,5 +1,5 @@
 import { APPROVAL_WAYS } from "../approval-ways.js";
-import { closeSync, constants, existsSync, fstatSync, fsyncSync, openSync, realpathSync, renameSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, fsyncSync, openSync, realpathSync, renameSync, writeSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -13,7 +13,7 @@ import { UNHELD } from "../box/unheld.js";
 import { foundProgram, npmProgram } from "../programs-found.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
-import { GIT_PROGRAM, macosBoxer, macosUnheld } from "./box.js";
+import { macosBoxer, macosUnheld } from "./box.js";
 
 /**
  * The macOS driver (Phase 3A Increment 3A.2; D-682). A folder held open is named by its volume and number (`/.vol`),
@@ -113,7 +113,7 @@ export const macos: Platform = Object.freeze({
     lists: () => ({ accounts: null, groups: null }),
   },
   programs: Object.freeze({
-    git: GIT_PROGRAM,
+    git: "/usr/bin/git",
     gitNothing: "/dev/null",
     ssh: "/usr/bin/ssh",
     hash: "/usr/bin/sha256sum",
@@ -121,7 +121,7 @@ export const macos: Platform = Object.freeze({
     print: "/bin/cat",
     containers: "docker",
     searchPath: "/usr/bin:/bin",
-    find: (name: string, written: string) => (name === "git" && existsSync(GIT_PROGRAM) ? GIT_PROGRAM : foundProgram(name, written, [""])),
+    find: (name: string, written: string) => foundProgram(name, written, [""]),
     npm: () => npmProgram([""]),
     commandShell: null,
   }),

@@ -256,7 +256,12 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
 }
 
 /** One way a system can hold a program, and the level its attacks showed; or why this machine has none. */
-export type Way = { readonly level: Exclude<ProtectionLevel, "basic">; readonly boxer: Boxer | string };
+export type Way = {
+  readonly level: Exclude<ProtectionLevel, "basic">;
+  readonly boxer: Boxer | string;
+  /** What holds a program at work in a folder that `boxer` serves badly, once it has withstood the same trial (D-773). */
+  readonly beside?: { readonly boxer: Boxer; readonly serves: (cwd: string) => boolean; readonly how: string };
+};
 
 /**
  * THE level this machine gives (D-413; D-760): `ways`, from the strongest, each tried anew with a program that attacks
@@ -266,11 +271,16 @@ export type Way = { readonly level: Exclude<ProtectionLevel, "basic">; readonly 
 export async function foundBox(ways: readonly Way[], unheld: Boxer, uid: number, scratch: string): Promise<FoundConfinement> {
   const starts = (boxer: Boxer): FoundConfinement["start"] => (launch, confines) => startBoxed(boxer, uid, launch, confines);
   const why: string[] = [];
-  for (const { level, boxer } of ways) {
+  for (const { level, boxer, beside } of ways) {
     const refused = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
     // Nothing stays of a trial: whoever asked may never start a box.
     if (typeof boxer !== "string") await boxer.over?.();
-    if (refused === null && typeof boxer !== "string") return { level, how: boxer.how, why: level === "strong" ? null : why.join("; and "), start: starts(boxer) };
+    if (refused === null && typeof boxer !== "string") {
+      const other = beside !== undefined && (await boxRefusal(beside.boxer, uid, scratch)) === null ? beside : null;
+      await beside?.boxer.over?.();
+      const start: FoundConfinement["start"] = (launch, confines) => startBoxed(other?.serves(launch.cwd) === true ? other.boxer : boxer, uid, launch, confines);
+      return { level, how: other === null ? boxer.how : `${boxer.how}. ${other.how}`, why: level === "strong" ? null : why.join("; and "), start };
+    }
     why.push(refused ?? "");
   }
   return { level: "basic", how: unheld.how, why: why.join("; and "), start: starts(unheld) };
