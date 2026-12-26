@@ -268,6 +268,7 @@ export async function foundBox(ways: readonly Way[], unheld: Boxer, uid: number,
   const why: string[] = [];
   for (const { level, boxer } of ways) {
     const refused = typeof boxer === "string" ? boxer : await boxRefusal(boxer, uid, scratch);
+    process.stdout.write(`WAY ${typeof boxer === "string" ? "-" : boxer.how.slice(0, 40)}: ${String(refused)}\n`);
     // Nothing stays of a trial: whoever asked may never start a box.
     if (typeof boxer !== "string") await boxer.over?.();
     if (refused === null && typeof boxer !== "string") return { level, how: boxer.how, why: level === "strong" ? null : why.join("; and "), start: starts(boxer) };

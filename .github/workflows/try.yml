@@ -3,7 +3,7 @@ on: push
 permissions: {contents: read}
 jobs:
   try:
-    strategy: {fail-fast: false, matrix: {include: [{os: windows-11-arm, with: own}, {os: windows-11-arm, with: mxc}, {os: windows-2025, with: own}, {os: windows-2022, with: own}]}}
+    strategy: {fail-fast: false, matrix: {include: [{os: windows-11-arm, with: mxc, plain: 0}, {os: windows-11-arm, with: mxc, plain: 1}]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults: {run: {shell: bash}}
@@ -21,5 +21,5 @@ jobs:
             npm ci --prefix "$USERPROFILE/parts" --ignore-scripts --no-audit --no-fund
           fi
           for each in "TEMP=$USERPROFILE\\t" "TMP=$USERPROFILE\\t" "JUNO_TEST_PARTS=$USERPROFILE\\parts"; do echo "$each" >> "$GITHUB_ENV"; done
-      - env: {JUNO_TEST_LEVEL: strong}
+      - env: {JUNO_TEST_LEVEL: strong, JUNO_TRY_PLAIN: "${{ matrix.plain }}"}
         run: npx vitest run packages/runner/test/boxes.test.ts packages/platform/test/windows-command.test.ts --reporter=verbose

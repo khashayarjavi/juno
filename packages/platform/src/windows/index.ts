@@ -382,7 +382,7 @@ export const windows: Platform = Object.freeze({
       await rightsTakenBack(own, ledgers);
       const running = await runs(own) ? own : null;
       return foundBox([
-        { level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program, running) : "Microsoft's program that asks Windows to hold others is not installed" },
+        { level: "strong", boxer: here && existsSync(program) ? windowsBoxer(program, env("JUNO_TRY_PLAIN") === "1" ? null : running) : "Microsoft's program that asks Windows to hold others is not installed" },
         { level: "strong", boxer: here && existsSync(own) ? containerBoxer(own, ledgers) : "JUNO's own program that holds others is not installed" },
       ], windowsUnheld(running), 0, scratch);
     },
