@@ -760,7 +760,7 @@ export function scratchLayers(options: { readonly folder: string; readonly host:
       const journalKey = generateKeyPairSync("ed25519");
       const layer = await SessionLayer.open(
         { service: "hook", journal: join(dir, "journal"), workspaces: [work], state: checkpoints === null ? [] : [{ what: "the checkpoint store", path: checkpoints, kind: "dir" }], anchor: null },
-        { host: options.host, clock, anchoring: { sink: new ScratchAnchorSink(), journalKey: { privateKey: journalKey.privateKey, publicKey: journalKey.publicKey }, intervalMs: 3_600_000 } },
+        { host: options.host, clock, journal: { thrownAway: true }, anchoring: { sink: new ScratchAnchorSink(), journalKey: { privateKey: journalKey.privateKey, publicKey: journalKey.publicKey }, intervalMs: 3_600_000 } },
       );
       return {
         dir,

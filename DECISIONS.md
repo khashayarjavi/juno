@@ -9349,3 +9349,8 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-790 — A service that is ending refuses new work, and a new one is started only once it is gone (point 3; autopilot ruling)
 - Date: 2026-12-27
 - After `service.stop` every other request is refused with the code `ending`. `juno up` waits for the old service to be gone before it starts one, since the old one holds the journal. This was one way a click could end in nothing.
+
+## D-791 — The conformance suite's own journals are not flushed to disk (point 3; director's order; autopilot ruling)
+- Date: 2026-12-27
+- On CI's Windows the suite of engine `open` spent 6.5 of its 14 s waiting for the disk, on journals that are deleted when the suite ends, and kept the service from answering meanwhile.
+- `JournalWriterOptions.thrownAway` leaves out the flush; only `scratchLayers` asks for it (a structural test). The record is still written, chained and checked. The journal of the service is flushed as before.
