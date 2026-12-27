@@ -11,7 +11,7 @@
  * An operation is one of the Service API's (`SCREEN_OPERATIONS`), passed on as it is, or one of the app's own (`app.*`).
  * A version is MAJOR.MINOR.PATCH: the page names the major it speaks, and another major is refused.
  */
-export const BRIDGE_VERSION = "1.2.0";
+export const BRIDGE_VERSION = "1.3.0";
 export const BRIDGE_MAJOR = 1;
 
 /**
@@ -21,7 +21,8 @@ export const BRIDGE_MAJOR = 1;
 export const SCREEN_OPERATIONS = Object.freeze([
   "projects.list", "projects.show", "projects.closed", "projects.serve", "projects.served", "projects.unserve", "profiles.list", "grants.levels", "grants.draft",
   "sessions.create", "sessions.next", "sessions.switch", "sessions.list", "sessions.show", "sessions.send", "sessions.watch", "sessions.unwatch", "sessions.stop", "sessions.resume", "sessions.changes", "sessions.undo", "sessions.history",
-  "engines.list", "models.list", "providers.list", "providers.offer", "providers.add", "providers.test", "providers.remove",
+  "attachments.start", "attachments.add", "attachments.finish", "attachments.drop",
+  "engines.list", "models.list", "providers.list", "providers.offer", "providers.custom", "providers.add", "providers.test", "providers.remove",
   "extensions.list", "extensions.show", "extensions.install", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove",
   "agents.list", "skills.list", "skills.found", "tools.list", "tools.look", "tools.key", "tools.draft", "tools.draft_call",
   "parameters.schema", "parameters.effective", "parameters.set", "queue.list", "queue.decide",

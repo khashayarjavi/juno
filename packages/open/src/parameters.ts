@@ -73,6 +73,20 @@ export const OPEN_REASONING_EFFORT = defineParameter({
   doc: "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider.",
 });
 
+/** Models known by their name to see pictures (D-783), where their provider's list does not say. */
+export const OPEN_PICTURE_MODELS = defineParameter({
+  id: "engine.open.picture_models",
+  type: "string",
+  pattern: "^[A-Za-z0-9 ._:/@+*-]*$",
+  max_length: 2000,
+  default: "gpt-4o* gpt-4.1* gpt-5* o3* o4* grok-4* claude* gemini* *vision* *-vl *-vl-* *llava* *pixtral* *llama-4*",
+  scope: ["operator", "project"],
+  governance: "free",
+  hot: false,
+  owner: "open",
+  doc: "Names of models that see pictures, separated by spaces, * standing for anything; used where a provider's own list does not say.",
+});
+
 /**
  * The ceiling JUNO gives a model picked in `/keys` (the director's ruling of 2026-12-22; D-551, D-594). A free tier may
  * keep or learn from what it is sent, so it is never above `internal`.
@@ -115,6 +129,20 @@ export const OPEN_PROVIDER_OFFER_MINUTES = defineParameter({
   hot: false,
   owner: "open",
   doc: "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models.",
+});
+
+/** How long the one small question that tries a model may take (D-779): a model on this computer loads before it answers. */
+export const OPEN_PROVIDER_TRIAL_SECONDS = defineParameter({
+  id: "engine.open.provider_trial_seconds",
+  type: "integer",
+  range: { min: 5, max: 600 },
+  default: 90,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "open",
+  doc: "How long JUNO waits for a model to answer the one small question that shows whether it works.",
 });
 
 // JUNO's own engine for every model but Claude on his plan (Phase 3A Increment 3A.9; D-757).
@@ -489,4 +517,4 @@ export const OPEN_SEARCH_SERVICES = defineParameter({
 export const LOOP_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT, OPEN_OUTPUT_TOLD_TOKENS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_WAIT_SECONDS, OPEN_CONNECT_SECONDS, OPEN_FIRST_SECONDS, OPEN_SILENT_RETRIES, OPEN_SILENCE_TOLD_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_STALL_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_CLEAR_PERCENT, OPEN_SHORTEN_PERCENT, OPEN_KEEP_PERCENT, OPEN_RESULT_CHARS, OPEN_READ_LINES, OPEN_LINE_CHARS, OPEN_FILE_BYTES, OPEN_FOUND, OPEN_SEARCH_SECONDS, OPEN_COMMAND_SECONDS, OPEN_COMMAND_MOST_SECONDS, OPEN_COMMAND_LOOK_SECONDS, OPEN_PAGE_SECONDS, OPEN_PAGE_BYTES, OPEN_REPAIRS, OPEN_SEARCH_SKIPS, OPEN_SEARCH_SERVICES]);
 
 /** The parameters of /keys (D-594), which concern the operator's providers, not a session. */
-export const OPEN_PROVIDER_PARAMETERS = Object.freeze([OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES]);
+export const OPEN_PROVIDER_PARAMETERS = Object.freeze([OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_PROVIDER_TRIAL_SECONDS, OPEN_PICTURE_MODELS]);

@@ -8,8 +8,9 @@ import { GRANT_SIGNATURE_MAX, InternetHost } from "../../contracts/src/index.js"
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
+import { Attachments } from "./attachments.js";
 import type { ProjectServers } from "./project-servers.js";
-import type { ProviderControl } from "./providers.js";
+import type { CustomProvider, ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
 import { ProjectFile, PACKAGE_HASH, PARK_DECISIONS, type ParkDecision } from "./records.js";
@@ -125,8 +126,16 @@ import { SCREENS, type Screen } from "./view.js";
  *
  * Version 1.25 (D-770), additive: `grants.draft` takes `server_files`, the whole list of secret files a project's own web
  * server may read, and a server's view names them (`files`).
+ *
+ * Version 1.26 (D-777 to D-782), additive: `providers.custom`, a provider he describes; `providers.offer` takes the
+ * `account` ID some need; `providers.test` asks a model one small real question with a tool call and takes its `model`;
+ * a provider's view says its `cost`, `note`, what it `needs` and, for one of his, where it is (`own`).
+ *
+ * Version 1.27 (D-783), additive: `attachments.*`, the files he attaches, sent in pieces; `sessions.send` takes `files`,
+ * and `secrets` for those in which JUNO saw a secret, with which he says they may go to this model's provider;
+ * `models.list` says which models take `files`, see pictures (`sees`, null where it is not known) and take a PDF.
  */
-export const SERVICE_API_VERSION = "1.25.0";
+export const SERVICE_API_VERSION = "1.27.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -162,7 +171,11 @@ const OPERATIONS = {
   "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text, values: Values.optional() }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id, screen: OnScreen }),
-  "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id })]),
+  "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id }), z.strictObject({ session: Id, text: z.string(), skill: Id.optional(), files: z.array(Id).min(1).max(100), secrets: z.array(Id).max(100).optional() })]),
+  "attachments.start": z.strictObject({ project: Id, name: z.string().min(1).max(1024), size: z.number().int().min(0) }),
+  "attachments.add": z.strictObject({ file: Id, data: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/) }),
+  "attachments.finish": z.strictObject({ file: Id }),
+  "attachments.drop": z.strictObject({ file: Id }),
   "sessions.watch": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
@@ -173,9 +186,10 @@ const OPERATIONS = {
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
   "providers.list": z.strictObject({ project: Id.optional() }),
-  "providers.offer": z.strictObject({ provider: Id, key: z.string().min(1).max(4096).optional() }),
+  "providers.offer": z.strictObject({ provider: Id, key: z.string().min(1).max(4096).optional(), account: z.string().min(1).max(128).optional() }),
+  "providers.custom": z.strictObject({ provider: Id.optional(), title: z.string().min(1).max(60), address: z.string().min(1).max(2048), key: z.string().min(1).max(4096).optional(), form: Id.optional(), model: z.string().min(1).max(200).optional() }),
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
-  "providers.test": z.strictObject({ provider: Id }),
+  "providers.test": z.strictObject({ provider: Id, model: z.string().min(1).max(200).optional() }),
   "providers.remove": z.strictObject({ provider: Id }),
   "service.stop": z.strictObject({}),
   "engines.check": z.strictObject({ engine: Id, model: Text.optional(), seconds: z.int().min(1).max(3600) }),
@@ -478,7 +492,17 @@ export class ServiceApiServer {
       case "sessions.show":
         return manager.detail(text("session"), screen);
       case "sessions.send":
-        return manager.send(text("session"), text("text"), args["skill"] === undefined ? null : text("skill"));
+        return manager.send(text("session"), text("text"), args["skill"] === undefined ? null : text("skill"), (args["files"] as string[] | undefined) ?? [], (args["secrets"] as string[] | undefined) ?? []);
+      case "attachments.start":
+        return manager.startFile(text("project"), text("name"), args["size"] as number, Attachments.pieceBytes(this.#options.parameters().read(SERVICE_API_MAX_REQUEST_BYTES)));
+      case "attachments.add":
+        manager.addToFile(text("file"), text("data"));
+        return {};
+      case "attachments.finish":
+        return manager.finishFile(text("file"));
+      case "attachments.drop":
+        manager.dropFile(text("file"));
+        return {};
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
         const session = text("session");
@@ -525,11 +549,13 @@ export class ServiceApiServer {
       case "providers.list":
         return { providers: this.#options.providers?.list() ?? [], usable: manager.models(args["project"] === undefined ? undefined : text("project")).some((model) => model["refusal"] === null) };
       case "providers.offer":
-        return this.#withProviders((providers) => providers.offer(text("provider"), args["key"] === undefined ? null : text("key")));
+        return this.#withProviders((providers) => providers.offer(text("provider"), args["key"] === undefined ? null : text("key"), args["account"] === undefined ? null : text("account")));
+      case "providers.custom":
+        return this.#withProviders((providers) => providers.custom(args as CustomProvider));
       case "providers.add":
         return this.#withProviders((providers) => providers.add(text("offer"), args["models"] as string[]));
       case "providers.test":
-        return this.#withProviders((providers) => providers.test(text("provider")));
+        return this.#withProviders((providers) => providers.test(text("provider"), args["model"] === undefined ? null : text("model")));
       case "providers.remove":
         await this.#withProviders((providers) => providers.remove(text("provider")));
         return { removed: text("provider") };

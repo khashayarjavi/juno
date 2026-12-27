@@ -68,6 +68,7 @@
     "page_not_text": "The address answered with {type}, which is not text."
   },
   "notices": {
+    "blind": "{model} refused the picture, so JUNO asks it again without. To have it looked at, pick a model that sees pictures.",
     "waiting": "{model} asks JUNO to wait {seconds} s ({why}). JUNO waits and goes on by itself.",
     "limit": "its limit for your key",
     "busy": "it is busy",
@@ -113,5 +114,39 @@
       "TodoWrite": { "items": "todos", "list": "todos", "plan": "todos" }
     }
   },
-  "overflow": ["context length", "context_length", "context window", "maximum context", "too many tokens", "prompt is too long", "input is too long", "input token count", "maximum number of tokens", "reduce the length", "request too large", "exceeds the available context"]
+  "overflow": ["context length", "context_length", "context window", "maximum context", "too many tokens", "prompt is too long", "input is too long", "input token count", "maximum number of tokens", "reduce the length", "request too large", "exceeds the available context"],
+  "effort_with_tools": [
+    "reasoning_effort"
+  ],
+  "trial": {
+    "system": "You are being checked by JUNO, to see whether you can use tools.",
+    "say": "Call the tool juno_check now, with the word ready. Do not answer in words.",
+    "tool": {
+      "name": "juno_check",
+      "description": "Say that you can use a tool.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "word": {
+            "type": "string",
+            "description": "The word ready"
+          }
+        },
+        "required": [
+          "word"
+        ]
+      }
+    },
+    "works": "{model} answered and used the tool. It can read and change files.",
+    "no_tool": "{model} answered but did not use the tool. With it, JUNO could talk, but not read or change files. Pick another model.",
+    "failed": {
+      "sign_in": "The key was not accepted. The provider says: {said}",
+      "payment": "{model} has no free use with this key; it needs payment. The provider says: {said}",
+      "quota": "The provider's limit is reached for now. The provider says: {said}",
+      "model": "The provider does not offer {model} at this address. The provider says: {said}",
+      "busy": "The provider is not working right now. The provider says: {said}",
+      "line": "JUNO could not reach it: {said}",
+      "other": "{model} could not answer. The reason given: {said}"
+    }
+  }
 }

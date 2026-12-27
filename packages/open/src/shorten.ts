@@ -7,7 +7,10 @@ import type { Conversation, Message } from "./conversation.js";
 
 /** Tokens, as near as can be told without the model's own count: most tokenizers give about one for three to four letters, and more for other alphabets. */
 export const tokensOf = (text: string): number => Math.ceil(Buffer.byteLength(text) / 3.5);
-export const sizeOf = (message: Message): number => tokensOf(message.role === "assistant" ? message.text + JSON.stringify(message.calls) + (message.kept === undefined ? "" : JSON.stringify(message.kept)) : message.text) + 8;
+export const sizeOf = (message: Message): number => tokensOf(message.role === "assistant" ? message.text + JSON.stringify(message.calls) + (message.kept === undefined ? "" : JSON.stringify(message.kept)) : message.text) + (message.role === "user" ? (message.files ?? []).reduce((sum, file) => sum + file.tokens, 0) : 0) + 8;
+
+/** What a picture weighs in a question, as near as can be told: providers count about this for one of a screen's size, and their own count corrects it. */
+export const PICTURE_TOKENS = 1600;
 
 /** The tool results to be left out so that at most `keep` tokens of the newest stay whole; those already short stay too, and those the model has not answered yet. */
 export function toClear(conversation: Conversation, keep: number, cleared: string): readonly number[] {

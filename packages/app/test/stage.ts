@@ -6,7 +6,7 @@ import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } fro
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import type { EngineDescription, EngineEvent, EngineOutcome, EngineSession, EngineSessionSpec } from "../../engine/src/index.js";
 import { ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedServer, type PackageView, type ServerTool, type ManagerOptions, type ProjectServerView, type ProjectServers, type ProviderControl, type ProviderOffer, type ProviderView, type ServedProject, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedServer, type PackageView, type ServerTool, type ManagerOptions, type ProjectServerView, type ProjectServers, type CustomProvider, type ProviderControl, type ProviderOffer, type ProviderView, type ServedProject, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptRegistry } from "../../service/test/index.js";
 
 /**
@@ -36,7 +36,8 @@ class StageSession implements EngineSession {
     });
   }
 
-  async send(input: string): Promise<EngineOutcome> {
+  async send(input: string, files: readonly string[] = []): Promise<EngineOutcome> {
+    this.#engine.carried.push(files);
     const say: Say = (event) => {
       this.#events.push(event);
       for (const listener of this.#listeners) listener();
@@ -166,11 +167,24 @@ export class ScriptedProviders implements ProviderControl {
   readonly paid = (model: string): boolean => model.includes("paid");
 
   #view(name: string, title: string): ProviderView {
-    return { name, title, key_page: `https://${name}.example/keys`, added: this.kept.has(name), models: (this.kept.get(name) ?? []).map((model) => ({ engine: "open", model: `${name}/${model}`, ceiling: "internal" })) };
+    return { name, title, key_page: `https://${name}.example/keys`, added: this.kept.has(name), models: (this.kept.get(name) ?? []).map((model) => ({ engine: "open", model: `${name}/${model}`, ceiling: "internal" })), cost: "free", note: "", needs: ["key"], own: null };
   }
 
   list(): readonly ProviderView[] {
-    return [this.#view("openrouter", "OpenRouter"), this.#view("groq", "Groq")];
+    return [this.#view("openrouter", "OpenRouter"), this.#view("groq", "Groq"), ...[...this.described].map(([name, { title, address }]): ProviderView => ({ ...this.#view(name, title), key_page: "", cost: "unknown", needs: [], own: { address, form: "openai", keyed: true } }))];
+  }
+
+  /** The providers he described himself. */
+  readonly described = new Map<string, CustomProvider>();
+  #offered: CustomProvider | null = null;
+
+  custom(input: CustomProvider): Promise<ProviderOffer> {
+    this.given.push(input.key ?? null);
+    this.#offered = input;
+    if (input.address.startsWith("http://") && !input.address.startsWith("http://localhost")) return Promise.reject(new Error("nothing was saved: it is not an https address, so JUNO sends it nothing"));
+    const typed = input.address.includes("nolist") && input.model === undefined;
+    const models = typed ? [] : input.model === undefined ? ["own-large", "own-small"] : [input.model];
+    return Promise.resolve({ offer: "mine", provider: "mine", title: input.title, typed: typed || input.model !== undefined, models: models.map((model) => ({ model, chosen: false, paid: false })) });
   }
 
   offer(provider: string, key: string | null): Promise<ProviderOffer> {
@@ -180,6 +194,7 @@ export class ScriptedProviders implements ProviderControl {
   }
 
   add(offer: string, models: readonly string[]): ProviderView {
+    if (offer === "mine" && this.#offered !== null) this.described.set(offer, this.#offered);
     this.kept.set(offer, models);
     return this.list().find(({ name }) => name === offer) ?? this.#view(offer, offer);
   }
@@ -190,6 +205,7 @@ export class ScriptedProviders implements ProviderControl {
 
   remove(provider: string): void {
     this.kept.delete(provider);
+    this.described.delete(provider);
   }
 }
 
@@ -358,7 +374,7 @@ class ScriptedServers implements ProjectServers {
   readonly close = (): void => undefined;
 }
 
-export type StageOptions = { /** His usual model is Claude, as on his own computer. */ readonly claude?: boolean; readonly models?: readonly string[]; readonly parameters?: Readonly<Record<string, unknown>>; readonly manager?: Partial<ManagerOptions>; readonly engines?: readonly ScriptEngine[] };
+export type StageOptions = { /** His usual model is Claude, as on his own computer. */ readonly claude?: boolean; readonly models?: readonly string[]; readonly parameters?: Readonly<Record<string, unknown>>; readonly manager?: Partial<ManagerOptions>; readonly engines?: readonly ScriptEngine[]; /** The engine takes files (D-783): which of its models see pictures. */ readonly sees?: Readonly<Record<string, boolean>> };
 
 export class Stage {
   readonly dir = mkdtempSync(join(tmpdir(), "juno-app-"));
@@ -378,7 +394,7 @@ export class Stage {
 
   constructor(options: StageOptions = {}) {
     this.#options = options;
-    this.engine = new StageEngine("script", { models: ["script-model", ...(options.models ?? [])] });
+    this.engine = new StageEngine("script", { models: ["script-model", ...(options.models ?? [])], ...(options.sees === undefined ? {} : { files: { sees: options.sees } }) });
     this.#usual = options.claude === true ? { engine: "claude-sdk", model: "claude" } : { engine: "script", model: "script-model" };
     mkdirSync(this.work, { recursive: true });
     mkdirSync(join(this.dir, "sock"), { mode: 0o700 });
@@ -402,6 +418,7 @@ export class Stage {
       journal: layerJournal(layer),
       engines: await scriptRegistry(...(this.#options.claude === true ? [] : [this.engine]), ...sides, ...(this.#options.engines ?? [])),
       settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
+      ...(this.#options.sees === undefined ? {} : { attachments: join(this.dir, "attachments") }),
       registry,
       base: () => base,
       trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: this.work, checkCommand: () => null },

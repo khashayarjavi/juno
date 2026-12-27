@@ -9,7 +9,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.8.0";
+export const ENGINE_CONTRACT_VERSION = "1.9.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -62,6 +62,15 @@ export type EngineDescription = {
    * restart or a switch away and back; and gives its model `earlier` where its own record of it is not there.
    */
   readonly conversations?: true;
+  /**
+   * Optional (contract 1.9, D-783): the engine gives its model the files of an input (`send`'s `files`), read through the
+   * session's `file`; a file's content reaches the model as data, never as an instruction.
+   */
+  readonly files?: true;
+  /** Optional (contract 1.9): of `models`, which are known to see a picture (true) or not to (false); one not named is not known. */
+  readonly sees?: Readonly<Record<string, boolean>>;
+  /** Optional (contract 1.9): of `models`, which take a PDF as it is; the others are given its text. */
+  readonly takes_pdf?: readonly string[];
   /** Optional (contract 1.5, D-663): which of `models` are known to need payment, so he sees it before he picks one. */
   readonly paid?: readonly string[];
 };
@@ -104,6 +113,12 @@ export type EngineSessionSpec = {
   readonly kept?: string;
   readonly earlier?: () => string;
   /**
+   * Optional (contract 1.9, D-783), for an engine that says `files`. `file`: an attached file by its id, or null when JUNO
+   * keeps it no longer. `earlierFiles`: the files of `earlier`'s inputs, for a model whose engine has no record of them.
+   */
+  readonly file?: (id: string) => GivenFile | null;
+  readonly earlierFiles?: () => readonly string[];
+  /**
    * Optional (contract 1.4): the one MCP server the engine starts for the session, over standard input and output. It is
    * JUNO's own: it offers the tools the operator approved, and runs a call only after the kernel allowed that call. The
    * engine calls its tools `mcp__<name>__<tool>` to the kernel, whatever it calls them to its model.
@@ -116,6 +131,28 @@ export type EngineSessionSpec = {
     readonly connect?: () => Duplex;
   };
 };
+
+/**
+ * An attached file as an engine is given it (contract 1.9, D-783). A `picture` or a `pdf` goes to a model that takes it as
+ * it is; `text` is the text in it (null for a picture, and for a PDF with none). `only`: the one place this file may go
+ * (`destinationOf`), for a file in which JUNO saw a secret and he said yes for that place; null: any model of the session.
+ */
+export type GivenFile = {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "picture" | "pdf" | "text";
+  readonly media: string;
+  readonly bytes: () => Uint8Array;
+  readonly text: string | null;
+  readonly cut: boolean;
+  readonly only: string | null;
+};
+
+/** THE place a model's words go to (contract 1.9, D-783): its provider, for an engine whose models are `<provider>/<model>`. */
+export function destinationOf(engine: string, model: string): string {
+  const slash = model.indexOf("/");
+  return slash > 0 ? `${engine}/${model.slice(0, slash)}` : engine;
+}
 
 /**
  * Where a session is: `ready` (started, no input yet), `running`, `parked` (waiting for the operator), `ended` (the
@@ -189,8 +226,11 @@ export type EngineUsage = { readonly tokens: number; readonly currency: number; 
 /** A running session (architecture §4.1 `send`, `events`, `stop`, `resume`, `usage`). */
 export interface EngineSession {
   readonly id: string;
-  /** Sends the operator's input and runs until the session parks, ends, stops or fails. */
-  send(input: string): Promise<EngineOutcome>;
+  /**
+   * Sends the operator's input and runs until the session parks, ends, stops or fails. `files` (contract 1.9): the ids of
+   * the files attached to it, for an engine that says `files`.
+   */
+  send(input: string, files?: readonly string[]): Promise<EngineOutcome>;
   /** Everything the session has reported so far. */
   events(): readonly EngineEvent[];
   /**

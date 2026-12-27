@@ -505,6 +505,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
         trust: { levels: () => trustLevels, grants, workspace: folders, checkCommand: fixedCommandRefusal, bring: (run, grant, reach) => void sessions.addGrants(run, [grant], reach), anchorText },
         protection,
+        // D-783: the files he attaches, in the service's own folder, which no AI's program opens.
+        attachments: join(dirname(journal), "attachments"),
         room: () => ({ free: freeRoom(journal), path: journal }),
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).
         models: () => models,

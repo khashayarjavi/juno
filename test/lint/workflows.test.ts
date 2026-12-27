@@ -174,7 +174,7 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // D-726: a draft runs no macOS job; every job runs once the pull request is ready, on the head that is merged.
       ["verify-app", "        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{\"os\":\"macos-15\"}]' || '[]') }}\n"],
       ["verify-confinement", "        exclude: ${{ fromJSON(github.event.pull_request.draft && '[{\"os\":\"macos-latest\"}]' || '[]') }}\n"],
-      ["verify-native", 'run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose\n'],
+      ["verify-native", 'run: npx vitest run packages/platform packages/contracts packages/config packages/documents packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose\n'],
       // D-735: the downloads as they would be published, and a person's use of them on machines made clean.
       ["pack", 'run: node tools/pack.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/next" "$GITHUB_SHA"\n'],
       // D-1021: with the window of the app for each of them.

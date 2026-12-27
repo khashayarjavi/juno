@@ -824,3 +824,26 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-772 | 2026-12-26 | The update of the published JUNO (Increment 3A.13) | L0 | That a JUNO published before takes the one to come and keeps everything was tried by hand with a drive made for it, not by a job of every publication. The clean-machine drive could start from the JUNO that is public at that moment. That an opened JUNO looks for a newer one and fetches it by itself (`update.automatic`) is tried by no job either: the drive turns it off, since the public JUNO is not that run's; its parts are tested in `own-setup.test.ts`. |
 | B-773 | 2026-12-26 | #188, job 160584749219 | L4 | On a slow Windows Server 2025 a small plugin took more than the 2 s of `extensions.plugin_answer_ms` twice in one test, and one call was denied, as it must be. Whether 2 s is enough on a slow PC of a person's is not measured. The acceptance tests no longer turn on it. |
 | B-774 | 2026-12-26 | #188's last review | L4 | The acceptance tests with a real plugin still turn on `extensions.plugin_start_seconds` (10 s): a machine slow enough could fail them there. |
+| B-775 | 2026-12-26 | Point 1 of 2026-12-26 (D-782) | L3 | Some of OpenAI's newest models take tools only through its Responses API, which engine `open` does not speak; for them the trial says they cannot use tools. |
+| B-776 | 2026-12-26 | Point 1 (D-780) | L3 | Ollama's OpenAI form cuts a long question to the context it was started with, without saying; JUNO takes its models to have `router.model.unlisted_context`. Read the model's context from Ollama. |
+| B-777 | 2026-12-26 | Point 1 (D-777) | L0 | The terminal's /keys cannot add a provider of his own; the app can. |
+| B-778 | 2026-12-26 | Point 1 (D-780) | L3 | No real key of any provider added here was tried: their addresses and list shapes are from their documents. His first key shows the truth; the trial says what fails. |
+| B-779 | 2026-12-26 | #190's review | L3 | A provider of his with no model list: choosing its models again offers only the ones already chosen, so a new name cannot be typed; the terminal's picker is empty. |
+| B-780 | 2026-12-26 | #190's review | L0 | A kept key of a provider of his cannot be cleared by changing it (empty means keep). |
+| B-781 | 2026-12-26 | #190's review (D-413) | L0 | The key screen lists the forms itself, beside `TRIED_FORMS`; `trial.ts` holds how much of a provider's words are shown as a constant. |
+| B-782 | 2026-12-27 | #190's review | L0 | A provider written by hand under a known name still shows "Choose models"/"Change" in the app and "replace key" in /keys; all refuse. |
+| B-783 | 2026-12-27 | #190's review | L3 | A hand-written entry on a known provider's origin, with another path or headers, is taken for that provider and rewritten. |
+| B-784 | 2026-12-27 | #190's review | L3 | A provider of his with no model list, changed at the same address: only that exact base is tried, so a change of form does not try /v1 or /v1beta. |
+| B-785 | 2026-12-27 | D-783 (point 2) | L0 | A large photo from a phone is refused over `picture_bytes`; JUNO does not make it smaller. |
+| B-786 | 2026-12-27 | D-784 (point 2) | L0 | An Excel date is given as its serial number; a line of only unshaped Farsi letters in a PDF may keep visual word order. |
+| B-787 | 2026-12-27 | D-783 (point 2) | L3 | A picture, and a PDF given as a file, can hold a secret that no scan sees. |
+| B-788 | 2026-12-27 | D-783 (point 2) | L0 | The terminal has no way to attach a file. |
+| B-789 | 2026-12-27 | GitHub's notice on push | L3 | Dependabot reports 6 alerts on `main` (2 critical); not looked at. |
+| B-790 | 2026-12-27 | #191's review | L3 | Text drawn outside a PDF's page is not read, so it is not searched for secrets either. |
+| B-791 | 2026-12-27 | #191's review | L0 | The page judges too whether Send is closed (`sightWarning`), beside `#filesToSend` (D-413); they differ for a scanned PDF on a model that takes no PDF. |
+| B-792 | 2026-12-27 | #191's review | L3 | An attached file's name, up to 200 characters, stands outside the data mark in the prompt and the handoff words. |
+| B-793 | 2026-12-27 | #191's review | L0 | Started uploads have no limit of number and are swept only at the next start. |
+| B-794 | 2026-12-27 | #191's review | L0 | Every later turn sends the files again; many large ones, or a PDF over a provider's page limit, can make each turn fail. |
+| B-795 | 2026-12-27 | #191's review | L0 | Any HTTP 400 to a question with a picture marks a model of unknown sight as blind. |
+| B-796 | 2026-12-27 | #191's review | L3 | A secret file he approved raises no data class, so an answer that quotes it can follow a switch in the handoff words. |
+| B-797 | 2026-12-27 | #191's review | L0 | The PDF reader's page limit (1,000), its memory limit (512 MB) and the unpack limit of Word and Excel files (10 times) are constants, not parameters. |

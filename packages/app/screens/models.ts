@@ -9,7 +9,7 @@ import type { State } from "./state.js";
 import type { Words } from "./words.js";
 
 /** A model as `models.list` gives it (D-1009). */
-type Listed = { readonly engine: string; readonly model: string; readonly picks: { readonly parameter: string; readonly values: readonly string[]; readonly now: string } | null; readonly paid: boolean; readonly refusal: string | null };
+type Listed = { readonly engine: string; readonly model: string; readonly files?: boolean; readonly sees?: boolean | null; readonly picks: { readonly parameter: string; readonly values: readonly string[]; readonly now: string } | null; readonly paid: boolean; readonly refusal: string | null };
 
 /** One thing he can choose: a model, or one of those an engine offers behind a single name. */
 export type Choice = {
@@ -23,6 +23,9 @@ export type Choice = {
   readonly paid: boolean;
   /** Why the service would refuse it here, or null. */
   readonly refusal: string | null;
+  /** Whether it takes files at all, and whether it sees pictures (null: nobody knows). */
+  readonly files: boolean;
+  readonly sees: boolean | null;
 };
 
 /** What to ask the service for, to begin a conversation on a choice or to go on with it. */
@@ -31,9 +34,9 @@ export const asked = ({ engine, model, pick }: Choice): Readonly<Record<string, 
 /** Every choice there is, for a project: the service's list, each pick a choice of its own. */
 export async function readChoices(link: Link, project: string): Promise<readonly Choice[]> {
   const [models, { providers }] = await Promise.all([link.ask<readonly Listed[]>("models.list", { project }), link.ask<{ providers: readonly ProviderView[] }>("providers.list")]);
-  return models.flatMap(({ engine, model, picks, paid, refusal }): readonly Choice[] => {
+  return models.flatMap(({ engine, model, picks, paid, refusal, files = false, sees = null }): readonly Choice[] => {
     const provider = providers.find((each) => each.models.some((one) => one.engine === engine && one.model === model)) ?? null;
-    const choice = { engine, model, provider, paid, refusal };
+    const choice = { engine, model, provider, paid, refusal, files, sees };
     return picks === null ? [{ ...choice, pick: null, usual: true }] : picks.values.map((value) => ({ ...choice, pick: { parameter: picks.parameter, value }, usual: value === picks.now }));
   });
 }
@@ -111,7 +114,7 @@ export function openModels(state: State, project: string, now: (choices: readonl
         h("span", { class: "title" }, h("bdi", {}, name)),
         says !== null && words.has(says) && h("span", { class: "caption" }, words.say(says)),
         choice.refusal !== null && h("span", { class: "caption", dir: "auto" }, choice.refusal),
-        costOf(words, choice.provider !== null, choice.paid),
+        costOf(words, choice.provider?.cost ?? null, choice.paid),
         current && [icon("check"), h("span", { class: "unseen" }, words.say("models.now"))],
       ),
     );
@@ -133,7 +136,7 @@ export function openModels(state: State, project: string, now: (choices: readonl
       choices.length > MANY && search(words.text("models.search"), () => holder.querySelectorAll<HTMLElement>("li")),
       choices.length === 0 && h("p", { class: "soft" }, words.say("models.none")),
       groups.map(({ provider, mine }) => h("section", {}, provider !== null && h("h3", {}, h("bdi", {}, provider.title)), h("ul", {}, mine.map((choice) => row(choice, choice === current))))),
-      choices.some(({ provider, paid }) => provider !== null && !paid) && h("p", { class: "note" }, words.say("cost.free.says")),
+      choices.some(({ provider, paid }) => provider?.cost === "free" && !paid) && h("p", { class: "note" }, words.say("cost.free.says")),
       h("div", { class: "actions" }, button(choices.length === 0 ? "main" : "quiet", words.say("models.more"), keys, { icon: "plus" })),
     );
     (holder.querySelector<HTMLElement>('[aria-current="true"]') ?? holder.querySelector<HTMLElement>("input, button"))?.focus();
@@ -143,8 +146,8 @@ export function openModels(state: State, project: string, now: (choices: readonl
   return opened;
 }
 
-/** What a model costs, as far as JUNO knows: a provider's free use, or that it needs payment. Of the others the service says nothing, nor does the app. */
-export function costOf(words: Words, provided: boolean, paid: boolean): HTMLElement | null {
-  if (paid) return h("span", { class: "tag paid" }, words.say("cost.paid"));
-  return provided ? h("span", { class: "tag free" }, words.say("cost.free")) : null;
+/** What a model costs, as far as JUNO knows (D-780): free only where its provider's own terms say so, his own computer, or that it needs payment. Of the others the service says nothing, nor does the app. */
+export function costOf(words: Words, cost: ProviderView["cost"] | null, paid: boolean): HTMLElement | null {
+  if (paid || cost === "paid") return h("span", { class: "tag paid" }, words.say("cost.paid"));
+  return cost === "free" || cost === "own" ? h("span", { class: "tag free" }, words.say(`cost.${cost}`)) : null;
 }

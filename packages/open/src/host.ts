@@ -7,9 +7,10 @@ import type { Ways } from "./ask.js";
 import { LiveProviders } from "./live.js";
 import { loopSubject } from "./loop-conformance.js";
 import { LoopEngine } from "./loop.js";
-import { LOOP_PARAMETERS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_PROVIDER_PARAMETERS } from "./parameters.js";
+import { LOOP_PARAMETERS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_PICTURE_MODELS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_PROVIDER_PARAMETERS, OPEN_PROVIDER_TRIAL_SECONDS } from "./parameters.js";
 import { type ReachFetch, reachWithin } from "./reach.js";
-import type { Send } from "./send.js";
+import { type Send, machineSend } from "./send.js";
+import { tryModel } from "./trial.js";
 import { ProviderStore, readPresets } from "./store.js";
 
 /**
@@ -42,17 +43,19 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
   if (!settings.success) return Promise.reject(new Error(`engine open's settings take { providers }: ${settings.error.message}`));
   const { providers } = settings.data;
   const { parameters, models } = context;
+  const ways: Ways = { proxy: (url) => systemProxy(url, runMachineProgram), last: new Map(), log: (line) => void process.stdout.write(`${line}\n`) };
   const live = new LiveProviders({
     // With no operator catalogue (`--models`), nothing can be kept, so the service is given no control below.
     store: new ProviderStore({ providers, keys: keysFolder(providers), models: models?.path ?? "" }),
     presets: readPresets(),
     call,
+    trial: (to) => tryModel(to, { send: send ?? machineSend, seconds: parameters.read(OPEN_PROVIDER_TRIAL_SECONDS), outputTold: parameters.read(OPEN_OUTPUT_TOLD_TOKENS), ways }),
     ceiling: parameters.read(OPEN_PROVIDER_CEILING),
     offerMs: parameters.read(OPEN_PROVIDER_OFFER_MINUTES) * 60_000,
     now: () => Date.now(),
+    pictureModels: parameters.read(OPEN_PICTURE_MODELS),
     changed: () => models?.changed(),
   });
-  const ways: Ways = { proxy: (url) => systemProxy(url, runMachineProgram), last: new Map(), log: (line) => void process.stdout.write(`${line}\n`) };
   const on: HostedEngine["on"] = (kernel, journal) => new LoopEngine({
     kernel,
     journal,
@@ -61,6 +64,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     key: live.key,
     paid: live.paid,
     context: live.context,
+    sees: live.sees,
     launcher: context.launcher,
     ...(context.boxes === undefined ? {} : { boxes: context.boxes }),
     conversations: conversationsFolder(providers),

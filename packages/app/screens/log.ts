@@ -1,5 +1,6 @@
 import type { DiffView, EntryView } from "../../service/src/index.js";
 import { type Child, h } from "./dom.js";
+import { fileChips } from "./files.js";
 import { icon } from "./icons.js";
 import { type OpenLink, prose } from "./prose.js";
 import type { Words } from "./words.js";
@@ -125,7 +126,7 @@ export class Log {
         return;
       case "input":
         this.#calls = [];
-        this.element.append(h("div", { class: "his" }, view.skill !== undefined && h("p", { class: "caption" }, words.say("with_skill", { skill: view.skill })), view.lines.length > 0 && h("div", { dir: "auto" }, view.lines.join("\n"))));
+        this.element.append(h("div", { class: "his" }, view.skill !== undefined && h("p", { class: "caption" }, words.say("with_skill", { skill: view.skill })), view.lines.length > 0 && h("div", { dir: "auto" }, view.lines.join("\n")), view.files !== undefined && fileChips(view.files)));
         return;
       case "text":
         if (view.lines.join("").trim() !== "") this.element.append(h("div", { class: "prose" }, prose(view.lines.join("\n"), this.#open)));

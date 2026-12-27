@@ -2,20 +2,22 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { HostAddress, type TrajectoryEntry } from "../../contracts/src/index.js";
-import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
+import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type GivenFile, destinationOf, turnFailure } from "../../engine/src/index.js";
 import { type EngineBoxes, type HookDecision, hookEngineEvents, withinTools } from "../../mediated/src/index.js";
+import { withFiles } from "./attached.js";
 import { AskFailed, type Limits, type To, ONE_WAY, type Ways, ask } from "./ask.js";
 import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { Commands, ownShell } from "./commands.js";
 import { Conversation, type Message } from "./conversation.js";
 import { CallFailed } from "./files.js";
 import type { Answer, Asked, Effort, Form, Offered, Sampling } from "./forms/form.js";
-import { FORM_NAMES, formNamed } from "./forms/forms.js";
+import { FORM_NAMES, formNamed, keyHeaders } from "./forms/forms.js";
 import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FIRST_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_PAGE_BYTES, OPEN_PAGE_SECONDS, OPEN_SEARCH_SERVICES, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
+import { addressRefusal, isOwn } from "./address.js";
 import { OpenProvider } from "./providers-file.js";
 import { type Read, readCall, writtenCalls } from "./repair.js";
 import { type Send, machineSend } from "./send.js";
-import { cutAt, sizeOf, toClear, tokensOf } from "./shorten.js";
+import { PICTURE_TOKENS, cutAt, sizeOf, toClear, tokensOf } from "./shorten.js";
 import { ToolServer } from "./tool-server.js";
 import { Tools } from "./tools.js";
 import { type FetchPage, pageFetcher } from "./web.js";
@@ -58,6 +60,8 @@ export type LoopEngineOptions = {
   readonly paid?: (provider: string, model: string) => boolean;
   /** How many tokens a model takes, where that is known. */
   readonly context?: (provider: string, model: string) => number | null;
+  /** Whether a model sees pictures, where its provider's list says so (D-783). */
+  readonly sees?: (provider: string, model: string) => boolean | null;
   /** What starts a command, and how its box is made where the machine has them. */
   readonly launcher: AgentLauncher;
   readonly boxes?: EngineBoxes;
@@ -75,9 +79,6 @@ const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string()
 const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional(), answered: z.strictObject({ answer: z.enum(HELD_ANSWERS), call: z.string().nullable() }).optional() });
 const REFERENCE = /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
-/** Whether an address is this computer's own: no key and no word leaves it. */
-const isOwn = (url: URL): boolean => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-
 /** THE judgement of where and how a provider is asked (D-413), or why it cannot be. */
 export function providerWay(id: string, provider: OpenProvider, key: (name: string) => string | undefined): { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly secrets: readonly string[]; readonly own: boolean } {
   const settings = provider.settings ?? {};
@@ -86,7 +87,9 @@ export function providerWay(id: string, provider: OpenProvider, key: (name: stri
   };
   const form = formNamed(provider.form) ?? refuse(`JUNO does not know the form ${JSON.stringify(provider.form)}; it knows ${FORM_NAMES.join(", ")}`);
   const base = typeof settings["baseURL"] === "string" ? URL.parse(settings["baseURL"]) : null;
-  if (base === null || !["https:", "http:"].includes(base.protocol) || base.username !== "" || base.password !== "" || base.search !== "" || base.hash !== "") return refuse("its settings give no plain https address (baseURL)");
+  if (base === null) return refuse("its settings give no plain https address (baseURL)");
+  const wrong = addressRefusal(base);
+  if (wrong !== null) return refuse(wrong);
   const secrets: string[] = [];
   const read = (text: string): string => text.replace(REFERENCE, (_whole, name: string) => {
     const value = key(name) ?? "";
@@ -97,13 +100,17 @@ export function providerWay(id: string, provider: OpenProvider, key: (name: stri
   const given = typeof settings["apiKey"] === "string" ? read(settings["apiKey"]) : "";
   const own = settings["headers"];
   const more = typeof own === "object" && own !== null ? Object.fromEntries(Object.entries(own).flatMap(([name, value]) => (typeof value === "string" ? [[name.toLowerCase(), read(value)]] : []))) : {};
-  // A key, and what he writes, cross no network unread by others but over TLS.
-  if (base.protocol === "http:" && !isOwn(base)) refuse("its address is not an https address, so JUNO sends it nothing");
-  return { form, base: base.href.replace(/\/+$/, ""), headers: { ...form.key(given), ...more }, secrets, own: isOwn(base) };
+  // A server on this computer may need no key: then none is sent, not an empty one.
+  return { form, base: base.href.replace(/\/+$/, ""), headers: { ...keyHeaders(form, given), ...more }, secrets, own: isOwn(base) };
 }
+
+/** Forms whose providers take a picture's and a PDF's own bytes, whatever their list says. */
+const OWN_FILE_FORMS: readonly string[] = ["anthropic", "gemini"];
 
 export class LoopEngine implements Engine {
   readonly #options: LoopEngineOptions;
+  /** Models that refused a picture while this service ran. */
+  readonly #refusedPictures = new Set<string>();
 
   constructor(options: LoopEngineOptions) {
     for (const [id, provider] of Object.entries(options.providers())) {
@@ -122,6 +129,12 @@ export class LoopEngine implements Engine {
       contract: ENGINE_CONTRACT_VERSION,
       models: named.map(text).sort(),
       paid: named.filter(({ provider, model }) => this.#options.paid?.(provider, model) === true).map(text).sort(),
+      files: true,
+      sees: Object.fromEntries(named.flatMap((each) => {
+        const sees = this.sees(each.provider, each.model);
+        return sees === null ? [] : [[text(each), sees]];
+      })),
+      takes_pdf: named.filter((each) => this.takesPdf(each.provider)).map(text).sort(),
       interceptToolCall: "JUNO's own loop hands every tool call of the model to the kernel (mode C's judgement) before anything of it is done, and does only what the kernel judged; there is no other way to a tool",
       parameters: LOOP_PARAMETERS,
       instructions: true,
@@ -146,10 +159,28 @@ export class LoopEngine implements Engine {
     return configured === undefined || !Object.hasOwn(configured.models, id) ? null : { provider, id, configured };
   }
 
+  /** THE judgement of whether a model sees pictures, within a running service (D-413, D-783); null: nobody has said. */
+  sees(provider: string, model: string): boolean | null {
+    if (this.#refusedPictures.has(`${provider}/${model}`)) return false;
+    return this.#options.sees?.(provider, model) ?? (this.takesPdf(provider) ? true : null);
+  }
+
+  takesPdf(provider: string): boolean {
+    const providers = this.#options.providers();
+    return OWN_FILE_FORMS.includes((Object.hasOwn(providers, provider) ? providers[provider]?.form : undefined) ?? "");
+  }
+
+  refusedPictures(model: string): void {
+    this.#refusedPictures.add(model);
+  }
+
   noModel(name: string): string {
     return `engine open has no model ${JSON.stringify(name)}; a session names <provider>/<model> of the operator's providers (${this.describe().models.join(", ")})`;
   }
 }
+
+/** What a file weighs in a question, for the estimate the conversation is shortened by. */
+const tokensOfFile = (file: GivenFile): number => (file.kind === "picture" ? PICTURE_TOKENS : tokensOf(file.text ?? ""));
 
 /** English and code have three to four letters a token (`tokensOf`); the lower one, so that a result surely fits. */
 const LETTERS_A_TOKEN = 3;
@@ -226,7 +257,7 @@ class LoopSession implements EngineSession {
     });
   }
 
-  async send(input: string): Promise<EngineOutcome> {
+  async send(input: string, files: readonly string[] = []): Promise<EngineOutcome> {
     if (["stopped", "refused", "failed"].includes(this.#state)) return this.#outcome(this.#state, "the session has ended");
     if (this.#state === "running" || this.#state === "parked") throw new EngineError(`session ${this.id} is ${this.#state}; ${this.#state === "parked" ? "resume it first" : "wait for its outcome"}`);
     if (!this.#admitted) {
@@ -244,7 +275,7 @@ class LoopSession implements EngineSession {
       this.#report(...events);
       if (parked !== null) this.#parked = parked;
     });
-    return this.#run(input);
+    return this.#run(input, files);
   }
 
   async resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
@@ -336,21 +367,26 @@ class LoopSession implements EngineSession {
     this.#report({ type: "notice", text });
   }
 
-  #run(input: string): Promise<EngineOutcome> {
+  #run(input: string, files: readonly string[] = []): Promise<EngineOutcome> {
     this.#state = "running";
     this.#abort = new AbortController();
-    const work = this.#turnsOf(input);
+    const work = this.#turnsOf(input, files);
     this.#work = work;
     return work;
   }
 
   /** One input, until the model is done, a call parks the session or he stops it. */
-  async #turnsOf(input: string): Promise<EngineOutcome> {
+  async #turnsOf(input: string, attached: readonly string[]): Promise<EngineOutcome> {
     let failed: string | null = null;
     try {
       const record = this.#conversation.length === 0 ? (this.#spec.earlier?.() ?? "") : "";
       if (record !== "") this.#notice(notice("earlier"));
-      this.#conversation.add({ role: "user", text: record === "" ? input : filled(WORDS.earlier, { record, input }) });
+      // With JUNO's record of the conversation go the files said in it: the engine's own record of them is gone too.
+      const files = [...new Set([...(record === "" ? [] : (this.#spec.earlierFiles?.() ?? [])), ...attached])].flatMap((id) => {
+        const file = this.#spec.file?.(id) ?? null;
+        return file === null ? [] : [{ id, name: file.name, tokens: tokensOfFile(file) }];
+      });
+      this.#conversation.add({ role: "user", text: record === "" ? input : filled(WORDS.earlier, { record, input }), ...(files.length === 0 ? {} : { files }) });
       await this.#tools.look();
       failed = await this.#loop();
     } catch (error: unknown) {
@@ -482,7 +518,13 @@ class LoopSession implements EngineSession {
     const to: To = { form, base, headers, model: model.id, own, secrets };
     const system = this.#system(model);
     const beside = tokensOf(system) + tokensOf(JSON.stringify(tools));
-    const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock, this.#options.ways);
+    let pictured = false;
+    const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => {
+      // His files go in as this model takes them, made anew for each question (D-783).
+      const sent = withFiles(messages, { place: destinationOf("open", by), sees: this.#engine.sees(model.provider, model.id) !== false, pdf: this.#engine.takesPdf(model.provider) }, (id) => this.#spec.file?.(id) ?? null);
+      pictured = sent.some((message) => message.role === "user" && message.media?.some((each) => each.kind === "picture") === true);
+      return ask(to, { model: model.id, system, messages: sent, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock, this.#options.ways);
+    };
     for (let tries = 0; ; tries += 1) {
       await this.#makeRoom(model, by, beside, (messages) => say(messages, false));
       const estimate = this.#estimate(beside);
@@ -494,6 +536,11 @@ class LoopSession implements EngineSession {
       } catch (error: unknown) {
         if (!(error instanceof AskFailed) || tries >= 3) throw error;
         if (error.overflow) this.#learnt = { model: by, tokens: Math.floor(estimate * 0.8) };
+        // A model nobody knew to be blind refused a question with a picture: asked once more without it, and he is told.
+        else if (error.code === 400 && pictured && this.#engine.sees(model.provider, model.id) === null) {
+          this.#engine.refusedPictures(by);
+          this.#notice(notice("blind", { model: by }));
+        }
         // What the provider kept with its answers no longer fits them, or it is another now: asked once more without it.
         else if (error.code !== 400 || !this.#conversation.unkeep()) throw error;
       }

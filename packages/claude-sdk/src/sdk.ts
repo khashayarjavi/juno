@@ -92,8 +92,17 @@ export type SdkMessage =
 /** `Query`: the conversation's messages, and its `interrupt()`. */
 export type SdkQuery = AsyncIterable<SdkMessage> & { interrupt(): Promise<unknown> };
 
-/** `query()`. */
-export type ClaudeSdk = { readonly query: (params: { readonly prompt: string; readonly options: SdkOptions }) => SdkQuery };
+/** A block of what is sent to the model: words, a picture, or a PDF (the Messages API's own blocks, which `SDKUserMessage` carries). */
+export type SdkInputBlock =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image"; readonly source: { readonly type: "base64"; readonly media_type: string; readonly data: string } }
+  | { readonly type: "document"; readonly title: string; readonly source: { readonly type: "base64"; readonly media_type: string; readonly data: string } };
+
+/** `SDKUserMessage`, as it is sent in. */
+export type SdkUserMessage = { readonly type: "user"; readonly parent_tool_use_id: null; readonly message: { readonly role: "user"; readonly content: readonly SdkInputBlock[] } };
+
+/** `query()`: the prompt is words, or a stream of messages where more than words is sent. */
+export type ClaudeSdk = { readonly query: (params: { readonly prompt: string | AsyncIterable<SdkUserMessage>; readonly options: SdkOptions }) => SdkQuery };
 
 export class ClaudeSdkLoadError extends Error {
   override readonly name = "ClaudeSdkLoadError";

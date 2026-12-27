@@ -20,6 +20,8 @@ export {
   type EngineSessionSpec,
   type EngineState,
   type EngineUsage,
+  type GivenFile,
+  destinationOf,
   KERNEL_DECISIONS,
   type KernelDecision,
   contractMajor,

@@ -163,6 +163,59 @@ describe("his keys (3B.3)", () => {
     expect(providers.kept.size).toBe(0);
   });
 
+  // proves D-777: a provider he describes is added from the key screen: its name, address and key; its models are read and
+  // picked; the key is in nothing the page holds after
+  it("adds a provider that is not on the list", async () => {
+    await stage.project("shop");
+    await open();
+    await page.locator("#open-settings").click();
+    await page.locator("#open-keys").click();
+    await press("Another provider");
+    await page.locator("#name").fill("My server");
+    await page.locator("#address").fill("http://models.example/v1");
+    await page.locator("#key").fill(KEY);
+    await press("Check it");
+    // Plain http elsewhere is refused in words, and what he wrote stands.
+    await page.getByRole("alert").getByText("it is not an https address").waitFor();
+    expect(await page.locator("#address").inputValue()).toBe("http://models.example/v1");
+    await page.locator("#address").fill("https://models.example/v1");
+    await page.locator("#key").fill(KEY);
+    await press("Check it");
+    await page.getByRole("checkbox", { name: "own-small" }).check();
+    await press("Use 1 model");
+    await page.getByText("My server is ready.").waitFor();
+    expect(providers.kept.get("mine")).toEqual(["own-small"]);
+    expect(providers.described.get("mine")?.address).toBe("https://models.example/v1");
+    expect(await page.content()).not.toContain(KEY);
+    expect(told.join("\n")).not.toContain(KEY);
+    // Changed and removed like any other.
+    await page.locator(".keys li", { hasText: "My server" }).getByRole("button").click();
+    await press("Change it");
+    expect(await page.locator("#name").inputValue()).toBe("My server");
+    await press("Back");
+    await page.locator(".keys li", { hasText: "My server" }).getByRole("button").click();
+    await press("Remove the key");
+    await press("Remove the key");
+    await expect.poll(() => providers.kept.has("mine")).toBe(false);
+  });
+
+  // proves D-778: where a server lists no models, he types a name and goes on
+  it("takes a model's name where there is no list", async () => {
+    await open();
+    await page.locator("#open-settings").click();
+    await page.locator("#open-keys").click();
+    await press("Another provider");
+    await page.locator("#name").fill("Quiet one");
+    await page.locator("#address").fill("https://nolist.example/v1");
+    await press("Check it");
+    await page.locator("#model").fill("the-only-model");
+    await press("Check it");
+    await page.getByRole("checkbox", { name: "the-only-model" }).check();
+    await press("Use 1 model");
+    await page.getByText("Quiet one is ready.").waitFor();
+    expect(providers.kept.get("mine")).toEqual(["the-only-model"]);
+  });
+
   // proves 3B.3: a key can be checked, its models changed, and taken away, which is asked once more
   it("checks a key, changes its models, and removes it after asking", async () => {
     providers.kept.set("groq", ["qwen-coder"]);
@@ -172,10 +225,11 @@ describe("his keys (3B.3)", () => {
     await page.getByText("Your Groq key works.").waitFor();
     providers.works = false;
     await press("Check the key");
-    await page.getByText("The key does not work").waitFor();
+    await page.getByText("It does not work yet").waitFor();
     await press("Choose its models");
     await expect.poll(() => page.getByRole("checkbox", { name: "qwen-coder" }).isChecked()).toBe(true);
     await page.getByRole("checkbox", { name: "llama-instant" }).check();
+    providers.works = true;
     await press("Use 2 models");
     await page.getByText("Groq is ready.").waitFor();
     expect(providers.given).toEqual([null]);

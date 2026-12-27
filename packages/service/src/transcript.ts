@@ -10,7 +10,7 @@ import { toolTarget } from "./view.js";
 export function transcript(entries: readonly NoteEntry[], bytes: number): string {
   const lines: string[] = [];
   for (const { note } of entries) {
-    if (note.type === "service_input") lines.push(`operator: ${note.skill === undefined ? "" : `(with the skill ${note.skill.name}) `}${note.text}`);
+    if (note.type === "service_input") lines.push(`operator: ${note.skill === undefined ? "" : `(with the skill ${note.skill.name}) `}${note.files === undefined ? "" : `(with the files ${note.files.map(({ name }) => name).join(", ")}) `}${note.text}`);
     if (note.type !== "service_event") continue;
     const { type, text, tool, input } = note.event as { readonly type: string; readonly text?: unknown; readonly tool?: unknown; readonly input?: unknown };
     if (type === "text" && typeof text === "string") lines.push(`model: ${text}`);

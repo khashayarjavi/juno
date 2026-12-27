@@ -7,6 +7,18 @@
 **Order of work** (D-747, D-749, changed by D-754): step 1, the fixes, one pull request into `phase-3a`; the charter, NS-10; step 2, `phase-3b` into `phase-3a`, with every job; E, JUNO's own engine and then OpenCode's removal (3A.9, 6 build days), and the dependency list (3A.10); A, Setup survives a bad network (3A.11; done); B and C, a level on every machine (3A.12; done); step 3, the merge into `main` with the publishing (done). **STOPPED there, as ordered, with the report.** Step 4 (B-616, B-615) was Increment 3A.13, below.
 **Never ask the operator to update his system or to run a proof** (D-749). No pull request waits for him.
 
+## The director's seven points of 2026-12-26 (D-776): before Phase 4
+
+One pull request each, in order: (1) providers and keys, (2) attachments, (3) start, (4) deleting conversations, (5) Blood Browser, (6) several keys, (7) long answers. Publish after 3 and after 7. 8 build days from 2026-12-26. Then Phase 4 (not begun; no Phase 4 plan is in the repository).
+
+**Point 1, providers and keys (D-777 to D-782).** NOT PROVEN: no real key of any provider was tried (B-778); Windows is proven by CI's tests of engine `open`, not by the published JUNO, which comes after point 3. Done: "Another provider" in the app's key screen; NVIDIA, Cohere, Cloudflare, OpenAI, DeepSeek, Mistral, Ollama and LM Studio; one small question with a tool call says whether a model works. Parameter added: `engine.open.provider_trial_seconds`. Service API 1.26.
+
+**Point 1 is merged** (#190: merge commit db9ff60a into `main`, pinned head bcb3f963, verify 52030577128 third attempt, north-star 52030577059, 94 check runs green, review MERGE). It went into `main` by mistake: its publish run 52042363553 was cancelled before its publish job, so the release `next` is unchanged; do not re-run it. Point 2's pull request goes into `phase-3a` and brings db9ff60a there.
+
+**Point 2, attachments (D-783 to D-785).** Attach by button, drop and paste in the app, first message too; pictures, PDFs, text and code, Word and Excel. Tried with the real Claude Code on Linux and with scripted models on engine `open`. NOT PROVEN: Windows with the published JUNO (after point 3), the drop and paste in the real window there, and any real provider's handling of a picture or PDF. Parameters added: `service.attachments.file_bytes`, `picture_bytes`, `most`, `text_bytes`, `read_seconds`, `engine.open.picture_models`. Engine contract 1.9, Service API 1.27.
+
+**Where to go on:** point 3, start. Publish after it (one pull request of `phase-3a` into `main`).
+
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764 to D-775; done, #182 to #185, #187, #188; published)
 
 The director's order of 2026-12-25, limit 6 build days from that day: nine items, one pull request each into `phase-3a`, then one into `main`, which publishes. In order: (1) held commands, (2) Claude keeps its conversation, (3) undo and EPERM, (4) Gemini's silence, (5) `npm install`, (6) a secret file for his own server, (7) git in JUNO's own container, (8) web search for every model, (9) a model knows its name. Then the proof end to end on a clean Windows on both engines, the publishing, an installed JUNO updating itself from the public address, the report, STOP.

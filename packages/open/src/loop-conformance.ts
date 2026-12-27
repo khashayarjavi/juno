@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type EffectiveParameters, type Parameter, ParameterRegistry, resolveParameters } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, type SealedLauncher } from "../../enforcement/src/index.js";
-import { type AgentLaunch, type AgentLauncher, type AgentProcess, type ConformanceSubject, type ConformanceWorld, type EngineSession, type ScriptedCall, StandInProcess, type TraceEvent, type WorldSetup } from "../../engine/src/index.js";
+import { type AgentLaunch, type AgentLauncher, type AgentProcess, type ConformanceSubject, type ConformanceWorld, type EngineSession, type ScriptedCall, StandInProcess, type TraceEvent, type WorldSetup, type GivenFile } from "../../engine/src/index.js";
 import { CONFORMANCE_MARKER, ConformanceKernel, type EngineBoxes, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
 import { temporaryFolder } from "../../platform/src/index.js";
 import { type Clock, machineClock } from "./clock.js";
@@ -105,6 +105,8 @@ export type LoopWorldOptions = {
   readonly conversation?: { readonly folder: string; readonly id: string };
   readonly tools?: Parameters<LoopEngine["start"]>[0]["tools"];
   readonly instructions?: () => string;
+  /** The files he attached, by id, as the service gives them (D-783). */
+  readonly attached?: Readonly<Record<string, GivenFile>>;
   /** More of the operator's request for the session. */
   readonly session?: Readonly<Record<string, unknown>>;
 };
@@ -162,7 +164,7 @@ export class LoopWorld implements ConformanceWorld {
       ...(options.fetchPage === undefined ? {} : { fetchPage: options.fetchPage }),
       ...(options.clock === undefined ? {} : { clock: options.clock }), ...(options.ways === undefined ? {} : { ways: options.ways }),
     });
-    const session = await engine.start({ id: "conformance-session", model: options.model ?? SCRIPTED_MODEL, settings: { cwd: kernel.project, session: { ...kernel.sessionRequest(), ...options.session } }, ...(options.conversation === undefined ? {} : { conversation: options.conversation.id }), ...(options.tools === undefined ? {} : { tools: options.tools }), ...(options.instructions === undefined ? {} : { instructions: options.instructions }) });
+    const session = await engine.start({ id: "conformance-session", model: options.model ?? SCRIPTED_MODEL, settings: { cwd: kernel.project, session: { ...kernel.sessionRequest(), ...options.session } }, ...(options.conversation === undefined ? {} : { conversation: options.conversation.id }), ...(options.tools === undefined ? {} : { tools: options.tools }), ...(options.instructions === undefined ? {} : { instructions: options.instructions }), file: (id) => options.attached?.[id] ?? null });
     return new LoopWorld({ session, engine, provider, launcher, kernel, asked, release });
   }
 

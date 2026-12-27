@@ -14,8 +14,11 @@ import { platform } from "../../platform/src/index.js";
 const Call = z.strictObject({ id: z.string(), name: z.string(), input: z.record(z.string(), z.unknown()) });
 export type Call = z.output<typeof Call>;
 
+/** One file he attached, by the id the service keeps it under; `tokens`: what it weighs in a question, as near as can be told. */
+const Held = z.strictObject({ id: z.string(), name: z.string(), tokens: z.int().min(0) });
+
 const Message = z.discriminatedUnion("role", [
-  z.strictObject({ role: z.literal("user"), text: z.string() }),
+  z.strictObject({ role: z.literal("user"), text: z.string(), files: z.array(Held).optional() }),
   /** `by`: the provider and model that wrote it. `kept`: what they want back with it (a thought's signature); no other sees it. */
   z.strictObject({ role: z.literal("assistant"), text: z.string(), calls: z.array(Call), by: z.string(), kept: z.unknown().optional() }),
   z.strictObject({ role: z.literal("tool"), call: z.string(), name: z.string(), text: z.string(), failed: z.boolean() }),

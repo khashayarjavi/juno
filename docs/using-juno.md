@@ -32,6 +32,8 @@ JUNO also works in a terminal: type `juno` there (on Linux and macOS in full, as
 
 Type what you want done, in plain words, and press Enter. JUNO's AIs work in the project's own folder. When an AI wants to do more than its trust level allows, JUNO pauses and asks you.
 
+In the window you can add files to what you say: the paperclip, or drop or paste them. Pictures, PDFs, text, code, Word and Excel. JUNO keeps its own copy, and the AI gets nothing else from where they were.
+
 ## Add a project
 
 In the window press **New project** and choose the folder. In a terminal type **/add**, then the folder: type it, paste it, or drag it in. Choose how much JUNO may do there, read what you are approving, and approve it.
@@ -46,7 +48,7 @@ JUNO shows the project, the action and what it may do, and you press **Approve**
 
 ## AI models and keys
 
-**/keys** adds, replaces, tests or removes an API key: pick the provider by its number and paste the key (it is not shown). Groq, OpenRouter and Google Gemini give free keys. **/model** chooses which model works in a project. JUNO never shows a key again, and no AI ever sees it.
+**/keys** adds, replaces, tests or removes an API key: pick the provider by its number and paste the key (it is not shown). Groq, OpenRouter, Google Gemini, NVIDIA, Cohere and Cloudflare give free keys; Ollama and LM Studio on your computer need none. In the window, **Another provider** adds any other one by its name, address and key. **/model** chooses which model works in a project. JUNO never shows a key again, and no AI ever sees it.
 
 ## Skills, tools and other packages
 

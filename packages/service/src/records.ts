@@ -41,6 +41,15 @@ const SkillNamed = z.strictObject({ name: Package, version: z.string().min(1).ma
 /** One note of the packages' record. */
 const packageNote = <T extends string, F extends z.ZodRawShape>({ type }: { readonly type: T }, fields: F) => z.strictObject({ type: z.literal(type), ...fields });
 
+/** A file of an input, as the journal keeps it; `secret`: he said yes to sending one in which JUNO saw a secret. */
+export const SentFile = z.strictObject({ id: z.string(), name: z.string(), size: z.int().min(0), secret: z.literal(true).optional() });
+export type SentFile = z.infer<typeof SentFile>;
+
+/** THE ids of the files some entries' inputs carried, each once, in order (D-413). */
+export function filesSent(entries: readonly NoteEntry[]): readonly string[] {
+  return [...new Set(entries.flatMap(({ note }) => (note.type === "service_input" ? (note.files ?? []).map(({ id }) => id) : [])))];
+}
+
 const Values = z.record(z.string(), z.unknown());
 const EngineEventNote = z.record(z.string(), z.unknown()).and(z.object({ type: z.string() }));
 
@@ -126,7 +135,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
   /** An engine run started for the session (at its creation, or on a resume), or refused by the engine. */
   z.strictObject({ type: z.literal("service_run"), run: z.string().min(1), cause: z.enum(["created", "resumed"]), refused: z.string().nullable() }),
   /** The operator's input, sent to the engine; `skill` (Phase 2 Increment 2.2): the one he named for it. */
-  z.strictObject({ type: z.literal("service_input"), text: z.string(), skill: SkillNamed.optional() }),
+  z.strictObject({ type: z.literal("service_input"), text: z.string(), skill: SkillNamed.optional(), /** The files attached to it (D-783): each one's name and size, never its content. */ files: z.array(SentFile).optional() }),
   /**
    * The skills a run's model is told of (Phase 2 Increment 2.2), and those left off because the list would pass `bytes`;
    * written as the engine takes them for an input, when they differ from the last ones.

@@ -16,7 +16,7 @@ export { GRANT_PRINCIPAL, SHIPPED_TRUST_LEVELS, TRUST_SCHEMA_VERSION, type Trust
 export type { EngineTasks, TaskReport } from "./tasks.js";
 export { freeProjectName, projectNameOf } from "./project-name.js";
 export { STEP_STATES, type StepState, CALLED, type DiffLine, type DiffView, type EntryView, SCREENS, type Screen, entryView, screenLines, toolDiff, toolTarget } from "./view.js";
-export type { ProviderControl, ProviderOffer, ProviderView } from "./providers.js";
+export type { CustomProvider, ProviderControl, ProviderOffer, ProviderView } from "./providers.js";
 export { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 export { type ExtensionControl, type FolderReading, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedDocument, type LoadedPackage, PACKAGE_KINDS, PACKAGE_SOURCES, type ProjectFolder, type PackageChanges, type PackageKind, type PackageSource, type PackageView } from "./extensions.js";
 export { type DoorTools, type OfferedTool, type OpenDoor, type ToolDoors, ToolRuns } from "./tool-runs.js";
@@ -24,3 +24,6 @@ export { type JudgedCall, type PluginLimits, PluginRuns } from "./plugin-runs.js
 export { type LoadedPlugin, PLUGIN_ANSWERS, PLUGIN_POINTS, type PluginAnswers, type PluginConnection, PluginDefinition, type PluginPoint, type PluginQuestions, RESTRICT_POINT } from "./plugins.js";
 export { ApprovedTool, CLASS_EFFECT, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, RunTool, type ServerOrigin, serverIdentity, ServerDefinition, DeclaredHost, holdWords, type ProgramHold, type ServerTool, TOOL_CLASSES, TOOL_DOOR, type ToolAnswer, type ToolClass, type ToolConnection, ToolsApproval, approvedTools, isApproved, offeredName, runTool, serverWords, shownInput, toolCapability } from "./tools.js";
 export { transcript } from "./transcript.js";
+export { type AttachedFile, AttachmentRefusal, Attachments } from "./attachments.js";
+export { ATTACH_FILE_BYTES, ATTACH_MOST, ATTACH_PICTURE_BYTES, ATTACH_READ_SECONDS, ATTACH_TEXT_BYTES } from "./parameters.js";
+export { filesSent, SentFile } from "./records.js";
