@@ -10,8 +10,9 @@ import { Commands, ownShell } from "./commands.js";
 import { Conversation, type Message } from "./conversation.js";
 import { CallFailed } from "./files.js";
 import type { Answer, Asked, Effort, Form, Offered, Sampling } from "./forms/form.js";
-import { FORM_NAMES, formNamed } from "./forms/forms.js";
+import { FORM_NAMES, formNamed, keyHeaders } from "./forms/forms.js";
 import { LOOP_PARAMETERS, OPEN_CLEAR_PERCENT, OPEN_CONNECT_SECONDS, OPEN_CONTEXT_TOKENS, OPEN_FIRST_SECONDS, OPEN_LINE_CHECK_SECONDS, OPEN_PAGE_BYTES, OPEN_PAGE_SECONDS, OPEN_SEARCH_SERVICES, OPEN_SILENCE_TOLD_SECONDS, OPEN_SILENT_RETRIES, OPEN_KEEP_PERCENT, OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_REASONING_EFFORT, OPEN_REPAIRS, OPEN_RETRIES, OPEN_RETRY_SECONDS, OPEN_SHORTEN_PERCENT, OPEN_STALL_SECONDS, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_WAIT_SECONDS } from "./parameters.js";
+import { addressRefusal, isOwn } from "./address.js";
 import { OpenProvider } from "./providers-file.js";
 import { type Read, readCall, writtenCalls } from "./repair.js";
 import { type Send, machineSend } from "./send.js";
@@ -75,9 +76,6 @@ const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string()
 const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional(), answered: z.strictObject({ answer: z.enum(HELD_ANSWERS), call: z.string().nullable() }).optional() });
 const REFERENCE = /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
-/** Whether an address is this computer's own: no key and no word leaves it. */
-const isOwn = (url: URL): boolean => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-
 /** THE judgement of where and how a provider is asked (D-413), or why it cannot be. */
 export function providerWay(id: string, provider: OpenProvider, key: (name: string) => string | undefined): { readonly form: Form; readonly base: string; readonly headers: Readonly<Record<string, string>>; readonly secrets: readonly string[]; readonly own: boolean } {
   const settings = provider.settings ?? {};
@@ -86,7 +84,9 @@ export function providerWay(id: string, provider: OpenProvider, key: (name: stri
   };
   const form = formNamed(provider.form) ?? refuse(`JUNO does not know the form ${JSON.stringify(provider.form)}; it knows ${FORM_NAMES.join(", ")}`);
   const base = typeof settings["baseURL"] === "string" ? URL.parse(settings["baseURL"]) : null;
-  if (base === null || !["https:", "http:"].includes(base.protocol) || base.username !== "" || base.password !== "" || base.search !== "" || base.hash !== "") return refuse("its settings give no plain https address (baseURL)");
+  if (base === null) return refuse("its settings give no plain https address (baseURL)");
+  const wrong = addressRefusal(base);
+  if (wrong !== null) return refuse(wrong);
   const secrets: string[] = [];
   const read = (text: string): string => text.replace(REFERENCE, (_whole, name: string) => {
     const value = key(name) ?? "";
@@ -97,9 +97,8 @@ export function providerWay(id: string, provider: OpenProvider, key: (name: stri
   const given = typeof settings["apiKey"] === "string" ? read(settings["apiKey"]) : "";
   const own = settings["headers"];
   const more = typeof own === "object" && own !== null ? Object.fromEntries(Object.entries(own).flatMap(([name, value]) => (typeof value === "string" ? [[name.toLowerCase(), read(value)]] : []))) : {};
-  // A key, and what he writes, cross no network unread by others but over TLS.
-  if (base.protocol === "http:" && !isOwn(base)) refuse("its address is not an https address, so JUNO sends it nothing");
-  return { form, base: base.href.replace(/\/+$/, ""), headers: { ...form.key(given), ...more }, secrets, own: isOwn(base) };
+  // A server on this computer may need no key: then none is sent, not an empty one.
+  return { form, base: base.href.replace(/\/+$/, ""), headers: { ...keyHeaders(form, given), ...more }, secrets, own: isOwn(base) };
 }
 
 export class LoopEngine implements Engine {

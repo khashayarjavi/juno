@@ -6,7 +6,7 @@ import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } fro
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import type { EngineDescription, EngineEvent, EngineOutcome, EngineSession, EngineSessionSpec } from "../../engine/src/index.js";
 import { ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedServer, type PackageView, type ServerTool, type ManagerOptions, type ProjectServerView, type ProjectServers, type ProviderControl, type ProviderOffer, type ProviderView, type ServedProject, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedServer, type PackageView, type ServerTool, type ManagerOptions, type ProjectServerView, type ProjectServers, type CustomProvider, type ProviderControl, type ProviderOffer, type ProviderView, type ServedProject, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptRegistry } from "../../service/test/index.js";
 
 /**
@@ -166,11 +166,24 @@ export class ScriptedProviders implements ProviderControl {
   readonly paid = (model: string): boolean => model.includes("paid");
 
   #view(name: string, title: string): ProviderView {
-    return { name, title, key_page: `https://${name}.example/keys`, added: this.kept.has(name), models: (this.kept.get(name) ?? []).map((model) => ({ engine: "open", model: `${name}/${model}`, ceiling: "internal" })) };
+    return { name, title, key_page: `https://${name}.example/keys`, added: this.kept.has(name), models: (this.kept.get(name) ?? []).map((model) => ({ engine: "open", model: `${name}/${model}`, ceiling: "internal" })), cost: "free", note: "", needs: ["key"], own: null };
   }
 
   list(): readonly ProviderView[] {
-    return [this.#view("openrouter", "OpenRouter"), this.#view("groq", "Groq")];
+    return [this.#view("openrouter", "OpenRouter"), this.#view("groq", "Groq"), ...[...this.described].map(([name, { title, address }]): ProviderView => ({ ...this.#view(name, title), key_page: "", cost: "unknown", needs: [], own: { address, form: "openai", keyed: true } }))];
+  }
+
+  /** The providers he described himself. */
+  readonly described = new Map<string, CustomProvider>();
+  #offered: CustomProvider | null = null;
+
+  custom(input: CustomProvider): Promise<ProviderOffer> {
+    this.given.push(input.key ?? null);
+    this.#offered = input;
+    if (input.address.startsWith("http://") && !input.address.startsWith("http://localhost")) return Promise.reject(new Error("nothing was saved: it is not an https address, so JUNO sends it nothing"));
+    const typed = input.address.includes("nolist") && input.model === undefined;
+    const models = typed ? [] : input.model === undefined ? ["own-large", "own-small"] : [input.model];
+    return Promise.resolve({ offer: "mine", provider: "mine", title: input.title, typed: typed || input.model !== undefined, models: models.map((model) => ({ model, chosen: false, paid: false })) });
   }
 
   offer(provider: string, key: string | null): Promise<ProviderOffer> {
@@ -180,6 +193,7 @@ export class ScriptedProviders implements ProviderControl {
   }
 
   add(offer: string, models: readonly string[]): ProviderView {
+    if (offer === "mine" && this.#offered !== null) this.described.set(offer, this.#offered);
     this.kept.set(offer, models);
     return this.list().find(({ name }) => name === offer) ?? this.#view(offer, offer);
   }
@@ -190,6 +204,7 @@ export class ScriptedProviders implements ProviderControl {
 
   remove(provider: string): void {
     this.kept.delete(provider);
+    this.described.delete(provider);
   }
 }
 

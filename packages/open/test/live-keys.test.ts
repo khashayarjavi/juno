@@ -147,7 +147,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect(await HostingWorld.registered(client)).toEqual(["open"]);
       const before = (await ask(client, "providers.list")).result;
       expect(before["usable"]).toBe(false);
-      expect((before["providers"] as { name: string; added: boolean }[]).map(({ name, added }) => [name, added])).toEqual([["openrouter", false], ["groq", false], ["gemini", false], ["gemini-paid", false], ["anthropic", false]]);
+      expect((before["providers"] as { name: string; added: boolean }[]).map(({ name, added }) => [name, added])).toEqual(["openrouter", "groq", "gemini", "gemini-paid", "anthropic", "nvidia", "cohere", "cloudflare", "openai", "deepseek", "mistral", "ollama", "lmstudio"].map((name) => [name, false]));
       const files = filesUnder(join(world.dir, "state", "providers"));
 
       const refused = await ask(client, "providers.offer", { provider: "groq", key: SECOND });
@@ -168,7 +168,7 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       const listed = (await ask(client, "models.list", { project: id })).result as unknown as { engine: string; model: string; ceiling: string; refusal: string | null }[];
       expect(listed.map(({ engine, model, ceiling, refusal }) => [engine, model, ceiling, refusal])).toEqual([["open", "groq/model-a", "internal", null]]);
       expect((await ask(client, "providers.list", { project: id })).result["usable"]).toBe(true);
-      expect((await ask(client, "providers.test", { provider: "groq" })).result).toEqual({ ok: true, detail: "its address answered your key" });
+      expect((await ask(client, "providers.test", { provider: "groq" })).result).toEqual({ ok: true, detail: "model-a answered and used the tool. It can read and change files." });
       // An offer is used once.
       expect((await ask(client, "providers.add", { offer: offered.result["offer"], models: ["model-b"] })).error).toMatch(/has run out/);
     });
@@ -274,7 +274,7 @@ describe("D-595: a replaced or removed key, in the sessions that already run", (
     let now = 0;
     let changed = 0;
     good = [FIRST, SECOND];
-    const live = new LiveProviders({ store: new ProviderStore({ providers: join(state, "providers", "providers.jsonc"), keys: join(state, "providers", "keys"), models: join(state, "models.jsonc") }), presets: readPresets(), call: groq, ceiling: "internal", offerMs: 1_000, now: () => now, changed: () => (changed += 1) });
+    const live = new LiveProviders({ store: new ProviderStore({ providers: join(state, "providers", "providers.jsonc"), keys: join(state, "providers", "keys"), models: join(state, "models.jsonc") }), presets: readPresets(), call: groq, ceiling: "internal", trial: () => Promise.resolve({ ok: true, detail: "it used the tool", kind: null, status: null }), offerMs: 1_000, now: () => now, changed: () => (changed += 1) });
     live.add((await live.offer("groq", FIRST)).offer, ["model-a"]);
     const entry = live.providers()["groq"] ?? raise("groq");
     const sent = (): string | undefined => providerWay("groq", entry, live.key).headers["authorization"];

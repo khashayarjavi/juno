@@ -1,4 +1,5 @@
 import type { Line, Send, Sent } from "./send.js";
+import { WORDS } from "./words.js";
 
 /**
  * A scripted provider (D-002; Phase 3A Increment 3A.9): it answers in the form most providers speak, by no network and
@@ -38,7 +39,9 @@ export class ScriptedProvider {
     const question = JSON.parse(body) as Record<string, unknown>;
     this.asked.push({ url, headers, body: question, line });
     const mayCall = Array.isArray(question["tools"]) && question["tool_choice"] !== "none";
-    const answer = this.#answers.length > 0 && (mayCall || this.#answers[0]?.refuses !== undefined || this.#answers[0]?.text !== undefined) ? (this.#answers.shift() ?? {}) : { text: "done" };
+    // JUNO's one small question (D-779): a model that works uses the tool it is offered, unless the script says otherwise.
+    const tried = Array.isArray(question["tools"]) && question["tools"].length === 1 && (question["tools"] as { function?: { name?: string } }[])[0]?.function?.name === WORDS.trial.tool.name;
+    const answer = this.#answers.length > 0 && (mayCall || this.#answers[0]?.refuses !== undefined || this.#answers[0]?.text !== undefined) ? (this.#answers.shift() ?? {}) : tried ? { calls: [{ id: "tried", name: WORDS.trial.tool.name, input: { word: "ready" } }] } : { text: "done" };
     const gone = new Promise<never>((_resolve, reject) => {
       if (signal.aborted) reject(new Error("the question was called off"));
       signal.addEventListener("abort", () => reject(new Error("the question was called off")), { once: true });

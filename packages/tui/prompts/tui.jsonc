@@ -190,6 +190,7 @@
     "keys_do_test": "  {number}. test the key",
     "keys_do_remove": "  {number}. remove the key and its models",
     "keys_paste": "Paste your {provider} API key and press Enter (it is not shown as you paste it). You make one at {page}. Enter alone goes back.",
+    "keys_account": "{provider} also needs your account ID (32 letters and digits, shown on its website; {page}). Type it and press Enter. Enter alone goes back.",
     "keys_checking": "Checking with {provider}...",
     "keys_checked": "{provider} accepted the key. It offers {count} model(s) JUNO can use:",
     "keys_models": "{provider} offers {count} model(s) JUNO can use:",

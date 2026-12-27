@@ -210,6 +210,11 @@ export async function ask(to: To, asked: Asked, send: Send, limits: Limits, sign
       if (error instanceof AskFailed) error.secrets = to.secrets;
       // The code alone, and only one that is none of a provider's own sentences: those may repeat what it was sent.
       log(signal.aborted ? "stopped" : error instanceof AskFailed && /^\w{1,40}$/.test(String(error.code)) ? `failed (${String(error.code)})` : "failed");
+      // A model that takes tools only with its reasoning off says so: it is asked once more that way (D-782).
+      if (!signal.aborted && error instanceof AskFailed && error.code === 400 && asked.tools.length > 0 && asked.sampling.effort !== "none" && WORDS.effort_with_tools.some((word) => error.message.toLowerCase().includes(word))) {
+        asked = { ...asked, sampling: { ...asked.sampling, effort: "none" } };
+        continue;
+      }
       if (signal.aborted || !(error instanceof AskFailed) || error.refused || error.overflow || tries >= retries) throw error;
       const silent = error.code === "stalled" && times.answered === null;
       if (silent ? silences >= limits.silentRetries : tries >= limits.retries) throw error;

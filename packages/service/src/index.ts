@@ -16,7 +16,7 @@ export { GRANT_PRINCIPAL, SHIPPED_TRUST_LEVELS, TRUST_SCHEMA_VERSION, type Trust
 export type { EngineTasks, TaskReport } from "./tasks.js";
 export { freeProjectName, projectNameOf } from "./project-name.js";
 export { STEP_STATES, type StepState, CALLED, type DiffLine, type DiffView, type EntryView, SCREENS, type Screen, entryView, screenLines, toolDiff, toolTarget } from "./view.js";
-export type { ProviderControl, ProviderOffer, ProviderView } from "./providers.js";
+export type { CustomProvider, ProviderControl, ProviderOffer, ProviderView } from "./providers.js";
 export { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 export { type ExtensionControl, type FolderReading, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedDocument, type LoadedPackage, PACKAGE_KINDS, PACKAGE_SOURCES, type ProjectFolder, type PackageChanges, type PackageKind, type PackageSource, type PackageView } from "./extensions.js";
 export { type DoorTools, type OfferedTool, type OpenDoor, type ToolDoors, ToolRuns } from "./tool-runs.js";

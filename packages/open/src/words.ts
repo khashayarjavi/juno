@@ -29,6 +29,10 @@ const File = z.strictObject({
   aliases: z.strictObject({ tools: z.record(z.string(), Text), fields: z.record(z.string(), z.record(z.string(), Text)) }),
   /** Words by which a provider says that the conversation is too long for the model. */
   overflow: z.array(Text),
+  /** Words by which a provider says that a model takes tools only with its reasoning turned off (D-782). */
+  effort_with_tools: z.array(Text),
+  /** The one small real question that shows whether a model works (D-779), and what he is told of how it went. */
+  trial: z.strictObject({ system: Text, say: Text, tool: Offer, works: Text, no_tool: Text, failed: z.record(z.string(), Text) }),
 });
 
 export const WORDS = parseAtBoundary(`engine open's prompts ${fileURLToPath(LOOP_PROMPTS_FILE)}`, File, JSON.parse(readFileSync(LOOP_PROMPTS_FILE, "utf8")));

@@ -111,7 +111,7 @@ export function openModels(state: State, project: string, now: (choices: readonl
         h("span", { class: "title" }, h("bdi", {}, name)),
         says !== null && words.has(says) && h("span", { class: "caption" }, words.say(says)),
         choice.refusal !== null && h("span", { class: "caption", dir: "auto" }, choice.refusal),
-        costOf(words, choice.provider !== null, choice.paid),
+        costOf(words, choice.provider?.cost ?? null, choice.paid),
         current && [icon("check"), h("span", { class: "unseen" }, words.say("models.now"))],
       ),
     );
@@ -133,7 +133,7 @@ export function openModels(state: State, project: string, now: (choices: readonl
       choices.length > MANY && search(words.text("models.search"), () => holder.querySelectorAll<HTMLElement>("li")),
       choices.length === 0 && h("p", { class: "soft" }, words.say("models.none")),
       groups.map(({ provider, mine }) => h("section", {}, provider !== null && h("h3", {}, h("bdi", {}, provider.title)), h("ul", {}, mine.map((choice) => row(choice, choice === current))))),
-      choices.some(({ provider, paid }) => provider !== null && !paid) && h("p", { class: "note" }, words.say("cost.free.says")),
+      choices.some(({ provider, paid }) => provider?.cost === "free" && !paid) && h("p", { class: "note" }, words.say("cost.free.says")),
       h("div", { class: "actions" }, button(choices.length === 0 ? "main" : "quiet", words.say("models.more"), keys, { icon: "plus" })),
     );
     (holder.querySelector<HTMLElement>('[aria-current="true"]') ?? holder.querySelector<HTMLElement>("input, button"))?.focus();
@@ -143,8 +143,8 @@ export function openModels(state: State, project: string, now: (choices: readonl
   return opened;
 }
 
-/** What a model costs, as far as JUNO knows: a provider's free use, or that it needs payment. Of the others the service says nothing, nor does the app. */
-export function costOf(words: Words, provided: boolean, paid: boolean): HTMLElement | null {
-  if (paid) return h("span", { class: "tag paid" }, words.say("cost.paid"));
-  return provided ? h("span", { class: "tag free" }, words.say("cost.free")) : null;
+/** What a model costs, as far as JUNO knows (D-780): free only where its provider's own terms say so, his own computer, or that it needs payment. Of the others the service says nothing, nor does the app. */
+export function costOf(words: Words, cost: ProviderView["cost"] | null, paid: boolean): HTMLElement | null {
+  if (paid || cost === "paid") return h("span", { class: "tag paid" }, words.say("cost.paid"));
+  return cost === "free" || cost === "own" ? h("span", { class: "tag free" }, words.say(`cost.${cost}`)) : null;
 }

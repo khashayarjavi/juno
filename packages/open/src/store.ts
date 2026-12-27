@@ -5,6 +5,7 @@ import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
 import type { Sensitivity } from "../../contracts/src/index.js";
 import { MODELS_SCHEMA_VERSION, choiceOf, keyOf, readModelCatalogue } from "../../router/src/index.js";
+import { addressRefusal } from "./address.js";
 import { formNamed } from "./forms/forms.js";
 import { type OpenProvidersFile, readOpenProviders } from "./providers-file.js";
 import { platform } from "../../platform/src/index.js";
@@ -19,19 +20,33 @@ import { platform } from "../../platform/src/index.js";
 /** The shipped provider presets (data, beside the package's code: copied into the build, D-197). */
 export const SHIPPED_PRESETS = fileURLToPath(new URL("../providers/presets.jsonc", import.meta.url));
 
-const Https = z.url().startsWith("https://");
+/** An address a key may go to (`addressRefusal`); `{account}` stands for the account ID he gives. */
+const Address = z.string().refine((text) => {
+  const url = URL.parse(text.replaceAll("{account}", "account"));
+  return url !== null && addressRefusal(new URL(url.href.split("?")[0] ?? url.href)) === null;
+}, "not an https address (or one of this computer)");
 const Preset = z.strictObject({
   name: z.string().min(1),
+  /** What its use costs; "free" only where its own terms say so (D-780). */
+  cost: z.enum(["free", "paid", "own"]),
+  /** What he is told beside it. */
+  note: z.string().min(1).optional(),
+  /** Its addresses hold his account ID, where they say `{account}`. */
+  account: z.boolean().optional(),
+  /** It needs no key (a server on this computer). */
+  keyless: z.boolean().optional(),
+  /** Its model list answers anyone: a key is checked by asking a model. */
+  public_list: z.boolean().optional(),
   /** How it is asked: one of `FORM_NAMES`. */
   form: z.string().refine((name) => formNamed(name) !== null, "no such form"),
   /** The form its key is checked and its models are listed in, where that is another. */
   listed_as: z.string().refine((name) => formNamed(name) !== null, "no such form").optional(),
-  baseURL: Https,
+  baseURL: Address,
   keys: z.url(),
   models: z.url(),
-  check: Https,
+  check: Address,
   refused: z.array(z.int().min(400).max(499)).min(1),
-  list: z.strictObject({ url: Https, strip: z.string(), free_only: z.boolean(), skip: z.array(z.string().min(1)), paid: z.array(z.string().min(1)) }),
+  list: z.strictObject({ url: Address, strip: z.string(), free_only: z.boolean(), skip: z.array(z.string().min(1)), paid: z.array(z.string().min(1)) }),
 });
 const PresetsFile = z.strictObject({ schema: z.literal(1), presets: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), Preset) });
 export type ProviderPreset = z.output<typeof Preset>;
@@ -44,6 +59,21 @@ export function readPresets(path = SHIPPED_PRESETS): Readonly<Record<string, Pro
   if (!parsed.success) throw new Error(`the provider presets ${path} are refused: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(top)"}: ${issue.message}`).join("; ")}`);
   return parsed.data.presets;
 }
+
+/** A provider as it is asked: one JUNO knows with his account ID in its addresses. */
+export function presetFor(preset: ProviderPreset, account: string): ProviderPreset {
+  const put = (address: string): string => address.replaceAll("{account}", account);
+  return preset.account === true ? { ...preset, baseURL: put(preset.baseURL), check: put(preset.check), list: { ...preset.list, url: put(preset.list.url) } } : preset;
+}
+
+/** His account ID, read back from the address JUNO kept; "" where none stands in it. */
+export function accountIn(preset: ProviderPreset, baseURL: string): string {
+  const [before = "", after] = preset.baseURL.split("{account}");
+  return after !== undefined && baseURL.startsWith(before) && baseURL.endsWith(after) ? baseURL.slice(before.length, baseURL.length - after.length) : "";
+}
+
+/** What is kept of a provider beside its key and models. `custom`: one he added himself (D-777). */
+export type KeptProvider = { readonly name: string; readonly form: string; readonly baseURL: string; readonly custom?: boolean };
 
 /**
  * The ceilings a free provider's models may be given here. A free tier may keep or learn from what it is sent, so JUNO
@@ -148,29 +178,34 @@ export class ProviderStore {
   }
 
   /**
-   * Keeps a provider's key and these models of it (replacing what was kept of it); answers the key's file. `ceiling` is
+   * Keeps a provider's key (null: it needs none) and these models of it (replacing what was kept of it); answers where the key's file is. `ceiling` is
    * each model's, or, with `keep`, only a new model's: one that stays keeps the entry the operator has for it, so a
    * stricter ceiling he set is never raised without his say (D-594). `contexts`: how many tokens a model takes, where the
    * provider says so; an entry that has a figure keeps it. Throws, before anything is written, on a refusal.
    */
-  save(name: string, preset: ProviderPreset, key: string, models: readonly string[], ceiling: string, keep = false, contexts: Readonly<Record<string, number>> = {}): string {
-    const refused = this.refusal(name, models, ceiling) ?? keyRefusal(key);
+  save(name: string, preset: KeptProvider, key: string | null, models: readonly string[], ceiling: string, keep = false, contexts: Readonly<Record<string, number>> = {}): string {
+    const refused = this.refusal(name, models, ceiling) ?? (key === null ? null : keyRefusal(key));
     if (refused !== null) throw new Error(refused);
     const keyName = providerKeyName(name);
     const keyFile = join(this.#paths.keys, `${name}.key`);
     const providers = this.providers();
     const catalogue = readCatalogueFile(this.#paths.models);
-    mkdirSync(this.#paths.keys, { recursive: true, mode: 0o700 });
-    chmodSync(this.#paths.keys, 0o700);
-    writeWhole(keyFile, `${key}\n`, 0o600);
-    const entry = { name: preset.name, form: preset.form, settings: { baseURL: preset.baseURL, apiKey: `{env:${keyName}}` }, models: Object.fromEntries(models.map((model) => [model, { name: model }])) };
-    writeProviders(this.#paths.providers, { ...providers, providers: { ...providers.providers, [name]: entry }, keys: { ...providers.keys, [keyName]: keyFile } });
+    if (key !== null) {
+      mkdirSync(this.#paths.keys, { recursive: true, mode: 0o700 });
+      chmodSync(this.#paths.keys, 0o700);
+      writeWhole(keyFile, `${key}\n`, 0o600);
+    }
+    const entry = { name: preset.name, form: preset.form, ...(preset.custom === true ? { custom: true } : {}), settings: { baseURL: preset.baseURL, ...(key === null ? {} : { apiKey: `{env:${keyName}}` }) }, models: Object.fromEntries(models.map((model) => [model, { name: model }])) };
+    const others = Object.fromEntries(Object.entries(providers.keys).filter(([existing]) => existing !== keyName));
+    writeProviders(this.#paths.providers, { ...providers, providers: { ...providers.providers, [name]: entry }, keys: { ...others, ...(key === null ? {} : { [keyName]: keyFile }) } });
+    // A server changed to need no key keeps none of the one before.
+    if (key === null) rmSync(keyFile, { force: true });
     const kept = Object.fromEntries(Object.entries(catalogue.models).filter(([existing]) => !existing.startsWith(`open/${name}/`)));
     for (const model of models) {
       const entry = keyOf({ engine: "open", model: `${name}/${model}` });
       const had = keep ? catalogue.models[entry] : undefined;
       const context = Object.hasOwn(contexts, model) ? { context: contexts[model] } : {};
-      kept[entry] = typeof had === "object" ? { ...context, ...had } : { ...context, says: `${model}, on your ${preset.name} key. Free tiers have daily limits and may keep what they are sent.`, ceiling, fallback: [] };
+      kept[entry] = typeof had === "object" ? { ...context, ...had } : { ...context, says: `${model}, from ${preset.name}. A provider may set limits and keep what it is sent.`, ceiling, fallback: [] };
     }
     writeCatalogue(this.#paths.models, { ...catalogue, models: kept });
     return keyFile;
