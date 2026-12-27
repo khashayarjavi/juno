@@ -1,0 +1,27 @@
+# Temporary: measures JUNO's start on Windows (point 3). Removed before the pull request.
+name: start-measure
+on:
+  push:
+    branches: [claude/project-thread-8iagub]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: juno
+          path: juno-download
+          run-id: 52053394328
+          github-token: ${{ github.token }}
+      - shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File measure\measure.ps1 "$PWD\juno-download"
