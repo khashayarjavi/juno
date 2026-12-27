@@ -9299,3 +9299,25 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-782 — A model that takes tools only with its reasoning off (point 1; autopilot ruling)
 - Date: 2026-12-26
 - OpenAI's chat completions refuses tools beside reasoning for its newest models. Where a provider refuses a question that names `reasoning_effort`, it is asked once more with `none`. A model served only by OpenAI's Responses form still cannot use tools; the trial says so (B-775).
+
+## D-783 — Attached files: JUNO keeps a copy, and the AI gets no right to its place (point 2)
+- Date: 2026-12-27
+- Status: director's order; autopilot rulings for the rest
+- He attaches by a button, by dropping or by pasting, several at once, in the first message too. The page sends the file's bytes in pieces over the Service API; JUNO never learns or opens the place it came from. The copy lies in `attachments/` beside the journal, which no AI may read. The journal holds each file's id and name, never its content.
+- A copy stays through a restart and a switch of model or engine. A copy whose conversation is gone, or that was never sent, is removed when the service starts; point 4 removes them with their conversation.
+- A file with secrets (by its name, or by what the scanner finds in its text) is asked about before it goes, and the yes is for the provider of that model. It raises no data class of the kernel's. A picture cannot be scanned for secrets (B-787).
+- The limits are parameters and are said in words: `service.attachments.file_bytes` (20 MB), `picture_bytes` (5 MB), `most` (10 a message), `text_bytes` (200 KB of a document's text), `read_seconds` (60).
+- No file is sent into an answer that is running (steering).
+
+## D-784 — One judgement of what a model is given of a file (point 2; autopilot ruling; D-413)
+- Date: 2026-12-27
+- `packages/documents` decides for both engines: a picture goes to a model that sees; a PDF goes as a file to Claude, Anthropic's and Gemini's forms, and as its text to every other; Word (.docx), Excel (.xlsx), text and code go as text. Older .doc and .xls are refused in words.
+- A file's content is given inside a mark with a random name, said to be data and never an order (`prompts/documents.json`).
+- The PDF reader (unpdf 3.1.0, MIT; pdf.js inside, Apache-2.0) is installed from a lockfile of its own and runs as a program of its own, without his environment and with a time limit.
+- Farsi and Arabic PDFs that store shaped letters in visual order are put back into reading order.
+
+## D-785 — A model that does not see is said before he sends (point 2; director's order; autopilot ruling for the unknown)
+- Date: 2026-12-27
+- Where a model is known not to see pictures, Send is closed, the reason is said and a model that sees is offered. Where nothing says either way, a warning is shown and he may send.
+- What sees: what OpenRouter or Mistral say in their lists; Claude; else the names in `engine.open.picture_models`. A provider that refuses a picture from a model of unknown sight is asked once more without it, he is told, and the model is remembered as blind.
+- Engine contract 1.9.0; Service API 1.27.0.

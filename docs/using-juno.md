@@ -32,6 +32,8 @@ JUNO also works in a terminal: type `juno` there (on Linux and macOS in full, as
 
 Type what you want done, in plain words, and press Enter. JUNO's AIs work in the project's own folder. When an AI wants to do more than its trust level allows, JUNO pauses and asks you.
 
+In the window you can add files to what you say: the paperclip, or drop or paste them. Pictures, PDFs, text, code, Word and Excel. JUNO keeps its own copy, and the AI gets nothing else from where they were.
+
 ## Add a project
 
 In the window press **New project** and choose the folder. In a terminal type **/add**, then the folder: type it, paste it, or drag it in. Choose how much JUNO may do there, read what you are approving, and approve it.

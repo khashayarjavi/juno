@@ -15,7 +15,9 @@ One pull request each, in order: (1) providers and keys, (2) attachments, (3) st
 
 **Point 1 is merged** (#190: merge commit db9ff60a into `main`, pinned head bcb3f963, verify 52030577128 third attempt, north-star 52030577059, 94 check runs green, review MERGE). It went into `main` by mistake: its publish run 52042363553 was cancelled before its publish job, so the release `next` is unchanged; do not re-run it. Point 2's pull request goes into `phase-3a` and brings db9ff60a there.
 
-**Where to go on:** point 2, attachments. No publication until point 3.
+**Point 2, attachments (D-783 to D-785).** Attach by button, drop and paste in the app, first message too; pictures, PDFs, text and code, Word and Excel. Tried with the real Claude Code on Linux and with scripted models on engine `open`. NOT PROVEN: Windows with the published JUNO (after point 3), the drop and paste in the real window there, and any real provider's handling of a picture or PDF. Parameters added: `service.attachments.file_bytes`, `picture_bytes`, `most`, `text_bytes`, `read_seconds`, `engine.open.picture_models`. Engine contract 1.9, Service API 1.27.
+
+**Where to go on:** point 3, start. Publish after it (one pull request of `phase-3a` into `main`).
 
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764 to D-775; done, #182 to #185, #187, #188; published)
 

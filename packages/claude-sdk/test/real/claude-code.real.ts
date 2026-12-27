@@ -525,3 +525,27 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
     });
   }, GUARD);
 });
+
+// proves the director's seven points, item 2 (D-783): a picture, a PDF and a text file sent from outside the project reach the model through the real Claude Code
+describe("attached files (D-783)", () => {
+  const PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const PAPER = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+
+  it("gives the model each file as its kind", async () => {
+    await besideByHand([{ text: "I have them." }], () => ({ text: "no" }), async ({ client, session }) => {
+      const files: string[] = [];
+      for (const [name, bytes] of [["shot.png", Buffer.from(PICTURE, "base64")], ["paper.pdf", PAPER], ["minutes.txt", Buffer.from("the launch is on Tuesday\n")]] as const) {
+        const { file } = await ok<{ file: string }>(client, "attachments.start", { project: "app", name, size: bytes.length });
+        await ok(client, "attachments.add", { file, data: bytes.toString("base64") });
+        await ok(client, "attachments.finish", { file });
+        files.push(file);
+      }
+      expect(await ok(client, "sessions.send", { session, text: "What are these?", files })).toMatchObject({ state: "ended" });
+      const blocks = (requests.at(-1)?.messages ?? []).flatMap(({ content }) => (typeof content === "string" ? [] : (content as readonly { type: string; text?: string; source?: { media_type?: string } }[])));
+      expect(blocks.filter((block) => block.type === "image").map((block) => block.source?.media_type)).toEqual(["image/png"]);
+      expect(blocks.filter((block) => block.type === "document").map((block) => block.source?.media_type)).toEqual(["application/pdf"]);
+      const words = textOf(requests.at(-1)?.messages);
+      for (const part of ["What are these?", "the launch is on Tuesday", "minutes.txt"]) expect(JSON.stringify(requests.at(-1)?.messages) + words).toContain(part);
+    });
+  });
+});

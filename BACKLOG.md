@@ -834,3 +834,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-782 | 2026-12-27 | #190's review | L0 | A provider written by hand under a known name still shows "Choose models"/"Change" in the app and "replace key" in /keys; all refuse. |
 | B-783 | 2026-12-27 | #190's review | L3 | A hand-written entry on a known provider's origin, with another path or headers, is taken for that provider and rewritten. |
 | B-784 | 2026-12-27 | #190's review | L3 | A provider of his with no model list, changed at the same address: only that exact base is tried, so a change of form does not try /v1 or /v1beta. |
+| B-785 | 2026-12-27 | D-783 (point 2) | L0 | A large photo from a phone is refused over `picture_bytes`; JUNO does not make it smaller. |
+| B-786 | 2026-12-27 | D-784 (point 2) | L0 | An Excel date is given as its serial number; a line of only unshaped Farsi letters in a PDF may keep visual word order. |
+| B-787 | 2026-12-27 | D-783 (point 2) | L3 | A picture, and a PDF given as a file, can hold a secret that no scan sees. |
+| B-788 | 2026-12-27 | D-783 (point 2) | L0 | The terminal has no way to attach a file. |
+| B-789 | 2026-12-27 | GitHub's notice on push | L3 | Dependabot reports 6 alerts on `main` (2 critical); not looked at. |
