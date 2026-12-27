@@ -21,6 +21,7 @@ const ICONS = {
   stop: "M6 6h8v8H6z",
   hand: "M7 10V4.8a1.3 1.3 0 0 1 2.6 0V9M9.6 9V3.6a1.3 1.3 0 0 1 2.6 0V9M12.2 9V5a1.3 1.3 0 0 1 2.6 0v6.5c0 3.5-2 6-5 6-2.6 0-3.9-1.3-5-3.6L3.4 11a1.2 1.2 0 0 1 2-1.3L7 11.5",
   send: "M3.5 10h12M10.5 5l5 5-5 5",
+  attach: "M14.5 9.5l-5 5a3.2 3.2 0 0 1-4.5-4.5l6-6a2.1 2.1 0 0 1 3 3l-6 6a1 1 0 0 1-1.5-1.5l5-5",
 } as const satisfies Readonly<Record<string, string>>;
 export type Icon = keyof typeof ICONS;
 const POINTING: readonly Icon[] = ["forward", "back", "send", "menu", "undo"];

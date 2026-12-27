@@ -9,7 +9,7 @@ import type { State } from "./state.js";
 import type { Words } from "./words.js";
 
 /** A model as `models.list` gives it (D-1009). */
-type Listed = { readonly engine: string; readonly model: string; readonly picks: { readonly parameter: string; readonly values: readonly string[]; readonly now: string } | null; readonly paid: boolean; readonly refusal: string | null };
+type Listed = { readonly engine: string; readonly model: string; readonly files?: boolean; readonly sees?: boolean | null; readonly picks: { readonly parameter: string; readonly values: readonly string[]; readonly now: string } | null; readonly paid: boolean; readonly refusal: string | null };
 
 /** One thing he can choose: a model, or one of those an engine offers behind a single name. */
 export type Choice = {
@@ -23,6 +23,9 @@ export type Choice = {
   readonly paid: boolean;
   /** Why the service would refuse it here, or null. */
   readonly refusal: string | null;
+  /** Whether it takes files at all, and whether it sees pictures (null: nobody knows). */
+  readonly files: boolean;
+  readonly sees: boolean | null;
 };
 
 /** What to ask the service for, to begin a conversation on a choice or to go on with it. */
@@ -31,9 +34,9 @@ export const asked = ({ engine, model, pick }: Choice): Readonly<Record<string, 
 /** Every choice there is, for a project: the service's list, each pick a choice of its own. */
 export async function readChoices(link: Link, project: string): Promise<readonly Choice[]> {
   const [models, { providers }] = await Promise.all([link.ask<readonly Listed[]>("models.list", { project }), link.ask<{ providers: readonly ProviderView[] }>("providers.list")]);
-  return models.flatMap(({ engine, model, picks, paid, refusal }): readonly Choice[] => {
+  return models.flatMap(({ engine, model, picks, paid, refusal, files = false, sees = null }): readonly Choice[] => {
     const provider = providers.find((each) => each.models.some((one) => one.engine === engine && one.model === model)) ?? null;
-    const choice = { engine, model, provider, paid, refusal };
+    const choice = { engine, model, provider, paid, refusal, files, sees };
     return picks === null ? [{ ...choice, pick: null, usual: true }] : picks.values.map((value) => ({ ...choice, pick: { parameter: picks.parameter, value }, usual: value === picks.now }));
   });
 }

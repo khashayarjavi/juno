@@ -262,13 +262,13 @@ fn show(page: Page, target: &EventLoopWindowTarget<Happened>, over: bool, dress:
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_download_started_handler(|_, _| false)
-        // Dropping a file on the window does nothing.
-        .with_drag_drop_handler(|_| true)
         .with_devtools(false)
         // Nothing of the page is kept, and nothing he types is offered to be: a key is typed here (B-1019).
         .with_incognito(true)
         .with_general_autofill_enabled(false)
         .with_url(format!("{}{start}", home(over)));
+    // A file dropped on the window is the page's to take (D-783); on the window over it, it does nothing.
+    let builder = if over { builder.with_drag_drop_handler(|_| true) } else { builder };
     let view = build(builder, &window)?;
     if over {
         window.set_focus();
