@@ -56,6 +56,13 @@ $env:NODE_COMPILE_CACHE = "$juno\state\compile-cache"
 & $node $cli service status | Out-Null
 "node loads JUNO with a compile cache: $(Ms { & $node $cli service status }) ms"
 Remove-Item env:NODE_COMPILE_CACHE
+$env:NODE_OPTIONS = "--cpu-prof --cpu-prof-dir=$($PWD.Path -replace '\\','/')/shots/prof"
+& $node $cli up | Out-Null
+Start-Sleep -Seconds 40
+& $node $cli service stop | Out-Null
+Start-Sleep -Seconds 3
+Remove-Item env:NODE_OPTIONS
+"-- service"; Get-Content "$juno\state\service.log" | Where-Object { $_ -like '*TIMING*' -or $_ -like '*start times*' }
 Click after-first 25
 Click after-second 25
 Click after-third 25

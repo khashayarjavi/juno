@@ -9322,3 +9322,30 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 - Where a model is known not to see pictures, Send is closed, the reason is said and a model that sees is offered. Where nothing says either way, a warning is shown and he may send.
 - What sees: what OpenRouter or Mistral say in their lists; Claude; else the names in `engine.open.picture_models`. A provider that refuses a picture from a model of unknown sight is asked once more without it, he is told, and the model is remembered as blind.
 - Engine contract 1.9.0; Service API 1.27.0.
+
+## D-786 — An engine is listed and served before its conformance suite has run; none starts a session before it has (point 3; director's order; autopilot ruling)
+- Date: 2026-12-27
+- On CI's Windows the suites took 14 to 16 s of an 18 to 21 s start. The service now listens first and runs them beside it, in parallel.
+- `EngineRegistry.prove` lists the engine at once and returns one that runs the suite once before its first session. A session asked for meanwhile waits for the report. A refused engine is dropped from the list and its starts fail with the reason. So no AI starts before its level is known.
+- `engines.list` takes `proven: true` for the callers that need the reports (`juno doctor`, `juno smoke`). Service API 1.28.
+- The trial of the sandbox (1.5 to 2 s on CI's Windows) stays before the service listens: what it finds decides how everything after it is held.
+
+## D-787 — The service's log says how long each step of its start took (point 3; director's order)
+- Date: 2026-12-27
+- One line: program loaded, journal verified, sessions read, sandbox tried, engines built, listening, and later engines proven, in milliseconds since the program began. No content of his, only numbers.
+
+## D-788 — His click shows a window at once, made before anything of JUNO runs (point 3; director's order; autopilot ruling)
+- Date: 2026-12-27
+- `juno-window` with no argument shows the window itself and starts `juno app --opened`, reading what it says. On Windows it is Windows' own task dialog, which needs no web view; on macOS and Linux a small page.
+- It says in words what happens, shows what an update says as it goes, says a failure with "Try again", and goes once JUNO's window is up. A second click brings the window that is there to the front.
+- `start.log` in JUNO's folder keeps each step of the last two starts with its time.
+- The window's words are left in his language by the last JUNO that opened (`terminal/starting.json`); before that, English.
+- The window decides nothing of JUNO.
+
+## D-789 — The service is started beside the window, and looked for ten times a second (point 3; autopilot ruling)
+- Date: 2026-12-27
+- A click starts the service while the window is still being made. The wait for it looks every `service.up_poll_ms` (100) instead of once a second.
+
+## D-790 — A service that is ending refuses new work, and a new one is started only once it is gone (point 3; autopilot ruling)
+- Date: 2026-12-27
+- After `service.stop` every other request is refused with the code `ending`. `juno up` waits for the old service to be gone before it starts one, since the old one holds the journal. This was one way a click could end in nothing.

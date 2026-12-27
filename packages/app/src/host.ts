@@ -149,7 +149,10 @@ export class BridgeHost {
     this.#drafts.clear();
     if (this.#closed) return;
     this.#why = why;
-    if (news) this.#tell({ kind: "service", up: false, why });
+    if (news) {
+      this.#tell({ kind: "service", up: false, why });
+      this.#options.mark?.("service not reached");
+    }
     this.#cancel = (this.#options.after ?? realAfter)(this.#options.settings.reconnectSeconds, () => {
       this.#cancel = null;
       void this.#reach();

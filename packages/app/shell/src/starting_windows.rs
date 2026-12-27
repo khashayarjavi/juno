@@ -18,7 +18,7 @@ use windows_sys::{
                 TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TDE_CONTENT, TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER, TDF_CAN_BE_MINIMIZED, TDF_RTL_LAYOUT, TDF_SHOW_MARQUEE_PROGRESS_BAR,
                 TDF_USE_HICON_MAIN, TDM_CLICK_BUTTON, TDM_SET_ELEMENT_TEXT, TDM_SET_PROGRESS_BAR_MARQUEE, TDN_CREATED, TDN_TIMER, TaskDialogIndirect,
             },
-            WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY, EnumWindows, GetWindowThreadProcessId, IDCANCEL, IsIconic, IsWindowVisible, LoadIconW, SW_RESTORE, SendMessageW, SetForegroundWindow, ShowWindow},
+            WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY, EnumWindows, GetWindowThreadProcessId, HWND_TOPMOST, IDCANCEL, IsIconic, IsWindowVisible, LoadIconW, SW_RESTORE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow},
         },
     },
     core::{BOOL, HRESULT},
@@ -132,6 +132,9 @@ unsafe extern "system" fn told(dialog: HWND, what: u32, _: WPARAM, _: LPARAM, da
         starting.log.say("starting window shown");
         // SAFETY: the dialog is the one that calls.
         unsafe { SendMessageW(dialog, TDM_SET_PROGRESS_BAR_MARQUEE as u32, 1, 0) };
+        // It stays over JUNO's own window while that one is still blank.
+        // SAFETY: the dialog is the one that calls.
+        unsafe { SetWindowPos(dialog, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) };
     }
     if what != TDN_TIMER as u32 || starting.closing {
         return S_OK;
@@ -166,9 +169,6 @@ unsafe extern "system" fn told(dialog: HWND, what: u32, _: WPARAM, _: LPARAM, da
         if starting.closing {
             return S_OK;
         }
-    }
-    if !ours().is_empty() {
-        done(dialog, starting, "JUNO's window is up");
     }
     S_OK
 }

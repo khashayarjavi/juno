@@ -23,6 +23,8 @@ mod shown;
 const MARK: &str = "juno-start: ";
 /// What the child says last on its standard error, for the words of a failure.
 const LAST_LINES: usize = 6;
+/// How much of what it says is kept to find them in.
+const KEPT_LINES: usize = 200;
 
 /// The window's words, as the last JUNO that opened left them in his language; else these English ones.
 #[derive(Deserialize)]
@@ -103,14 +105,25 @@ pub fn begin(juno: &Path, log: &Path) -> Receiver<News> {
                 // What it said as it ended is still on its way. A program it left running may hold the pipe open for ever,
                 // so what is here by then is what is taken.
                 std::thread::sleep(Duration::from_millis(300));
-                let mut last: Vec<String> = said.try_iter().filter(|line| !line.trim().is_empty()).collect();
-                last.drain(..last.len().saturating_sub(LAST_LINES));
+                let mut kept: Vec<String> = said.try_iter().filter(|line| !line.trim().is_empty()).collect();
+                kept.drain(..kept.len().saturating_sub(KEPT_LINES));
+                let last = why_of(kept);
                 let why = if last.is_empty() { ended.map_or_else(|error| error.to_string(), |status| status.to_string()) } else { last.join("\n") };
                 drop(news.send(News::Ended(why)));
             });
         }
     }
     heard
+}
+
+/// What a person is shown of a failure: the line that names the error where there is one, else the last lines said.
+fn why_of(mut said: Vec<String>) -> Vec<String> {
+    if let Some(error) = said.iter().find(|line| line.starts_with("Error") || line.starts_with("TypeError") || line.starts_with("RangeError")) {
+        return vec![error.clone()];
+    }
+    said.retain(|line| !line.starts_with("    at ") && !line.starts_with("Node.js v"));
+    said.drain(..said.len().saturating_sub(LAST_LINES));
+    said
 }
 
 fn lines(from: impl Read, mut take: impl FnMut(String)) {

@@ -195,8 +195,10 @@ async function placed(io: SetupIo, claude: boolean): Promise<OpensIn> {
     const [program = "", ...argv] = menu.add;
     if ((await io.run(program, argv)).code !== 0) for (const file of menu.instead) written(file);
   }
+  const t0 = Date.now();
   talk.say("Starting JUNO...");
   const said = await started(io);
+  talk.say(`TIMING started ${Date.now() - t0}`);
   if (said !== null) {
     const before = swapped.length > 0 && existsSync(join(root, "app.previous"));
     back();
@@ -205,6 +207,7 @@ async function placed(io: SetupIo, claude: boolean): Promise<OpensIn> {
   }
   // Windows keeps a program's file while another JUNO window still runs from it. Then the next update, or the uninstall, takes it.
   for (const part of [...swapped.map((each) => `${each}.previous`), ...GONE]) await folderRemoved(join(root, part));
+  talk.say(`TIMING removed ${Date.now() - t0}`);
   return opens;
 }
 

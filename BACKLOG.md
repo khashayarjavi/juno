@@ -847,3 +847,6 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-795 | 2026-12-27 | #191's review | L0 | Any HTTP 400 to a question with a picture marks a model of unknown sight as blind. |
 | B-796 | 2026-12-27 | #191's review | L3 | A secret file he approved raises no data class, so an answer that quotes it can follow a switch in the handoff words. |
 | B-797 | 2026-12-27 | #191's review | L0 | The PDF reader's page limit (1,000), its memory limit (512 MB) and the unpack limit of Word and Excel files (10 times) are constants, not parameters. |
+| B-798 | 2026-12-27 | point 3 | L0 | `juno.cmd` removes `next` even when `setup --update` refused because an AI is busy, so the waiting version must be fetched again. |
+| B-799 | 2026-12-27 | point 3 | L0 | With an update waiting, the whole update (a full `up` inside it) runs before JUNO opens; the window of a start says so, but it is not shortened. |
+| B-800 | 2026-12-27 | point 3 | L0 | The trial of the sandbox runs before the service listens (1.5 to 2 s on CI's Windows). |

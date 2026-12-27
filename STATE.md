@@ -17,7 +17,11 @@ One pull request each, in order: (1) providers and keys, (2) attachments, (3) st
 
 **Point 2, attachments (D-783 to D-785).** Attach by button, drop and paste in the app, first message too; pictures, PDFs, text and code, Word and Excel. Tried with the real Claude Code on Linux and with scripted models on engine `open`. NOT PROVEN: Windows with the published JUNO (after point 3), the drop and paste in the real window there, and any real provider's handling of a picture or PDF. Parameters added: `service.attachments.file_bytes`, `picture_bytes`, `most`, `text_bytes`, `read_seconds`, `engine.open.picture_models`. Engine contract 1.9, Service API 1.27.
 
-**Where to go on:** point 3, start. Publish after it (one pull request of `phase-3a` into `main`).
+**Point 2 is merged** (#191 into `phase-3a`: merge commit 6919aedc, pinned head 1b4dbd32, verify 52053394328 second attempt, north-star 52053394322, 49 check runs green, review MERGE; a fresh reviewer first said DO NOT MERGE on two faults, both mended). CI on `phase-3a` for the merge commit: verify 52059922298 (not ended when point 3's branch was written). The hang guard of the attached-files test in `claude-code.real.ts` comes from run verify 52048957436 (reviewer's late note).
+
+**Point 3, start (D-786 to D-790).** His click shows a window at once that says what happens and says a failure with a way on; a second click brings it forward; the service no longer waits for the engines' self-test. Parameter added: `service.up_poll_ms`. Service API 1.28. NOT PROVEN: why his first click did nothing. What is shown: every word the start said was thrown away, and with a waiting update a whole update ran unseen before any window.
+
+**Where to go on:** merge point 3 into `phase-3a`, then one pull request of `phase-3a` into `main`, which publishes points 1 to 3. Then the proof of 1 to 3 on Windows with the published JUNO, and the report.
 
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764 to D-775; done, #182 to #185, #187, #188; published)
 

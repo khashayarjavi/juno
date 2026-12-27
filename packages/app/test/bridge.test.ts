@@ -52,9 +52,10 @@ beforeEach(async () => {
   host = make();
 });
 
-const make = (connect = stage.connect): BridgeHost =>
+const make = (connect = stage.connect, mark?: (step: string) => void): BridgeHost =>
   new BridgeHost({
     connect,
+    ...(mark === undefined ? {} : { mark }),
     settings: new Settings({ settings: "app.jsonc", place: "place.json" }, files),
     claude: { signedIn: () => Promise.resolve(signedIn), signIn: (input, output) => signIn(input, output) },
     languages: loadLanguages(),
@@ -81,6 +82,22 @@ afterEach(async () => {
 });
 
 describe("the bridge (R1; D-1004)", () => {
+  // proves D-788: the window of a start is told when the page has something to show: his conversations, or that no service answers
+  it("says when his conversations are listed, or that the service is not reached", async () => {
+    const steps: string[] = [];
+    host.close();
+    host = make(stage.connect, (step) => void steps.push(step));
+    await ask("sessions.list", {});
+    await ask("sessions.list", {});
+    expect(steps).toEqual(["conversations listed"]);
+    host.close();
+    steps.length = 0;
+    host = make(() => Promise.reject(new Error("no service")), (step) => void steps.push(step));
+    await ask("projects.list");
+    await ask("projects.list");
+    expect(steps).toEqual(["service not reached"]);
+  });
+
   // proves R1: what a page may ask for is a list, each a real operation of the service's, and nothing else passes
   it("passes on the listed operations and no other", async () => {
     for (const op of SCREEN_OPERATIONS) expect(SERVICE_OPERATIONS, op).toContain(op);

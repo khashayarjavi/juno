@@ -43,7 +43,7 @@ enum Asked {
 pub fn show(words: &Words, juno: &Path, log: &Path, mut said: Log) {
     let mut events = EventLoopBuilder::<Asked>::with_user_event().build();
     let proxy = events.create_proxy();
-    let built = WindowBuilder::new().with_title("JUNO").with_inner_size(LogicalSize::new(420.0, 260.0)).with_resizable(false).build(&events);
+    let built = WindowBuilder::new().with_title("JUNO").with_inner_size(LogicalSize::new(420.0, 260.0)).with_resizable(false).with_always_on_top(true).build(&events);
     let window = match built {
         Ok(window) => window,
         // No window here: JUNO starts all the same, and says itself what fails.

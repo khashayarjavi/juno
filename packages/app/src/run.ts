@@ -83,10 +83,21 @@ export async function runDesktop(args: readonly string[], io: DesktopIo): Promis
   const asked = watched(asks, () => shell.front());
   try {
     const { connect, approver, take, claude } = io;
-    const mark = io.starting?.mark;
-    const window = await openApp(shell, { connect, approver, take, claude, settings, ...(mark === undefined ? {} : { mark }) });
-    mark?.("app window opened");
-    if (opened) io.out?.("juno-start: shown\n");
+    // The window of a start stays in front until the page has something to show: his conversations, or why it has none.
+    let told = false;
+    const shown = (): void => {
+      if (!opened || told) return;
+      told = true;
+      io.out?.("juno-start: shown\n");
+    };
+    const mark = (step: string): void => {
+      io.starting?.mark(step);
+      if (step === "conversations listed" || step === "service not reached") shown();
+    };
+    const window = await openApp(shell, { connect, approver, take, claude, settings, mark });
+    mark("app window opened");
+    // A window he closed before that has nothing left to wait for.
+    void window.closed.then(shown);
     await window.closed;
     return 0;
   } catch (error) {

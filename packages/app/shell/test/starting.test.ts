@@ -22,7 +22,7 @@ const root = dirname(__dirname);
 appendFileSync(join(root, "started"), "once\\n");
 const does = readFileSync(join(root, "does"), "utf8");
 if (does === "fails") {
-  process.stderr.write("the journal is damaged\\n");
+  process.stderr.write("node:internal/x:1\\n    throw e;\\n\\nError: the journal is damaged\\n    at verify (journal.js:1:1)\\n\\nNode.js v22.0.0\\n");
   process.exitCode = 1;
 } else if (does === "updates") {
   process.stdout.write("Putting the newer JUNO in place...\\njuno-start: shown\\n");
@@ -91,7 +91,7 @@ describe("the window of a start (D-788)", () => {
     click("fails");
     const said = await logged("failed:");
     expect(said).toContain("starting window shown");
-    expect(said).toContain("failed: the journal is damaged");
+    expect(said).toContain("failed: Error: the journal is damaged\n");
   });
 
   // proves it: what an update says as it goes is shown, and the window goes once JUNO's own is up
