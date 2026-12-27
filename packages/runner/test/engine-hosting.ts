@@ -196,7 +196,7 @@ export class HostingWorld {
 
   /** The names of the engines the service registered. */
   static async registered(client: ServiceClient): Promise<string[]> {
-    const listed = await client.request("engines.list");
+    const listed = await client.request("engines.list", { proven: true });
     if (listed["ok"] !== true) throw new Error(`engines.list failed: ${JSON.stringify(listed)}`);
     return (listed["result"] as { name: string }[]).map((engine) => engine.name).sort();
   }

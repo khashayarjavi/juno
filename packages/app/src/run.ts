@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { type FSWatcher, existsSync, mkdirSync, rmSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { spoken } from "./bridge.js";
+import { type Language, spoken } from "./bridge.js";
 import { readTokens } from "./design.js";
 import { loadLanguages } from "./languages.js";
 import { menusIn } from "./menu.js";
@@ -16,6 +16,10 @@ export type DesktopIo = Pick<AppOptions, "connect" | "approver" | "take" | "clau
   /** The folder the app keeps its settings and where he was in. */
   readonly folder: string;
   readonly err: (text: string) => void;
+  /** Says a line to the window of a start that waits for this one (D-788). */
+  readonly out?: (text: string) => void;
+  /** Set where his click shows a window of a start: it hears how this one ends, and notes each step. */
+  readonly starting?: { readonly mark: (step: string) => void };
 };
 
 const Stood = z.strictObject({ x: z.number().int(), y: z.number().int(), width: z.number().positive(), height: z.number().positive(), maximized: z.boolean() });
@@ -26,6 +30,16 @@ function lastStood(file: string): WindowStood | null {
     return Stood.parse(JSON.parse(diskFiles.read(file) ?? "null"));
   } catch {
     return null;
+  }
+}
+
+/** Leaves the window of a start its words for the next click, in the language he reads (D-788). One that cannot be written leaves the English ones. */
+function startingWords(folder: string, { words, direction }: Language): void {
+  const said = (key: string): string => words[`start.${key}`] ?? "";
+  try {
+    writeFileSync(join(folder, "starting.json"), `${JSON.stringify({ starting: said("starting"), failed: said("failed"), stuck: said("stuck"), again: said("again"), close: said("close"), rtl: direction === "rtl" })}\n`, { mode: 0o600 });
+  } catch {
+    // The click after this one says it in English.
   }
 }
 
@@ -60,6 +74,7 @@ export async function runDesktop(args: readonly string[], io: DesktopIo): Promis
   const file = join(io.folder, "app-window.json");
   const settings = new Settings({ settings: join(io.folder, "app.jsonc"), place: join(io.folder, "app-place.json") });
   const language = spoken(loadLanguages(), settings.shown.language, [Intl.DateTimeFormat().resolvedOptions().locale]);
+  startingWords(io.folder, language);
   const { app: size, least } = readTokens().windows;
   const shell = new WindowShell({ program, data, title: "JUNO", size, least, stood: { last: lastStood(file), keep: (stood) => diskFiles.write(file, `${JSON.stringify(stood)}\n`) }, menu: menusIn(language), trouble: io.err });
   // Another start of JUNO asks for this window here, with a file whose coming is all it says.
@@ -68,7 +83,10 @@ export async function runDesktop(args: readonly string[], io: DesktopIo): Promis
   const asked = watched(asks, () => shell.front());
   try {
     const { connect, approver, take, claude } = io;
-    const window = await openApp(shell, { connect, approver, take, claude, settings });
+    const mark = io.starting?.mark;
+    const window = await openApp(shell, { connect, approver, take, claude, settings, ...(mark === undefined ? {} : { mark }) });
+    mark?.("app window opened");
+    if (opened) io.out?.("juno-start: shown\n");
     await window.closed;
     return 0;
   } catch (error) {
@@ -77,11 +95,13 @@ export async function runDesktop(args: readonly string[], io: DesktopIo): Promis
       const ask = join(asks, "front");
       writeFileSync(ask, "");
       rmSync(ask, { force: true });
+      if (opened) io.out?.("juno-start: elsewhere\n");
       return 0;
     }
     const why = error instanceof Error ? error.message : String(error);
     io.err(`juno app: ${why}\n`);
-    if (opened) await new Promise<void>((resolve) => execFile(program, ["--say", (language.words["window.failed"] ?? "{why}").replace("{why}", () => why)], { shell: false }, () => resolve()));
+    // A window of a start says this itself, with a way on; without one the system's own message window says it.
+    if (opened && io.starting === undefined) await new Promise<void>((resolve) => execFile(program, ["--say", (language.words["window.failed"] ?? "{why}").replace("{why}", () => why)], { shell: false }, () => resolve()));
     return 1;
   } finally {
     asked?.close();

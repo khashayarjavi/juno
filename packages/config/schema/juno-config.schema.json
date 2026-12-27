@@ -2005,6 +2005,13 @@
                 }
               }
             },
+            "up_poll_ms": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1000,
+              "description": "How often `juno up`, and JUNO when it opens, ask whether JUNO's service answers yet. Governance: operator. Layers: operator. Unit: milliseconds.",
+              "default": 100
+            },
             "view": {
               "type": "object",
               "additionalProperties": false,
@@ -2227,6 +2234,13 @@
           ],
           "description": "The most sensitive session a tool server may be used from. A session that has read anything above it gets no call through to a tool server. Governance: operator. Layers: operator.",
           "default": "internal"
+        },
+        "service.up_poll_ms": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 1000,
+          "description": "How often `juno up`, and JUNO when it opens, ask whether JUNO's service answers yet. Governance: operator. Layers: operator. Unit: milliseconds.",
+          "default": 100
         },
         "service.view.diff_lines": {
           "type": "integer",
@@ -5066,6 +5080,13 @@
                   }
                 }
               },
+              "up_poll_ms": {
+                "type": "integer",
+                "minimum": 20,
+                "maximum": 1000,
+                "description": "How often `juno up`, and JUNO when it opens, ask whether JUNO's service answers yet. Governance: operator. Layers: operator. Unit: milliseconds.",
+                "default": 100
+              },
               "view": {
                 "type": "object",
                 "additionalProperties": false,
@@ -5288,6 +5309,13 @@
             ],
             "description": "The most sensitive session a tool server may be used from. A session that has read anything above it gets no call through to a tool server. Governance: operator. Layers: operator.",
             "default": "internal"
+          },
+          "service.up_poll_ms": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 1000,
+            "description": "How often `juno up`, and JUNO when it opens, ask whether JUNO's service answers yet. Governance: operator. Layers: operator. Unit: milliseconds.",
+            "default": 100
           },
           "service.view.diff_lines": {
             "type": "integer",

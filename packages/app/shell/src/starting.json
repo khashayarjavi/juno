@@ -1,0 +1,8 @@
+{
+  "starting": "Starting JUNO…",
+  "failed": "JUNO did not start.",
+  "stuck": "JUNO is running already, but it shows no window.",
+  "again": "Try again",
+  "close": "Close",
+  "rtl": false
+}

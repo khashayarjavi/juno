@@ -7,7 +7,19 @@ permissions:
   contents: read
   actions: read
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: "22" }
+      - run: npm ci --no-audit --no-fund && npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && make build
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with: { name: dist, path: dist }
   measure:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -23,5 +35,12 @@ jobs:
           path: juno-download
           run-id: 52053394328
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with: { name: dist, path: new-dist }
+      - working-directory: packages/app/shell
+        run: cargo build --release --locked
       - shell: powershell
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File measure\measure.ps1 "$PWD\juno-download"
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File measure\measure.ps1 "$PWD\juno-download" "$PWD\new-dist"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always()
+        with: { name: "shots-${{ matrix.os }}", path: shots }

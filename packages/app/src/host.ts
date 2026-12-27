@@ -13,6 +13,8 @@ import type { Shell } from "./shell.js";
  */
 export type HostOptions = {
   readonly connect: () => Promise<ServiceClient>;
+  /** Hears the steps of a start as they happen (D-788). */
+  readonly mark?: (step: string) => void;
   readonly driver: Pick<Shell, "openLink" | "pickFolder" | "pickFile">;
   /** The platform's own approval (R4): shows him the draft's words and answers his signature, or null when he did not approve. */
   readonly approve: (draft: DraftAnswer) => Promise<string | null>;
@@ -77,6 +79,7 @@ export class BridgeHost {
   #why: string | null = null;
   #cancel: (() => void) | null = null;
   #approving = false;
+  #listed = false;
   #closed = false;
 
   constructor(options: HostOptions) {
@@ -158,6 +161,10 @@ export class BridgeHost {
     const client = this.#client;
     if (client === null) return no("no_service", this.#why ?? "JUNO's service does not answer");
     const answer = await client.request(op, args);
+    if (op === "sessions.list" && !this.#listed) {
+      this.#listed = true;
+      this.#options.mark?.("conversations listed");
+    }
     return answer["ok"] === true ? { ok: true, result: answer["result"] } : { ok: false, error: answer["error"] as { code: string; message: string } };
   }
 

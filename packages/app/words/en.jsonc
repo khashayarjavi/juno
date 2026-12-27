@@ -452,6 +452,11 @@
     "menu.window": "Window",
     "menu.minimize": "Minimize",
     "menu.close": "Close",
-    "window.failed": "JUNO's window did not open. JUNO also works in a terminal: type juno there.\n\n{why}"
+    "window.failed": "JUNO's window did not open. JUNO also works in a terminal: type juno there.\n\n{why}",
+    "start.starting": "Starting JUNO…",
+    "start.failed": "JUNO did not start.",
+    "start.stuck": "JUNO is running already, but it shows no window.",
+    "start.again": "Try again",
+    "start.close": "Close"
   }
 }

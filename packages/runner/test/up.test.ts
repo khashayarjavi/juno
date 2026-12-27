@@ -66,3 +66,29 @@ describe("Increment 1.11 item 2: juno up starts JUNO when it is down and waits f
     expect(seen).toMatchObject({ starts: 0, err: "usage: juno up\n" });
   });
 });
+
+describe("point 3: a start wastes no time and meets no service on its way out (D-789, D-790)", () => {
+  // proves D-789: the wait is looked at many times a second, and still says whole seconds and keeps its limit
+  it("asks often and counts seconds", async () => {
+    const { io, seen } = machine(25, 180);
+    expect(await runUp([], { ...io, perSecond: 10 })).toBe(0);
+    expect(seen.ticks).toBe(25);
+    expect(seen.out).toBe("\rstarting JUNO… (1 s)\rstarting JUNO… (2 s)\n");
+    const never = machine(null, 3);
+    expect(await runUp([], { ...never.io, perSecond: 10 })).toBe(1);
+    expect(never.seen.ticks).toBe(30);
+  });
+
+  // proves D-790: a new service is started only once the one that is ending is gone, since that one holds the journal
+  it("waits for an ending service to be gone before it starts another", async () => {
+    const { io, seen } = machine(null, 180);
+    let startedAt = -1;
+    const code = await runUp([], {
+      ...io,
+      ending: () => Promise.resolve(seen.ticks < 4),
+      start: () => Promise.resolve(void (startedAt = seen.ticks)).then(() => 0),
+      answers: () => Promise.resolve(startedAt >= 0 && seen.ticks > startedAt),
+    });
+    expect([code, startedAt]).toEqual([0, 4]);
+  });
+});

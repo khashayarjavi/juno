@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { DraftAnswer, ServiceClient } from "../../service/src/index.js";
-import { appApprover, serviceOnce } from "../src/desktop-app.js";
+import { appApprover, serviceOnce, startMarks } from "../src/desktop-app.js";
 import type { UpIo } from "../src/up.js";
 
 /** Phase 3B Increment 3B.6 (D-1019): what the runner gives the desktop app. The app itself: packages/app. */
@@ -47,5 +50,30 @@ describe("the desktop app's way to the service", () => {
     const connect = serviceOnce(up({ gaveUp: () => "the journal is damaged" }, []), () => Promise.reject(new Error("no answer")), () => Promise.reject(new Error("looked too early")));
     await expect(connect()).rejects.toThrow(/did not start. It said:\nthe journal is damaged/);
     await expect(connect()).rejects.toThrow("no answer");
+  });
+});
+
+describe("point 3: the service starts beside the window (D-789)", () => {
+  const client = {} as ServiceClient;
+  // proves it: `begin` starts it before the page asks, once, and a start that failed is still said to the one who asks
+  it("starts at once, and keeps why it failed for the page", async () => {
+    let starts = 0;
+    const connect = serviceOnce(
+      { answers: () => Promise.resolve(false), start: () => Promise.resolve((starts += 1)).then(() => 0), tick: () => Promise.resolve(), seconds: 1, out: () => undefined, err: () => undefined, gaveUp: () => "the journal is damaged" },
+      () => Promise.resolve(client),
+      () => Promise.resolve(),
+    );
+    connect.begin();
+    await expect(connect()).rejects.toThrow(/the journal is damaged/);
+    expect(await connect()).toBe(client);
+    expect(starts).toBe(1);
+  });
+
+  // proves D-788: the steps of a start are noted only where a window of a start waits for them
+  it("notes the steps for the window of a start", () => {
+    expect(startMarks({})).toBeNull();
+    const log = join(mkdtempSync(join(tmpdir(), "juno-marks-")), "start.log");
+    startMarks({ JUNO_START_LOG: log, JUNO_START_AT: "1000" }, () => 1250)?.mark("app window opened");
+    expect(readFileSync(log, "utf8")).toBe("250 app window opened\n");
   });
 });
