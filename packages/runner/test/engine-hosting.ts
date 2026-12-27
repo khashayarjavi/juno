@@ -116,6 +116,19 @@ export class HostingWorld {
     return path;
   }
 
+  /**
+   * The words with which JUNO gives a plugin all the time it may ever be given: what a test says of plugins must not turn on
+   * how soon a busy machine lets one answer (D-465). The limit itself is proven where a plugin never answers
+   * (packages/extensions/test/plugins.test.ts). None where the extensions package is removed, and its parameter with it.
+   */
+  async patient(): Promise<string[]> {
+    const extensions = "../../extensions/src/index.js";
+    if ((await import(extensions).catch(() => null)) === null) return [];
+    const path = join(this.dir, "etc", "operator.jsonc");
+    writeFileSync(path, JSON.stringify({ schema: 1, parameters: { "extensions.plugin_answer_ms": 60_000 } }), { mode: 0o644 });
+    return ["--config", path];
+  }
+
   /** The operator's providers file and its one key file (as `juno provider add` writes them). */
   providersFile(): string {
     writeFileSync(join(this.dir, "state", "providers", "keys", "groq.key"), "not-a-real-key\n", { mode: 0o600 });

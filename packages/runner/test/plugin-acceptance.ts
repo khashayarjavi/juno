@@ -124,7 +124,7 @@ export async function runPluginAcceptance(engine: SkillEngine): Promise<void> {
       expect(engine.instructed().at(-1)).not.toContain("private files");
       // Removal is complete (2.1 item 6), and leaves the test's folder its own to delete.
       for (const name of ["guard", "hostile"]) await ok(client, "extensions.remove", { package: name });
-    }, modules, ["--models", models, "--extensions", store]), world.said.join("")).toBe(0);
+    }, modules, ["--models", models, "--extensions", store, ...(await world.patient())]), world.said.join("")).toBe(0);
     // The extensions package is removed (verify-removal): there is no plugin.
     if (!there) return;
     expect(new Set(launcher.launches.map(({ env, home }) => JSON.stringify({ env, home })))).toEqual(new Set(HostingWorld.box === null ? [JSON.stringify({ env: {}, home: "private" })] : []));

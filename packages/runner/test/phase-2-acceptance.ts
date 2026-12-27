@@ -105,7 +105,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
       ran.length = 0;
       const module = engine.module(steps, (what) => ran.push(what));
       const modules = (wanted: string): Promise<EngineHostModule | null> => Promise.resolve(wanted === engine.name ? module : null);
-      expect(await world.serving(enginesFile, drive, modules, ["--models", models, "--extensions", store]), world.said.join("")).toBe(0);
+      expect(await world.serving(enginesFile, drive, modules, ["--models", models, "--extensions", store, ...(await world.patient())]), world.said.join("")).toBe(0);
     };
     const file = (hash: string, path: string): string => join(store, "kept", hash, "files", path);
     const open = (path: string): AcceptanceStep => ({ kind: "read", path });
