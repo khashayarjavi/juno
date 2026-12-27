@@ -9,7 +9,7 @@ export { LoopWorld, type LoopWorldOptions, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, t
 export { type AskedOf, type ScriptedAnswer, ScriptedProvider } from "./scripted-provider.js";
 export { type Send, type Sent, machineSend } from "./send.js";
 export { ENGINE_PARAMETERS, OpenHostSettings, conversationsFolder, hostEngine, keysFolder } from "./host.js";
-export { LiveProviders, type LiveProvidersOptions, listedContexts, needsPayment, offeredModels } from "./live.js";
+export { LiveProviders, type LiveProvidersOptions, listedContexts, listedSight, needsPayment, offeredModels } from "./live.js";
 export { OpenProvidersFile, providerKeys, readOpenProviders } from "./providers-file.js";
 export { type ProviderCliIo, runProviderCli } from "./provider-cli.js";
 export { type KeyCheck, type ProviderReach, type ReachFetch, checkKey, machineReachFetch, providerReach, reachWithin } from "./reach.js";

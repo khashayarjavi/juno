@@ -3,7 +3,7 @@
  * Anthropic's), `models` (Gemini's and Cohere's) or `result` (Cloudflare's).
  */
 
-export type Listed = { readonly id: string; readonly context: number | null; /** It says that it takes no tools, or that it does not chat. */ readonly unfit: boolean; /** Its listed prices are all zero. */ readonly free: boolean };
+export type Listed = { readonly id: string; readonly context: number | null; /** It says that it takes no tools, or that it does not chat. */ readonly unfit: boolean; /** Its listed prices are all zero. */ readonly free: boolean; /** Whether it takes pictures, where the list says so (D-783). */ readonly sees: boolean | null };
 
 const table = (value: unknown): Readonly<Record<string, unknown>> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 
@@ -26,9 +26,12 @@ export function listed(body: string): readonly Listed[] | null {
     const tools = model["supported_parameters"];
     const methods = model["supportedGenerationMethods"];
     const pricing = table(model["pricing"]);
+    const taken = table(model["architecture"])["input_modalities"];
+    const vision = table(model["capabilities"])["vision"];
     return {
       id,
       context: context ?? null,
+      sees: Array.isArray(taken) ? taken.includes("image") : typeof vision === "boolean" ? vision : null,
       unfit: model["supports_tools"] === false || (Array.isArray(tools) && !tools.includes("tools")) || (Array.isArray(methods) && !methods.includes("generateContent")),
       free: model["pricing"] !== undefined && ["prompt", "completion"].every((price) => Number(pricing[price] ?? Number.NaN) === 0),
     };

@@ -25,7 +25,7 @@ export type StepState = (typeof STEP_STATES)[number];
 export type EntryView =
   | { readonly seq: number; readonly kind: "created"; readonly project: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly agent: { readonly name: string; readonly title: string; readonly version: string } | null }
   | { readonly seq: number; readonly kind: "run"; readonly run: string; readonly cause: "created" | "resumed"; readonly refused: readonly string[] | null }
-  | { readonly seq: number; readonly kind: "input"; readonly lines: readonly string[]; readonly skill?: string }
+  | { readonly seq: number; readonly kind: "input"; readonly lines: readonly string[]; readonly skill?: string; readonly files?: readonly string[] }
   | { readonly seq: number; readonly kind: "text"; readonly lines: readonly string[] }
   | { readonly seq: number; readonly kind: "tool_call"; readonly call: string; readonly tool: string; /** What it is about: its file, command, pattern or address. */ readonly target: string | null; readonly diff: DiffView | null; readonly input_omitted: boolean }
   | { readonly seq: number; readonly kind: "decision"; readonly tool: string; /** The tool as the model names it, where `tool` is the kernel's name for what it may do; absent where `tool` is the model's name already. */ readonly called?: string; readonly decision: string; readonly reason: string | null }
@@ -235,7 +235,7 @@ export function entryView(entry: NoteEntry, maxDiffLines: number, words: Words =
     case "service_run":
       return { seq, kind: "run", run: note.run, cause: note.cause, refused: note.refused === null ? null : words.lines(note.refused) };
     case "service_input":
-      return { seq, kind: "input", lines: note.skill === undefined || note.text !== "" ? words.lines(note.text) : [], ...(note.skill === undefined ? {} : { skill: words.one(note.skill.name) }) };
+      return { seq, kind: "input", lines: note.skill === undefined || note.text !== "" ? words.lines(note.text) : [], ...(note.skill === undefined ? {} : { skill: words.one(note.skill.name) }), ...(note.files === undefined ? {} : { files: note.files.map(({ name }) => words.one(name)) }) };
     case "service_skills":
       return note.listed.length + note.left_off.length === 0 ? null : { seq, kind: "skills", listed: note.listed.map(({ name }) => words.one(name)), left_off: note.left_off.map(({ name }) => words.one(name)), bytes: note.bytes };
     case "service_document":

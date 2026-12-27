@@ -1,5 +1,4 @@
-import type { Message } from "../conversation.js";
-import { type Answer, type Asked, type Form, type RawCall, type Reading, type Usage, count, failed, list, table, text } from "./form.js";
+import { type Answer, type Asked, type Form, type RawCall, type Reading, type Sent, type Usage, count, failed, list, table, text } from "./form.js";
 
 /**
  * The form most providers and every local server speak: OpenAI's chat completions (POST /chat/completions, server-sent
@@ -9,10 +8,10 @@ import { type Answer, type Asked, type Form, type RawCall, type Reading, type Us
 /** What a provider of this form wants back with an answer: its reasoning, where it sends that, and what stood beside a call. */
 type Kept = { readonly reasoning_content?: string; readonly reasoning_details?: readonly unknown[]; readonly extra?: Readonly<Record<string, unknown>> };
 
-function messageOf(message: Message): Readonly<Record<string, unknown>> {
+function messageOf(message: Sent): Readonly<Record<string, unknown>> {
   switch (message.role) {
     case "user":
-      return { role: "user", content: message.text };
+      return { role: "user", content: message.media === undefined ? message.text : [...message.media.map((each) => ({ type: "image_url", image_url: { url: `data:${each.media};base64,${each.data}` } })), { type: "text", text: message.text }] };
     case "tool":
       return { role: "tool", tool_call_id: message.call, content: message.text };
     case "assistant": {

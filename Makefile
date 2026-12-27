@@ -77,6 +77,9 @@ build:
 	cp packages/platform/src/linux/bwrap.apparmor dist/platform/src/linux/bwrap.apparmor
 	for program in packages/*/program; do if [ -d "$$program" ]; then cp -R "$$program" "dist/$${program#packages/}"; fi; done
 	cp packages/platform/src/macos/warden.pl dist/platform/src/macos/warden.pl
+	cp packages/documents/src/pdf-text.mjs dist/documents/src/pdf-text.mjs
+	mkdir -p dist/documents/parts
+	cp packages/documents/parts/package.json packages/documents/parts/package-lock.json dist/documents/parts/
 	cp packages/platform/src/linux/agent-launcher.mjs dist/engine/src/agent-launcher.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist

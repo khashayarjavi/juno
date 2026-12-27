@@ -1,3 +1,4 @@
+import type { Media } from "../../../documents/src/index.js";
 import type { Message } from "../conversation.js";
 
 /**
@@ -14,10 +15,13 @@ export type Effort = (typeof EFFORTS)[number];
 /** Every value a turn is asked with; null leaves it to the provider. */
 export type Sampling = { readonly temperature: number | null; readonly topP: number | null; readonly output: number | null; /** For a provider that must be told how much may be written, where `output` leaves it open. */ readonly outputTold: number; readonly effort: Effort | null };
 
+/** A message as a form is given it: what was said, with his files resolved for this model. */
+export type Sent = Exclude<Message, { role: "user" }> | { readonly role: "user"; readonly text: string; readonly media?: readonly Media[] };
+
 export type Asked = {
   readonly model: string;
   readonly system: string;
-  readonly messages: readonly Message[];
+  readonly messages: readonly Sent[];
   readonly tools: readonly Offered[];
   /** False: the model must answer in words, whatever it was offered. */
   readonly mayCall: boolean;

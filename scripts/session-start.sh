@@ -58,6 +58,10 @@ if [ -f package-lock.json ]; then
   else
     echo "session-start: dependencies up to date"
   fi
+  # The part that reads a PDF's text, which has a lockfile of its own (D-783).
+  if [ ! -d packages/documents/parts/node_modules ] && [ -f packages/documents/parts/package-lock.json ]; then
+    npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund || echo "session-start: WARNING npm ci for packages/documents/parts failed"
+  fi
 else
   echo "session-start: no package-lock.json yet (expected before Increment 0)"
 fi

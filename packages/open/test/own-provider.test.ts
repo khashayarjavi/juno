@@ -67,7 +67,7 @@ afterEach(async () => {
 const paths = (): { providers: string; keys: string; models: string } => ({ providers: join(dir, "providers", "providers.jsonc"), keys: join(dir, "providers", "keys"), models: join(dir, "models.jsonc") });
 
 function live(call: ReachFetch = reachWithin(20)): LiveProviders {
-  return new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call, trial: (to) => tryModel(to, { send: machineSend, seconds: 20, outputTold: 1024, ways: { proxy: () => Promise.resolve(null), last: new Map(), log: () => undefined } }), ceiling: "internal", offerMs: 60_000, now: () => 0, changed: () => undefined });
+  return new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call, trial: (to) => tryModel(to, { send: machineSend, seconds: 20, outputTold: 1024, ways: { proxy: () => Promise.resolve(null), last: new Map(), log: () => undefined } }), ceiling: "internal", pictureModels: "", offerMs: 60_000, now: () => 0, changed: () => undefined });
 }
 
 const everything = (folder: string): string => (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).map((entry) => (entry.isDirectory() ? everything(join(folder, entry.name)) : readFileSync(join(folder, entry.name), "utf8"))).join("\n") : "");
@@ -196,7 +196,7 @@ describe("D-780: the longer list of providers", () => {
   // proves D-780: each is added with what it needs, its models read in its own shape, "free" only where its terms say so
   it.each(Object.keys(lists))("adds %s", async (name) => {
     const calls: { url: string; headers: Readonly<Record<string, string>> }[] = [];
-    const providers = new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call: (url, headers) => (calls.push({ url, headers }), Promise.resolve({ status: 200, body: JSON.stringify(lists[name]?.body) })), trial: () => Promise.resolve({ ok: true, detail: "works", kind: null, status: null }), ceiling: "internal", offerMs: 60_000, now: () => 0, changed: () => undefined });
+    const providers = new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call: (url, headers) => (calls.push({ url, headers }), Promise.resolve({ status: 200, body: JSON.stringify(lists[name]?.body) })), trial: () => Promise.resolve({ ok: true, detail: "works", kind: null, status: null }), ceiling: "internal", pictureModels: "", offerMs: 60_000, now: () => 0, changed: () => undefined });
     const view = providers.list().find((each) => each.name === name);
     const keyed = view?.needs.includes("key") === true;
     const offer = await providers.offer(name, keyed ? KEY : null, name === "cloudflare" ? ACCOUNT : null);
@@ -212,7 +212,7 @@ describe("D-780: the longer list of providers", () => {
 
   // proves D-780: a provider whose list answers anyone (NVIDIA) has the key checked by asking a model
   it("refuses a wrong NVIDIA key though its list answers anyone", async () => {
-    const providers = new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call: () => Promise.resolve({ status: 200, body: JSON.stringify({ data: [{ id: "z/chat" }] }) }), trial: () => Promise.resolve({ ok: false, detail: "no", kind: "sign_in", status: 401 }), ceiling: "internal", offerMs: 60_000, now: () => 0, changed: () => undefined });
+    const providers = new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call: () => Promise.resolve({ status: 200, body: JSON.stringify({ data: [{ id: "z/chat" }] }) }), trial: () => Promise.resolve({ ok: false, detail: "no", kind: "sign_in", status: 401 }), ceiling: "internal", pictureModels: "", offerMs: 60_000, now: () => 0, changed: () => undefined });
     await expect(providers.offer("nvidia", KEY)).rejects.toThrow("it refused your key (HTTP 401)");
   });
 });
@@ -233,7 +233,7 @@ describe("D-781 (safety): a kept key goes to the address it was given for, whate
     hand(name, custom);
     const calls: string[] = [];
     const to: string[] = [];
-    const providers = new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call: (url) => (calls.push(url), Promise.resolve({ status: 200, body: JSON.stringify({ data: [{ id: "m" }] }) })), trial: (asked) => (to.push(asked.base), Promise.resolve({ ok: true, detail: "works", kind: null, status: null })), ceiling: "internal", offerMs: 60_000, now: () => 0, changed: () => undefined });
+    const providers = new LiveProviders({ store: new ProviderStore(paths()), presets: readPresets(), call: (url) => (calls.push(url), Promise.resolve({ status: 200, body: JSON.stringify({ data: [{ id: "m" }] }) })), trial: (asked) => (to.push(asked.base), Promise.resolve({ ok: true, detail: "works", kind: null, status: null })), ceiling: "internal", pictureModels: "", offerMs: 60_000, now: () => 0, changed: () => undefined });
     await providers.test(name);
     if (custom) await providers.offer(name, null);
     else for (const key of [null, "another-key-0123"]) await expect(providers.offer(name, key)).rejects.toThrow("written by hand");

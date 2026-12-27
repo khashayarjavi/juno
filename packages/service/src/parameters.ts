@@ -428,4 +428,70 @@ export const SERVICE_VIEW_PARTIAL_MS = defineParameter({
 });
 
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_HOSTS, PROJECT_SERVER_START_SECONDS, PROJECT_SERVER_LINES, SERVICE_ROOM_WARN_MB, SERVICE_ROOM_STOP_MB, SERVICE_VIEW_TITLE_CHARACTERS, SERVICE_VIEW_PARTIAL_MS]);
+/** The files he attaches (D-783): the most of each, and of what is read from it. */
+export const ATTACH_FILE_BYTES = defineParameter({
+  id: "service.attachments.file_bytes",
+  type: "integer",
+  range: { min: 1024, max: 104857600 },
+  default: 20971520,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The largest file JUNO takes as an attachment.",
+});
+
+export const ATTACH_PICTURE_BYTES = defineParameter({
+  id: "service.attachments.picture_bytes",
+  type: "integer",
+  range: { min: 1024, max: 52428800 },
+  default: 5242880,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The largest picture JUNO takes as an attachment; providers refuse larger ones.",
+});
+
+export const ATTACH_MOST = defineParameter({
+  id: "service.attachments.most",
+  type: "integer",
+  range: { min: 1, max: 100 },
+  default: 10,
+  unit: "files",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The most files one message may carry.",
+});
+
+export const ATTACH_TEXT_BYTES = defineParameter({
+  id: "service.attachments.text_bytes",
+  type: "integer",
+  range: { min: 1024, max: 10485760 },
+  default: 204800,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The most text of one attached file a model is given; a longer file is cut, and the model is told.",
+});
+
+export const ATTACH_READ_SECONDS = defineParameter({
+  id: "service.attachments.read_seconds",
+  type: "integer",
+  range: { min: 1, max: 600 },
+  default: 60,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The longest JUNO reads the text out of one attached PDF.",
+});
+
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_HOSTS, PROJECT_SERVER_START_SECONDS, PROJECT_SERVER_LINES, SERVICE_ROOM_WARN_MB, SERVICE_ROOM_STOP_MB, SERVICE_VIEW_TITLE_CHARACTERS, SERVICE_VIEW_PARTIAL_MS, ATTACH_FILE_BYTES, ATTACH_PICTURE_BYTES, ATTACH_MOST, ATTACH_TEXT_BYTES, ATTACH_READ_SECONDS]);

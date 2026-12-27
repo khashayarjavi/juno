@@ -24,3 +24,6 @@ export { type JudgedCall, type PluginLimits, PluginRuns } from "./plugin-runs.js
 export { type LoadedPlugin, PLUGIN_ANSWERS, PLUGIN_POINTS, type PluginAnswers, type PluginConnection, PluginDefinition, type PluginPoint, type PluginQuestions, RESTRICT_POINT } from "./plugins.js";
 export { ApprovedTool, CLASS_EFFECT, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, RunTool, type ServerOrigin, serverIdentity, ServerDefinition, DeclaredHost, holdWords, type ProgramHold, type ServerTool, TOOL_CLASSES, TOOL_DOOR, type ToolAnswer, type ToolClass, type ToolConnection, ToolsApproval, approvedTools, isApproved, offeredName, runTool, serverWords, shownInput, toolCapability } from "./tools.js";
 export { transcript } from "./transcript.js";
+export { type AttachedFile, AttachmentRefusal, Attachments } from "./attachments.js";
+export { ATTACH_FILE_BYTES, ATTACH_MOST, ATTACH_PICTURE_BYTES, ATTACH_READ_SECONDS, ATTACH_TEXT_BYTES } from "./parameters.js";
+export { filesSent, SentFile } from "./records.js";

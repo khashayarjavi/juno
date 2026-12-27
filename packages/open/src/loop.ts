@@ -2,8 +2,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { HostAddress, type TrajectoryEntry } from "../../contracts/src/index.js";
-import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, turnFailure } from "../../engine/src/index.js";
+import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type GivenFile, destinationOf, turnFailure } from "../../engine/src/index.js";
 import { type EngineBoxes, type HookDecision, hookEngineEvents, withinTools } from "../../mediated/src/index.js";
+import { withFiles } from "./attached.js";
 import { AskFailed, type Limits, type To, ONE_WAY, type Ways, ask } from "./ask.js";
 import { type Clock, machineClock, unlessAborted } from "./clock.js";
 import { Commands, ownShell } from "./commands.js";
@@ -16,7 +17,7 @@ import { addressRefusal, isOwn } from "./address.js";
 import { OpenProvider } from "./providers-file.js";
 import { type Read, readCall, writtenCalls } from "./repair.js";
 import { type Send, machineSend } from "./send.js";
-import { cutAt, sizeOf, toClear, tokensOf } from "./shorten.js";
+import { PICTURE_TOKENS, cutAt, sizeOf, toClear, tokensOf } from "./shorten.js";
 import { ToolServer } from "./tool-server.js";
 import { Tools } from "./tools.js";
 import { type FetchPage, pageFetcher } from "./web.js";
@@ -59,6 +60,8 @@ export type LoopEngineOptions = {
   readonly paid?: (provider: string, model: string) => boolean;
   /** How many tokens a model takes, where that is known. */
   readonly context?: (provider: string, model: string) => number | null;
+  /** Whether a model sees pictures, where its provider's list says so (D-783). */
+  readonly sees?: (provider: string, model: string) => boolean | null;
   /** What starts a command, and how its box is made where the machine has them. */
   readonly launcher: AgentLauncher;
   readonly boxes?: EngineBoxes;
@@ -101,8 +104,13 @@ export function providerWay(id: string, provider: OpenProvider, key: (name: stri
   return { form, base: base.href.replace(/\/+$/, ""), headers: { ...keyHeaders(form, given), ...more }, secrets, own: isOwn(base) };
 }
 
+/** Forms whose providers take a picture's and a PDF's own bytes, whatever their list says. */
+const OWN_FILE_FORMS: readonly string[] = ["anthropic", "gemini"];
+
 export class LoopEngine implements Engine {
   readonly #options: LoopEngineOptions;
+  /** Models that refused a picture while this service ran. */
+  readonly #refusedPictures = new Set<string>();
 
   constructor(options: LoopEngineOptions) {
     for (const [id, provider] of Object.entries(options.providers())) {
@@ -121,6 +129,12 @@ export class LoopEngine implements Engine {
       contract: ENGINE_CONTRACT_VERSION,
       models: named.map(text).sort(),
       paid: named.filter(({ provider, model }) => this.#options.paid?.(provider, model) === true).map(text).sort(),
+      files: true,
+      sees: Object.fromEntries(named.flatMap((each) => {
+        const sees = this.sees(each.provider, each.model);
+        return sees === null ? [] : [[text(each), sees]];
+      })),
+      takes_pdf: named.filter((each) => this.takesPdf(each.provider)).map(text).sort(),
       interceptToolCall: "JUNO's own loop hands every tool call of the model to the kernel (mode C's judgement) before anything of it is done, and does only what the kernel judged; there is no other way to a tool",
       parameters: LOOP_PARAMETERS,
       instructions: true,
@@ -145,10 +159,28 @@ export class LoopEngine implements Engine {
     return configured === undefined || !Object.hasOwn(configured.models, id) ? null : { provider, id, configured };
   }
 
+  /** THE judgement of whether a model sees pictures, within a running service (D-413, D-783); null: nobody has said. */
+  sees(provider: string, model: string): boolean | null {
+    if (this.#refusedPictures.has(`${provider}/${model}`)) return false;
+    return this.#options.sees?.(provider, model) ?? (this.takesPdf(provider) ? true : null);
+  }
+
+  takesPdf(provider: string): boolean {
+    const providers = this.#options.providers();
+    return OWN_FILE_FORMS.includes((Object.hasOwn(providers, provider) ? providers[provider]?.form : undefined) ?? "");
+  }
+
+  refusedPictures(model: string): void {
+    this.#refusedPictures.add(model);
+  }
+
   noModel(name: string): string {
     return `engine open has no model ${JSON.stringify(name)}; a session names <provider>/<model> of the operator's providers (${this.describe().models.join(", ")})`;
   }
 }
+
+/** What a file weighs in a question, for the estimate the conversation is shortened by. */
+const tokensOfFile = (file: GivenFile): number => (file.kind === "picture" ? PICTURE_TOKENS : tokensOf(file.text ?? ""));
 
 /** English and code have three to four letters a token (`tokensOf`); the lower one, so that a result surely fits. */
 const LETTERS_A_TOKEN = 3;
@@ -225,7 +257,7 @@ class LoopSession implements EngineSession {
     });
   }
 
-  async send(input: string): Promise<EngineOutcome> {
+  async send(input: string, files: readonly string[] = []): Promise<EngineOutcome> {
     if (["stopped", "refused", "failed"].includes(this.#state)) return this.#outcome(this.#state, "the session has ended");
     if (this.#state === "running" || this.#state === "parked") throw new EngineError(`session ${this.id} is ${this.#state}; ${this.#state === "parked" ? "resume it first" : "wait for its outcome"}`);
     if (!this.#admitted) {
@@ -243,7 +275,7 @@ class LoopSession implements EngineSession {
       this.#report(...events);
       if (parked !== null) this.#parked = parked;
     });
-    return this.#run(input);
+    return this.#run(input, files);
   }
 
   async resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
@@ -335,21 +367,26 @@ class LoopSession implements EngineSession {
     this.#report({ type: "notice", text });
   }
 
-  #run(input: string): Promise<EngineOutcome> {
+  #run(input: string, files: readonly string[] = []): Promise<EngineOutcome> {
     this.#state = "running";
     this.#abort = new AbortController();
-    const work = this.#turnsOf(input);
+    const work = this.#turnsOf(input, files);
     this.#work = work;
     return work;
   }
 
   /** One input, until the model is done, a call parks the session or he stops it. */
-  async #turnsOf(input: string): Promise<EngineOutcome> {
+  async #turnsOf(input: string, attached: readonly string[]): Promise<EngineOutcome> {
     let failed: string | null = null;
     try {
       const record = this.#conversation.length === 0 ? (this.#spec.earlier?.() ?? "") : "";
       if (record !== "") this.#notice(notice("earlier"));
-      this.#conversation.add({ role: "user", text: record === "" ? input : filled(WORDS.earlier, { record, input }) });
+      // With JUNO's record of the conversation go the files said in it: the engine's own record of them is gone too.
+      const files = [...new Set([...(record === "" ? [] : (this.#spec.earlierFiles?.() ?? [])), ...attached])].flatMap((id) => {
+        const file = this.#spec.file?.(id) ?? null;
+        return file === null ? [] : [{ id, name: file.name, tokens: tokensOfFile(file) }];
+      });
+      this.#conversation.add({ role: "user", text: record === "" ? input : filled(WORDS.earlier, { record, input }), ...(files.length === 0 ? {} : { files }) });
       await this.#tools.look();
       failed = await this.#loop();
     } catch (error: unknown) {
@@ -481,7 +518,13 @@ class LoopSession implements EngineSession {
     const to: To = { form, base, headers, model: model.id, own, secrets };
     const system = this.#system(model);
     const beside = tokensOf(system) + tokensOf(JSON.stringify(tools));
-    const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => ask(to, { model: model.id, system, messages, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock, this.#options.ways);
+    let pictured = false;
+    const say = (messages: readonly Message[], calls: boolean): Promise<Answer> => {
+      // His files go in as this model takes them, made anew for each question (D-783).
+      const sent = withFiles(messages, { place: destinationOf("open", by), sees: this.#engine.sees(model.provider, model.id) !== false, pdf: this.#engine.takesPdf(model.provider) }, (id) => this.#spec.file?.(id) ?? null);
+      pictured = sent.some((message) => message.role === "user" && message.media?.some((each) => each.kind === "picture") === true);
+      return ask(to, { model: model.id, system, messages: sent, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock, this.#options.ways);
+    };
     for (let tries = 0; ; tries += 1) {
       await this.#makeRoom(model, by, beside, (messages) => say(messages, false));
       const estimate = this.#estimate(beside);
@@ -493,6 +536,11 @@ class LoopSession implements EngineSession {
       } catch (error: unknown) {
         if (!(error instanceof AskFailed) || tries >= 3) throw error;
         if (error.overflow) this.#learnt = { model: by, tokens: Math.floor(estimate * 0.8) };
+        // A model nobody knew to be blind refused a question with a picture: asked once more without it, and he is told.
+        else if (error.code === 400 && pictured && this.#engine.sees(model.provider, model.id) === null) {
+          this.#engine.refusedPictures(by);
+          this.#notice(notice("blind", { model: by }));
+        }
         // What the provider kept with its answers no longer fits them, or it is another now: asked once more without it.
         else if (error.code !== 400 || !this.#conversation.unkeep()) throw error;
       }

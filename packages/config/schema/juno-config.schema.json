@@ -611,6 +611,13 @@
                   "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
                   "default": 30
                 },
+                "picture_models": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9 ._:/@+*-]*$",
+                  "maxLength": 2000,
+                  "description": "Names of models that see pictures, separated by spaces, * standing for anything; used where a provider's own list does not say. Governance: free. Layers: operator, project.",
+                  "default": "gpt-4o* gpt-4.1* gpt-5* o3* o4* grok-4* claude* gemini* *vision* *-vl *-vl-* *llava* *pixtral* *llama-4*"
+                },
                 "provider_ceiling": {
                   "enum": [
                     "public",
@@ -934,6 +941,13 @@
           "maximum": 600,
           "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
           "default": 30
+        },
+        "engine.open.picture_models": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9 ._:/@+*-]*$",
+          "maxLength": 2000,
+          "description": "Names of models that see pictures, separated by spaces, * standing for anything; used where a provider's own list does not say. Governance: free. Layers: operator, project.",
+          "default": "gpt-4o* gpt-4.1* gpt-5* o3* o4* grok-4* claude* gemini* *vision* *-vl *-vl-* *llava* *pixtral* *llama-4*"
         },
         "engine.open.provider_ceiling": {
           "enum": [
@@ -1757,6 +1771,47 @@
                 }
               }
             },
+            "attachments": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "file_bytes": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 104857600,
+                  "description": "The largest file JUNO takes as an attachment. Governance: operator. Layers: operator. Unit: bytes.",
+                  "default": 20971520
+                },
+                "most": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "The most files one message may carry. Governance: operator. Layers: operator. Unit: files.",
+                  "default": 10
+                },
+                "picture_bytes": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 52428800,
+                  "description": "The largest picture JUNO takes as an attachment; providers refuse larger ones. Governance: operator. Layers: operator. Unit: bytes.",
+                  "default": 5242880
+                },
+                "read_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 600,
+                  "description": "The longest JUNO reads the text out of one attached PDF. Governance: operator. Layers: operator. Unit: seconds.",
+                  "default": 60
+                },
+                "text_bytes": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 10485760,
+                  "description": "The most text of one attached file a model is given; a longer file is cut, and the model is told. Governance: operator. Layers: operator. Unit: bytes.",
+                  "default": 204800
+                }
+              }
+            },
             "cold_start_seconds": {
               "type": "integer",
               "minimum": 30,
@@ -1992,6 +2047,41 @@
           "maximum": 16777216,
           "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 1048576
+        },
+        "service.attachments.file_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 104857600,
+          "description": "The largest file JUNO takes as an attachment. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 20971520
+        },
+        "service.attachments.most": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "The most files one message may carry. Governance: operator. Layers: operator. Unit: files.",
+          "default": 10
+        },
+        "service.attachments.picture_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 52428800,
+          "description": "The largest picture JUNO takes as an attachment; providers refuse larger ones. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 5242880
+        },
+        "service.attachments.read_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "The longest JUNO reads the text out of one attached PDF. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 60
+        },
+        "service.attachments.text_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 10485760,
+          "description": "The most text of one attached file a model is given; a longer file is cut, and the model is told. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 204800
         },
         "service.cold_start_seconds": {
           "type": "integer",
@@ -3582,6 +3672,13 @@
                     "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
                     "default": 30
                   },
+                  "picture_models": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9 ._:/@+*-]*$",
+                    "maxLength": 2000,
+                    "description": "Names of models that see pictures, separated by spaces, * standing for anything; used where a provider's own list does not say. Governance: free. Layers: operator, project.",
+                    "default": "gpt-4o* gpt-4.1* gpt-5* o3* o4* grok-4* claude* gemini* *vision* *-vl *-vl-* *llava* *pixtral* *llama-4*"
+                  },
                   "provider_ceiling": {
                     "enum": [
                       "public",
@@ -3905,6 +4002,13 @@
             "maximum": 600,
             "description": "How long the open engine waits for a page of the internet. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
             "default": 30
+          },
+          "engine.open.picture_models": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9 ._:/@+*-]*$",
+            "maxLength": 2000,
+            "description": "Names of models that see pictures, separated by spaces, * standing for anything; used where a provider's own list does not say. Governance: free. Layers: operator, project.",
+            "default": "gpt-4o* gpt-4.1* gpt-5* o3* o4* grok-4* claude* gemini* *vision* *-vl *-vl-* *llava* *pixtral* *llama-4*"
           },
           "engine.open.provider_ceiling": {
             "enum": [
@@ -4728,6 +4832,47 @@
                   }
                 }
               },
+              "attachments": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 104857600,
+                    "description": "The largest file JUNO takes as an attachment. Governance: operator. Layers: operator. Unit: bytes.",
+                    "default": 20971520
+                  },
+                  "most": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "The most files one message may carry. Governance: operator. Layers: operator. Unit: files.",
+                    "default": 10
+                  },
+                  "picture_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 52428800,
+                    "description": "The largest picture JUNO takes as an attachment; providers refuse larger ones. Governance: operator. Layers: operator. Unit: bytes.",
+                    "default": 5242880
+                  },
+                  "read_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600,
+                    "description": "The longest JUNO reads the text out of one attached PDF. Governance: operator. Layers: operator. Unit: seconds.",
+                    "default": 60
+                  },
+                  "text_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 10485760,
+                    "description": "The most text of one attached file a model is given; a longer file is cut, and the model is told. Governance: operator. Layers: operator. Unit: bytes.",
+                    "default": 204800
+                  }
+                }
+              },
               "cold_start_seconds": {
                 "type": "integer",
                 "minimum": 30,
@@ -4963,6 +5108,41 @@
             "maximum": 16777216,
             "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 1048576
+          },
+          "service.attachments.file_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 104857600,
+            "description": "The largest file JUNO takes as an attachment. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 20971520
+          },
+          "service.attachments.most": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "The most files one message may carry. Governance: operator. Layers: operator. Unit: files.",
+            "default": 10
+          },
+          "service.attachments.picture_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 52428800,
+            "description": "The largest picture JUNO takes as an attachment; providers refuse larger ones. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 5242880
+          },
+          "service.attachments.read_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "The longest JUNO reads the text out of one attached PDF. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 60
+          },
+          "service.attachments.text_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 10485760,
+            "description": "The most text of one attached file a model is given; a longer file is cut, and the model is told. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 204800
           },
           "service.cold_start_seconds": {
             "type": "integer",

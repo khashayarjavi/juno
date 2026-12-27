@@ -1,5 +1,4 @@
-import type { Message } from "../conversation.js";
-import { type Answer, type Asked, type Effort, type Form, type RawCall, type Reading, type Usage, count, failed, list, table, text } from "./form.js";
+import { type Answer, type Asked, type Effort, type Form, type RawCall, type Reading, type Sent, type Usage, count, failed, list, table, text } from "./form.js";
 
 /**
  * Anthropic's own form, for a paid key: the Messages API (POST /messages, server-sent events), version 2026-10-21. That
@@ -13,17 +12,17 @@ type Block = Record<string, unknown>;
 const POINT = { cache_control: { type: "ephemeral" } };
 
 /** An answer goes back as it came, with its signed thoughts: the provider checks them against what stood before. */
-function said(message: Extract<Message, { role: "assistant" }>): readonly Block[] {
+function said(message: Extract<Sent, { role: "assistant" }>): readonly Block[] {
   if (message.kept !== undefined) return list(message.kept) as readonly Block[];
   return [...(message.text === "" ? [] : [{ type: "text", text: message.text }]), ...message.calls.map((call) => ({ type: "tool_use", id: call.id, name: call.name, input: call.input }))];
 }
 
 /** The messages, with everything between two answers in one, as this form wants a turn's results. */
-function messagesOf(messages: readonly Message[]): readonly { readonly role: string; readonly content: readonly Block[] }[] {
+function messagesOf(messages: readonly Sent[]): readonly { readonly role: string; readonly content: readonly Block[] }[] {
   const turns: { role: "user" | "assistant"; content: Block[] }[] = [];
   for (const message of messages) {
     const role = message.role === "assistant" ? "assistant" : "user";
-    const blocks: readonly Block[] = message.role === "assistant" ? said(message) : message.role === "tool" ? [{ type: "tool_result", tool_use_id: message.call, content: message.text === "" ? [] : [{ type: "text", text: message.text }], ...(message.failed ? { is_error: true } : {}) }] : [{ type: "text", text: message.text }];
+    const blocks: readonly Block[] = message.role === "assistant" ? said(message) : message.role === "tool" ? [{ type: "tool_result", tool_use_id: message.call, content: message.text === "" ? [] : [{ type: "text", text: message.text }], ...(message.failed ? { is_error: true } : {}) }] : [...(message.media ?? []).map((each) => ({ type: each.kind === "pdf" ? "document" : "image", source: { type: "base64", media_type: each.media, data: each.data }, ...(each.kind === "pdf" ? { title: each.name } : {}) })), { type: "text", text: message.text }];
     if (blocks.length === 0) continue;
     const last = turns.at(-1);
     if (last?.role === role) last.content.push(...blocks);

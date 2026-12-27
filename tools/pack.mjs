@@ -76,6 +76,7 @@ function licences(target, root) {
     ...packagesIn(join(root, "node", "node_modules")),
     ...packagesIn(join(app, "node_modules")),
     ...packagesIn(join(app, "parts", "node_modules")),
+    ...packagesIn(join(app, "dist", "documents", "parts", "node_modules")),
     ...(existsSync(font) ? [textOf({ name: "Vazirmatn", version: "33.0.3", licence: "OFL-1.1" }, font)] : []),
     ...crates,
   ];
@@ -90,6 +91,8 @@ async function pack(target) {
   cpSync("dist", join(app, "dist"), { recursive: true });
   windowPlaced(wanted.npm, target, app);
   await installed(".", wanted.npm, app);
+  // The part that reads a PDF's text, beside the code that starts it (D-783).
+  await installed(join("packages", "documents", "parts"), wanted.npm, join(app, "dist", "documents", "parts"));
   writeFileSync(join(app, "release.json"), `${JSON.stringify({ version, from })}\n`);
   mkdirSync(join(app, "docs"));
   cpSync(join("docs", "using-juno.md"), join(app, "docs", "using-juno.md"));

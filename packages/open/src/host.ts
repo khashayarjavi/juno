@@ -7,7 +7,7 @@ import type { Ways } from "./ask.js";
 import { LiveProviders } from "./live.js";
 import { loopSubject } from "./loop-conformance.js";
 import { LoopEngine } from "./loop.js";
-import { LOOP_PARAMETERS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_PROVIDER_PARAMETERS, OPEN_PROVIDER_TRIAL_SECONDS } from "./parameters.js";
+import { LOOP_PARAMETERS, OPEN_OUTPUT_TOLD_TOKENS, OPEN_PICTURE_MODELS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_PROVIDER_PARAMETERS, OPEN_PROVIDER_TRIAL_SECONDS } from "./parameters.js";
 import { type ReachFetch, reachWithin } from "./reach.js";
 import { type Send, machineSend } from "./send.js";
 import { tryModel } from "./trial.js";
@@ -53,6 +53,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     ceiling: parameters.read(OPEN_PROVIDER_CEILING),
     offerMs: parameters.read(OPEN_PROVIDER_OFFER_MINUTES) * 60_000,
     now: () => Date.now(),
+    pictureModels: parameters.read(OPEN_PICTURE_MODELS),
     changed: () => models?.changed(),
   });
   const on: HostedEngine["on"] = (kernel, journal) => new LoopEngine({
@@ -63,6 +64,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     key: live.key,
     paid: live.paid,
     context: live.context,
+    sees: live.sees,
     launcher: context.launcher,
     ...(context.boxes === undefined ? {} : { boxes: context.boxes }),
     conversations: conversationsFolder(providers),

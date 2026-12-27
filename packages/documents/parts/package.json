@@ -1,0 +1,8 @@
+{
+  "name": "juno-documents-parts",
+  "private": true,
+  "description": "The outside part that reads the text of a PDF, at its exact version (DECISIONS.md D-783). Installed beside JUNO's own code.",
+  "dependencies": {
+    "unpdf": "3.1.0"
+  }
+}

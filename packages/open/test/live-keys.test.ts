@@ -274,7 +274,7 @@ describe("D-595: a replaced or removed key, in the sessions that already run", (
     let now = 0;
     let changed = 0;
     good = [FIRST, SECOND];
-    const live = new LiveProviders({ store: new ProviderStore({ providers: join(state, "providers", "providers.jsonc"), keys: join(state, "providers", "keys"), models: join(state, "models.jsonc") }), presets: readPresets(), call: groq, ceiling: "internal", trial: () => Promise.resolve({ ok: true, detail: "it used the tool", kind: null, status: null }), offerMs: 1_000, now: () => now, changed: () => (changed += 1) });
+    const live = new LiveProviders({ store: new ProviderStore({ providers: join(state, "providers", "providers.jsonc"), keys: join(state, "providers", "keys"), models: join(state, "models.jsonc") }), presets: readPresets(), call: groq, ceiling: "internal", pictureModels: "", trial: () => Promise.resolve({ ok: true, detail: "it used the tool", kind: null, status: null }), offerMs: 1_000, now: () => now, changed: () => (changed += 1) });
     live.add((await live.offer("groq", FIRST)).offer, ["model-a"]);
     const entry = live.providers()["groq"] ?? raise("groq");
     const sent = (): string | undefined => providerWay("groq", entry, live.key).headers["authorization"];

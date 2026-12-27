@@ -1,5 +1,4 @@
-import type { Message } from "../conversation.js";
-import { type Answer, type Asked, type Effort, type Form, type RawCall, type Reading, type Usage, count, failed, list, table, text } from "./form.js";
+import { type Answer, type Asked, type Effort, type Form, type RawCall, type Reading, type Sent, type Usage, count, failed, list, table, text } from "./form.js";
 
 /** Gemini's own form, for a paid key: POST /models/<model>:streamGenerateContent, server-sent events. */
 type Part = Readonly<Record<string, unknown>>;
@@ -12,10 +11,10 @@ const UNNAMED = "unnamed-";
 
 const idOf = (id: string): { readonly id?: string } => (id.startsWith(UNNAMED) ? {} : { id });
 
-function partsOf(message: Message): readonly Part[] {
+function partsOf(message: Sent): readonly Part[] {
   switch (message.role) {
     case "user":
-      return [{ text: message.text }];
+      return [...(message.media ?? []).map((each) => ({ inlineData: { mimeType: each.media, data: each.data } })), { text: message.text }];
     case "tool":
       return [{ functionResponse: { ...idOf(message.call), name: message.name, response: message.failed ? { error: message.text } : { output: message.text } } }];
     case "assistant":
@@ -28,7 +27,7 @@ function partsOf(message: Message): readonly Part[] {
   }
 }
 
-function contentsOf(messages: readonly Message[]): readonly { readonly role: string; readonly parts: readonly Part[] }[] {
+function contentsOf(messages: readonly Sent[]): readonly { readonly role: string; readonly parts: readonly Part[] }[] {
   const contents: { role: string; parts: Part[]; readonly results: boolean }[] = [];
   for (const message of messages) {
     const parts = partsOf(message);
