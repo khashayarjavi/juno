@@ -1,4 +1,5 @@
 import { appendFileSync } from "node:fs";
+import { goesOnUnheard } from "./unheard.js";
 import { dirname } from "node:path";
 import { platform } from "../../platform/src/index.js";
 import { type DraftAnswer, type ServiceClient, connectService } from "../../service/src/index.js";
@@ -101,7 +102,7 @@ export async function runDesktopApp(args: readonly string[]): Promise<number> {
   const desk = systemDeskIo();
   const opened = args.length === 1 && args[0] === "--opened";
   // The window of a start reads what is said here only until JUNO's own window is up: nothing said later may end JUNO.
-  if (opened) for (const stream of [process.stdout, process.stderr]) stream.on("error", () => undefined);
+  if (opened) goesOnUnheard();
   const starting = startMarks(process.env);
   starting?.mark("app program loaded");
   const up = serviceOnce(systemUpIo(), () => connectService(INSTALL_LAYOUT.apiSocket), () => broughtByItself(false));

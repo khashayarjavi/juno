@@ -852,3 +852,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-800 | 2026-12-27 | point 3 | L0 | The trial of the sandbox runs before the service listens (1.5 to 2 s on CI's Windows). |
 | B-801 | 2026-12-27 | point 3 | L0 | An update removes the old JUNO's folders before JUNO opens: 6 to 7 s of it on CI's Windows. |
 | B-802 | 2026-12-27 | point 3 | L2 | The conformance suite still takes 6 to 9 s on CI's Windows at every start. Keeping its report while JUNO's code is unchanged would remove that; it changes what "registered" means, so it is the director's to decide. |
+| B-803 | 2026-12-27 | #192's review | L3 | A session can wait up to about 16 s for the engine's proof; a stop asked for in that gap is refused and the run then starts. |
+| B-804 | 2026-12-27 | #192's review | L2 | `providers.add` and `providers.test` work before engine `open` has passed its suite, and also if it then fails. |
+| B-805 | 2026-12-27 | #192's review | L0 | On macOS and Linux a second click during a start does not bring its window forward, and that window reads no news until its page is up. |
+| B-806 | 2026-12-27 | #192's review | L0 | Between the closing of a service's API and the release of its journal lock, `juno service start` can launch a service that cannot open the journal. |
+| B-807 | 2026-12-27 | #192's review | L0 | "Try again" after a stuck start ends every `juno-window` process by name; the dialog's callback re-enters while its state is borrowed. |

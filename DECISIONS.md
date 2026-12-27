@@ -9353,4 +9353,8 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-791 — The conformance suite's own journals are not flushed to disk (point 3; director's order; autopilot ruling)
 - Date: 2026-12-27
 - On CI's Windows the suite of engine `open` spent 6.5 of its 14 s waiting for the disk, on journals that are deleted when the suite ends, and kept the service from answering meanwhile.
-- `JournalWriterOptions.thrownAway` leaves out the flush; only `scratchLayers` asks for it (a structural test). The record is still written, chained and checked. The journal of the service is flushed as before.
+- `JournalWriterOptions.thrownAway` leaves out the flush; only `scratchLayers` asks for it (a structural test), which also makes the deleted journals of `engines.check` and the smoke tasks. The record is still written, chained and checked. The journal of the service is flushed as before.
+
+## D-792 — An update goes on when nobody reads it (point 3; #192's review; autopilot ruling)
+- Date: 2026-12-27
+- The window of a start reads what an update says, and he may close it. Setup, update and uninstall ignore the errors of their own output, so a closed window ends no swap halfway. The setup that runs is the downloaded JUNO's, so this holds from the first update on.
