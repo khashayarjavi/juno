@@ -547,5 +547,6 @@ describe("attached files (D-783)", () => {
       const words = textOf(requests.at(-1)?.messages);
       for (const part of ["What are these?", "the launch is on Tuesday", "minutes.txt"]) expect(JSON.stringify(requests.at(-1)?.messages) + words).toContain(part);
     });
-  });
+    // The file's guard (D-774): this is one turn of a hosted service, 2.1 s on Linux; on Windows Server 2022 it passed 5 s.
+  }, GUARD);
 });
