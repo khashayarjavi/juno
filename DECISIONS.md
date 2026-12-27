@@ -9337,7 +9337,7 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-788 — His click shows a window at once, made before anything of JUNO runs (point 3; director's order; autopilot ruling)
 - Date: 2026-12-27
 - `juno-window` with no argument shows the window itself and starts `juno app --opened`, reading what it says. On Windows it is Windows' own task dialog, which needs no web view; on macOS and Linux a small page.
-- It says in words what happens, shows what an update says as it goes, says a failure with "Try again", and goes once JUNO's window is up. A second click brings the window that is there to the front.
+- It says in words what happens, shows what an update says as it goes, says a failure with "Try again", and stays in front until JUNO's page has his conversations or says why it has none, since that page is blank before. A second click brings the window that is there to the front.
 - `start.log` in JUNO's folder keeps each step of the last two starts with its time.
 - The window's words are left in his language by the last JUNO that opened (`terminal/starting.json`); before that, English.
 - The window decides nothing of JUNO.

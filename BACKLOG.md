@@ -850,3 +850,5 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-798 | 2026-12-27 | point 3 | L0 | `juno.cmd` removes `next` even when `setup --update` refused because an AI is busy, so the waiting version must be fetched again. |
 | B-799 | 2026-12-27 | point 3 | L0 | With an update waiting, the whole update (a full `up` inside it) runs before JUNO opens; the window of a start says so, but it is not shortened. |
 | B-800 | 2026-12-27 | point 3 | L0 | The trial of the sandbox runs before the service listens (1.5 to 2 s on CI's Windows). |
+| B-801 | 2026-12-27 | point 3 | L0 | An update removes the old JUNO's folders before JUNO opens: 6 to 7 s of it on CI's Windows. |
+| B-802 | 2026-12-27 | point 3 | L2 | The conformance suite still takes 6 to 9 s on CI's Windows at every start. Keeping its report while JUNO's code is unchanged would remove that; it changes what "registered" means, so it is the director's to decide. |

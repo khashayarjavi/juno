@@ -93,9 +93,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
       const prove = async (said: (note: string) => void): Promise<void> => {
         await Promise.all(
           proofs.map(async ({ name, proven }) => {
-            const begun = Date.now();
             const judged = await proven();
-            said(`TIMING engine ${name} proven in ${Date.now() - begun} ms`);
             if (!judged.registered) said(`engine ${name} is not registered: ${judged.refusals.join("; ")} (architecture §4.1)`);
           }),
         );
