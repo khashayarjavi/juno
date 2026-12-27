@@ -68,6 +68,7 @@
     "page_not_text": "The address answered with {type}, which is not text."
   },
   "notices": {
+    "blind": "{model} refused the picture, so JUNO asks it again without. To have it looked at, pick a model that sees pictures.",
     "waiting": "{model} asks JUNO to wait {seconds} s ({why}). JUNO waits and goes on by itself.",
     "limit": "its limit for your key",
     "busy": "it is busy",
