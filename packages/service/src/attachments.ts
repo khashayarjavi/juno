@@ -42,7 +42,10 @@ export const inWords = (bytes: number): string => (bytes >= 1_048_576 ? `${Strin
 /** A file's name as it is kept and shown: its last part, without control or direction marks. */
 function plainName(name: string): string {
   const last = name.split(/[\\/]/).at(-1) ?? "";
-  return Array.from(last.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"<>]/gu, "")).slice(0, 200).join("").trim() || "file";
+  const letters = Array.from(last.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"<>]/gu, ""));
+  // A long name loses its middle, never its ending: what a file is, and whether it holds secrets, is judged by that too.
+  const short = letters.length <= 200 ? letters : [...letters.slice(0, 160), "\u2026", ...letters.slice(-39)];
+  return short.join("").trim() || "file";
 }
 
 export class Attachments {
@@ -114,7 +117,7 @@ export class Attachments {
       const most = parameters.read(ATTACH_PICTURE_BYTES);
       if (read.kind === "picture" && meta.size > most) throw new AttachmentRefusal(`${meta.name} is a picture of ${inWords(meta.size)}, and a model takes one of at most ${inWords(most)} (service.attachments.picture_bytes); make it smaller and attach it again`);
       if (read.text !== null) writeFileSync(this.#at(id, "text"), read.text, { mode: 0o600 });
-      const secrets = await this.#secretsIn(meta.name, read.text);
+      const secrets = await this.#secretsIn(meta.name, read.all, read.unread);
       this.#write(id, { ...meta, read: { kind: read.kind, media: read.media, cut: read.cut, why: read.why, hasText: read.text !== null, secrets: [...secrets] } });
       return this.view(id);
     } catch (error: unknown) {
@@ -125,14 +128,15 @@ export class Attachments {
   }
 
   /** What JUNO sees of a secret in a file: by its name, and by its text (the kernel's own patterns). */
-  async #secretsIn(name: string, text: string | null): Promise<readonly string[]> {
+  async #secretsIn(name: string, text: string | null, unread: boolean): Promise<readonly string[]> {
     const patterns = loadSecretPatterns();
     this.#scanner ??= new ContentScanner(patterns, { parameters: this.#parameters() });
     const named = nameVerdict(name, nameRules(this.#parameters())) === "secret" ? ["it is named as files that hold passwords and keys are"] : [];
-    if (text === null) return named;
+    const could = "JUNO could not check all of it for passwords and keys";
+    if (text === null) return unread ? [...named, could] : named;
     const scanned = await this.#scanner.scan({ sensitivity: "public", integrity: "untrusted" }, text);
-    if (scanned.scan !== "scanned") return [...named, "JUNO could not check it for passwords and keys"];
-    return [...named, ...scanned.hits.map((hit) => patterns.find((pattern) => pattern.id === hit)?.description ?? hit)];
+    if (scanned.scan !== "scanned") return [...named, could];
+    return [...named, ...(unread ? [could] : []), ...scanned.hits.map((hit) => patterns.find((pattern) => pattern.id === hit)?.description ?? hit)];
   }
 
   view(id: string): AttachedFile {

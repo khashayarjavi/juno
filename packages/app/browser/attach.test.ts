@@ -79,6 +79,19 @@ describe("he attaches files (D-783)", () => {
     await expect.poll(() => stage.engine.carried.at(-1)?.length).toBe(1);
   });
 
+  // proves item 2 takes nothing from pasting words: an office program puts a picture of them beside them
+  it("leaves words he pastes as words when a picture of them comes along", async () => {
+    await open();
+    const taken = await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add("42\t43", "text/plain");
+      data.items.add(new File(["x"], "image.png", { type: "image/png" }));
+      return !(document.querySelector(".composer textarea") as HTMLElement).dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    expect(taken).toBe(false);
+    await expect.poll(() => page.locator(".composer .chip").count()).toBe(0);
+  });
+
   // proves item 2: before he sends, a model that does not see pictures says so and offers one that does
   it("says before he sends that the model does not see pictures, and offers one that does", async () => {
     await open({ models: ["blind-model"], sees: { "script-model": true, "blind-model": false }, parameters: { "router.default.model": "blind-model" } });

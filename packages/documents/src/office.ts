@@ -45,31 +45,43 @@ async function opened<T>(file: string, maxBytes: number, room: number, read: (pa
 }
 
 /** A Word file's paragraphs, a table's row on one line with its cells apart. */
-export function wordText(file: string, maxBytes: number, room: number): Promise<string> {
+export function wordText(file: string, maxBytes: number, room: number, most: number): Promise<string> {
   return opened(file, maxBytes, room, async (part) => {
     const xml = await part("word/document.xml");
     if (xml === null) throw new UnreadableFile("it is not a Word file (.docx)");
-    let out = "";
+    // Kept in parts and joined once: a text rewritten at each cell of a large table holds the service up. Reading stops
+    // once there is more than `most`, since no more than that is ever sent.
+    const out: string[] = [];
+    let length = 0;
+    const say = (part: string): void => {
+      out.push(part);
+      length += part.length;
+    };
     let inText = false;
     for (const [piece] of pieces(xml)) {
+      if (length > most) break;
       if (!piece.startsWith("<")) {
-        if (inText) out += plain(piece);
+        if (inText) say(plain(piece));
         continue;
       }
       const name = tagName(piece);
       if (name === "w:t") inText = !piece.startsWith("</") && !piece.endsWith("/>");
-      else if (name === "w:tab") out += "\t";
-      else if (name === "w:br" || name === "w:cr") out += "\n";
-      else if (piece === "</w:p>") out += "\n";
-      else if (piece === "</w:tc>") out = `${out.replace(/\n$/, "")}\t`;
-      else if (piece === "</w:tr>") out = `${out.replace(/\t$/, "")}\n`;
+      else if (name === "w:tab") say("\t");
+      else if (name === "w:br" || name === "w:cr" || piece === "</w:p>") say("\n");
+      else if (piece === "</w:tc>") {
+        if (out.at(-1) === "\n") out.pop();
+        say("\t");
+      } else if (piece === "</w:tr>") {
+        if (out.at(-1) === "\t") out.pop();
+        say("\n");
+      }
     }
-    return out.trim();
+    return out.join("").trim();
   });
 }
 
 /** An Excel file's sheets, a row on one line with its cells apart, each line begun by the row's number. */
-export function excelText(file: string, maxBytes: number, room: number): Promise<string> {
+export function excelText(file: string, maxBytes: number, room: number, most: number): Promise<string> {
   return opened(file, maxBytes, room, async (part) => {
     const book = await part("xl/workbook.xml");
     const links = await part("xl/_rels/workbook.xml.rels");
@@ -89,18 +101,25 @@ export function excelText(file: string, maxBytes: number, room: number): Promise
       }
     }
     const sheets: string[] = [];
+    let length = 0;
     for (const [piece] of pieces(book)) {
+      if (length > most) break;
       if (tagName(piece) !== "sheet" || piece.startsWith("</")) continue;
       const target = targets.get(attribute(piece, "r:id") ?? "") ?? "";
       const xml = await part(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
-      if (xml !== null) sheets.push(`Sheet: ${attribute(piece, "name") ?? ""}\n${rowsOf(xml, shared)}`);
+      if (xml === null) continue;
+      const sheet = `Sheet: ${attribute(piece, "name") ?? ""}\n${rowsOf(xml, shared, most - length)}`;
+      length += sheet.length;
+      sheets.push(sheet);
     }
     return sheets.join("\n\n").trim();
   });
 }
 
-function rowsOf(xml: string, shared: readonly string[]): string {
+function rowsOf(xml: string, shared: readonly string[], most: number): string {
   const rows: string[] = [];
+  let length = 0;
+  let wide = 0;
   let cells: string[] = [];
   let row = "";
   let column = 0;
@@ -109,6 +128,7 @@ function rowsOf(xml: string, shared: readonly string[]): string {
   let formula = "";
   let reading: "value" | "formula" | null = null;
   for (const [piece] of pieces(xml)) {
+    if (length + wide > most) break;
     if (!piece.startsWith("<")) {
       if (reading === "value") value += plain(piece);
       else if (reading === "formula") formula += plain(piece);
@@ -128,12 +148,21 @@ function rowsOf(xml: string, shared: readonly string[]): string {
     else if (piece === "</c>") {
       const said = type === "s" ? (shared[Number(value)] ?? "") : type === "b" ? (value === "1" ? "TRUE" : "FALSE") : value;
       while (cells.length < column) cells.push("");
-      cells[column] = said === "" && formula !== "" ? `=${formula}` : said;
+      const cell = said === "" && formula !== "" ? `=${formula}` : said;
+      cells[column] = cell;
+      wide += cell.length + 1;
     } else if (piece === "</row>") {
-      if (cells.some((cell) => cell !== "")) rows.push(`${row}\t${cells.join("\t")}`);
+      if (cells.some((cell) => cell !== "")) {
+        const line = `${row}\t${cells.join("\t")}`;
+        length += line.length + 1;
+        rows.push(line);
+      }
       cells = [];
+      wide = 0;
     }
   }
+  // The row that went past the most is given too, so what is cut is said to be cut.
+  if (wide > 0) rows.push(`${row}\t${cells.join("\t")}`);
   return rows.join("\n");
 }
 

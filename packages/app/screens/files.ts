@@ -178,6 +178,8 @@ export function takeFiles(add: (files: Iterable<File>) => void): () => void {
   const paste = (event: ClipboardEvent): void => {
     const files = event.clipboardData?.files;
     if (files === undefined || files.length === 0) return;
+    // Text copied from an office program comes with a picture of itself: he pasted the words.
+    if (event.clipboardData?.getData("text/plain") !== "" && [...files].every((file) => /^image\.\w+$/.test(file.name) && file.type.startsWith("image/"))) return;
     event.preventDefault();
     add([...files]);
   };

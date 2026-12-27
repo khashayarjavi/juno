@@ -839,3 +839,10 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-787 | 2026-12-27 | D-783 (point 2) | L3 | A picture, and a PDF given as a file, can hold a secret that no scan sees. |
 | B-788 | 2026-12-27 | D-783 (point 2) | L0 | The terminal has no way to attach a file. |
 | B-789 | 2026-12-27 | GitHub's notice on push | L3 | Dependabot reports 6 alerts on `main` (2 critical); not looked at. |
+| B-790 | 2026-12-27 | #191's review | L3 | Text drawn outside a PDF's page is not read, so it is not searched for secrets either. |
+| B-791 | 2026-12-27 | #191's review | L0 | The page judges too whether Send is closed (`sightWarning`), beside `#filesToSend` (D-413); they differ for a scanned PDF on a model that takes no PDF. |
+| B-792 | 2026-12-27 | #191's review | L3 | An attached file's name, up to 200 characters, stands outside the data mark in the prompt and the handoff words. |
+| B-793 | 2026-12-27 | #191's review | L0 | Started uploads have no limit of number and are swept only at the next start. |
+| B-794 | 2026-12-27 | #191's review | L0 | Every later turn sends the files again; many large ones, or a PDF over a provider's page limit, can make each turn fail. |
+| B-795 | 2026-12-27 | #191's review | L0 | Any HTTP 400 to a question with a picture marks a model of unknown sight as blind. |
+| B-796 | 2026-12-27 | #191's review | L3 | A secret file he approved raises no data class, so an answer that quotes it can follow a switch in the handoff words. |

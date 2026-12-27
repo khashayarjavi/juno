@@ -177,3 +177,40 @@ describe("Item 2: he attaches files to a message (D-783)", () => {
     expect(readdirSync(kept)).toEqual(before);
   });
 });
+
+describe("what may hold a secret is asked about (D-783)", () => {
+  /** A PDF of one page that shows `lines`, one below the other; with none, one that is damaged. */
+  const paper = (lines: readonly string[]): Buffer => {
+    if (lines.length === 0) return Buffer.from("%PDF-1.4 nothing");
+    const content = `BT /F1 4 Tf 6 TL 2 190 Td ${lines.map((line) => `(${line}) Tj T*`).join(" ")} ET`;
+    const objects = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 200]/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>", `<</Length ${String(content.length)}>>\nstream\n${content}\nendstream`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+    let out = "%PDF-1.4\n";
+    const offsets = objects.map((object, index) => {
+      const at = out.length;
+      out += `${String(index + 1)} 0 obj\n${object}\nendobj\n`;
+      return at;
+    });
+    const table = out.length;
+    out += `xref\n0 6\n0000000000 65535 f \n${offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${String(table)}\n%%EOF\n`;
+    return Buffer.from(out, "latin1");
+  };
+
+  // proves D-783: a PDF goes whole, so all of its words are looked through, not only the part given as text
+  it("finds a secret past the part of a PDF's text that is kept", async () => {
+    await stopService();
+    values = { "service.attachments.text_bytes": 1024 };
+    await start();
+    await answer("projects.add", { name: "app", path: join(work, "app") });
+    const file = await attach("long.pdf", paper([...Array<string>(20).fill("word ".repeat(20)), `AKIA${"ABCDEFGHIJKLMNOP"}`]));
+    expect(file.secrets).not.toEqual([]);
+  });
+
+  // proves D-783: where JUNO cannot read a file that still goes, it says so and asks
+  it("asks about a PDF it could not read, and keeps a long name's ending", async () => {
+    await answer("projects.add", { name: "app", path: join(work, "app") });
+    expect((await attach("broken.pdf", paper([]))).secrets).toEqual([expect.stringContaining("could not check")]);
+    const long = (await attach(`${"n".repeat(300)}.env`, Buffer.from("A=1\n"))) as { readonly name?: string; readonly secrets: readonly string[] };
+    expect(long.name?.endsWith(".env")).toBe(true);
+    expect(long.secrets).not.toEqual([]);
+  });
+});

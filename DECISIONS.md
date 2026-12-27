@@ -9305,6 +9305,7 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 - Status: director's order; autopilot rulings for the rest
 - He attaches by a button, by dropping or by pasting, several at once, in the first message too. The page sends the file's bytes in pieces over the Service API; JUNO never learns or opens the place it came from. The copy lies in `attachments/` beside the journal, which no AI may read. The journal holds each file's id and name, never its content.
 - A copy stays through a restart and a switch of model or engine. A copy whose conversation is gone, or that was never sent, is removed when the service starts; point 4 removes them with their conversation.
+- A PDF goes whole, so all the text JUNO can read in it is searched, also past what is sent as text; where it could not read all of it, it asks. A scanned PDF with no text is as a picture (B-787).
 - A file with secrets (by its name, or by what the scanner finds in its text) is asked about before it goes, and the yes is for the provider of that model. It raises no data class of the kernel's. A picture cannot be scanned for secrets (B-787).
 - The limits are parameters and are said in words: `service.attachments.file_bytes` (20 MB), `picture_bytes` (5 MB), `most` (10 a message), `text_bytes` (200 KB of a document's text), `read_seconds` (60).
 - No file is sent into an answer that is running (steering).

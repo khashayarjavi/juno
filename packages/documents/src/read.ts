@@ -21,6 +21,10 @@ export type ReadFile = {
   /** The text in it, cut at `textBytes`; null for a picture, and for a PDF with no text that could be read. */
   readonly text: string | null;
   readonly cut: boolean;
+  /** All the text that can leave with the file (a PDF that goes as it is carries more than `text`), to look for secrets in. */
+  readonly all: string | null;
+  /** Not all of it could be read, so nobody can say it holds no secret. */
+  readonly unread: boolean;
   /** Why no text could be read from a PDF, for him; null otherwise. */
   readonly why: string | null;
 };
@@ -31,9 +35,9 @@ export { UnreadableFile };
 
 /** How many times a document may unpack past the most a file may be. */
 const UNPACKED = 10;
-/** The most pages of one PDF whose text is read, and the most memory its reading may take, in megabytes. */
+/** The most pages of one PDF whose text is read, and the most memory its reading may take (512 MB). */
 const PDF_PAGES = 1_000;
-const PDF_MEMORY_MB = 512;
+const PDF_MEMORY = "--max-old-space-size=512";
 
 const starts = (bytes: Buffer, ...values: readonly number[]): boolean => values.every((value, at) => bytes[at] === value);
 
@@ -66,18 +70,24 @@ function atMost(text: string, bytes: number): { readonly text: string; readonly 
   return { text: all.subarray(0, end).toString("utf8"), cut: true };
 }
 
+/** A file that goes as its text: what is kept is all that can leave. */
+function asText(text: string, textBytes: number): ReadFile {
+  const kept = atMost(text, textBytes);
+  return { kind: "text", media: "text/plain", ...kept, all: kept.text, unread: false, why: null };
+}
+
 type PdfAnswer = { readonly pages?: readonly string[]; readonly total?: number; readonly failed?: string; readonly name?: string };
 
 const PDF_PROGRAM = fileURLToPath(new URL("./pdf-text.mjs", import.meta.url));
 /** The most its answer may be, in bytes. */
 const PDF_ANSWER_BYTES = 64 * 1024 * 1024;
 
-function pdfText(file: string, seconds: number): Promise<{ readonly text: string | null; readonly cut: boolean; readonly why: string | null }> {
-  const none = (why: string) => ({ text: null, cut: false, why });
+function pdfText(file: string, seconds: number): Promise<{ readonly text: string | null; readonly cut: boolean; readonly why: string | null; readonly unread: boolean }> {
+  const none = (why: string, unread = true) => ({ text: null, cut: false, why, unread });
   // Its environment holds nothing of the service's (on Windows node needs to know where Windows is).
   const env = process.env["SystemRoot"] === undefined ? {} : { SystemRoot: process.env["SystemRoot"] };
   return new Promise((resolve) => {
-    execFile(process.execPath, [`--max-old-space-size=${String(PDF_MEMORY_MB)}`, PDF_PROGRAM, file, String(PDF_PAGES)], { env, timeout: seconds * 1_000, maxBuffer: PDF_ANSWER_BYTES, windowsHide: true, encoding: "utf8" }, (error, stdout) => {
+    execFile(process.execPath, [PDF_MEMORY, PDF_PROGRAM, file, String(PDF_PAGES)], { env, timeout: seconds * 1_000, maxBuffer: PDF_ANSWER_BYTES, windowsHide: true, encoding: "utf8" }, (error, stdout) => {
       if (error !== null) return resolve(none(error.killed === true ? `reading it took more than ${String(seconds)} seconds` : "it could not be read"));
       let answer: PdfAnswer;
       try {
@@ -88,7 +98,7 @@ function pdfText(file: string, seconds: number): Promise<{ readonly text: string
       const { pages, total = 0, failed, name } = answer;
       if (pages === undefined) return resolve(none(name === "PasswordException" ? "it is locked with a password" : /Cannot find module|ERR_MODULE_NOT_FOUND/.test(failed ?? "") ? "this copy of JUNO has no part that reads PDFs" : "it is damaged, or not a PDF"));
       const text = pages.map((page) => page.split("\n").map(readingOrder).join("\n").trim()).join("\n\n").trim();
-      resolve(text === "" ? none("it holds no text (it may be scanned pages)") : { text, cut: total > pages.length, why: null });
+      resolve(text === "" ? none("it holds no text (it may be scanned pages)", total > pages.length) : { text, cut: total > pages.length, why: null, unread: total > pages.length });
     });
   });
 }
@@ -102,16 +112,16 @@ const ending = (name: string): string => name.slice(name.lastIndexOf(".") + 1).t
 export async function readAttached(path: string, name: string, { fileBytes, textBytes, seconds }: ReadLimits): Promise<ReadFile> {
   const bytes = readFileSync(path);
   const picture = pictureType(bytes);
-  if (picture !== null) return { kind: "picture", media: picture, text: null, cut: false, why: null };
+  if (picture !== null) return { kind: "picture", media: picture, text: null, all: null, unread: false, cut: false, why: null };
   if (bytes.subarray(0, 5).toString("latin1") === "%PDF-") {
     const read = await pdfText(path, seconds);
-    const kept = read.text === null ? read : { ...atMost(read.text, textBytes), why: null };
-    return { kind: "pdf", media: "application/pdf", ...kept, cut: kept.cut || read.cut };
+    const kept = read.text === null ? { text: null, cut: false } : atMost(read.text, textBytes);
+    return { kind: "pdf", media: "application/pdf", text: kept.text, all: read.text, unread: read.unread, why: read.why, cut: kept.cut || read.cut };
   }
   const office = { docx: wordText, xlsx: excelText, docm: wordText, xlsm: excelText }[ending(name)];
   if (office !== undefined && starts(bytes, 0x50, 0x4b)) {
     try {
-      return { kind: "text", media: "text/plain", ...atMost(await office(path, fileBytes, fileBytes * UNPACKED), textBytes), why: null };
+      return asText(await office(path, fileBytes, fileBytes * UNPACKED, textBytes), textBytes);
     } catch (error: unknown) {
       if (error instanceof ZipRefusal) throw new UnreadableFile(error.message);
       throw error;
@@ -120,5 +130,5 @@ export async function readAttached(path: string, name: string, { fileBytes, text
   if (["doc", "xls"].includes(ending(name))) throw new UnreadableFile("it is in the old Office format; save it as .docx or .xlsx and attach that");
   const text = textOf(bytes);
   if (text === null) throw new UnreadableFile("it is not a kind JUNO reads (a picture: PNG, JPEG, GIF or WebP; a PDF; text or code; Word .docx; Excel .xlsx)");
-  return { kind: "text", media: "text/plain", ...atMost(text, textBytes), why: null };
+  return asText(text, textBytes);
 }
