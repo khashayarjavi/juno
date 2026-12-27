@@ -846,3 +846,4 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-794 | 2026-12-27 | #191's review | L0 | Every later turn sends the files again; many large ones, or a PDF over a provider's page limit, can make each turn fail. |
 | B-795 | 2026-12-27 | #191's review | L0 | Any HTTP 400 to a question with a picture marks a model of unknown sight as blind. |
 | B-796 | 2026-12-27 | #191's review | L3 | A secret file he approved raises no data class, so an answer that quotes it can follow a switch in the handoff words. |
+| B-797 | 2026-12-27 | #191's review | L0 | The PDF reader's page limit (1,000), its memory limit (512 MB) and the unpack limit of Word and Excel files (10 times) are constants, not parameters. |
