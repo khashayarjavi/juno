@@ -209,8 +209,8 @@ describe("D-413 (review round 2): one function decides the class of content afte
     // Increment 9 (Increment 8 review round 3, N4): whether the detector raised a class is read from the scan's `raised`,
     // never recomputed by comparing classes beside a scan
     const callers = outside.filter((each) => /\.scan\(\{|scanner\.scan\(|#scanner\.scan\(|env\.scan\(/.test(each.text));
-    // D-596: a project coming in is scanned by the same scanner, and its `raised` read the same way
-    expect(callers.map((source) => source.file).toSorted()).toEqual(["enforcement/src/secret-files.ts", "runner/src/admission.ts", "runner/src/runner.ts"]);
+    // D-596: a project coming in is scanned by the same scanner, and its `raised` read the same way; D-783: an attached file too
+    expect(callers.map((source) => source.file).toSorted()).toEqual(["enforcement/src/secret-files.ts", "runner/src/admission.ts", "runner/src/runner.ts", "service/src/attachments.ts"]);
     for (const source of callers) {
       expect(source.text, source.file).not.toMatch(/classified\.dataClass\.sensitivity !==|steer\.sensitivity !== declared|found\.dataClass\.sensitivity !==/);
       expect(source.text, source.file).toMatch(/\.raised\b/);

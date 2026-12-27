@@ -136,7 +136,9 @@ export class Attachments {
     if (text === null) return unread ? [...named, could] : named;
     const scanned = await this.#scanner.scan({ sensitivity: "public", integrity: "untrusted" }, text);
     if (scanned.scan !== "scanned") return [...named, could];
-    return [...named, ...(unread ? [could] : []), ...scanned.hits.map((hit) => patterns.find((pattern) => pattern.id === hit)?.description ?? hit)];
+    // Whether the detector raised the class is its answer alone (D-413); what it hit only names the reason.
+    const found = scanned.raised ? scanned.hits.map((hit) => patterns.find((pattern) => pattern.id === hit)?.description ?? hit) : [];
+    return [...named, ...(unread ? [could] : []), ...found];
   }
 
   view(id: string): AttachedFile {
