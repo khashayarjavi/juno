@@ -32,7 +32,7 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-/// The visible windows of other processes of this program, each with its process.
+/// The visible windows of other processes of this very program file, each with its process.
 fn ours() -> Vec<(HWND, u32)> {
     unsafe extern "system" fn each(window: HWND, to: LPARAM) -> BOOL {
         // SAFETY: `to` is the list `ours` gave, which lives until `EnumWindows` returns.
@@ -50,7 +50,7 @@ fn ours() -> Vec<(HWND, u32)> {
     found
 }
 
-/// Whether a process runs a program of this program's name.
+/// Whether a process runs this very program file: another copy of JUNO has windows of its own.
 fn is_ours(process: u32) -> bool {
     let Ok(here) = std::env::current_exe() else { return false };
     // SAFETY: the handle is closed below; the buffer is as long as is said.
@@ -63,7 +63,15 @@ fn is_ours(process: u32) -> bool {
         let mut length = name.len() as u32;
         let named = QueryFullProcessImageNameW(handle, 0, name.as_mut_ptr(), &mut length) != 0;
         CloseHandle(handle);
-        named && Path::new(&String::from_utf16_lossy(&name[..length as usize])).file_name().zip(here.file_name()).is_some_and(|(there, here)| there.eq_ignore_ascii_case(here))
+        named && same_file(Path::new(&String::from_utf16_lossy(&name[..length as usize])), &here)
+    }
+}
+
+/// Whether two names are one file: Windows may write one path in more than one way (its short names, its case).
+fn same_file(there: &Path, here: &Path) -> bool {
+    match (std::fs::canonicalize(there), std::fs::canonicalize(here)) {
+        (Ok(there), Ok(here)) => there.as_os_str().eq_ignore_ascii_case(here.as_os_str()),
+        _ => false,
     }
 }
 

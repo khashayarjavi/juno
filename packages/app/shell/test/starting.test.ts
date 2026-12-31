@@ -70,18 +70,20 @@ function click(does: "fails" | "updates" | "stays"): { readonly ended: Promise<n
 
 /** The log once it says `words`. */
 async function logged(words: string): Promise<string> {
-  const read = (): string => (existsSync(join(root, "start.log")) ? readFileSync(join(root, "start.log"), "utf8") : "");
+  const log = join(root, "start.log");
   let wake: () => void = () => undefined;
-  const watched = watch(root, () => wake());
+  // The folder's watcher sees the log made; macOS tells what is written into it only to a watcher of the file itself.
+  const watched = [watch(root, () => wake())];
   try {
     for (;;) {
       const next = new Promise<void>((resolve) => (wake = resolve));
-      const said = read();
+      if (watched.length === 1 && existsSync(log)) watched.push(watch(log, () => wake()));
+      const said = existsSync(log) ? readFileSync(log, "utf8") : "";
       if (said.includes(words)) return said;
       await next;
     }
   } finally {
-    watched.close();
+    for (const each of watched) each.close();
   }
 }
 
@@ -99,6 +101,7 @@ describe("the window of a start (D-788)", () => {
     const { ended } = click("updates");
     expect(await ended).toBe(0);
     const said = await logged("JUNO's window is up");
+    expect(said).toContain("starting window shown");
     expect(said.indexOf("starting window shown")).toBeLessThan(said.indexOf("Putting the newer JUNO in place..."));
   });
 

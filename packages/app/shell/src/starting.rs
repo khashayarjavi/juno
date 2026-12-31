@@ -6,7 +6,7 @@
 //! that begins with `juno-start: ` is for this window, any other is shown as it is (what an update says as it goes).
 
 use std::{
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -60,19 +60,20 @@ pub enum News {
 /// The log of one start (`start.log`): each step with the milliseconds since the click, so a slow or a failed start says
 /// where. The one before it is kept beside it.
 pub struct Log {
-    file: Option<File>,
+    path: PathBuf,
     began: Instant,
 }
 
 impl Log {
     fn new(path: &Path) -> Self {
         let _ = std::fs::rename(path, path.with_extension("log.before"));
-        Self { file: OpenOptions::new().create(true).append(true).open(path).ok(), began: Instant::now() }
+        Self { path: path.to_owned(), began: Instant::now() }
     }
 
     pub fn say(&mut self, what: &str) {
         let at = self.began.elapsed().as_millis();
-        if let Some(file) = &mut self.file {
+        // Closed after each line: Windows tells those who watch the file of it only then.
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&self.path) {
             let _ = writeln!(file, "{at} {what}");
         }
     }
