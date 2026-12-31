@@ -1,0 +1,34 @@
+name: try
+on: push
+permissions: {contents: read, actions: read}
+jobs:
+  window:
+    strategy: {fail-fast: false, matrix: {os: [windows-2025, windows-11-arm]}}
+    runs-on: ${{ matrix.os }}
+    # Scratch.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {fetch-depth: 1, persist-credentials: false}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: {node-version: "22"}
+      - name: What the public address gives, and the browser's driver
+        shell: bash
+        run: |
+          node scripts/clean-machine/fetch.mjs https://github.com/khashayarjavi/juno/releases/download/next 725b3a80790877d14619431a5655155f54548267 juno-public
+          npm install --prefix try --ignore-scripts --no-package-lock playwright-core@1
+          mkdir -p out
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with: {name: certificate, path: juno-public/certificate, run-id: 52988117886, github-token: "${{ github.token }}"}
+      - name: The window
+        shell: cmd
+        run: |
+          for /f "delims=" %%N in ('node -p "process.execPath"') do set "PROOF_NODE=%%N"
+          set "PROOF_REPO=%CD%"
+          set "PROOF_TRY=%CD%\try"
+          set "PROOF_PACK=%CD%\juno-public"
+          set "PROOF_OUT=%CD%\out"
+          call try\run.cmd
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: "proof-${{ matrix.os }}", path: out}
