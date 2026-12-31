@@ -68,7 +68,7 @@ export type LiveProvidersOptions = {
 };
 
 /** A checked provider, waiting for its models to be picked. */
-type Held = { readonly kept: KeptProvider; readonly key: string | null; readonly models: readonly string[]; /** It has no list: he types the names. */ readonly typed: boolean; readonly contexts: Readonly<Record<string, number>>; readonly sight: Readonly<Record<string, boolean>>; readonly until: number };
+type Held = { readonly kept: KeptProvider; readonly key: string | null; /** The key is the one JUNO kept, not one he typed for this offer. */ readonly mine?: boolean; readonly models: readonly string[]; /** It has no list: he types the names. */ readonly typed: boolean; readonly contexts: Readonly<Record<string, number>>; readonly sight: Readonly<Record<string, boolean>>; readonly until: number };
 
 const ACCOUNT = /^[0-9a-f]{32}$/i;
 
@@ -92,6 +92,8 @@ export class LiveProviders implements ProviderControl {
     this.#keys = providerKeys(file);
     this.#providers = file.providers;
     this.#contexts = {};
+    // A key that is gone takes its mark with it: a later one of its number starts without.
+    for (const name of this.#limits.keys()) if (!Object.hasOwn(this.#keys, name)) this.#limits.delete(name);
   }
 
   /** The providers now, for the engine. */
@@ -236,7 +238,7 @@ export class LiveProviders implements ProviderControl {
       const tried = await this.#options.trial(this.#way(preset.form, preset.baseURL, key, models[0] ?? ""));
       if (tried.status !== null && preset.refused.includes(tried.status)) throw new Error(`nothing was saved: ${preset.name}: it refused your key (HTTP ${String(tried.status)})`);
     }
-    return this.#hold(provider, { kept: { name: preset.name, form: preset.form, baseURL: preset.baseURL }, key, models, typed: false, contexts: listedContexts(preset, checked.models), sight: listedSight(preset, checked.models) });
+    return this.#hold(provider, { kept: { name: preset.name, form: preset.form, baseURL: preset.baseURL }, mine: given === null, key, models, typed: false, contexts: listedContexts(preset, checked.models), sight: listedSight(preset, checked.models) });
   }
 
   async custom(input: CustomProvider): Promise<ProviderOffer> {
@@ -260,7 +262,7 @@ export class LiveProviders implements ProviderControl {
     if (input.form !== undefined && !TRIED_FORMS.includes(input.form)) throw new Error(`nothing was saved: JUNO does not know the form ${JSON.stringify(input.form)}`);
     const forms = input.form === undefined ? TRIED_FORMS : [input.form];
     const looked = await look(typed.address, forms, key ?? "", this.#options.call, unreached);
-    const hold = (form: string, baseURL: string, models: readonly string[], isTyped: boolean, contexts: Readonly<Record<string, number>> = {}, sight: Readonly<Record<string, boolean>> = {}): ProviderOffer => this.#hold(id, { kept: { name: title, form, baseURL, custom: true }, key, models, typed: isTyped, contexts, sight });
+    const hold = (form: string, baseURL: string, models: readonly string[], isTyped: boolean, contexts: Readonly<Record<string, number>> = {}, sight: Readonly<Record<string, boolean>> = {}): ProviderOffer => this.#hold(id, { kept: { name: title, form, baseURL, custom: true }, mine: input.key === undefined, key, models, typed: isTyped, contexts, sight });
     if (looked.found !== null) {
       const { form, base, models } = looked.found;
       const usable = models.filter((model) => modelNamed(id, model.id));
@@ -295,10 +297,12 @@ export class LiveProviders implements ProviderControl {
     if (strange !== undefined) throw new Error(`nothing was saved: ${JSON.stringify(strange)} is not one of the models offered`);
     // Another key in the place of the one in use: what was known of its limit was the other's.
     const before = this.#keptKey(held.provider);
-    this.#options.store.save(held.provider, held.kept, held.key, [...new Set(models.map((model) => model.trim()))], this.#options.ceiling, true, held.contexts, held.sight);
+    // With no key typed for this offer, the one in use NOW is kept: he may have chosen another since (D-799).
+    const key = held.mine === true && held.key !== null ? (before ?? held.key) : held.key;
+    this.#options.store.save(held.provider, held.kept, key, [...new Set(models.map((model) => model.trim()))], this.#options.ceiling, true, held.contexts, held.sight);
     const used = this.#options.store.providers().providers[held.provider];
     const id = used === undefined ? null : keyInUse(held.provider, used);
-    if (id !== null && before !== held.key) this.#limits.delete(keyName(held.provider, id));
+    if (id !== null && before !== key) this.#limits.delete(keyName(held.provider, id));
     this.#offers.delete(offer);
     this.#read();
     this.#options.changed();
@@ -320,12 +324,18 @@ export class LiveProviders implements ProviderControl {
     return { ok, detail };
   }
 
+  /** A key put where its name belongs would be shown whole: refused. */
+  #nameHoldsKey(name: string, typed = ""): boolean {
+    return [typed, ...Object.values(this.#keys)].some((key) => key !== "" && name.includes(key));
+  }
+
   async addKey(provider: string, name: string, key: string): Promise<ProviderView> {
     const entry = this.#entry(provider);
     const known = this.#known(provider);
     if (known?.keyless === true || keysOf(provider, entry).length === 0) throw new Error("nothing was saved: it is asked without a key JUNO keeps");
     const label = name.trim();
     const typed = key.trim();
+    if (this.#nameHoldsKey(label, typed)) throw new Error("nothing was saved: that name holds a key; give it a name of your own");
     const refused = keyNameRefusal(label, keysOf(provider, entry)) ?? keyRefusal(typed) ?? (keysOf(provider, entry).some(({ id }) => this.key(keyName(provider, id)) === typed) ? "you have that key already" : null);
     if (refused !== null) throw new Error(`nothing was saved: ${refused}`);
     const title = known?.name ?? entry.name ?? provider;
@@ -355,6 +365,7 @@ export class LiveProviders implements ProviderControl {
 
   renameKey(provider: string, key: number, name: string): ProviderView {
     this.#entry(provider);
+    if (this.#nameHoldsKey(name)) throw new Error("nothing was saved: that name holds a key; give it a name of your own");
     this.#options.store.renameKey(provider, key, name.trim());
     this.#read();
     return this.#view(provider);

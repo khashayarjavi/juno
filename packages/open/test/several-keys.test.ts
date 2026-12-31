@@ -117,6 +117,22 @@ describe("several keys for a provider (point 6; D-799)", () => {
     });
   }, ONE_START);
 
+  // proves: a list of models opened before he chose another key saves over neither key (#200's review); a key typed as a
+  // name is refused, since a name is shown whole
+  it("overwrites no key when he chooses another while its models are listed", async () => {
+    await serving(async (client) => {
+      const session = await begun(client);
+      await ask(client, "providers.key_add", { provider: "groq", name: "Home", key: HOME });
+      const offered = await ask(client, "providers.offer", { provider: "groq" });
+      await ask(client, "providers.key_use", { provider: "groq", id: 2 });
+      expect((await ask(client, "providers.add", { offer: offered.result["offer"], models: ["model-a"] })).error).toBe("");
+      expect(["groq.key", "groq.2.key"].map((file) => readFileSync(join(world.dir, "state", "providers", "keys", file), "utf8").trim())).toEqual([WORK, HOME]);
+      expect(await turn(client, session, "hello")).toBe("ended");
+      expect(sent()).toBe(HOME);
+      expect((await ask(client, "providers.key_rename", { provider: "groq", id: 1, name: WORK })).error).toBe("nothing was saved: that name holds a key; give it a name of your own");
+    });
+  }, ONE_START);
+
   // proves: at most the last four characters of any key are in any answer; the keys stand in their own files alone; the
   // one in use cannot be deleted; a refused or repeated key saves nothing; removing the provider removes every key
   it("shows no more than four characters, and deletes what it is told to", async () => {
