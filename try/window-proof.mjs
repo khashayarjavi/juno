@@ -37,7 +37,8 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
   };
   /** One click, and what start.log says from it until the window is up or the start failed. */
   const started = async (name, clicks = 1) => {
-    const before = read().length;
+    // Each start writes its log anew.
+    rmSync(log, { force: true });
     const from = Date.now();
     click();
     for (let more = 1; more < clicks; more += 1) {
@@ -47,11 +48,11 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
     let said = "";
     try {
       said = await until(name, async () => {
-        const now = read().slice(before);
+        const now = read();
         return /JUNO's window is up|JUNO was open already|failed:|holds JUNO's window/.test(now) && now;
-      }, 180);
+      }, 90);
     } catch (error) {
-      said = `${read().slice(before)}\n${error.message}`;
+      said = `${read()}\n${error.message}`;
     }
     const seconds = ((Date.now() - from) / 1000).toFixed(1);
     writeFileSync(join(out, `${name}.log`), said);
@@ -64,6 +65,7 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
   mkdirSync(files, { recursive: true });
   const engines = [["open", "scripted/model", open], ["claude-sdk", "claude", claude]];
   await closeWindows();
+  rmSync(log, { force: true });
   click();
   await until("the window is up", async () => /JUNO's window is up/.test(read()));
   for (const [engine, model, scripted] of engines) {

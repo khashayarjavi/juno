@@ -12,7 +12,7 @@ function Button([string]$name) { return Wait-Until "button $name" { All | Where-
 function Field { return Wait-Until 'the field he writes in' { All | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' } | Select-Object -Last 1 } 60 }
 function Focus-Field { Juno-Front; (Field).SetFocus(); Start-Sleep -Milliseconds 500 }
 if ($Do -eq 'click') { Juno-Front; $b = Button $What; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-if ($Do -eq 'see') { Juno-Front; Wait-Until "on the page: $What" { All | Where-Object { $_.Current.Name -like $What } | Select-Object -First 1 } 60 | Out-Null }
+if ($Do -eq 'see') { Juno-Front; $wanted = $What; Wait-Until "on the page: $wanted" { All | Where-Object { $_.Current.Name -like $wanted } | Select-Object -First 1 } 60 | Out-Null }
 if ($Do -eq 'page') { Write-Output ((Get-Words (Page)) -replace '\s+', ' ') }
 if ($Do -eq 'type') { Focus-Field; Send-Keys $What }
 if ($Do -eq 'paste') { Focus-Field; Send-Keys '^v' }
