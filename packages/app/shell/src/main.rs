@@ -289,7 +289,7 @@ fn main() {
     match words[..] {
         // A Mac takes the program his click opened for JUNO itself while it runs, and a second `open` of one that is on
         // its way out fails there. So it ends at once, and the window of a start is a process of its own (D-793).
-        [] if cfg!(target_os = "macos") => again_by_itself("--start"),
+        [] if cfg!(target_os = "macos") => start_outside_the_app(),
         [] | ["--start"] => match std::env::current_exe().ok().and_then(|here| juno_of(&here)) {
             Some(juno) => starting::open(juno),
             None => tell_him("JUNO did not open: its other files are not there. Run JUNO Setup again."),
@@ -301,11 +301,15 @@ fn main() {
     }
 }
 
-/// This program once more, by itself, told `word`; this one then ends.
-fn again_by_itself(word: &str) {
+/// The window of a start, in a process of its own made of the program in JUNO's folder, as the page's window is: the
+/// system takes that one for no app of its own. Without it, of this program once more.
+fn start_outside_the_app() {
     let spawned = std::env::current_exe().and_then(|here| {
-        let mut command = Command::new(here);
-        command.arg(word).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let inside = juno_of(&here)
+            .and_then(|juno| Some(juno.parent()?.parent()?.join("app").join("dist").join("app").join("window").join("juno-window")))
+            .filter(|program| program.is_file());
+        let mut command = Command::new(inside.unwrap_or(here));
+        command.arg("--start").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         by_itself(&mut command);
         command.spawn()
     });

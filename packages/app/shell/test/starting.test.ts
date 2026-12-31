@@ -54,7 +54,7 @@ beforeEach(() => {
 afterEach(async () => {
   writeFileSync(join(root, "end"), "");
   // On a Mac the window of a start is a process of its own, which the program his click opened leaves behind.
-  if (process.platform === "darwin") await new Promise((resolve) => execFile("/usr/bin/pkill", ["-f", root], { shell: false }, resolve));
+  if (process.platform === "darwin") await new Promise((resolve) => execFile("/usr/bin/pkill", ["-f", root.replace(/[.+*?^$()[\]{}|\\]/g, "\\$&")], { shell: false }, resolve));
   await Promise.all(running.map((each) => each.kill() && new Promise((resolve) => (each.exitCode === null && each.signalCode === null ? each.once("exit", resolve) : resolve(null)))));
   while (existsSync(root)) await rm(root, { recursive: true, force: true }).catch(() => undefined);
 });
@@ -112,6 +112,8 @@ describe("the window of a start (D-788)", () => {
     click("stays");
     await logged("starting window shown");
     expect(await click("stays").ended).toBe(0);
+    // On a Mac the second click's own window of a start goes on after the program ends: it says when it has looked.
+    await logged("clicked again while JUNO starts");
     // The window is up before the command it started has run.
     await logged("once", "started");
     expect(readFileSync(join(root, "started"), "utf8")).toBe("once\n");
