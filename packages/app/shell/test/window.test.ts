@@ -186,7 +186,9 @@ describe("the app's window (D-1015)", () => {
     // Each click here has a JUNO of its own: on a Mac the program ends before the window of its start has gone (D-793),
     // and a second start of one JUNO would meet that window.
     const [root, other] = [join(data, "my JUNO"), join(data, "other JUNO")];
-    const [inside, copy] = [join(root, "app", "dist", "app", "window"), join(data, "JUNO.app", "Contents", "MacOS")];
+    // As the downloads lay it: in a bundle of its own on a Mac (`tools/pack.mjs`), beside the parts elsewhere.
+    const lies = join(root, "app", "dist", "app", "window");
+    const [inside, copy] = [process.platform === "darwin" ? join(lies, "JUNO.app", "Contents", "MacOS") : lies, join(data, "JUNO.app", "Contents", "MacOS")];
     for (const folder of [inside, copy, join(copy, "..", "Resources")]) mkdirSync(folder, { recursive: true });
     const script = windows ? '@echo off\r\necho %*>"%~dp0said"\r\nmove "%~dp0said" "%~dp0..\\said\\%~1" >nul\r\necho juno-start: shown\r\n' : '#!/bin/sh\ncd "$(dirname "$0")" && echo "$*" > said && mv said "../said/$1" && echo "juno-start: shown"\n';
     const made = (at: string): string => {

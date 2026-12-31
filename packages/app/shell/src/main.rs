@@ -301,12 +301,12 @@ fn main() {
     }
 }
 
-/// The window of a start, in a process of its own made of the program in JUNO's folder, as the page's window is: the
-/// system takes that one for no app of its own. Without it, of this program once more.
+/// The window of a start, in a process of its own made of the program in JUNO's folder, the one the page's window is made
+/// of: another bundle than the one his click opened (`tools/pack.mjs`). Without it, of this program once more.
 fn start_outside_the_app() {
     let spawned = std::env::current_exe().and_then(|here| {
         let inside = juno_of(&here)
-            .and_then(|juno| Some(juno.parent()?.parent()?.join("app").join("dist").join("app").join("window").join("juno-window")))
+            .and_then(|juno| Some(juno.parent()?.parent()?.join("app").join("dist").join("app").join("window").join("JUNO.app").join("Contents").join("MacOS").join("juno-window")))
             .filter(|program| program.is_file());
         let mut command = Command::new(inside.unwrap_or(here));
         command.arg("--start").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

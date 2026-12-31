@@ -9361,4 +9361,4 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 
 ## D-793 — On a Mac the window of a start is a process of its own (point 3; publication check; autopilot ruling)
 - Date: 2026-12-31
-- On CI's Mac a second `open` of JUNO failed (error -600) while the program the first one had started was still showing the window of a start. That program now ends at once, as it did before point 3, and the window of a start is a process (`--start`) of the program in JUNO's own folder, as the page's window is, so that the Mac takes it for no app. A second click writes into `start.log` that it looked.
+- On CI's Mac a second `open` of JUNO failed (error -600) while the program the first one had started was still showing the window of a start. That program now ends at once, as it did before point 3, and the window of a start is a process (`--start`) of the program in JUNO's own folder, the one the page's window is made of, which is another bundle than the one `open` asks for. Whether that is the whole cause is read from the publication's check, not proven by hand. A second click writes into `start.log` that it looked.
