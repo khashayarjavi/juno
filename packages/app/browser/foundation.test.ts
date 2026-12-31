@@ -96,6 +96,15 @@ describe("the app's frame", () => {
     expect(app.driver.errors).toEqual([]);
   });
 
+  // proves point 3 (D-797): a start that fails at once, before the page listens, is still said, with why, in plain sight
+  it("says why the service did not start, in plain sight", async () => {
+    app = await runApp(browser, stage, { connect: () => Promise.reject(new Error("JUNO's service did not start. It said:\noperator.jsonc is not valid")) });
+    await app.page.getByRole("heading", { name: "JUNO is not answering" }).waitFor();
+    await app.page.getByText("operator.jsonc is not valid").waitFor();
+    await app.page.getByText("Trying again").waitFor();
+    expect(app.driver.errors).toEqual([]);
+  });
+
   // proves 3B.1: full keyboard use
   it("is used from the keyboard alone", async () => {
     await stage.up();

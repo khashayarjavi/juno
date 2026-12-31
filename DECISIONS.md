@@ -9381,3 +9381,9 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-796 — A conversation can be given a name (point 4; director's order; autopilot ruling)
 - Date: 2026-12-31
 - A name is his words, so it is kept in the conversation's own record, goes with it on a handoff and is destroyed with it. One line, at most 500 characters.
+
+## D-797 — A service that did not start says why in plain sight, also when it fails at once (point 3; autopilot ruling)
+The published proof showed "JUNO is not answering" and no reason: the reason was folded behind "Why?", below the screen's
+edge. It now stands open under the notice, whole; the unused word "why" is gone. Writing the test found
+a second fault: what the service said before the page listened went to the first part that listened alone, so a start that
+failed at once left the window at "Starting JUNO" for ever. It now goes to every part that listens as the page starts.

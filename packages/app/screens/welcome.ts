@@ -15,7 +15,7 @@ export function showWelcome(frame: Frame, state: State): void {
     return;
   }
   if (!service.up) {
-    fill(frame.main, bar, notice(icon("alert"), words.say("service.away"), words.say("service.away.says"), h("p", { class: "status", role: "status" }, h("span", { class: "pulse" }), words.say("service.trying"))), service.why !== null && h("details", { class: "why" }, h("summary", {}, words.say("why")), h("p", { dir: "auto" }, service.why)));
+    fill(frame.main, bar, notice(icon("alert"), words.say("service.away"), words.say("service.away.says"), h("p", { class: "status", role: "status" }, h("span", { class: "pulse" }), words.say("service.trying")), service.why !== null && h("p", { class: "why", dir: "auto" }, service.why)));
     return;
   }
   if (projects.is === "waiting") return fill(frame.main, bar, h("div", { class: "column" }, waiting(words.text("loading"), ["title", "line", "line", "short"])));

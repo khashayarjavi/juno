@@ -23,8 +23,8 @@ export class Link {
     port.listen((text) => {
       const message = JSON.parse(text) as { readonly event?: BridgeEvent; readonly id?: number; readonly ok?: boolean; readonly result?: unknown; readonly error?: BridgeError };
       if (message.event !== undefined) {
-        if (this.#listeners.size === 0) this.#early.push(message.event);
-        for (const listener of this.#listeners) listener(message.event);
+        this.#early.push(message.event);
+        if (this.#listeners.size > 0) this.#hand();
         return;
       }
       const waiting = this.#waiting.get(message.id ?? 0);
@@ -33,6 +33,11 @@ export class Link {
       if (message.ok === true) waiting.done(message.result);
       else waiting.failed(new Refused(message.error ?? { code: "internal", message: "" }));
     });
+  }
+
+  /** Gives what waits to all who listen now. */
+  #hand(): void {
+    for (const event of this.#early.splice(0)) for (const listener of this.#listeners) listener(event);
   }
 
   ask<T>(op: BridgeOperation, args: Readonly<Record<string, unknown>> = {}): Promise<T> {
@@ -46,7 +51,8 @@ export class Link {
   /** Hears every event, until the answer is called. */
   onEvent(listener: (event: BridgeEvent) => void): () => void {
     this.#listeners.add(listener);
-    for (const event of this.#early.splice(0)) listener(event);
+    // What came early is for every part of the page that listens as it starts, not for the first of them alone (D-797).
+    if (this.#early.length > 0) queueMicrotask(() => this.#hand());
     return () => this.#listeners.delete(listener);
   }
 }
