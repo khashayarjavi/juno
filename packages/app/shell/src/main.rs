@@ -21,7 +21,7 @@ use std::{
     fs::File,
     io::{BufRead, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
 };
 
@@ -287,7 +287,10 @@ fn main() {
         fail(&"there is no screen here");
     }
     match words[..] {
-        [] => match std::env::current_exe().ok().and_then(|here| juno_of(&here)) {
+        // A Mac takes the program his click opened for JUNO itself while it runs, and a second `open` of one that is on
+        // its way out fails there. So it ends at once, and the window of a start is a process of its own (D-793).
+        [] if cfg!(target_os = "macos") => start_outside_the_app(),
+        [] | ["--start"] => match std::env::current_exe().ok().and_then(|here| juno_of(&here)) {
             Some(juno) => starting::open(juno),
             None => tell_him("JUNO did not open: its other files are not there. Run JUNO Setup again."),
         },
@@ -295,6 +298,23 @@ fn main() {
         ["--check"] => drop(wry::webview_version().unwrap_or_else(|error| fail(&error))),
         ["--say", text] => tell_him(text),
         _ => fail(&"usage: juno-window [--page | --check | --say <text>]"),
+    }
+}
+
+/// The window of a start, in a process of its own made of the program in JUNO's folder, the one the page's window is made
+/// of: another bundle than the one his click opened (`tools/pack.mjs`). Without it, of this program once more.
+fn start_outside_the_app() {
+    let spawned = std::env::current_exe().and_then(|here| {
+        let inside = juno_of(&here)
+            .and_then(|juno| Some(juno.parent()?.parent()?.join("app").join("dist").join("app").join("window").join("JUNO.app").join("Contents").join("MacOS").join("juno-window")))
+            .filter(|program| program.is_file());
+        let mut command = Command::new(inside.unwrap_or(here));
+        command.arg("--start").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        by_itself(&mut command);
+        command.spawn()
+    });
+    if let Err(error) = spawned {
+        tell_him(&format!("JUNO did not open: {error}"));
     }
 }
 

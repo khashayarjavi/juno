@@ -9359,6 +9359,10 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 - Date: 2026-12-27
 - The window of a start reads what an update says, and he may close it. Setup, update and uninstall ignore the errors of their own output, so a closed window ends no swap halfway. The setup that runs is the downloaded JUNO's, so this holds from the first update on.
 
+## D-793 — On a Mac the window of a start is a process of its own (point 3; publication check; autopilot ruling)
+- Date: 2026-12-31
+- On CI's Mac a second `open` of JUNO failed (error -600) while the program the first one had started was still showing the window of a start. That program now ends at once, as it did before point 3, and the window of a start is a process (`--start`) of the program in JUNO's own folder, the one the page's window is made of, which is another bundle than the one `open` asks for. Whether that is the whole cause is read from the publication's check, not proven by hand. A second click writes into `start.log` that it looked.
+
 ## D-794 — Deleting a conversation destroys its words; the journal's chains stand (point 4; director's order; autopilot ruling)
 - Date: 2026-12-31
 - The chain covers each payload's digest only (D-025; spec §3.4.5), so today's journal can do what the order asks. No change to the spec and nothing to stop for.
