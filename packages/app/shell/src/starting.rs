@@ -151,6 +151,7 @@ pub fn open(juno: PathBuf) {
     // A click while another start is under way, or a window of JUNO is up: that one comes forward, and this ends.
     let held = super::held(&root.join("starting.lock"));
     if matches!(held, Ok(None)) {
+        Log { path: root.join("start.log"), began: Instant::now() }.say("clicked again while JUNO starts");
         shown::front();
         return;
     }
