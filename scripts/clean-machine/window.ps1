@@ -55,6 +55,10 @@ try {
 
   # -------------------------------------------------------------------------------------------------------------------
   # 1. JUNO Setup: one line, one yes, one answer to Windows; then JUNO is open in its own window, and no terminal is left.
+  # An installed JUNO that is opened looks for another at the public address, and that one is not this run's: it would be
+  # put in place at a later open here (drive.mjs turns it off the same way).
+  New-Item -ItemType Directory -Force -Path (Join-Path $Juno 'settings') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $Juno 'settings\operator.jsonc'), '{"schema":1,"parameters":{"update.automatic":false}}', $Utf8)
   $env:JUNO_SETUP_FROM = 'file:///' + ($Pack -replace '\\', '/')
   $setup = Join-Path $env:TEMP 'juno.cmd'
   Copy-Item -LiteralPath (Join-Path $Pack 'juno-setup.cmd') -Destination $setup
