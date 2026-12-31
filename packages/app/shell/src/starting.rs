@@ -74,7 +74,8 @@ impl Log {
         let at = self.began.elapsed().as_millis();
         // Closed after each line: Windows tells those who watch the file of it only then.
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&self.path) {
-            let _ = writeln!(file, "{at} {what}");
+            // In one write: whoever watches the file reads whole lines.
+            let _ = file.write_all(format!("{at} {what}\n").as_bytes());
         }
     }
 }
