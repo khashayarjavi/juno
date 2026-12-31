@@ -857,3 +857,5 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-805 | 2026-12-27 | #192's review | L0 | On macOS and Linux a second click during a start does not bring its window forward, and that window reads no news until its page is up. |
 | B-806 | 2026-12-27 | #192's review | L0 | Between the closing of a service's API and the release of its journal lock, `juno service start` can launch a service that cannot open the journal. |
 | B-807 | 2026-12-27 | #192's review | L0 | "Try again" after a stuck start ends every `juno-window` process by name; the dialog's callback re-enters while its state is borrowed. |
+| B-821 | 2026-12-31 | #192's review | L0 | On Windows a click may not find a JUNO window that runs from another file path, and then say JUNO is stuck. |
+| B-822 | 2026-12-31 | PR #193's CI | L0 | A JUNO published before D-788 put over a newer one says nothing to the start's window, which then stays up over it until closed. Only a rollback of the published JUNO can do this. |
