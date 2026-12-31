@@ -1,6 +1,6 @@
 import { describe, it } from "vitest";
 import { type EngineHostModule, standInBoxes } from "../../mediated/src/index.js";
-import { type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runConversationAcceptance, runHeardAcceptance, runHeldAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../runner/test/index.js";
+import { type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runConversationAcceptance, runDeleteAcceptance, runHeardAcceptance, runHeldAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, type ScriptedAnswer, ScriptedProvider, StandInLauncher, hostEngine } from "../src/index.js";
 import { scriptedProviders } from "./scripted-providers.js";
 
@@ -88,6 +88,14 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
     // eighth each): 7.9 s x (1/3) / (1/8) = 21.1 s, about 3 times that is 63 s. Slower yet is Windows 11 ARM64
     // (run 51744105945): 84.2 s beside the engine's other files; 3 times that is 253 s, rounded up to 260 s.
     // On Windows 11 ARM64 (run 51889956269): 118.7 s; 3 times that is 356 s, rounded up to 360 s (D-774).
+  }, 360_000);
+
+  // proves the director's point 4 (D-794 to D-796) on engine open: a deleted conversation's words, files and kept copies
+  // are gone from the disk, the journal verifies, and the service starts on it again
+  it("deletes a conversation for good and keeps the others", async () => {
+    await runDeleteAcceptance(open);
+    // Hang guard (D-471): two service starts with the engine's conformance suite and fewer model turns than the first
+    // test above, whose guard it takes.
   }, 360_000);
 
   // proves Phase 2 Increment 2.2, done when, and P2-R1, P2-R2, P2-R4, on engine open (the steps are in

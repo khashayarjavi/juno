@@ -8,8 +8,9 @@ import { heldCard } from "./held.js";
 import { icon, orbit } from "./icons.js";
 import { Refused } from "./link.js";
 import { Log } from "./log.js";
+import { askDelete, askRename } from "./manage.js";
 import { type Choice, asked, inUse, nameOf, openModels, readChoices, same } from "./models.js";
-import { button, problem, waiting } from "./parts.js";
+import { button, iconButton, problem, waiting } from "./parts.js";
 import { prose } from "./prose.js";
 import { olderNote } from "./project.js";
 import type { Said } from "./projects.js";
@@ -27,6 +28,8 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   const all = (): readonly string[] => [session, ...thread.before.map(({ id }) => id)];
   const title = h("h1", { class: "name", tabindex: -1 });
   const model = button("quiet", "", () => openModels(state, project.id, (all) => (thread.detail === null ? null : inUse(all, thread.detail)), change, thread.detail?.next.resume === "park" ? words.say("models.held") : null), { id: "open-models" });
+  const rename = iconButton("pencil", words.text("rename.title"), () => askRename(state, threads, { id: session, title: thread.detail?.title ?? null }));
+  const remove = iconButton("trash", words.text("delete.this"), () => askDelete(state, threads, { sessions: [session] }));
   const changes = button("quiet", words.say("changes"), () => openChanges(state, all(), project.shown), { icon: "undo", id: "open-changes" });
   changes.hidden = true;
   const said = h("div", { aria: { live: "polite" } });
@@ -137,7 +140,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     scroll.scrollTop = scroll.scrollHeight;
   };
 
-  fill(frame.main, h("header", { class: "bar titled" }, frame.menu(), h("div", { class: "names" }, title, h("p", { class: "caption" }, h("bdi", {}, project.name))), changes, model), scroll, h("div", { class: "foot" }, olderNote(state, project), unsent, said, composer.element));
+  fill(frame.main, h("header", { class: "bar titled" }, frame.menu(), h("div", { class: "names" }, title, h("p", { class: "caption" }, h("bdi", {}, project.name))), rename, remove, changes, model), scroll, h("div", { class: "foot" }, olderNote(state, project), unsent, said, composer.element));
   let drawn = false;
   const draw = (): void => {
     whole();

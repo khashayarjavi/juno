@@ -457,6 +457,21 @@
     "start.failed": "JUNO did not start.",
     "start.stuck": "JUNO is running already, but it shows no window.",
     "start.again": "Try again",
-    "start.close": "Close"
+    "start.close": "Close",
+    "delete.this": "Delete this conversation",
+    "delete.choose": "Delete conversations in {project}",
+    "delete.ask.one": "Delete this conversation?",
+    "delete.ask.other": "Delete {count} conversations?",
+    "delete.project": "Delete every conversation in {project}?",
+    "delete.says": "The words, attached files and JUNO's copies of your files go from this computer for good.",
+    "delete.no_undo": "You can no longer undo changes made there. Your files stay as they are now.",
+    "delete.keep": "Keep",
+    "delete.yes": "Delete",
+    "delete.chosen": "Delete chosen",
+    "delete.all": "Delete all",
+    "delete.left": "Deleted, but not everything",
+    "rename.title": "Rename this conversation",
+    "rename.label": "Name",
+    "rename.save": "Save"
   }
 }

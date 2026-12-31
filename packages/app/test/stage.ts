@@ -325,6 +325,11 @@ export class ScriptedExtensions implements ExtensionControl {
 
 /** The kernel's record of changes, scripted: each undo marks the newest not undone (the kernel's own is proven in packages/mediated). */
 export class ScriptedChanges implements ChangeKeeper {
+  /** The runs of deleted conversations it was told to forget (D-794). */
+  readonly forgotten: string[] = [];
+  forget(runs: readonly string[]): void {
+    this.forgotten.push(...runs);
+  }
   /** What somebody changed since; his `anyway` passes it. */
   since: NonNullable<Awaited<ReturnType<ChangeKeeper["undo"]>>["since"]> = [];
   /** What an undo that could not be finished says, once. */

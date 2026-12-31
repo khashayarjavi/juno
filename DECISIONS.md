@@ -9362,3 +9362,22 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-793 — On a Mac the window of a start is a process of its own (point 3; publication check; autopilot ruling)
 - Date: 2026-12-31
 - On CI's Mac a second `open` of JUNO failed (error -600) while the program the first one had started was still showing the window of a start. That program now ends at once, as it did before point 3, and the window of a start is a process (`--start`) of the program in JUNO's own folder, the one the page's window is made of, which is another bundle than the one `open` asks for. Whether that is the whole cause is read from the publication's check, not proven by hand. A second click writes into `start.log` that it looked.
+
+## D-794 — Deleting a conversation destroys its words; the journal's chains stand (point 4; director's order; autopilot ruling)
+- Date: 2026-12-31
+- The chain covers each payload's digest only (D-025; spec §3.4.5), so today's journal can do what the order asks. No change to the spec and nothing to stop for.
+- The journal's own record first says which records are deleted and how many uses of each grant they made, then their payloads go from the disk, then the files kept for undo that nothing else names, the attachments, and the engine's own record. A removal cut short is finished at the next start. Nothing is written to a deleted record again, and deleting gives no grant a use back.
+- A conversation is every session it went on as; naming one takes all. Nothing is deleted while one of them works. A held or ended one is stopped first.
+- What stays: the entries of the chain (their times, kinds, digests, data classes, costs) and the entry digests. A very short text could be guessed from its digest by someone who has the disk. Words the operator's project files already hold stay: they are his files.
+- What the disk or the system keeps of removed files (snapshots, backups, a solid-state drive's old cells) is beyond JUNO.
+- Operations `sessions.delete` and `sessions.rename`; Service API 1.29.0.
+
+## D-795 — An engine is told to forget a conversation, and says when it cannot (point 4; autopilot ruling)
+- Date: 2026-12-31
+- Optional `Engine.forget(names)`; engine contract 1.10.0. Engine `open` removes its own conversation file. Engine `claude-sdk` removes, in JUNO's folder for Claude Code, whatever is named by the conversation's id and its lines of Claude Code's history, following no link.
+- Where Claude Code runs as another account and JUNO cannot open its folder, the answer of `sessions.delete` says in words that the record may remain, and the app shows it. It is never silent.
+- The service API's test of an unknown operation now asks for `sessions.destroy`, since `sessions.delete` exists.
+
+## D-796 — A conversation can be given a name (point 4; director's order; autopilot ruling)
+- Date: 2026-12-31
+- A name is his words, so it is kept in the conversation's own record, goes with it on a handoff and is destroyed with it. One line, at most 500 characters.

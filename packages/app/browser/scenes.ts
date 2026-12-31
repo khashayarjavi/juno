@@ -179,7 +179,7 @@ export const SCENES: Readonly<Record<string, Scene>> = {
       await twoProjects(stage, language);
     },
     show: async ({ page }) => {
-      await page.locator(".bar .icon-button").click();
+      await page.locator(".bar .narrow-only").click();
       await page.locator(".side-open .row").first().waitFor();
     },
   },
@@ -376,7 +376,7 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     look: { viewport: { width: 420, height: 760 } },
     set: busy,
     show: async (app) => {
-      await app.page.locator(".bar .icon-button").click();
+      await app.page.locator(".bar .narrow-only").click();
       await control(app);
     },
   },

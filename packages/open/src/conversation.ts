@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, readFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, readFileSync, writeSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { platform } from "../../platform/src/index.js";
@@ -71,6 +71,11 @@ export class Conversation {
       this.#take(line);
     }
     this.settle();
+  }
+
+  /** Destroys what is kept of conversation `id` in `folder` (D-795). */
+  static forget(folder: string, id: string): void {
+    rmSync(Conversation.fileIn(folder, id), { force: true });
   }
 
   /** The file of conversation `id` in `folder`, which nobody but this account enters. */

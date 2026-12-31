@@ -39,6 +39,11 @@ let server: ServiceApiServer;
  * packages/mediated/test/undo.test.ts): its changes (whatever the run), and each undo marks the newest not undone.
  */
 class ScriptedChanges implements ChangeKeeper {
+  /** The runs of deleted conversations it was told to forget (D-794). */
+  readonly forgotten: string[] = [];
+  forget(runs: readonly string[]): void {
+    this.forgotten.push(...runs);
+  }
   /** What the kernel would answer of a file somebody changed since (D-685); his `anyway` passes it. */
   since: NonNullable<Awaited<ReturnType<ChangeKeeper["undo"]>>["since"]> = [];
   readonly kept: { session: string; call_seq: number; tool: string; files: { path: string; undone: boolean; made: boolean }[] }[] = [];

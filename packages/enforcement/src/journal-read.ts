@@ -443,7 +443,7 @@ export function queueRecord(layer: SessionLayer, id: string): readonly { readonl
  * verify is read: its plan is to fail (§3.4.5, D-056).
  */
 export function planOfRecord(layer: SessionLayer, record: string, now: number): ResumePlan | null {
-  if (!layer.names(record)) return null;
+  if (!layer.names(record) || layer.erased(record)) return null;
   const entries = layer.verifiedRecord(record);
   if (entries === null) return planResume(resumeFactsOf([], false, now));
   if (entries.some(({ payload }) => payload === undefined)) return null;

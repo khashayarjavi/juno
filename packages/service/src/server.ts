@@ -137,9 +137,11 @@ import { SCREENS, type Screen } from "./view.js";
  *
  * Version 1.28 (D-786), additive: the service answers before its engines are proven. `engines.list` takes `proven`,
  * which waits for the proofs.
+ * Version 1.29 (the director's point 4; D-794 to D-796), additive: `sessions.delete` deletes conversations for good (one,
+ * several, or all of a project's), and `sessions.rename` names one.
  * After `service.stop` every other request is refused with the code `ending`.
  */
-export const SERVICE_API_VERSION = "1.28.0";
+export const SERVICE_API_VERSION = "1.29.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -183,6 +185,8 @@ const OPERATIONS = {
   "sessions.watch": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
+  "sessions.delete": z.union([z.strictObject({ sessions: z.array(Id).min(1).max(1000) }), z.strictObject({ project: Id })]),
+  "sessions.rename": z.strictObject({ session: Id, title: z.string().min(1).max(500) }),
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
   "sessions.changes": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional(), seen: Id.optional(), screen: OnScreen }),
@@ -527,6 +531,10 @@ export class ServiceApiServer {
       }
       case "sessions.stop":
         return manager.stop(text("session"));
+      case "sessions.delete":
+        return manager.delete(args["project"] === undefined ? { sessions: args["sessions"] as readonly string[] } : { project: text("project") });
+      case "sessions.rename":
+        return manager.rename(text("session"), text("title"));
       case "sessions.resume":
         return manager.resume(text("session"), grants());
       case "sessions.changes":

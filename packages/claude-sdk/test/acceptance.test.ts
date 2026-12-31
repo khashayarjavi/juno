@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { RecordingLauncher } from "../../engine/src/index.js";
 import type { EngineHostModule, HostedEngine } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runConversationAcceptance, runHeardAcceptance, runHeldAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runBasicAcceptance, runConversationAcceptance, runDeleteAcceptance, runHeardAcceptance, runHeldAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
 
 /**
@@ -185,6 +185,14 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
     // Hang guard (D-471): as the one's above: two service starts with the engine's conformance suite, fewer model turns.
     // On Windows Server 2025 (run 51896639915): 47.9 s; 3 times that is 144 s, rounded up to 150 s (D-774).
   }, 150_000);
+
+  // proves D-794 to D-796 on engine claude-sdk (the steps are in packages/runner/test/delete-acceptance.ts). This world
+  // holds no program in a sandbox, so Claude Code's own records are another account's, and JUNO says they may remain.
+  it("deletes a conversation for good, and says what it could not reach", async () => {
+    await runDeleteAcceptance(claude, [], "cannot open here");
+    // Hang guard (D-471): as the one's above: two service starts with the engine's conformance suite, few model turns.
+    // Taken from the conversation one's (130 s); measure on Windows and record it here.
+  }, 130_000);
 
   // proves D-749 item B4 and architecture §5.6: level Basic works on this engine (the steps are in packages/runner/test/basic-acceptance.ts)
   it("works where nothing holds a program, and asks for each command, word for word", async () => {

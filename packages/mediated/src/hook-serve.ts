@@ -507,6 +507,12 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         io.err(`juno hook: packages are off until the next start: ${packagesOff}\n`);
       }
     }
+    // D-794: copies a deletion left for a quieter moment go now, when nothing is under way.
+    try {
+      sessions.sweepKept();
+    } catch (error: unknown) {
+      io.err(`juno hook: copies of deleted files may remain until the next start: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`);
+    }
     try {
       manager = SessionManager.open({
         journal: layerJournal(layer),
@@ -532,6 +538,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // Phase 2 Increment 2.4: the tool servers' calls, passed on only as the kernel allowed them.
         ...(hosted.exchange === undefined ? {} : { doors: new ToolDoorService(layer, { exchange: hosted.exchange, ...(io.toolShim === undefined ? {} : { shim: io.toolShim }), take: (run, tool, input) => sessions.takeServerCall(run, tool, input) }) }),
         clock: () => new Date(layer.now()),
+      });
+      void manager.deletions.then((left) => {
+        for (const each of left) io.err(`juno hook: ${displayLine(operatorText(each))}\n`);
       });
       // The real task (D-667): its scratch world is in the system's temporary folder, which the agent account may enter.
       const tasks: EngineTasks = (engine, model, seconds) => {
