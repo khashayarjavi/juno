@@ -7,7 +7,7 @@ import { type BloodOptions, bloodDriver, bloodMissing } from "./blood.js";
 import { READER_ON } from "./parameters.js";
 import { READER_PROMPTS, pageReader } from "./reader.js";
 
-export { BLOOD_PINNED, bloodGot, bloodProgram, bloodWords } from "./blood.js";
+export { BLOOD_PINNED, type BloodOptions, bloodDriver, bloodGot, bloodMissing, bloodProgram, bloodWords } from "./blood.js";
 export { type Asked, DriverFailed, type Format, type Got, type PageDriver } from "./driver.js";
 export { READER_PARAMETERS } from "./parameters.js";
 export { READER_PROMPTS, type ReaderOptions, notHere, pageReader } from "./reader.js";
