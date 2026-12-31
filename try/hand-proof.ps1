@@ -20,6 +20,7 @@ if ($Do -eq 'screen') { Write-Screen $What; Move-Item -Force (Join-Path $What 's
 if ($Do -eq 'windows') {
   Get-CimInstance Win32_Process -Filter "Name = 'juno-window.exe'" | ForEach-Object { $g = Get-Process -Id $_.ProcessId; Write-Output ("{0}|{1}|{2}" -f $_.ProcessId, ($g.MainWindowHandle -ne [IntPtr]::Zero), $_.CommandLine) }
 }
+if ($Do -eq 'webview') { Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | ForEach-Object { Write-Output $_.CommandLine } }
 if ($Do -eq 'words') {
   foreach ($window in $Element::RootElement.FindAll('Children', $Everything)) { if ($window.Current.ClassName -eq '#32770' -and $window.Current.Name -eq 'JUNO') { Write-Output ((Get-Words $window) -replace '\s+', ' ') } }
 }

@@ -66,8 +66,16 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
   mkdirSync(files, { recursive: true });
   const engines = [["open", "scripted/model", open], ["claude-sdk", "claude", claude]];
   await closeWindows();
+  for (const name of ["juno-window.exe", "*"]) await run(join(process.env["SystemRoot"], "System32", "reg.exe"), ["add", "HKCU\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", name, "/d", "--remote-debugging-port=9222", "/f"]);
   click();
-  const browser = await until("the page answers a debugger", () => chromium.connectOverCDP("http://127.0.0.1:9222"));
+  let browser;
+  try {
+    browser = await until("the page answers a debugger", () => chromium.connectOverCDP("http://127.0.0.1:9222"), 90);
+  } catch (error) {
+    process.stdout.write(`start.log:\n${read()}\nwindows:\n${await ps("windows")}\nweb view:\n${await ps("webview")}\n`);
+    await ps("screen", out, "no-debugger");
+    throw error;
+  }
   const page = await until("JUNO's page", async () => browser.contexts()[0]?.pages()[0]);
   page.setDefaultTimeout(60_000);
   for (const [engine, model, scripted] of engines) {
