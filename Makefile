@@ -80,6 +80,7 @@ build:
 	cp packages/documents/src/pdf-text.mjs dist/documents/src/pdf-text.mjs
 	mkdir -p dist/documents/parts
 	cp packages/documents/parts/package.json packages/documents/parts/package-lock.json dist/documents/parts/
+	if [ -f packages/reader/pinned.json ]; then mkdir -p dist/reader/parts; cp packages/reader/parts/package.json packages/reader/parts/package-lock.json dist/reader/parts/; cp packages/reader/pinned.json dist/reader/pinned.json; fi
 	cp packages/platform/src/linux/agent-launcher.mjs dist/engine/src/agent-launcher.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist

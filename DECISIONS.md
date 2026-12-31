@@ -9387,3 +9387,15 @@ The published proof showed "JUNO is not answering" and no reason: the reason was
 edge. It now stands open under the notice, whole; the unused word "why" is gone. Writing the test found
 a second fault: what the service said before the page listened went to the first part that listened alone, so a start that
 failed at once left the window at "Starting JUNO" for ever. It now goes to every part that listens as the page starts.
+
+## D-798 — Blood Browser is JUNO's page reader (director's order of 2026-12-26, point 5; autopilot ruling)
+
+The reader is an optional package (`packages/reader`) with two seams: `PageReader` in the engine package, which both engines offer as the tool `ReadPage`, and `PageDriver`, which Blood Browser 0.1.14 implements. Its version and each program's SHA-256 are in `pinned.json`; the sum is checked and one empty page is read before the first real one.
+
+- **The kernel decides as for today's reading.** Every address is judged as `WebFetch`, one by one; a screenshot or PDF is then judged as `Write`, once the page's call has its result, before the file is saved. Nothing new in the kernel. With Claude, the `ReadPage` call itself passes the SDK's hook and only its addresses and files are judged, so one act is judged once (D-413). Claude keeps its own WebFetch beside it.
+- **The page is asked for first by JUNO's own fetcher** (moved to the engine package), which follows no redirect and reaches no own network. A redirect or an error status is told and no browser starts; plain text needs no browser. So a page is requested twice. Where the browser ends at another address than the judged one, what it found is dropped.
+- **The box.** An empty scratch folder, no project, no key, no kept cookie, no network but JUNO's way out: TLS port 443, public addresses only. A page's own parts may come from other public sites (`web.reader.other_sites`); those are not judged one by one, as with any browser's subresources. Names are resolved by the way out, so the program's `--block-private-networks`, which needs name lookup inside the box, is not used.
+- **Limits.** Time and bytes are parameters; several addresses are read one after another with a pause per site, and robots.txt is followed when a call reads more than one. Memory is the program's own limit (768 MiB of page, 512 MiB of script heap), which it does not let a caller change: no parameter of JUNO's.
+- **It says who it is:** `JUNO-reader (blood-browser/0.1.14)`, not the program's default, which looks like Chrome.
+- **Only the strong level.** Without a box that holds (`holds`), or without a program for the computer, there is no reader and he is told; reading goes on as before.
+- **Licence.** MIT. Its binary holds the Public Suffix List under MPL-2.0, outside the four licences of `CLAUDE.md` §2.13; taken because the director ordered this program, and flagged to the director.

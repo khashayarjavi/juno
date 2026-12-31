@@ -77,6 +77,7 @@ function licences(target, root) {
     ...packagesIn(join(app, "node_modules")),
     ...packagesIn(join(app, "parts", "node_modules")),
     ...packagesIn(join(app, "dist", "documents", "parts", "node_modules")),
+    ...(existsSync(join(app, "dist", "reader", "parts", "node_modules")) ? packagesIn(join(app, "dist", "reader", "parts", "node_modules")) : []),
     ...(existsSync(font) ? [textOf({ name: "Vazirmatn", version: "33.0.3", licence: "OFL-1.1" }, font)] : []),
     ...crates,
   ];
@@ -93,6 +94,8 @@ async function pack(target) {
   await installed(".", wanted.npm, app);
   // The part that reads a PDF's text, beside the code that starts it (D-783).
   await installed(join("packages", "documents", "parts"), wanted.npm, join(app, "dist", "documents", "parts"));
+  // Blood Browser, at its one version, beside the page reader (D-798); npm has no program of it for every kind of machine.
+  if (existsSync(join("packages", "reader", "pinned.json"))) await installed(join("packages", "reader", "parts"), wanted.npm, join(app, "dist", "reader", "parts"));
   writeFileSync(join(app, "release.json"), `${JSON.stringify({ version, from })}\n`);
   mkdirSync(join(app, "docs"));
   cpSync(join("docs", "using-juno.md"), join(app, "docs", "using-juno.md"));

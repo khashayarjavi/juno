@@ -2366,6 +2366,108 @@
           "maximum": 8760,
           "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
           "default": 24
+        },
+        "web": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reader": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 65536,
+                  "maximum": 134217728,
+                  "description": "The most the page reader may give back for one page, a screenshot and a PDF included. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                  "default": 16777216
+                },
+                "chars": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 1000000,
+                  "description": "The most of what the page reader found that a model is told at once; it can ask for the rest. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                  "default": 30000
+                },
+                "most_pages": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "The most addresses one call of the page reader reads. They are read one after another. Governance: bounded. Layers: operator, project, agent, session, request. Unit: addresses.",
+                  "default": 10
+                },
+                "on": {
+                  "type": "boolean",
+                  "description": "Whether an AI is offered JUNO's page reader, which runs a page's scripts before reading it. Off: only the plain web reading. Governance: free. Layers: operator.",
+                  "default": true
+                },
+                "other_sites": {
+                  "type": "boolean",
+                  "description": "Whether a page read by the page reader may load its own parts (scripts, styles, data) from other public sites, as it does in any browser. Off: only from the site of the address, and many pages then show little. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": true
+                },
+                "pause_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 60000,
+                  "description": "How long the page reader waits before it asks the same site again within one call. Governance: bounded. Layers: operator, project, agent, session, request. Unit: milliseconds.",
+                  "default": 1000
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 600,
+                  "description": "How long the page reader may take for one page before JUNO ends it. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                  "default": 30
+                }
+              }
+            }
+          }
+        },
+        "web.reader.bytes": {
+          "type": "integer",
+          "minimum": 65536,
+          "maximum": 134217728,
+          "description": "The most the page reader may give back for one page, a screenshot and a PDF included. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+          "default": 16777216
+        },
+        "web.reader.chars": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 1000000,
+          "description": "The most of what the page reader found that a model is told at once; it can ask for the rest. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+          "default": 30000
+        },
+        "web.reader.most_pages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "The most addresses one call of the page reader reads. They are read one after another. Governance: bounded. Layers: operator, project, agent, session, request. Unit: addresses.",
+          "default": 10
+        },
+        "web.reader.on": {
+          "type": "boolean",
+          "description": "Whether an AI is offered JUNO's page reader, which runs a page's scripts before reading it. Off: only the plain web reading. Governance: free. Layers: operator.",
+          "default": true
+        },
+        "web.reader.other_sites": {
+          "type": "boolean",
+          "description": "Whether a page read by the page reader may load its own parts (scripts, styles, data) from other public sites, as it does in any browser. Off: only from the site of the address, and many pages then show little. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": true
+        },
+        "web.reader.pause_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000,
+          "description": "How long the page reader waits before it asks the same site again within one call. Governance: bounded. Layers: operator, project, agent, session, request. Unit: milliseconds.",
+          "default": 1000
+        },
+        "web.reader.seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "How long the page reader may take for one page before JUNO ends it. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+          "default": 30
         }
       },
       "description": "Parameter values, by their dotted ids."
@@ -3077,6 +3179,138 @@
           }
         },
         "engine.open.wait_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "web": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reader": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "chars": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "most_pages": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "pause_ms": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "seconds": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "web.reader.bytes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "web.reader.chars": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "web.reader.most_pages": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "web.reader.pause_ms": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "web.reader.seconds": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -5441,6 +5675,108 @@
             "maximum": 8760,
             "description": "How long JUNO waits, after it looked for a newer JUNO, before it looks again by itself. Governance: operator. Layers: operator. Unit: hours.",
             "default": 24
+          },
+          "web": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "reader": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 65536,
+                    "maximum": 134217728,
+                    "description": "The most the page reader may give back for one page, a screenshot and a PDF included. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+                    "default": 16777216
+                  },
+                  "chars": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 1000000,
+                    "description": "The most of what the page reader found that a model is told at once; it can ask for the rest. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+                    "default": 30000
+                  },
+                  "most_pages": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "The most addresses one call of the page reader reads. They are read one after another. Governance: bounded. Layers: operator, project, agent, session, request. Unit: addresses.",
+                    "default": 10
+                  },
+                  "on": {
+                    "type": "boolean",
+                    "description": "Whether an AI is offered JUNO's page reader, which runs a page's scripts before reading it. Off: only the plain web reading. Governance: free. Layers: operator.",
+                    "default": true
+                  },
+                  "other_sites": {
+                    "type": "boolean",
+                    "description": "Whether a page read by the page reader may load its own parts (scripts, styles, data) from other public sites, as it does in any browser. Off: only from the site of the address, and many pages then show little. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": true
+                  },
+                  "pause_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 60000,
+                    "description": "How long the page reader waits before it asks the same site again within one call. Governance: bounded. Layers: operator, project, agent, session, request. Unit: milliseconds.",
+                    "default": 1000
+                  },
+                  "seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600,
+                    "description": "How long the page reader may take for one page before JUNO ends it. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+                    "default": 30
+                  }
+                }
+              }
+            }
+          },
+          "web.reader.bytes": {
+            "type": "integer",
+            "minimum": 65536,
+            "maximum": 134217728,
+            "description": "The most the page reader may give back for one page, a screenshot and a PDF included. Governance: bounded. Layers: operator, project, agent, session, request. Unit: bytes.",
+            "default": 16777216
+          },
+          "web.reader.chars": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 1000000,
+            "description": "The most of what the page reader found that a model is told at once; it can ask for the rest. Governance: bounded. Layers: operator, project, agent, session, request. Unit: characters.",
+            "default": 30000
+          },
+          "web.reader.most_pages": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "The most addresses one call of the page reader reads. They are read one after another. Governance: bounded. Layers: operator, project, agent, session, request. Unit: addresses.",
+            "default": 10
+          },
+          "web.reader.on": {
+            "type": "boolean",
+            "description": "Whether an AI is offered JUNO's page reader, which runs a page's scripts before reading it. Off: only the plain web reading. Governance: free. Layers: operator.",
+            "default": true
+          },
+          "web.reader.other_sites": {
+            "type": "boolean",
+            "description": "Whether a page read by the page reader may load its own parts (scripts, styles, data) from other public sites, as it does in any browser. Off: only from the site of the address, and many pages then show little. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": true
+          },
+          "web.reader.pause_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "How long the page reader waits before it asks the same site again within one call. Governance: bounded. Layers: operator, project, agent, session, request. Unit: milliseconds.",
+            "default": 1000
+          },
+          "web.reader.seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "How long the page reader may take for one page before JUNO ends it. Governance: bounded. Layers: operator, project, agent, session, request. Unit: seconds.",
+            "default": 30
           }
         }
       },

@@ -1,0 +1,8 @@
+{
+  "name": "juno-reader-parts",
+  "private": true,
+  "description": "The outside program that reads web pages for an AI, at its exact version (DECISIONS.md D-798). Installed beside JUNO's own code.",
+  "dependencies": {
+    "@context-dot-dev/blood-browser": "0.1.14"
+  }
+}

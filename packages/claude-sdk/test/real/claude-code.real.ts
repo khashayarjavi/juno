@@ -115,7 +115,8 @@ const claude: ToolEngine = {
     return session;
   },
   instructed: () => requests.map((request) => textOf(request.system)),
-  offered: () => [...new Set(requests.flatMap(({ tools = [] }) => tools.map(({ name }) => name)).filter((name) => name.startsWith("mcp__")))],
+  // The tool servers' tools: JUNO's own page reader (D-798), offered beside them where a box holds, is held by reader.real.ts.
+  offered: () => [...new Set(requests.flatMap(({ tools = [] }) => tools.map(({ name }) => name)).filter((name) => name.startsWith("mcp__") && name !== "mcp__juno_reader__ReadPage"))],
   calls: (offered) => `mcp__juno__${offered}`,
   answers: () => results().filter(({ name, error }) => name.startsWith("mcp__") && !error).map(({ text }) => text),
   given: () => JSON.stringify(requests),

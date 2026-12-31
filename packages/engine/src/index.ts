@@ -48,3 +48,5 @@ export { AGENT_RESERVED_VARIABLES, accountHome, parseLauncherConfig, readLaunche
 export type { LauncherConfig } from "../../platform/src/index.js";
 export { Door, OWN_NETWORKS, type DoorOptions } from "./door.js";
 export { RecordingLauncher, StandInProcess } from "./recording-launcher.js";
+export { type FetchPage, type Page, PageRefused, pageFetcher } from "./web-fetch.js";
+export { type PageReader, type ReaderDone, type ReaderHands, type ReaderTool, readerServer } from "./reader.js";

@@ -62,6 +62,10 @@ if [ -f package-lock.json ]; then
   if [ ! -d packages/documents/parts/node_modules ] && [ -f packages/documents/parts/package-lock.json ]; then
     npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund || echo "session-start: WARNING npm ci for packages/documents/parts failed"
   fi
+  # The page reader's browser, at its one version (D-798).
+  if [ ! -d packages/reader/parts/node_modules ] && [ -f packages/reader/parts/package-lock.json ]; then
+    npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund || echo "session-start: WARNING npm ci for packages/reader/parts failed"
+  fi
 else
   echo "session-start: no package-lock.json yet (expected before Increment 0)"
 fi

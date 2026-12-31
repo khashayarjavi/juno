@@ -36,7 +36,7 @@ export async function hostEngine(context: EngineHostContext): Promise<HostedEngi
   const { boxes, launcher } = context;
   if (launcher.boxed && (boxes === undefined || home === undefined)) throw new Error(NO_HOME);
   const sdk = await loadClaudeSdk(file);
-  const engine = (kernel: EngineHostContext["kernel"], journal: EngineHostContext["journal"], scratch: boolean): ClaudeSdkEngine => new ClaudeSdkEngine({ sdk, kernel, journal, parameters: context.parameters, launcher, program, ...(boxes === undefined || home === undefined ? {} : { box: { made: boxes, home, scratch } }) });
+  const engine = (kernel: EngineHostContext["kernel"], journal: EngineHostContext["journal"], scratch: boolean): ClaudeSdkEngine => new ClaudeSdkEngine({ sdk, kernel, journal, parameters: context.parameters, launcher, program, ...(context.reader === undefined ? {} : { reader: context.reader }), ...(boxes === undefined || home === undefined ? {} : { box: { made: boxes, home, scratch } }) });
   return { engine: engine(context.kernel, context.journal, false), on: (kernel, journal) => engine(kernel, journal, true), subject: claudeSdkSubject({ layers: context.layers }) };
 }
 
