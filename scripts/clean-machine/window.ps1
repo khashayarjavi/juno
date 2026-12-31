@@ -31,7 +31,8 @@ function Approve-Here {
 
 # JUNO's own windows on the screen, one for each program that shows one.
 function Get-Apps { return @(Get-Process -Name 'juno-window' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }) }
-function Wait-App { return Wait-Until "JUNO's own window, in front" { Get-Apps | Where-Object { $_.MainWindowHandle -eq [Eyes]::Front() } | Select-Object -First 1 } }
+# The window of a start stays over JUNO's own until that one has something to show (D-788): waited for until it has gone.
+function Wait-App { return Wait-Until "JUNO's own window, alone and in front" { $apps = Get-Apps; if (@($apps).Count -eq 1) { $apps | Where-Object { $_.MainWindowHandle -eq [Eyes]::Front() } } } }
 function Close-App($app) {
   $app.CloseMainWindow() | Out-Null
   Wait-Until "JUNO's own window is gone" { @(Get-Process -Name 'juno-window' -ErrorAction SilentlyContinue).Count -eq 0 } | Out-Null
