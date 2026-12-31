@@ -134,6 +134,8 @@
   .bar:not(:has(> :not(.narrow-only))) { min-block-size: 0; }
   .why { inline-size: min(26rem, 100%); margin: 0 auto var(--space-8); color: var(--ink-soft); font: var(--type-label); font-family: var(--family); font-weight: 400; text-align: center; overflow-wrap: anywhere; }
   .why summary { cursor: pointer; }
+  /* In a notice it stands open, line by line, and is read on where it is long (D-797). */
+  .notice .why { max-block-size: 7rem; margin: 0; overflow-y: auto; white-space: pre-line; }
   .settings { display: grid; gap: var(--space-6); }
   .addresses { list-style: none; padding: 0; }
   .addresses li { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--space-target); overflow-wrap: anywhere; }
