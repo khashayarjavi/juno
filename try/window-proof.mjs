@@ -2,6 +2,7 @@
 import { execFile, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createServer } from "node:http";
 import process from "node:process";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -68,103 +69,93 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
   rmSync(log, { force: true });
   click();
   await until("the window is up", async () => /JUNO's window is up/.test(read()));
-  for (const [engine, model, scripted] of engines) {
+
+  // Point 1: a provider he describes, through the key screen, and a message to it.
+  let asked = "";
+  const fake = createServer((request, response) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      if (request.url.endsWith("/models")) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ object: "list", data: [{ id: "small-one", object: "model" }] }));
+      if (request.method !== "POST" || !request.url.endsWith("/chat/completions")) return void response.writeHead(404).end();
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      asked += JSON.stringify(body.messages);
+      const tool = body.tools?.[0]?.function?.name;
+      const trial = !JSON.stringify(body.messages).includes("say the word") && tool !== undefined;
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const send = (choice) => response.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: body.model, choices: [choice] })}\n\n`);
+      send({ index: 0, delta: trial ? { role: "assistant", tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: tool, arguments: "{}" } }] } : { role: "assistant", content: "Kiwi." }, finish_reason: null });
+      send({ index: 0, delta: {}, finish_reason: trial ? "tool_calls" : "stop" });
+      response.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise((done) => fake.listen(0, "127.0.0.1", done));
+  try {
+    await ps("click", "Settings");
+    await ps("click", "*key*");
+    await ps("click", "Another provider");
+    await ps("fill", "A name for it|Proof maker");
+    await ps("fill", `Its address|http://127.0.0.1:${fake.address().port}/v1`);
+    await ps("screen", out, "keys-form");
+    await ps("click", "Check it");
+    await ps("see", "*Which models of Proof maker*");
+    await ps("click", "Use 1 model").catch(async () => {
+      await ps("screen", out, "keys-choose");
+      throw new Error(`no "Use 1 model": ${await ps("page")}`);
+    });
+    await ps("see", "*Proof maker is ready*");
+    await ps("screen", out, "keys-ready");
+    note("point 1: a provider he describes is added in the real window and passes its trial question", true);
+    await talking(async (ok) => {
+      const { id: session } = await ok("sessions.create", { project: "my-shop", engine: "open", model: "proof-maker/small-one" });
+      const done = await ok("sessions.send", { session, text: "say the word" });
+      note("point 1: the open engine talks with that provider", done.state === "ended" && asked.includes("say the word"), done.state);
+    });
+  } catch (error) {
+    note("point 1: the key screen", false, error.message.replace(/\r?\n/g, " ").slice(0, 900));
+    await ps("screen", out, "keys-failed");
+  }
+  fake.close();
+
+  // Point 2: the drag on engine open again, twice.
+  for (const turn of [1, 2]) {
+    const name = `drag-open-${turn}.txt`;
+    const marker = `marker-drag-open-${turn}-7319`;
+    const path = join(files, name);
+    writeFileSync(path, `${marker}\n`);
     try {
-      scripted.play({ text: "Noted." });
+      await closeWindows();
+      rmSync(log, { force: true });
+      click();
+      await until("the window is up", async () => /JUNO's window is up/.test(read()));
+      open.play({ text: "Noted." });
       await talking(async (ok) => {
-        const { id: session } = await ok("sessions.create", { project: "my-shop", engine, model });
-        await ok("sessions.send", { session, text: `hello ${engine}` });
+        const { id: session } = await ok("sessions.create", { project: "my-shop", engine: "open", model: "scripted/model" });
+        await ok("sessions.send", { session, text: `drag turn ${turn}` });
       });
-      // The window reads its lists again when he looks at it.
-      await ps("click", `*hello ${engine}*`);
+      await ps("click", `*drag turn ${turn}*`);
       await ps("see", "Attach files");
-    } catch (error) {
-      note(`${engine}: a conversation in the real window`, false, `${error.message.split("\n")[0]} ${await ps("page").catch(() => "")}`);
-      await ps("screen", out, `${engine}-open`);
-      continue;
-    }
-    const ways = {
-      button: async (path) => {
-        await ps("click", "Attach files");
-        await ps("choose", path);
-      },
-      drag: async (path) => void (await ps("drag", path)),
-      paste: async (path) => void (await ps("paste-file", path)),
-    };
-    for (const [way, hand] of Object.entries(ways)) {
-      const name = `${way}-${engine}.txt`;
-      const marker = `marker-${way}-${engine}-7319`;
-      const path = join(files, name);
-      writeFileSync(path, `${marker}\n`);
-      try {
-        await hand(path);
-        await ps("see", `*${name}*`);
-        await wait(2000);
-        scripted.play({ text: `Got ${way}.` });
-        await ps("type", `take ${way}`);
-        await ps("click", "Send");
-        await until("the model got the words", async () => scripted.asked().includes(marker), 60);
-        await ps("see", `*Got ${way}.*`);
-        note(`${engine}: attach by ${way}, and the model got the file's words`, true);
-      } catch (error) {
-        note(`${engine}: attach by ${way}`, false, `${error.message.replace(/\r?\n/g, " ").slice(0, 600)}`);
-      }
-      await ps("screen", out, `${engine}-${way}`);
-    }
-    try {
-      await ps("paste-picture");
-      await ps("see", "Remove *");
+      await ps("drag", path);
+      await ps("see", `*${name}*`);
       await wait(2000);
-      scripted.play({ text: "Got the picture." });
-      await ps("type", "take picture");
+      open.play({ text: `Got drag ${turn}.` });
+      await ps("type", "take drag");
       await ps("click", "Send");
-      await ps("see", "*Got the picture.*");
-      note(`${engine}: paste a picture and send it`, true, /"(image|image_url)"/.test(scripted.asked()) ? "the model got a picture" : "no picture in what the model got");
+      await until("the model got the words", async () => open.asked().includes(marker), 60);
+      note(`open: attach by drag, try ${turn}, and the model got the file's words`, true);
     } catch (error) {
-      note(`${engine}: paste a picture`, false, `${error.message.replace(/\r?\n/g, " ").slice(0, 600)}`);
+      note(`open: attach by drag, try ${turn}`, false, error.message.replace(/\r?\n/g, " ").slice(0, 600));
+      await ps("screen", out, `drag-${turn}`);
     }
-    await ps("screen", out, `${engine}-picture`);
   }
 
-  // The start.
-  const up = async (name, clicks) => {
-    const { said, seconds } = await started(name, clicks);
-    const windows = (await ps("windows")).trim().split("\n").filter(Boolean);
-    const ok = /JUNO's window is up|JUNO was open already/.test(said) && windows.filter((line) => line.includes("--page")).length === 1;
-    note(`start: ${name}`, ok, `${seconds} s by the clock; ${windows.length} juno-window process(es); ${said.trim().replace(/\r?\n/g, " / ")}`);
-  };
-  for (const turn of [1, 2, 3]) {
-    await closeWindows();
-    await well(["service", "stop"]);
-    await up(`cold-${turn}`);
-    await closeWindows();
-    await up(`warm-${turn}`);
-  }
-  await closeWindows();
-  await well(["service", "stop"]);
-  await up("two-quick-clicks", 2);
-  await up("a-click-while-open");
-  await closeWindows();
-  await well(["service", "stop"]);
-  mkdirSync(at("next"));
-  for (const part of ["app", "node"]) cpSync(at(part), at("next", part), { recursive: true, verbatimSymlinks: true });
-  writeFileSync(at("next", "app", "newer"), "");
-  writeFileSync(at("next", "ready"), "");
-  await up("with-an-update-waiting");
-  note("start: the waiting update was put in place", existsSync(at("app", "newer")) && !existsSync(at("next")));
-
-  // A failure is said in the window, with a way on.
-  await closeWindows();
-  await well(["service", "stop"]);
-  const settings = at("settings", "operator.jsonc");
-  const kept = readFileSync(settings, "utf8");
-  writeFileSync(settings, "{ broken");
-  const { said } = await started("broken-settings");
-  await wait(2000);
-  const words = (await ps("words")).trim();
-  await ps("screen", out, "broken-settings");
-  note("start: a failure is said in a window with a way on", /failed:/.test(said) && words.length > 0, `window says: ${words}; log: ${said.trim().replace(/\r?\n/g, " / ")}`);
-  writeFileSync(settings, kept);
+  // Point 3: a click while the window is open brings it forward.
+  await ps("other");
+  const before = (await ps("front")).trim();
+  click();
+  const after = await until("JUNO in front", async () => (await ps("front")).trim() === "True", 30).catch(() => false);
+  const count = (await ps("windows")).trim().split("\n").filter(Boolean).length;
+  note("start: a click while open brings that window forward, and no second one", before === "False" && after === true && count === 1, `in front before: ${before}, after: ${after}; windows: ${count}`);
   await closeWindows();
   rmSync(files, { recursive: true, force: true });
   await juno(["service", "stop"]);

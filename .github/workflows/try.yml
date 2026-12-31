@@ -3,7 +3,7 @@ on: push
 permissions: {contents: read, actions: read}
 jobs:
   window:
-    strategy: {fail-fast: false, matrix: {os: [windows-2025, windows-11-arm]}}
+    strategy: {fail-fast: false, matrix: {os: [windows-2025]}}
     runs-on: ${{ matrix.os }}
     # Scratch.
     timeout-minutes: 60

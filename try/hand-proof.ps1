@@ -28,6 +28,14 @@ if ($Do -eq 'drag') {
   Start-Sleep -Seconds 1; [Mouse]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Seconds 2
   Stop-Process -Id $source.Id -Force -ErrorAction SilentlyContinue
 }
+if ($Do -eq 'fill') {
+  $label, $text = $What -split '\|', 2
+  Juno-Front
+  $edit = Wait-Until "the field $label" { All | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' -and $_.Current.Name -like "$label*" } | Select-Object -First 1 } 60
+  $edit.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.Clipboard]::SetText($text); Send-Keys '^v'; Start-Sleep -Milliseconds 300
+}
+if ($Do -eq 'front') { $p = Get-CimInstance Win32_Process -Filter "Name = 'juno-window.exe'" | Where-Object { $_.CommandLine -like '* --page*' } | Select-Object -First 1; Write-Output ((Get-Process -Id $p.ProcessId).MainWindowHandle -eq [Eyes]::Front()) }
+if ($Do -eq 'other') { Start-Process notepad; Start-Sleep -Seconds 3; (New-Object -ComObject WScript.Shell).AppActivate('Untitled - Notepad') | Out-Null; Start-Sleep -Seconds 1 }
 if ($Do -eq 'choose') {
   Wait-Until "Windows' own file window, in front" { [Eyes]::Class([Eyes]::Front()) -eq '#32770' } | Out-Null
   Start-Sleep -Seconds 1
