@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { expect } from "vitest";
-import { listRecords } from "../../journal/src/index.js";
+import { LIVENESS_PIPE, listRecords } from "../../journal/src/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 import { journalReport } from "../src/journal-report.js";
@@ -28,7 +28,8 @@ function standing(dirs: readonly string[], not: string, words: readonly string[]
   const found = new Set<string>();
   for (const entry of dirs.flatMap((dir) => readdirSync(dir, { recursive: true, withFileTypes: true }))) {
     const path = join(entry.parentPath, entry.name);
-    if (!entry.isFile() || path.startsWith(`${not}${sep}`)) continue;
+    // The service holds its liveness pipe while it serves, and Windows lets nobody else open it; no word is in a pipe.
+    if (!entry.isFile() || entry.name === LIVENESS_PIPE || path.startsWith(`${not}${sep}`)) continue;
     const bytes = readFileSync(path);
     for (const word of words) {
       // As text, and as the base64 a payload may carry it in.
