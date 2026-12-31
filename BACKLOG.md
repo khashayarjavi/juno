@@ -857,7 +857,7 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-805 | 2026-12-27 | #192's review | L0 | On macOS and Linux a second click during a start does not bring its window forward, and that window reads no news until its page is up. |
 | B-806 | 2026-12-27 | #192's review | L0 | Between the closing of a service's API and the release of its journal lock, `juno service start` can launch a service that cannot open the journal. |
 | B-807 | 2026-12-27 | #192's review | L0 | "Try again" after a stuck start ends every `juno-window` process by name; the dialog's callback re-enters while its state is borrowed. |
-| B-808 | 2026-12-31 | #192's review | L0 | On Windows a click may not find a JUNO window that runs from another file path, and then say JUNO is stuck. |
+| B-808 | 2026-12-31 | #192's review | L0 | The same finding as B-821, filed twice by two branches at once; B-821 is the row to work from. |
 | B-809 | 2026-12-31 | point 4 | L8 | The terminal surface has no rename or delete; the app and the Service API have both. |
 | B-810 | 2026-12-31 | point 4 | L3 | Where Claude Code runs as its own account (level Standard), JUNO cannot remove Claude Code's record of a deleted conversation; it says so. A small program the launcher runs could remove it. |
 | B-811 | 2026-12-31 | point 4 | L1 | A command he allowed "always" stays in the project's approval after the conversation it was asked in is deleted. |
@@ -865,3 +865,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-813 | 2026-12-31 | point 4 | L3 | Claude Code names some of its own files (plans, shell snapshots) without the conversation's id; what stands in one of those is not removed. |
 | B-814 | 2026-12-31 | #194's review | L1 | A deletion at the very moment another run keeps a copy (before its note) could remove that copy. |
 | B-815 | 2026-12-31 | #194's review | L2 | The own loop's daily spend does not count a deleted conversation's spend. |
+| B-818 | 2026-12-31 | #194's review | L1 | Deleting a conversation gives back a command's lock before the command's processes are confirmed dead (`forget` in `packages/mediated/src/session.ts`; D-669). |
+| B-819 | 2026-12-31 | PR #194's CI | L8 | `packages/app/browser/approval.test.ts`: the click on Approve can report the page closed, because the approval window closes itself on that click. |
+| B-820 | 2026-12-31 | PR #194's CI | L0 | On a slow macOS runner tests pass their 5 s limit: the surface property test in `journal-read.test.ts`, and one test each in `locks-across-modes.test.ts` and `undo-service.test.ts` (1.8 to 2.9 s on a usual runner). |
+| B-821 | 2026-12-31 | #192's review | L0 | On Windows a click may not find a JUNO window that runs from another file path, and then say JUNO is stuck. |
+| B-822 | 2026-12-31 | PR #193's CI | L0 | A JUNO published before D-788 put over a newer one says nothing to the start's window, which then stays up over it until closed. Only a rollback of the published JUNO can do this. |
