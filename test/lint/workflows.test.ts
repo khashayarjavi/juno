@@ -159,12 +159,14 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // D-760: the same held by JUNO's own program on Windows, and each engine's real work where nothing holds it.
       ["verify-own-container", "os: [windows-2022, windows-2025, windows-11-arm]\n"],
       ["verify-own-container", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/platform --reporter=verbose\n"],
+      // D-798: the page reader is tried in a box that holds, on Windows too.
+      ["verify-own-container", "run: npx vitest run packages/claude-sdk packages/open packages/reader packages/runner/test/boxes.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose\n"],
       ["verify-own-container", 'run: node scripts/native/real-programs.mjs "$USERPROFILE/programs" "$USERPROFILE/parts" packages/claude-sdk packages/open --reporter=verbose\n'],
       ["verify-basic", "os: [ubuntu-24.04, windows-2025, macos-latest]\n"],
       ["verify-basic", 'run=(node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/claude-sdk packages/open --reporter=verbose -t "nothing holds")\n'],
       // D-698: the engines' suites there, and the real Claude Code and the commands of JUNO's own engine held by the system's own sandbox.
       ["verify-engines-native", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n        engine: [claude-sdk, open]\n"],
-      ["verify-engines-native", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose\n"],
+      ["verify-engines-native", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/${{ matrix.engine }} packages/reader packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose\n"],
       ["verify-engines-native", 'run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.engine }} --reporter=verbose\n'],
       // D-757: a real small open model on JUNO's own engine, on each system, at level Strong or red.
       ["verify-small-model", "os: [ubuntu-24.04, windows-11-arm, macos-latest]\n"],
