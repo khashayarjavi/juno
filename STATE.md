@@ -21,7 +21,11 @@ One pull request each, in order: (1) providers and keys, (2) attachments, (3) st
 
 **Point 3, start (D-786 to D-792).** His click shows a window at once that says what happens and says a failure with a way on; a second click brings it forward; the service no longer waits for the engines' self-test, whose thrown-away journals are no longer flushed. Measured on CI's Windows (run 52066681726), x64 and ARM64: a window after 0.08 to 0.2 s (published JUNO: a blank window after 0.6 s); his conversations after 3.1 to 3.2 s and 3.4 to 4.5 s (published: after the whole start, about 18 to 21 s); an AI ready after about 8 s and 10 to 11.5 s, so the 8 s aim is missed on ARM64; with an update waiting 17 to 21 s (published: 22 to 37 s). Parameter added: `service.up_poll_ms`. Service API 1.28. NOT PROVEN: why his first click did nothing. What is shown: the published window is blank for the whole start, every word the start said was thrown away, and with a waiting update a whole update ran unseen before any window. No start after a restart of the computer was tried.
 
-**Where to go on:** merge point 3 into `phase-3a`, then one pull request of `phase-3a` into `main`, which publishes points 1 to 3. Then the proof of 1 to 3 on Windows with the published JUNO, and the report.
+**Point 3 is merged** (#192 into `phase-3a`: merge commit c05a4dde, pinned head 7d63f30b, verify 52905582495, 48 jobs green, north-star 52905582510; review DO NOT MERGE on ca25bb83 (closing the start window halfway through an update; D-792), then MERGE). The publication of points 1 to 3 is #193, `phase-3a` into `main`; its own record says how it went.
+
+**Point 4, delete and rename conversations (D-793 to D-795).** The app renames a conversation, deletes one, several or all of a project's, with one question that says undo ends. The journal could do it: nothing of the spec had to change. NOT PROVEN: Windows with the published JUNO and its real window; the real Claude Code (its test runs in CI's real-programs job). Engine contract 1.10, Service API 1.29. No parameter added. Not merged before #193 is in `main`.
+
+**Where to go on:** review and CI of point 4's pull request into `phase-3a`; merge it once #193 is merged; then point 5.
 
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764 to D-775; done, #182 to #185, #187, #188; published)
 

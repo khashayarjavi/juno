@@ -857,3 +857,9 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-805 | 2026-12-27 | #192's review | L0 | On macOS and Linux a second click during a start does not bring its window forward, and that window reads no news until its page is up. |
 | B-806 | 2026-12-27 | #192's review | L0 | Between the closing of a service's API and the release of its journal lock, `juno service start` can launch a service that cannot open the journal. |
 | B-807 | 2026-12-27 | #192's review | L0 | "Try again" after a stuck start ends every `juno-window` process by name; the dialog's callback re-enters while its state is borrowed. |
+| B-808 | 2026-12-31 | #192's review | L0 | On Windows a click may not find a JUNO window that runs from another file path, and then say JUNO is stuck. |
+| B-809 | 2026-12-31 | point 4 | L8 | The terminal surface has no rename or delete; the app and the Service API have both. |
+| B-810 | 2026-12-31 | point 4 | L3 | Where Claude Code runs as its own account (level Standard), JUNO cannot remove Claude Code's record of a deleted conversation; it says so. A small program the launcher runs could remove it. |
+| B-811 | 2026-12-31 | point 4 | L1 | A command he allowed "always" stays in the project's approval after the conversation it was asked in is deleted. |
+| B-812 | 2026-12-31 | point 4 | L0 | A journal copied aside by an earlier move from WSL (`from-earlier`) is not searched when a conversation is deleted. |
+| B-813 | 2026-12-31 | point 4 | L3 | Claude Code names some of its own files (plans, shell snapshots) without the conversation's id; what stands in one of those is not removed. |

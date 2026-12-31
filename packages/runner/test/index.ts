@@ -3,6 +3,7 @@
 export { type Harness, SHELL_RUN_FILE, grant, harness, request, standInAdapter, turn, writeWork } from "./helpers.js";
 export { HostingWorld, type RealAccounts, realAccounts, realMachine } from "./engine-hosting.js";
 export { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, EXTRA_COMMAND, EXTRA_LEVEL, decisions, ok, runAcceptance, signProject } from "./acceptance.js";
+export { runDeleteAcceptance } from "./delete-acceptance.js";
 export { runBasicAcceptance } from "./basic-acceptance.js";
 export { runInstallAcceptance } from "./install-acceptance.js";
 export { runConversationAcceptance, runHeardAcceptance } from "./conversation-acceptance.js";

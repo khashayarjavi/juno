@@ -143,6 +143,13 @@ export class LoopEngine implements Engine {
     };
   }
 
+  /** Contract 1.10 (D-794): a deleted conversation's file goes. */
+  forget(names: readonly string[]): Promise<void> {
+    return Promise.resolve().then(() => {
+      if (this.#options.conversations !== null) for (const name of names) Conversation.forget(this.#options.conversations, name);
+    });
+  }
+
   start(session: EngineSessionSpec): Promise<EngineSession> {
     if (this.model(session.model) === null) return Promise.reject(new EngineError(this.noModel(session.model)));
     const settings = Settings.safeParse(session.settings);

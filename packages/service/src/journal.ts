@@ -1,7 +1,7 @@
 import type { DataClass } from "../../contracts/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
-import { type NoteEntry, ServiceNote } from "./records.js";
+import { type NoteEntry, ServiceNote, sessionRecord } from "./records.js";
 
 /**
  * The journal as the session manager reaches it (Phase 1 Increment 1.2 item 2; D-516): write a note to one of the
@@ -15,6 +15,17 @@ export interface ServiceJournal {
   read(record: string): readonly NoteEntry[];
 }
 
+/** The same journal as the session manager holds it, which alone may destroy what a conversation held. */
+export interface ConversationJournal extends ServiceJournal {
+  /** Whether this session's record was destroyed already (D-793). */
+  erased(session: string): boolean;
+  /**
+   * D-793: destroys what the records of these sessions hold: each session's own, and the kernel's of each engine run of
+   * it. Answers the file contents they named.
+   */
+  erase(sessions: readonly string[]): ReadonlySet<string>;
+}
+
 export class ServiceJournalError extends Error {
   override readonly name = "ServiceJournalError";
 }
@@ -26,9 +37,15 @@ function dataClassOf(note: ServiceNote): DataClass {
 }
 
 /** The service's journal on a session layer: notes written by the actor `juno.service`. */
-export function layerJournal(layer: SessionLayer): ServiceJournal {
+export function layerJournal(layer: SessionLayer): ConversationJournal {
   const decoder = new TextDecoder();
   return {
+    erased: (session) => layer.erased(sessionRecord(session)),
+    erase: (sessions) => {
+      // A run is named `<session>-r<n>`, and the kernel's record of it `session-<run>`.
+      const runs = new Set(sessions.map((session) => `session-${session}-r`));
+      return layer.erase(sessions.map(sessionRecord), (id) => runs.has(id.replace(/\d+$/, "")));
+    },
     record: (record, note) => layer.append(record, "note", dataClassOf(note), ServiceNote.parse(note), { actor: "juno.service" }),
     read: (record) =>
       readTrajectory(layer.root, record).map((entry): NoteEntry => {

@@ -9,7 +9,7 @@ import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshPublicKeyBlob
 import { openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { INDEX_RECORD, SERVICE_PARAMETERS, type ServiceJournal, SessionManager, approvedWith, currentApproval, layerJournal, loadTrustLevels, projectsOf } from "../src/index.js";
+import { INDEX_RECORD, SERVICE_PARAMETERS, type ConversationJournal, SessionManager, approvedWith, currentApproval, layerJournal, loadTrustLevels, projectsOf } from "../src/index.js";
 
 /**
  * The director's ruling of 2026-12-22, item 3 (D-586): the method that signed is recorded with each grant and in the
@@ -28,7 +28,7 @@ const HELLO = keyNamed("JUNO Windows Hello");
 let dir: string;
 let work: string;
 let layer: SessionLayer;
-let journal: ServiceJournal;
+let journal: ConversationJournal;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-approval-"));

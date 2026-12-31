@@ -32,7 +32,7 @@ JUNO also works in a terminal: type `juno` there (on Linux and macOS in full, as
 
 Type what you want done, in plain words, and press Enter. JUNO's AIs work in the project's own folder. When an AI wants to do more than its trust level allows, JUNO pauses and asks you.
 
-In the window you can add files to what you say: the paperclip, or drop or paste them. Pictures, PDFs, text, code, Word and Excel. JUNO keeps its own copy, and the AI gets nothing else from where they were.
+In the window you can add files to what you say: the paperclip, or drop or paste them. Pictures, PDFs, text, code, Word and Excel. JUNO keeps its own copy, and the AI gets nothing else from where they were. The pencil names a conversation. The bin deletes one, or several of a project, for good, after one question; its changes can then no longer be undone.
 
 ## Add a project
 

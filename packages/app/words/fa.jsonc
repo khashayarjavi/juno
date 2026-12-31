@@ -457,6 +457,21 @@
     "start.failed": "جونو باز نشد.",
     "start.stuck": "جونو از قبل در حال اجراست، ولی پنجره\u200cای نشان نمی\u200cدهد.",
     "start.again": "دوباره",
-    "start.close": "بستن"
+    "start.close": "بستن",
+    "delete.this": "حذف این گفتگو",
+    "delete.choose": "حذف گفتگوها در {project}",
+    "delete.ask.one": "این گفتگو حذف شود؟",
+    "delete.ask.other": "{count} گفتگو حذف شود؟",
+    "delete.project": "همهٔ گفتگوهای {project} حذف شود؟",
+    "delete.says": "متن‌ها، فایل‌های پیوست و نسخه‌هایی که JUNO از فایل‌های شما نگه داشته، برای همیشه از این رایانه پاک می‌شوند.",
+    "delete.no_undo": "دیگر نمی‌توانید تغییرهای آنجا را برگردانید. فایل‌های شما همان‌طور که هستند می‌مانند.",
+    "delete.keep": "نگه دار",
+    "delete.yes": "حذف",
+    "delete.chosen": "حذف انتخاب‌شده‌ها",
+    "delete.all": "حذف همه",
+    "delete.left": "حذف شد، اما نه همه‌چیز",
+    "rename.title": "تغییر نام این گفتگو",
+    "rename.label": "نام",
+    "rename.save": "ذخیره"
   }
 }

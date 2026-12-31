@@ -368,6 +368,8 @@ export class DecisionQueue {
    */
   #status(item: QueueItem, now: number): ShownStatus {
     this.#planReads += 1;
+    // D-793: its conversation was deleted: nothing is left to decide.
+    if (this.#layer.erased(item.record)) return { kind: "ended", reason: "deleted", why: "its conversation was deleted" };
     return shownStatus(planOfRecord(this.#layer, item.record, now), item.informational);
   }
 

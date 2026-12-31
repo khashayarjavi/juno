@@ -1,7 +1,7 @@
 import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { type AbsolutePath, WorkPath, parseAtBoundary } from "../../contracts/src/index.js";
@@ -270,6 +270,27 @@ export class CheckpointStore {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * D-793: removes kept content nothing needs. `keep`: what a journal record that stands, or a run under way, names.
+   * `only`: of these alone, when something may be on its way into the journal; else everything `keep` does not name.
+   */
+  sweep(keep: ReadonlySet<string>, only: ReadonlySet<string> | null = null): void {
+    for (const each of readdirSync(this.#dir)) {
+      // A part a put left beside its place goes by the name it was to take.
+      const hash = each.slice(0, 64);
+      if (!/^[0-9a-f]{64}$/.test(hash) || keep.has(hash) || (only !== null && !only.has(hash))) continue;
+      const path = join(this.#dir, each);
+      // Windows removes no read-only file.
+      try {
+        chmodSync(path, 0o600);
+      } catch {
+        // Gone already.
+      }
+      rmSync(path, { force: true });
+    }
+    platform().files.syncFolder(this.#dir);
   }
 
   get(hash: string): Buffer {

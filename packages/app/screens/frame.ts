@@ -5,8 +5,10 @@ import { look } from "./look.js";
 import { button, iconButton, problem, waiting } from "./parts.js";
 import { addProject } from "./projects.js";
 import { openProject } from "./project.js";
+import { openChoose } from "./manage.js";
 import { openSettings } from "./settings.js";
 import { type Conversation, type State, lastOf } from "./state.js";
+import type { Threads } from "./threads.js";
 
 /** The frame round every screen: his projects and conversations at the side, and one screen beside them. */
 export class Frame {
@@ -15,9 +17,11 @@ export class Frame {
   #kept = new Kept();
   readonly #app = h("div", { class: "app" });
   readonly main = h("main", { id: "main", tabindex: -1 });
+  readonly #threads: Threads;
 
-  constructor(state: State) {
+  constructor(state: State, threads: Threads) {
     this.#state = state;
+    this.#threads = threads;
     this.#app.append(this.#rail, this.main);
     document.body.replaceChildren(this.#app);
     state.on("settings", () => this.look());
@@ -97,10 +101,11 @@ export class Frame {
     const here = placed === undefined ? null : lastOf(conversations.value, placed).id;
     // The newest first; one that went on in another is that other.
     const newest = [...conversations.value].sort((one, other) => other.place - one.place);
-    return [...projects.value].reverse().map(({ id, name, shown }) => {
+    return [...projects.value].reverse().map((project) => {
+      const { id, name, shown } = project;
       const mine = newest.filter((conversation) => conversation.project === id && conversation.handoff.to === null);
       return kept.holding(`project ${id}`, () => h("section", { class: "project" }), [
-        kept.keep(`project name ${id}`, [name, shown], () => h("h2", { title: shown }, icon("folder"), h("bdi", {}, name), iconButton("plus", words.text("conversation.new_in", { project: name }), () => void this.#state.go({ project: id, session: null })), iconButton("settings", words.text("project.of", { project: name }), () => openProject(this.#state, id)))),
+        kept.keep(`project name ${id}`, [name, shown, mine.map((each) => [each.id, each.title])], () => h("h2", { title: shown }, icon("folder"), h("bdi", {}, name), mine.length > 0 && iconButton("trash", words.text("delete.choose", { project: name }), () => openChoose(this.#state, this.#threads, project, mine)), iconButton("plus", words.text("conversation.new_in", { project: name }), () => void this.#state.go({ project: id, session: null })), iconButton("settings", words.text("project.of", { project: name }), () => openProject(this.#state, id)))),
         mine.length === 0 ? kept.keep(`project empty ${id}`, null, () => h("p", { class: "soft empty" }, words.say("side.no_conversations"))) : kept.holding(`project list ${id}`, () => h("ul"), mine.map((conversation) => this.#row(conversation, conversation.id === here))),
       ]);
     });

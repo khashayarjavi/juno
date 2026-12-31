@@ -507,6 +507,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         io.err(`juno hook: packages are off until the next start: ${packagesOff}\n`);
       }
     }
+    // D-793: copies a deletion left for a quieter moment go now, when nothing is under way.
+    sessions.sweepKept();
     try {
       manager = SessionManager.open({
         journal: layerJournal(layer),

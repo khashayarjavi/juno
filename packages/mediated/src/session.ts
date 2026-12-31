@@ -1341,6 +1341,36 @@ export class MediatedSessions {
   }
 
   /**
+   * D-793: the runs of conversations he deleted are forgotten, and the file contents kept for them go from the store:
+   * what `gone` (the content their records named) and nothing else needs. `idle`: nothing is at work, so whatever no
+   * record names goes too, such as copies taken before a command and never changed by it.
+   */
+  forget(runs: readonly string[], gone: ReadonlySet<string>, idle: boolean): void {
+    for (const run of runs) {
+      const id = `session-${run}`;
+      this.#sessions.delete(id);
+      this.#registries.delete(id);
+      this.#held.delete(id);
+      this.#refused.delete(id);
+      this.#unrestored.delete(id);
+      this.#unconfirmed.delete(id);
+    }
+    this.sweepKept(idle ? null : gone);
+  }
+
+  /** D-793: removes kept content no record that stands, and no run under way, names (of `only`, when given). */
+  sweepKept(only: ReadonlySet<string> | null = null): void {
+    const store = this.#checkpoints?.store;
+    if (store === undefined || !this.#layer.hasErased) return;
+    const keep = new Set(this.#layer.namedContent());
+    for (const session of this.#sessions.values()) {
+      for (const files of session.files.values()) for (const { sha256 } of files.known.values()) keep.add(sha256);
+      for (const shell of session.shells.values()) for (const before of shell.before.values()) for (const { sha256 } of before.files.values()) keep.add(sha256);
+    }
+    store.sweep(keep, only);
+  }
+
+  /**
    * Increment 1.7 (D-547): the changes the runs `runs` (their session ids, oldest first) made, in order, each file marked
    * when it has been undone. A run this service never admitted has none.
    */

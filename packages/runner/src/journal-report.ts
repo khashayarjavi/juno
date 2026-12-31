@@ -1,6 +1,6 @@
 import type { KeyObject } from "node:crypto";
 import { type TrajectoryEntry, instant } from "../../contracts/src/index.js";
-import { type CallCounts, ENTRY_PLACEMENT, JOURNAL_RECORD_PREFIX, type SessionReplay, ownRecordEntry, recordMode, recoveredRecord } from "../../enforcement/src/index.js";
+import { type CallCounts, ENTRY_PLACEMENT, JOURNAL_RECORD_PREFIX, type SessionReplay, erasedOf, ownRecordEntry, recordMode, recoveredRecord } from "../../enforcement/src/index.js";
 import { checkAnchors, listRecords, readPayload, shownName, taskDigest } from "../../journal/src/index.js";
 
 /**
@@ -96,7 +96,7 @@ export type SessionReport = Summary & {
 export type AnchorHistory = "checked" | "not_checked" | "this_machine";
 
 export type Report =
-  | { readonly ok: true; readonly verified: { readonly records: number; readonly history: AnchorHistory; readonly never_written: readonly string[]; readonly empty_folders: readonly string[]; readonly not_summarised: readonly { readonly id: string; readonly entries: number }[]; readonly waiting?: Waiting }; readonly sessions: readonly SessionReport[]; readonly total: Summary }
+  | { readonly ok: true; readonly verified: { readonly records: number; readonly history: AnchorHistory; readonly never_written: readonly string[]; readonly empty_folders: readonly string[]; readonly not_summarised: readonly { readonly id: string; readonly entries: number }[]; readonly waiting?: Waiting; /** Conversations he deleted (D-793): their chains are verified, and what they held is gone. */ readonly deleted?: readonly { readonly id: string; readonly entries: number }[] }; readonly sessions: readonly SessionReport[]; readonly total: Summary }
   /** `overdue`: refused only because entries waited for their anchor longer than the window allows, not a mismatch. */
   | { readonly ok: false; readonly refused: string; readonly overdue?: true };
 
@@ -271,6 +271,8 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
   const ownRead = readAll(journal, ownId, verified.get(ownId) ?? []);
   if (!ownRead.ok) return refuse(ownRead.reason);
   const named = new Set<string>();
+  // D-793: the records of conversations he deleted: their chains and anchors are judged; their payloads are gone.
+  const erased = erasedOf(ownRead.read).records;
   for (const { entry, payload } of ownRead.read) {
     const judged = ownRecordEntry(entry, payload);
     if (judged === null) return refuse(`the journal's own record has an entry (seq ${String(entry.seq)}) that is not one JUNO writes there (D-202)`);
@@ -316,8 +318,13 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
   }
   const sessions: SessionReport[] = [];
   const notSummarised: { id: string; entries: number }[] = [];
+  const deleted: { id: string; entries: number }[] = [];
   for (const [id, entries] of verified) {
     if (id === ownId) continue;
+    if (erased.has(id)) {
+      deleted.push({ id, entries: entries.length });
+      continue;
+    }
     const read = readAll(journal, id, entries);
     if (!read.ok) return refuse(read.reason);
     // D-266: only the records a hook or gateway service rebuilds as sessions are summarised; any other (the own loop's
@@ -356,7 +363,7 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
   sessions.sort((a, b) => (a.first_entry ?? "").localeCompare(b.first_entry ?? "") || a.id.localeCompare(b.id));
   if (overdue !== null) return { ok: false, overdue: true, refused: overdue };
   const waiting: Waiting | undefined = live === undefined ? undefined : { entries: waitingEntries, oldest_at: oldestWaiting === null ? null : new Date(oldestWaiting).toISOString() };
-  return { ok: true, verified: { records: verified.size, history, never_written: neverWritten, empty_folders: emptyFolders.sort(), not_summarised: notSummarised.sort((a, b) => a.id.localeCompare(b.id)), ...(waiting === undefined ? {} : { waiting }) }, sessions, total: sum(sessions) };
+  return { ok: true, verified: { records: verified.size, history, never_written: neverWritten, empty_folders: emptyFolders.sort(), not_summarised: notSummarised.sort((a, b) => a.id.localeCompare(b.id)), ...(waiting === undefined ? {} : { waiting }), ...(deleted.length === 0 ? {} : { deleted: deleted.sort((a, b) => a.id.localeCompare(b.id)) }) }, sessions, total: sum(sessions) };
 }
 
 /** A value from the journal as the text form shows it: an escaped quotation (D-251), never part of a command. */
@@ -427,6 +434,7 @@ export function reportText(report: Report): string {
     "Values in quotes are as the journal holds them; paths, commands, programs and tools were chosen by Claude or the workspace: read them, never run them.",
     ...(report.verified.empty_folders.length === 0 ? [] : [`Empty record folders (a crash before a record's first entry; nothing in them): ${report.verified.empty_folders.map(quoted).join(", ")}.`]),
     ...(report.verified.never_written.length === 0 ? [] : [`Named by the journal but never written (no entries, no anchors): ${report.verified.never_written.map(quoted).join(", ")}.`]),
+    ...((report.verified.deleted?.length ?? 0) === 0 ? [] : [`Verified, deleted by the operator: ${String(report.verified.deleted?.length)} record(s).`]),
     ...(report.verified.not_summarised.length === 0 ? [] : [`Verified, not summarised (no hook or gateway session): ${report.verified.not_summarised.map((record) => `${quoted(record.id)} (${String(record.entries)} entr${record.entries === 1 ? "y" : "ies"})`).join(", ")}.`]),
     "",
   ];

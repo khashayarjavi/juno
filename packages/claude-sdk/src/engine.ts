@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import process from "node:process";
 import { z } from "zod";
@@ -189,12 +189,54 @@ export class ClaudeSdkEngine implements Engine {
     };
   }
 
+  /**
+   * Contract 1.10 (D-794): what Claude Code keeps of a deleted conversation goes: its record, its subagents', its copies
+   * of files and its notes, in the home of every project. Claude Code names each by the conversation's id.
+   */
+  forget(names: readonly string[]): Promise<void> {
+    return Promise.resolve().then(() => {
+      const home = this.#options.box?.home;
+      if (home === undefined) throw new EngineError("Claude Code keeps its own record in the account it runs as, which JUNO cannot open here");
+      forgetInClaude(join(home, "projects"), names.filter((name) => CONVERSATION_ID.test(name)));
+    });
+  }
+
   start(session: EngineSessionSpec): Promise<EngineSession> {
     if (session.model !== CLAUDE_SDK_PROVIDER) return Promise.reject(new EngineError(`engine claude-sdk has no model ${session.model}; it runs ${CLAUDE_SDK_PROVIDER}, and the Claude model is the parameter ${CLAUDE_SDK_MODEL.id}`));
     const settings = Settings.safeParse(session.settings);
     if (!settings.success) return Promise.reject(new EngineError(`engine claude-sdk takes the settings { cwd, session }: ${settings.error.message}`));
     // Contract 1.2 (D-541): the session's own effective parameters, when the service gives them.
     return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session, settings.data, this.#left));
+  }
+}
+
+/** A conversation's id as Claude Code takes one: nothing shorter or looser is matched against file names. */
+const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Removes, under `folder`, whatever is named by one of these conversations, and their lines of Claude Code's history. The
+ * folder is written by a model's program: no link in it is ever followed.
+ */
+function forgetInClaude(folder: string, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  let entries;
+  try {
+    entries = readdirSync(folder, { withFileTypes: true });
+  } catch (error: unknown) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return;
+    throw error;
+  }
+  for (const entry of entries) {
+    const path = join(folder, entry.name);
+    if (ids.some((id) => entry.name.includes(id))) rmSync(path, { recursive: true, force: true });
+    else if (entry.isDirectory()) forgetInClaude(path, ids);
+    else if (entry.isFile() && entry.name === "history.jsonl") {
+      const lines = readFileSync(path, "utf8").split("\n");
+      const kept = lines.filter((line) => !ids.some((id) => line.includes(id)));
+      if (kept.length === lines.length) continue;
+      rmSync(path, { force: true });
+      writeFileSync(path, kept.join("\n"), { mode: 0o600, flag: "wx" });
+    }
   }
 }
 
