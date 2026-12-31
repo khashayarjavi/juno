@@ -16,7 +16,6 @@ jobs:
         shell: bash
         run: |
           node scripts/clean-machine/fetch.mjs https://github.com/khashayarjavi/juno/releases/download/next 725b3a80790877d14619431a5655155f54548267 juno-public
-          npm install --prefix try --ignore-scripts --no-package-lock playwright-core@1
           mkdir -p out
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with: {name: certificate, path: juno-public/certificate, run-id: 52988117886, github-token: "${{ github.token }}"}

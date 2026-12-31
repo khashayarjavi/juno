@@ -1,14 +1,12 @@
 // Points 2 and 3 in the real window of the published JUNO. Scratch: never into a pull request.
 import { execFile, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const { chromium } = createRequire(join(process.env["PROOF_TRY"], "package.json"))("playwright-core");
 const out = process.env["PROOF_OUT"];
 const result = [];
 const note = (what, ok, detail = "") => {
@@ -30,7 +28,7 @@ const until = async (what, look, seconds = 120) => {
 export async function windowProof({ talking, open, claude, at, juno, well }) {
   const program = at("app", "dist", "app", "window", "juno-window.exe");
   const log = at("start.log");
-  const click = () => spawn(program, [], { detached: true, stdio: "ignore", env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" } }).unref();
+  const click = () => spawn(program, [], { detached: true, stdio: "ignore", env: process.env }).unref();
   const read = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
   const closeWindows = async () => {
     await run(join(process.env["SystemRoot"], "System32", "taskkill.exe"), ["/f", "/im", "juno-window.exe"]).catch(() => undefined);
@@ -66,18 +64,8 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
   mkdirSync(files, { recursive: true });
   const engines = [["open", "scripted/model", open], ["claude-sdk", "claude", claude]];
   await closeWindows();
-  for (const name of ["juno-window.exe", "*"]) await run(join(process.env["SystemRoot"], "System32", "reg.exe"), ["add", "HKCU\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", name, "/d", "--remote-debugging-port=9222", "/f"]);
   click();
-  let browser;
-  try {
-    browser = await until("the page answers a debugger", () => chromium.connectOverCDP("http://127.0.0.1:9222"), 90);
-  } catch (error) {
-    process.stdout.write(`start.log:\n${read()}\nwindows:\n${await ps("windows")}\nweb view:\n${await ps("webview")}\n`);
-    await ps("screen", out, "no-debugger");
-    throw error;
-  }
-  const page = await until("JUNO's page", async () => browser.contexts()[0]?.pages()[0]);
-  page.setDefaultTimeout(60_000);
+  await until("the window is up", async () => /JUNO's window is up/.test(read()));
   for (const [engine, model, scripted] of engines) {
     try {
       scripted.play({ text: "Noted." });
@@ -85,29 +73,21 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
         const { id: session } = await ok("sessions.create", { project: "my-shop", engine, model });
         await ok("sessions.send", { session, text: `hello ${engine}` });
       });
-      await page.reload();
-      await page.getByRole("button", { name: new RegExp(`hello ${engine}`) }).first().click();
-      await page.locator(".composer textarea").waitFor();
+      // The window reads its lists again when he looks at it.
+      await ps("click", `*hello ${engine}*`);
+      await ps("see", "Attach files");
     } catch (error) {
-      note(`${engine}: a conversation in the real window`, false, error.message.split("\n")[0]);
+      note(`${engine}: a conversation in the real window`, false, `${error.message.split("\n")[0]} ${await ps("page").catch(() => "")}`);
       await ps("screen", out, `${engine}-open`);
       continue;
     }
     const ways = {
-      button: async (name, path) => {
-        await page.getByRole("button", { name: "Attach files" }).click();
+      button: async (path) => {
+        await ps("click", "Attach files");
         await ps("choose", path);
       },
-      drop: async (name, path) => {
-        const box = await page.locator(".composer textarea").boundingBox();
-        const cdp = await page.context().newCDPSession(page);
-        const event = { x: box.x + 10, y: box.y + 10, data: { items: [], files: [path], dragOperationsMask: 1 } };
-        for (const type of ["dragEnter", "dragOver", "drop"]) await cdp.send("Input.dispatchDragEvent", { type, ...event });
-      },
-      paste: async (name, path) => {
-        await page.locator(".composer textarea").click();
-        await ps("paste-file", path);
-      },
+      drag: async (path) => void (await ps("drag", path)),
+      paste: async (path) => void (await ps("paste-file", path)),
     };
     for (const [way, hand] of Object.entries(ways)) {
       const name = `${way}-${engine}.txt`;
@@ -115,40 +95,34 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
       const path = join(files, name);
       writeFileSync(path, `${marker}\n`);
       try {
-        await hand(name, path);
-        await page.locator(".composer .chip", { hasText: name }).waitFor();
-        await until("the file is with JUNO", async () => (await page.locator(".composer .chip.sending").count()) === 0);
+        await hand(path);
+        await ps("see", `*${name}*`);
+        await wait(2000);
         scripted.play({ text: `Got ${way}.` });
-        await page.locator(".composer textarea").fill(`take ${way}`);
-        await page.getByRole("button", { name: "Send" }).click();
-        await until("the model got the words", async () => scripted.asked().includes(marker));
-        await page.getByText(`Got ${way}.`).waitFor();
+        await ps("type", `take ${way}`);
+        await ps("click", "Send");
+        await until("the model got the words", async () => scripted.asked().includes(marker), 60);
+        await ps("see", `*Got ${way}.*`);
         note(`${engine}: attach by ${way}, and the model got the file's words`, true);
       } catch (error) {
-        note(`${engine}: attach by ${way}`, false, error.message.split("\n")[0]);
-        await page.keyboard.press("Escape").catch(() => undefined);
+        note(`${engine}: attach by ${way}`, false, `${error.message.replace(/\r?\n/g, " ").slice(0, 600)}`);
       }
       await ps("screen", out, `${engine}-${way}`);
     }
     try {
-      await page.locator(".composer textarea").click();
       await ps("paste-picture");
-      await page.locator(".composer .chip").first().waitFor();
-      await ps("screen", out, `${engine}-picture`);
-      const warned = await page.locator(".composer .warning").allInnerTexts();
+      await ps("see", "Remove *");
+      await wait(2000);
       scripted.play({ text: "Got the picture." });
-      await page.locator(".composer textarea").fill("take picture");
-      if (await page.getByRole("button", { name: "Send" }).isDisabled()) note(`${engine}: paste a picture`, true, `attached; sending held: ${warned.join(" ")}`);
-      else {
-        await page.getByRole("button", { name: "Send" }).click();
-        await page.getByText("Got the picture.").waitFor();
-        note(`${engine}: paste a picture, sent`, true, `${/image/.test(scripted.asked()) ? "the model got a picture" : "no picture seen in what the model got"} ${warned.join(" ")}`);
-      }
+      await ps("type", "take picture");
+      await ps("click", "Send");
+      await ps("see", "*Got the picture.*");
+      note(`${engine}: paste a picture and send it`, true, /"(image|image_url)"/.test(scripted.asked()) ? "the model got a picture" : "no picture in what the model got");
     } catch (error) {
-      note(`${engine}: paste a picture`, false, error.message.split("\n")[0]);
+      note(`${engine}: paste a picture`, false, `${error.message.replace(/\r?\n/g, " ").slice(0, 600)}`);
     }
+    await ps("screen", out, `${engine}-picture`);
   }
-  await browser.close().catch(() => undefined);
 
   // The start.
   const up = async (name, clicks) => {
