@@ -7,7 +7,7 @@ import { type EngineHostModule, standInBoxes } from "../../mediated/src/index.js
 import { HostingWorld } from "../../runner/test/index.js";
 import type { ProviderView, ServiceClient } from "../../service/src/index.js";
 import { ENGINE_PARAMETERS, hostEngine } from "../src/host.js";
-import { type ReachFetch, ScriptedProvider, StandInLauncher } from "../src/index.js";
+import { LiveProviders, ProviderStore, type ReachFetch, ScriptedProvider, StandInLauncher, readPresets } from "../src/index.js";
 
 /**
  * The director's order of 2026-12-26, point 6 (D-799): any number of keys for each provider, each with a name he gives;
