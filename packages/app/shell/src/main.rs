@@ -21,7 +21,7 @@ use std::{
     fs::File,
     io::{BufRead, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
 };
 
@@ -287,7 +287,10 @@ fn main() {
         fail(&"there is no screen here");
     }
     match words[..] {
-        [] => match std::env::current_exe().ok().and_then(|here| juno_of(&here)) {
+        // A Mac takes the program his click opened for JUNO itself while it runs, and a second `open` of one that is on
+        // its way out fails there. So it ends at once, and the window of a start is a process of its own (D-793).
+        [] if cfg!(target_os = "macos") => again_by_itself("--start"),
+        [] | ["--start"] => match std::env::current_exe().ok().and_then(|here| juno_of(&here)) {
             Some(juno) => starting::open(juno),
             None => tell_him("JUNO did not open: its other files are not there. Run JUNO Setup again."),
         },
@@ -295,6 +298,19 @@ fn main() {
         ["--check"] => drop(wry::webview_version().unwrap_or_else(|error| fail(&error))),
         ["--say", text] => tell_him(text),
         _ => fail(&"usage: juno-window [--page | --check | --say <text>]"),
+    }
+}
+
+/// This program once more, by itself, told `word`; this one then ends.
+fn again_by_itself(word: &str) {
+    let spawned = std::env::current_exe().and_then(|here| {
+        let mut command = Command::new(here);
+        command.arg(word).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        by_itself(&mut command);
+        command.spawn()
+    });
+    if let Err(error) = spawned {
+        tell_him(&format!("JUNO did not open: {error}"));
     }
 }
 

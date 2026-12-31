@@ -53,6 +53,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   writeFileSync(join(root, "end"), "");
+  // On a Mac the window of a start is a process of its own, which the program his click opened leaves behind.
+  if (process.platform === "darwin") await new Promise((resolve) => execFile("/usr/bin/pkill", ["-f", root], { shell: false }, resolve));
   await Promise.all(running.map((each) => each.kill() && new Promise((resolve) => (each.exitCode === null && each.signalCode === null ? each.once("exit", resolve) : resolve(null)))));
   while (existsSync(root)) await rm(root, { recursive: true, force: true }).catch(() => undefined);
 });
@@ -113,5 +115,11 @@ describe("the window of a start (D-788)", () => {
     // The window is up before the command it started has run.
     await logged("once", "started");
     expect(readFileSync(join(root, "started"), "utf8")).toBe("once\n");
+  });
+
+  // proves D-793: on a Mac the program his click opened ends at once, so that a second `open` never meets one on its way out
+  it.runIf(process.platform === "darwin")("ends at once on a Mac, while the window of a start goes on", async () => {
+    expect(await click("stays").ended).toBe(0);
+    await logged("starting window shown");
   });
 });

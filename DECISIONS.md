@@ -9358,3 +9358,7 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-792 — An update goes on when nobody reads it (point 3; #192's review; autopilot ruling)
 - Date: 2026-12-27
 - The window of a start reads what an update says, and he may close it. Setup, update and uninstall ignore the errors of their own output, so a closed window ends no swap halfway. The setup that runs is the downloaded JUNO's, so this holds from the first update on.
+
+## D-793 — On a Mac the window of a start is a process of its own (point 3; publication check; autopilot ruling)
+- Date: 2026-12-31
+- On CI's Mac a second `open` of JUNO failed (error -600) while the program the first one had started was still showing the window of a start. That program now ends at once, as it did before point 3, and the window of a start is a second process of it (`--start`).
