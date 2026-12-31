@@ -25,7 +25,13 @@ One pull request each, in order: (1) providers and keys, (2) attachments, (3) st
 
 **Point 4, delete and rename conversations (D-794 to D-796).** The app renames a conversation, deletes one, several or all of a project's, with one question that says undo ends. The journal could do it: nothing of the spec had to change. NOT PROVEN: Windows with the published JUNO and its real window; the real Claude Code (its test runs in CI's real-programs job). Engine contract 1.10, Service API 1.29. No parameter added. Not merged before #193 is in `main`.
 
-**Where to go on:** review and CI of point 4's pull request into `phase-3a`; merge it once #193 is merged; then point 5.
+**Points 1 to 3 are published** (#193, merge commit 725b3a80, pinned head 599e1b7d, verify 52964146833 and 52964139262, north-star 52964146824; publish run 52988117886 green). Before it, into `phase-3a`: #195 (merge 43384265, head 475a9283, verify 52917320820) and #196 (merge 599e1b7d, head 27cdf43d). After it: #197, and #198 (D-797; merge 1de0af14, head f6279d73, verify 53025431283 second attempt, north-star 53025431358, review MERGE).
+
+**Point 4 is merged** (#194 into `phase-3a`: merge commit f508ecbb, pinned head c75f191c, verify 53007089446 second attempt, 48 jobs green, north-star 53007088446, review MERGE).
+
+**Point 5, Blood Browser (D-798).** Both engines offer `ReadPage`, which reads a page after its scripts ran: text, Markdown, HTML, links, chosen data, a screenshot, a PDF. Tried with the real program in the real Linux sandbox. NOT PROVEN: Windows and the published JUNO; its links and chosen data on Windows (B-824). Parameters added: `web.reader.on`, `seconds`, `bytes`, `most_pages`, `pause_ms`, `chars`, `other_sites`. Flag for the director: MPL-2.0 data inside its binary (D-798).
+
+**Where to go on:** review and CI of point 5's pull request into `phase-3a`; the one-day trial of driving Windows' Edge through a pipe (report only); then point 6.
 
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764 to D-775; done, #182 to #185, #187, #188; published)
 

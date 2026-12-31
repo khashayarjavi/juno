@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { HostAddress, type TrajectoryEntry } from "../../contracts/src/index.js";
-import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type GivenFile, destinationOf, turnFailure } from "../../engine/src/index.js";
+import { type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type GivenFile, type PageReader, type ReaderDone, destinationOf, turnFailure } from "../../engine/src/index.js";
 import { type EngineBoxes, type HookDecision, hookEngineEvents, withinTools } from "../../mediated/src/index.js";
 import { withFiles } from "./attached.js";
 import { AskFailed, type Limits, type To, ONE_WAY, type Ways, ask } from "./ask.js";
@@ -65,6 +65,8 @@ export type LoopEngineOptions = {
   /** What starts a command, and how its box is made where the machine has them. */
   readonly launcher: AgentLauncher;
   readonly boxes?: EngineBoxes;
+  /** JUNO's page reader (D-798): offered to the model where it runs on this computer. */
+  readonly reader?: PageReader;
   /** Where conversations are kept, by the id the service gives each; null: in memory alone. */
   readonly conversations: string | null;
   /** How providers and pages are reached; the machine's own way, unless a test stands in (D-002). */
@@ -488,7 +490,13 @@ class LoopSession implements EngineSession {
     const given = this.#settings.session["tools"];
     const tools = Array.isArray(given) ? given.filter((tool): tool is string => typeof tool === "string") : undefined;
     const server = await this.#toolServer();
-    return [...WORDS.tools.filter(({ name }) => withinTools(tools, name === "MultiEdit" ? "Patch" : name)), ...(server?.tools ?? []).filter(({ name }) => withinTools(tools, server?.named(name) ?? name))];
+    const reader = this.#reader();
+    return [...WORDS.tools.filter(({ name }) => withinTools(tools, name === "MultiEdit" ? "Patch" : name)), ...(reader !== null && withinTools(tools, "WebFetch") ? [reader.tool] : []), ...(server?.tools ?? []).filter(({ name }) => withinTools(tools, server?.named(name) ?? name))];
+  }
+
+  #reader(): PageReader | null {
+    const { reader } = this.#options;
+    return reader === undefined || reader.unavailable !== null ? null : reader;
   }
 
   #toolServer(): Promise<ToolServer | null> {
@@ -614,6 +622,8 @@ class LoopSession implements EngineSession {
 
   /** One call of the model: judged, done and answered. */
   async #call(read: Read): Promise<Called> {
+    const reader = this.#reader();
+    if (reader !== null && read.name === reader.tool.name && read.wrong === null) return this.#read(reader, read);
     const { tool, input, refused } = await this.#asking(read);
     this.#report({ type: "tool_call", call: read.id, tool, input: { tool, fields: input } });
     if (refused !== null) {
@@ -622,6 +632,37 @@ class LoopSession implements EngineSession {
       return null;
     }
     return this.#judged(read, tool, input);
+  }
+
+  /**
+   * The page reader's one call (D-798): each address, and a file it saves, is a call of its own at THE door, and the
+   * model is answered once. A call that is held or stopped ends the reading there.
+   */
+  async #read(reader: PageReader, read: Read): Promise<Called> {
+    let called: Called = null;
+    let number = 0;
+    let done: ReaderDone;
+    try {
+      done = await reader.read(read.input, {
+        signal: this.#abort.signal,
+        path: (given) => this.#tools.asked(given),
+        write: (path, content) => this.#tools.put(path, content),
+        judged: async (tool, input, work) => {
+          if (called === "stopped" || called === "parked") return { text: ofCall(called === "stopped" ? "stopped" : "parked", { reason: this.#parked ?? "" }), failed: true };
+          number += 1;
+          const one = { ...read, id: `${read.id}-${String(number)}`, name: tool, input };
+          this.#report({ type: "tool_call", call: one.id, tool, input: { tool, fields: input } });
+          let answer: ReaderDone = { text: ofCall("stopped"), failed: true };
+          const ended = await this.#judged(one, tool, input, work, (text, failed) => (answer = { text, failed }));
+          if (ended !== null) called = ended;
+          return answer;
+        },
+      });
+    } catch (error: unknown) {
+      done = { text: ofCall("failed", { why: error instanceof Error ? error.message : String(error) }), failed: true };
+    }
+    this.#answered(read, done.text, done.failed);
+    return this.#stopping ? "stopped" : called;
   }
 
   async #asking(read: Read): Promise<{ readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly refused: string | null }> {
@@ -635,7 +676,7 @@ class LoopSession implements EngineSession {
   }
 
   /** THE door: nothing of a call is done but what the kernel allowed for it. */
-  async #judged(read: Read, tool: string, input: Readonly<Record<string, unknown>>): Promise<Called> {
+  async #judged(read: Read, tool: string, input: Readonly<Record<string, unknown>>, work?: () => Promise<ReaderDone>, answered: (text: string, failed: boolean) => void = (text, failed) => this.#answered(read, text, failed)): Promise<Called> {
     const { kernel } = this.#options;
     const { signal } = this.#abort;
     const about = { session_id: this.id, tool_name: tool, tool_use_id: read.id, cwd: this.#settings.cwd };
@@ -649,31 +690,31 @@ class LoopSession implements EngineSession {
       // Stopped: nothing of the call is done, whatever the kernel comes to, and its lock goes once that is known.
       const over = judging.then(({ decision: said }) => void (said === "deny" || kernel.withdraw(asked)), () => undefined);
       this.#ends = Promise.all([this.#ends, over]).then(() => undefined);
-      this.#answered(read, ofCall("stopped"), true);
+      answered(ofCall("stopped"), true);
       return "stopped";
     }
     // The kernel parks a tool nobody knows, and nobody can approve one: the model wrote a wrong name, and is told so.
     if (nobodys) this.#parked = null;
     if (this.#parked !== null) {
-      this.#answered(read, ofCall("parked", { reason: this.#parked }), true);
+      answered(ofCall("parked", { reason: this.#parked }), true);
       return "parked";
     }
     if (decision.decision === "deny") {
       if (!this.#kernelDenied) this.#report({ type: "tool_blocked", call: read.id, tool, reason: decision.reason });
       const unknown = known.some(({ name }) => name === read.name) ? [] : [ofCall("unknown", { tool: read.name, tools: known.map(({ name }) => name).join(", ") })];
-      this.#answered(read, [ofCall("denied", { reason: decision.reason }), ...unknown].join("\n"), true);
+      answered([ofCall("denied", { reason: decision.reason }), ...unknown].join("\n"), true);
       return nobodys ? "wrong" : null;
     }
     const judged = decision.decision === "allow" ? decision.updatedInput : input;
     let done: { readonly text: string; readonly failed: boolean; readonly runs?: string };
     try {
-      done = await this.#tools.run(tool, judged, signal, decision.decision === "allow" ? decision.reaches : decision.searches);
+      done = work === undefined ? await this.#tools.run(tool, judged, signal, decision.decision === "allow" ? decision.reaches : decision.searches) : await work();
     } catch (error: unknown) {
       done = { text: error instanceof CallFailed ? error.message : ofCall("failed", { why: error instanceof Error ? error.message : String(error) }), failed: true };
     }
     await kernel.postToolUse({ ...about, tool_input: judged, ...(done.failed ? { hook_event_name: "PostToolUseFailure", error: done.text } : { hook_event_name: "PostToolUse", tool_response: done.text }) }, done.runs === undefined ? { ended: true } : { runs: done.runs });
     if (tool === "TodoWrite" && !done.failed) this.#report({ type: "todos", todos: todosOf(judged["todos"]) });
-    this.#answered(read, done.text, done.failed);
+    answered(done.text, done.failed);
     return this.#stopping ? "stopped" : null;
   }
 

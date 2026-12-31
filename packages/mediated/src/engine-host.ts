@@ -1,6 +1,6 @@
 import type { Duplex, Readable, Writable } from "node:stream";
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
-import type { AgentLauncher, ConformanceSubject, Engine } from "../../engine/src/index.js";
+import type { AgentLauncher, ConformanceSubject, Engine, PageReader } from "../../engine/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
 import type { Confines } from "../../platform/src/index.js";
 import type { ProviderControl } from "../../service/src/index.js";
@@ -44,6 +44,8 @@ export type EngineHostContext = {
   readonly exchange: string;
   /** Where the launcher starts each program in a box of the system's own (`launcher.boxed`): how one is made. */
   readonly boxes?: EngineBoxes;
+  /** JUNO's page reader (D-798), where this copy of JUNO has it and it is on: every engine offers it to its model. */
+  readonly reader?: PageReader;
   /** Opens the scratch journals the engine's conformance worlds run on (D-549). */
   readonly layers: ScratchLayers;
   /** The operator's model catalogue file, when the service has one: `changed` has the service read it again (D-594). */

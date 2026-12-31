@@ -77,3 +77,5 @@ export { startTimeOfStat } from "./linux/processes.js";
 export { accountInGroup } from "./linux/accounts.js";
 export { makePipe } from "./linux/liveness.js";
 export { BY_NAME, PROGRAM_STARTERS } from "./starting.js";
+export { HeldRefused, heldWithin, heldWrite } from "./held.js";
+export { partFile, partTarget } from "./part.js";

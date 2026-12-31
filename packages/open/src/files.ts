@@ -1,6 +1,5 @@
-import { closeSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeSync } from "node:fs";
-import { dirname } from "node:path";
-import { platform } from "../../platform/src/index.js";
+import { closeSync, fstatSync, lstatSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
+import { HeldRefused, heldWithin, heldWrite, platform } from "../../platform/src/index.js";
 import type { PatchOperation } from "../../mediated/src/index.js";
 import { ofCall } from "./words.js";
 
@@ -41,29 +40,7 @@ export class ProjectFiles {
 
   /** Runs `work` with the folder that holds `path`, held open. `make`: folders that are missing on the way are made. */
   within<T>(path: string, work: (folder: number, name: string | undefined) => T, make = false): T {
-    const { files } = platform();
-    const root = this.#roots.find((each) => files.within(path, each) !== null) ?? dirname(path);
-    const names = (files.within(path, root) ?? "").split("/").filter((name) => name !== "");
-    const last = names.pop();
-    let folder = files.openFolder(root);
-    try {
-      for (const name of names) {
-        const at = files.held(folder, name);
-        let next: number;
-        try {
-          next = files.openFolder(at);
-        } catch (error: unknown) {
-          if (!make || codeOf(error) !== "ENOENT") throw error;
-          mkdirSync(at);
-          next = files.openFolder(at);
-        }
-        files.closeFolder(folder);
-        folder = next;
-      }
-      return work(folder, last);
-    } finally {
-      files.closeFolder(folder);
-    }
+    return heldWithin(this.#roots, path, work, make);
   }
 
   read(path: string, most: number): Found {
@@ -103,26 +80,13 @@ export class ProjectFiles {
     }
   }
 
-  /** Puts `content` in the file, where it is: it stays the same file, with its owner and its rights. Answers whether it was made. */
+  /** Puts `content` in the file, where it is (platform package). Answers whether it was made. */
   write(path: string, content: Uint8Array): boolean {
-    const { files } = platform();
-    return this.within(path, (folder, name) => {
-      if (name === undefined) throw new CallFailed(ofCall("failed", { why: `${path} is a folder` }));
-      const at = files.held(folder, name);
-      const there = lstatSync(at, { throwIfNoEntry: false }) !== undefined;
-      const fd = there ? files.open(at, "change") : files.open(at, "make", 0o666);
-      try {
-        const facts = fstatSync(fd);
-        if (!facts.isFile()) throw new CallFailed(ofCall("failed", { why: `${path} is no ordinary file` }));
-        // Another name of it may lie outside the project, where no grant reaches.
-        if (facts.nlink > 1) throw new CallFailed(ofCall("failed", { why: `${path} is one file with another that has a different name (a hard link), and JUNO does not change both` }));
-        for (let done = 0; done < content.length; ) done += writeSync(fd, content, done, content.length - done, done);
-        ftruncateSync(fd, content.length);
-      } finally {
-        closeSync(fd);
-      }
-      return !there;
-    }, true);
+    try {
+      return heldWrite(this.#roots, path, content);
+    } catch (error: unknown) {
+      throw error instanceof HeldRefused ? new CallFailed(ofCall("failed", { why: error.message })) : error;
+    }
   }
 
   remove(path: string): void {

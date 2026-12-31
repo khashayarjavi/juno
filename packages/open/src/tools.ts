@@ -85,6 +85,16 @@ export class Tools {
     return still === null ? real : join(this.#options.cwd, still);
   }
 
+  /** A path the model named for the page reader, as the kernel is asked for it. */
+  asked(given: string): string {
+    return this.#asked(given);
+  }
+
+  /** Puts the page reader's file where the kernel allowed it. */
+  put(path: string, content: Uint8Array): void {
+    this.#files.write(this.#real(path), content);
+  }
+
   /** Where a path the kernel judged lies. */
   #real(asked: string): string {
     const inside = platform().files.within(asked, this.#options.cwd);

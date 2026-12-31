@@ -90,6 +90,17 @@
       "found_as": ["juno-box.exe"]
     },
     {
+      "name": "Blood Browser",
+      "how": "built in",
+      "systems": "Windows on x64, macOS on Apple silicon, Linux (a processor with AVX2, or Arm64 with dot-product instructions)",
+      "version": "0.1.14",
+      "licence": "MIT; inside it are parts under the Unicode Licence v3, OFL-1.1, MPL-2.0 (the Public Suffix List), BSD-3-Clause, MIT and ZPL-2.1, named in its NOTICES.txt, which is in the download",
+      "used_for": "reads a web page for an AI after running the page's scripts: its text, links, chosen data, a screenshot, a PDF",
+      "without_it": "the web is read as before, without running a page's scripts, and he is told",
+      "replace": "another driver behind packages/reader (driver.ts); its version and sums are in packages/reader/pinned.json",
+      "found_as": ["npm:@context-dot-dev/blood-browser", "blood-browser.exe"]
+    },
+    {
       "name": "Claude Agent SDK and Claude Code",
       "how": "fetched",
       "systems": "all",

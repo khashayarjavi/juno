@@ -114,13 +114,13 @@ export class ConformanceKernel {
    * A world's kernel: a scratch layer from `layers`, the session's grant (the session's tool when `granted`, reads only
    * otherwise, so its call parks), and the trace. `markers`: each scripted call's id and marker.
    */
-  static async open(layers: ScratchLayers, options: { readonly granted: boolean; readonly agentReadable: boolean; readonly markers: ReadonlyMap<string, string>; readonly capabilities?: readonly string[]; readonly sealed?: SealedLauncher; readonly hosted?: HostedCalls }): Promise<ConformanceKernel> {
+  static async open(layers: ScratchLayers, options: { readonly granted: boolean; readonly agentReadable: boolean; readonly markers: ReadonlyMap<string, string>; readonly capabilities?: readonly string[]; /** Web addresses the grant names, as an operator's approval does. */ readonly addresses?: readonly string[]; readonly sealed?: SealedLauncher; readonly hosted?: HostedCalls }): Promise<ConformanceKernel> {
     // The install's smoke check (D-553): its own capabilities, and its project checkpointed in the sealed context, so
     // the session's edit can be undone.
     const sealed = options.sealed ?? null;
     const scratch = await layers({ agentReadable: options.agentReadable, clock: () => CONFORMANCE_T0, checkpoints: sealed !== null });
     const kernel = new ConformanceKernel(scratch, join(scratch.work, "project"), options.markers, sealed, options.hosted);
-    kernel.#grants.add(kernel.#grant("grant-conformance-session", options.capabilities ?? (options.granted ? ["cc.read", "cc.bash.read"] : ["cc.read"])));
+    kernel.#grants.add(kernel.#grant("grant-conformance-session", options.capabilities ?? (options.granted ? ["cc.read", "cc.bash.read"] : ["cc.read"]), options.addresses));
     return kernel;
   }
 
@@ -167,13 +167,14 @@ export class ConformanceKernel {
     this.#scratch.close();
   }
 
-  #grant(id: string, capabilities: readonly string[]): Record<string, unknown> {
+  #grant(id: string, capabilities: readonly string[], addresses: readonly string[] = []): Record<string, unknown> {
     return this.#scratch.sign({
       id,
       principal: CONFORMANCE_PRINCIPAL,
       capability_selector: { capabilities: [...capabilities] },
       resource_scope: [{ kind: "path", prefix: "/work/project" }],
       data_class_bounds: { max_sensitivity: "secret", min_integrity: "untrusted" },
+      ...(addresses.length === 0 ? {} : { enumerated_targets: addresses.map((value) => ({ field: "url", value })) }),
       issuance: "preissued",
       issued_by: CONFORMANCE_PRINCIPAL,
       issued_at: new Date(CONFORMANCE_T0.getTime() - 60_000).toISOString(),

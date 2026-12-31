@@ -67,6 +67,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     sees: live.sees,
     launcher: context.launcher,
     ...(context.boxes === undefined ? {} : { boxes: context.boxes }),
+    ...(context.reader === undefined ? {} : { reader: context.reader }),
     conversations: conversationsFolder(providers),
     ...(send === undefined ? {} : { send }),
     ways,

@@ -1,11 +1,11 @@
 import { boxLauncher, platform, temporaryFolder } from "../../platform/src/index.js";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { type Parameter, parseJsonc } from "../../config/src/index.js";
+import { type EffectiveParameters, type Parameter, parseJsonc } from "../../config/src/index.js";
 import { Sensitivity, HostAddress } from "../../contracts/src/index.js";
-import { EngineRegistry, type Proving, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
+import { type AgentLauncher, EngineRegistry, type PageReader, type Proving, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { type HostIo, systemHostIo } from "../../enforcement/src/index.js";
-import { type EngineHostModule, type HookServeIo, type HostedEngine, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
+import { type EngineBoxes, type EngineHostModule, type HookServeIo, type HostedEngine, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
 import { engineBoxes, serverBox } from "./boxes.js";
 import { BoxedProjectServers } from "./project-servers.js";
 import { SERVICE_INTERNET_SENSITIVITY, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, runRequest } from "../../service/src/index.js";
@@ -67,6 +67,23 @@ export async function loadEngineModule(name: string): Promise<EngineHostModule |
   }
 }
 
+/** The page reader's module (D-798): an optional package like an engine's, loaded by name, never imported. */
+type ReaderModule = {
+  readonly READER_PARAMETERS: readonly Parameter[];
+  hostReader(options: { readonly launcher: AgentLauncher; readonly boxes: EngineBoxes | undefined; readonly parameters: EffectiveParameters }): PageReader | null;
+};
+const READER_MODULE = "../../reader/src/index.js";
+
+/** Null when this copy of JUNO does not have the page reader (it was removed). */
+export async function loadReaderModule(): Promise<ReaderModule | null> {
+  try {
+    return (await import(READER_MODULE)) as ReaderModule;
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND") return null;
+    throw error;
+  }
+}
+
 /** What the hosting program gives `juno hook serve`: the engines' parameters, and the engines themselves at its start. */
 export type EngineHosting = { readonly parameters: readonly Parameter[]; readonly engines: NonNullable<HookServeIo["engines"]> };
 
@@ -81,8 +98,9 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
   const load = options.modules ?? loadEngineModule;
   const loaded: { readonly name: string; readonly module: EngineHostModule | null }[] = [];
   for (const name of Object.keys(file.engines).sort()) loaded.push({ name, module: await load(name) });
+  const readerModule = await loadReaderModule();
   return {
-    parameters: loaded.flatMap(({ module }) => module?.ENGINE_PARAMETERS ?? []),
+    parameters: [...loaded.flatMap(({ module }) => module?.ENGINE_PARAMETERS ?? []), ...(readerModule?.READER_PARAMETERS ?? [])],
     engines: async (layer, parameters, kernel, _file, folders, { by: protection, read }, models): Promise<HostedEngines> => {
       const registry = new EngineRegistry();
       const notes: string[] = [];
@@ -101,6 +119,9 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
       const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, protection, read);
       const launcher = boxes !== null ? boxLauncher(protection, platform().accounts.self.acting) : file.launcher === undefined ? null : agentAccountLauncher(file.launcher);
       const layers = scratchLayers({ folder: file.scratch ?? temporaryFolder(), host: options.host ?? systemHostIo() });
+      const reader = readerModule === null || launcher === null ? null : readerModule.hostReader({ launcher, boxes: boxes ?? undefined, parameters });
+      // What cannot run here is said at the start, and again to the model that asks for it; web reading goes on.
+      if (reader !== null && reader.unavailable !== null) notes.push(`JUNO's page reader does not run here: ${reader.unavailable}. Web reading goes on as before (D-798).`);
       for (const { name, module } of loaded) {
         if (module === null) {
           notes.push(`engine ${name} is not registered: its package is not part of this copy of JUNO (D-549)`);
@@ -109,7 +130,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         try {
           // At Medium the accounts' launcher starts it; an installation that names none starts nothing.
           if (launcher === null) throw new Error("the engines file names no launcher for the accounts of this installation, so JUNO does not start it");
-          const hosted = await module.hostEngine({ settings: file.engines[name], kernel, journal: layer, parameters, launcher, exchange: file.exchange, layers, ...(boxes === null ? {} : { boxes }), ...(models === undefined ? {} : { models }) });
+          const hosted = await module.hostEngine({ settings: file.engines[name], kernel, journal: layer, parameters, launcher, exchange: file.exchange, layers, ...(boxes === null ? {} : { boxes }), ...(models === undefined ? {} : { models }), ...(reader === null ? {} : { reader }) });
           // Listed now, proven beside the service's start (D-786): no session starts on it before its report is in. The
           // registry checks the report is for the engine of the same name, version and contract the subject built.
           const proof = registry.prove(hosted.engine, () => runConformance(hosted.subject));

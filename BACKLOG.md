@@ -870,3 +870,6 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-820 | 2026-12-31 | PR #194's CI | L0 | On a slow macOS runner tests pass their 5 s limit: the surface property test in `journal-read.test.ts`, and one test each in `locks-across-modes.test.ts` and `undo-service.test.ts` (1.8 to 2.9 s on a usual runner). |
 | B-821 | 2026-12-31 | #192's review | L0 | On Windows a click may not find a JUNO window that runs from another file path, and then say JUNO is stuck. |
 | B-822 | 2026-12-31 | PR #193's CI | L0 | A JUNO published before D-788 put over a newer one says nothing to the start's window, which then stays up over it until closed. Only a rollback of the published JUNO can do this. |
+| B-823 | 2026-12-31 | PR #194's CI | L0 | 5 s test limits passed on a first attempt: `groq.test.ts` output_parse_failed retry (ubuntu, 5.4 s) and `git-sink.test.ts` (macOS). |
+| B-824 | 2026-12-31 | Point 5 | L4 | Blood Browser's Windows notes list HTML, text, Markdown, JavaScript, screenshots and PDFs, not links or chosen data; only CI's Windows run of `blood.test.ts`, where its box holds, can settle them there. |
+| B-825 | 2026-12-31 | Point 5 | L4 | The reader asks a page twice (JUNO's fetcher, then the browser), and a single page is read without looking at robots.txt. |
