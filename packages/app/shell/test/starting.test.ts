@@ -68,9 +68,9 @@ function click(does: "fails" | "updates" | "stays"): { readonly ended: Promise<n
   return { ended };
 }
 
-/** The log once it says `words`. */
-async function logged(words: string): Promise<string> {
-  const log = join(root, "start.log");
+/** A file of JUNO's folder once it says `words`; the log of a start, unless another is named. */
+async function logged(words: string, name = "start.log"): Promise<string> {
+  const log = join(root, name);
   let wake: () => void = () => undefined;
   // The folder's watcher sees the log made; macOS tells what is written into it only to a watcher of the file itself.
   const watched = [watch(root, () => wake())];
@@ -110,6 +110,8 @@ describe("the window of a start (D-788)", () => {
     click("stays");
     await logged("starting window shown");
     expect(await click("stays").ended).toBe(0);
+    // The window is up before the command it started has run.
+    await logged("once", "started");
     expect(readFileSync(join(root, "started"), "utf8")).toBe("once\n");
   });
 });
