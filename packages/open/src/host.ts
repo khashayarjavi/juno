@@ -62,6 +62,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     parameters,
     providers: live.providers,
     key: live.key,
+    limited: live.limited,
     paid: live.paid,
     context: live.context,
     sees: live.sees,

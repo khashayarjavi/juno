@@ -873,3 +873,10 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-823 | 2026-12-31 | PR #194's CI | L0 | 5 s test limits passed on a first attempt: `groq.test.ts` output_parse_failed retry (ubuntu, 5.4 s) and `git-sink.test.ts` (macOS). |
 | B-824 | 2026-12-31 | Point 5 | L4 | Blood Browser's Windows notes list HTML, text, Markdown, JavaScript, screenshots and PDFs, not links or chosen data; CI runs `blood.test.ts` in JUNO's own container on Windows Server, which settles them there. |
 | B-825 | 2026-12-31 | Point 5 | L4 | The reader asks a page twice (JUNO's fetcher, then the browser), and a single page is read without looking at robots.txt. |
+| B-826 | 2026-12-31 | #199's late review | L4 | A page reader program that fails to start is told only to the model, not to him. |
+| B-827 | 2026-12-31 | #199's late review | L4 | robots.txt answered with a redirect or a 5xx is treated as holding no rules. |
+| B-828 | 2026-12-31 | #199's late review | L4 | The reader's pause between pages of a site holds only within one call. |
+| B-829 | 2026-12-31 | #199's late review | L4 | With Claude, the outer `ReadPage` call is not counted against the call budget. |
+| B-830 | 2026-12-31 | point 6 | L2 | Which key reached its limit is forgotten when the service starts again. |
+| B-831 | 2026-12-31 | point 6 | L2 | A question already waiting out a limit keeps its key; a key chosen meanwhile holds from the next question. |
+| B-832 | 2026-12-31 | point 6 | L8 | The terminal's /keys cannot add, choose, name or delete a further key; the app and the Service API can. |

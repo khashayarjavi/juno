@@ -33,6 +33,11 @@ export class Words {
     return new Intl.NumberFormat(this.language.code, { notation: "compact", maximumFractionDigits: 1 }).format(value);
   }
 
+  /** A moment of today or before, as the hour and minute he reads. */
+  clock(at: string): string {
+    return new Intl.DateTimeFormat(this.language.code, { hour: "2-digit", minute: "2-digit" }).format(new Date(at));
+  }
+
   percent(value: number): string {
     return new Intl.NumberFormat(this.language.code, { style: "percent" }).format(value);
   }

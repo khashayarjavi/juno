@@ -9399,3 +9399,13 @@ The reader is an optional package (`packages/reader`) with two seams: `PageReade
 - **It says who it is:** `JUNO-reader (blood-browser/0.1.14)`, not the program's default, which looks like Chrome.
 - **Only the strong level.** Without a box that holds (`holds`), or without a program for the computer, there is no reader and he is told; reading goes on as before.
 - **Licence.** MIT. Its binary holds the Public Suffix List under MPL-2.0, outside the four licences of `CLAUDE.md` §2.13; taken because the director ordered this program, and flagged to the director.
+
+## D-799 — Several keys for a provider, and which one is in use (point 6; director's order; autopilot rulings for the rest)
+- Date: 2026-12-31
+- A provider JUNO keeps a key of may have any number, each with a number and a name of his. **Which one is in use is one fact of the provider**, the key its settings name (D-413). It holds for every conversation with that provider, from the next question; a question already being retried keeps the key it went with. A key is an account's limit, so it is not chosen per conversation.
+- A new key is checked with the provider before it is kept, and is not used until he says so. The key in use cannot be deleted: JUNO would have to choose another by itself. A provider at another origin keeps only the key typed for it (D-781); removing a provider removes every key.
+- A key is marked when its provider answers that its limit is reached (the one reading of failures, D-663), and unmarked when it next answers or is replaced. The mark is kept while the service runs, not across a restart.
+- Shown of a key: its name and its last four characters; nothing of a key shorter than 12.
+- Claude on the operator's plan is a sign-in, not a key: it has one account, as before.
+- A provider he wrote into the providers file under a key name of his own stays his to change there.
+- Operations `providers.key_add`, `key_use`, `key_rename`, `key_remove`; `providers.list` gives each provider's keys; Service API 1.30.0.

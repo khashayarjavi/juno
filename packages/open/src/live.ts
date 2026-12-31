@@ -6,7 +6,7 @@ import { listed } from "./listing.js";
 import { providerWay } from "./loop.js";
 import { type OpenProvider, providerKeys } from "./providers-file.js";
 import { type KeyCheck, type ProviderReach, type ReachFetch, checkKey, unreached } from "./reach.js";
-import { type KeptProvider, type ProviderPreset, type ProviderStore, accountIn, keyRefusal, modelNamed, presetFor, providerKeyName } from "./store.js";
+import { type KeptProvider, type ProviderPreset, type ProviderStore, accountIn, keyInUse, keyName, keyNameRefusal, keyRefusal, keysOf, modelNamed, presetFor } from "./store.js";
 import type { Trial } from "./trial.js";
 
 /**
@@ -78,6 +78,8 @@ export class LiveProviders implements ProviderControl {
   #providers: Readonly<Record<string, OpenProvider>> = {};
   #keys: Readonly<Record<string, string>> = {};
   #contexts: Record<string, { readonly tokens: number | null }> = {};
+  /** When each key (by its name) last reached its provider's limit, since it last answered. Of this run of the service alone. */
+  readonly #limits = new Map<string, number>();
 
   constructor(options: LiveProvidersOptions) {
     this.#options = options;
@@ -96,6 +98,12 @@ export class LiveProviders implements ProviderControl {
   readonly providers = (): Readonly<Record<string, OpenProvider>> => this.#providers;
   /** A key now, by its name, for the engine alone. */
   readonly key = (name: string): string | undefined => (Object.hasOwn(this.#keys, name) ? this.#keys[name] : undefined);
+
+  /** What the engine hears of a key it asked with: its provider's limit reached, or an answer (D-799). */
+  readonly limited = (name: string, reached: boolean): void => {
+    if (!reached) this.#limits.delete(name);
+    else this.#limits.set(name, this.#options.now());
+  };
 
   /** Whether a model of a provider is known to need payment, for the engine's description. */
   readonly paid = (name: string, model: string): boolean => {
@@ -139,8 +147,24 @@ export class LiveProviders implements ProviderControl {
     return entry;
   }
 
+  /** The key in use of a provider (D-799). */
   #keptKey(name: string): string | null {
-    return this.key(providerKeyName(name)) ?? null;
+    const entry = this.#kept(name);
+    const used = entry === null ? null : keyInUse(name, entry);
+    return used === null ? null : (this.key(keyName(name, used)) ?? null);
+  }
+
+  /** His keys as they are shown: never more of one than its last four characters, and nothing of a short one. */
+  #keyViews(name: string): ProviderView["keys"] {
+    const entry = this.#kept(name);
+    if (entry === null) return [];
+    const used = keyInUse(name, entry);
+    return keysOf(name, entry).map(({ id, name: label }) => {
+      const ref = keyName(name, id);
+      const key = this.key(ref) ?? "";
+      const at = this.#limits.get(ref);
+      return { id, name: label, end: key.length >= 12 ? key.slice(-4) : "", using: id === used, limit: at === undefined ? null : new Date(at).toISOString() };
+    });
   }
 
   list(): readonly ProviderView[] {
@@ -163,6 +187,7 @@ export class LiveProviders implements ProviderControl {
       cost: preset?.cost ?? costOfAddress(address),
       note: preset?.note ?? "",
       needs: preset === null ? [] : [...(preset.account === true ? ["account" as const] : []), ...(preset.keyless === true ? [] : ["key" as const])],
+      keys: this.#keyViews(name),
       own: preset === null ? { address, form: entry?.form ?? "openai", keyed: this.#keptKey(name) !== null } : null,
     };
   }
@@ -268,7 +293,12 @@ export class LiveProviders implements ProviderControl {
     }
     const strange = models.find((model) => !held.typed && !held.models.includes(model));
     if (strange !== undefined) throw new Error(`nothing was saved: ${JSON.stringify(strange)} is not one of the models offered`);
+    // Another key in the place of the one in use: what was known of its limit was the other's.
+    const before = this.#keptKey(held.provider);
     this.#options.store.save(held.provider, held.kept, held.key, [...new Set(models.map((model) => model.trim()))], this.#options.ceiling, true, held.contexts, held.sight);
+    const used = this.#options.store.providers().providers[held.provider];
+    const id = used === undefined ? null : keyInUse(held.provider, used);
+    if (id !== null && before !== held.key) this.#limits.delete(keyName(held.provider, id));
     this.#offers.delete(offer);
     this.#read();
     this.#options.changed();
@@ -290,8 +320,56 @@ export class LiveProviders implements ProviderControl {
     return { ok, detail };
   }
 
-  remove(provider: string): void {
+  async addKey(provider: string, name: string, key: string): Promise<ProviderView> {
+    const entry = this.#entry(provider);
+    const known = this.#known(provider);
+    if (known?.keyless === true || keysOf(provider, entry).length === 0) throw new Error("nothing was saved: it is asked without a key JUNO keeps");
+    const label = name.trim();
+    const typed = key.trim();
+    const refused = keyNameRefusal(label, keysOf(provider, entry)) ?? keyRefusal(typed) ?? (keysOf(provider, entry).some(({ id }) => this.key(keyName(provider, id)) === typed) ? "you have that key already" : null);
+    if (refused !== null) throw new Error(`nothing was saved: ${refused}`);
+    const title = known?.name ?? entry.name ?? provider;
+    if (known !== null) {
+      const checked = await checkKey(presetFor(known, accountIn(known, String(entry.settings?.["baseURL"] ?? ""))), typed, this.#options.call);
+      if (!checked.ok) throw new Error(`nothing was saved: ${title}: ${checked.detail.replaceAll(typed, "(the key)")}`);
+    }
+    // Where a list answers anyone, or he described it himself, only a question shows whether it takes the key.
+    if (known === null || known.public_list === true) {
+      const model = Object.keys(entry.models).find((each) => !this.paid(provider, each)) ?? Object.keys(entry.models)[0] ?? "";
+      const way = providerWay(provider, { ...entry, settings: { ...entry.settings, apiKey: "{env:KEY}" } }, () => typed);
+      const tried = await this.#options.trial({ ...way, model });
+      if (tried.kind === "sign_in" || (tried.status !== null && (known?.refused ?? [401, 403]).includes(tried.status))) throw new Error(`nothing was saved: ${title}: it refused your key (HTTP ${String(tried.status)})`);
+      if (!tried.ok && tried.status === null) throw new Error(`nothing was saved: ${title}: ${tried.detail.replaceAll(typed, "(the key)")}`);
+    }
+    this.#options.store.addKey(provider, label, typed);
+    this.#read();
+    return this.#view(provider);
+  }
+
+  useKey(provider: string, key: number): ProviderView {
     this.#entry(provider);
+    this.#options.store.useKey(provider, key);
+    this.#read();
+    return this.#view(provider);
+  }
+
+  renameKey(provider: string, key: number, name: string): ProviderView {
+    this.#entry(provider);
+    this.#options.store.renameKey(provider, key, name.trim());
+    this.#read();
+    return this.#view(provider);
+  }
+
+  removeKey(provider: string, key: number): ProviderView {
+    this.#entry(provider);
+    this.#options.store.removeKey(provider, key);
+    this.#limits.delete(keyName(provider, key));
+    this.#read();
+    return this.#view(provider);
+  }
+
+  remove(provider: string): void {
+    for (const { id } of keysOf(provider, this.#entry(provider))) this.#limits.delete(keyName(provider, id));
     this.#options.store.remove(provider);
     for (const [id, held] of this.#offers) if (held.provider === provider) this.#offers.delete(id);
     this.#read();
