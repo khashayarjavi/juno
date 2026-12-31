@@ -20,9 +20,9 @@ try {
   process.exit(1);
 }
 let complained = "";
-child.stderr.on("data", (piece) => (complained = `${complained}${piece}`.slice(-1500)));
+child.stderr.on("data", (piece) => (complained = `${complained}${piece}`.slice(-60000)));
 child.on("error", (error) => say("child_error", String(error)));
-child.on("exit", (code, signal) => say("edge_exit", { code, signal, stderr: complained }));
+child.on("exit", (code, signal) => say("edge_exit", { code, signal }));
 
 const waiting = new Map();
 const events = [];
@@ -41,7 +41,7 @@ child.stdio[3].on("error", (error) => say("pipe_error", String(error)));
 const call = (method, params = {}, sessionId) =>
   new Promise((resolve, reject) => {
     const id = (next += 1);
-    const timer = setTimeout(() => reject(new Error(`${method}: no answer in 30 s; stderr: ${complained}`)), 30_000);
+    const timer = setTimeout(() => reject(new Error(`${method}: no answer in 45 s`)), 45_000);
     waiting.set(id, (message) => {
       clearTimeout(timer);
       if (message.error === undefined) resolve(message.result);
@@ -73,6 +73,9 @@ try {
   say("cookie_kept", await evaluate("document.cookie"));
   await call("Browser.close").catch(() => undefined);
 } catch (error) {
-  say("failed", String(error.message ?? error).slice(0, 2000));
+  say("failed", String(error.message ?? error).slice(0, 500));
+  // What Edge itself says went wrong, without its many lines about its own updates.
+  const lines = complained.split(/\r?\n/).filter((line) => /ERROR|FATAL|denied/i.test(line) && !/component_updater|optimization_guide|fallback_task/.test(line));
+  say("errors", [...new Set(lines.map((line) => line.replace(/^\[[^\]]*\]/, "").replace(/[A-Z]:\\[^ :]*/g, "PATH").slice(0, 220)))].slice(0, 25));
 }
 setTimeout(() => process.exit(0), 3000);

@@ -31,23 +31,21 @@ it("tries Edge through a pipe, outside and inside the box", async () => {
   const script = fileURLToPath(new URL("./drive.mjs", import.meta.url));
 
   const run = promisify(execFile);
-  note("--- outside any box (baseline)");
-  const free = join(folder, "free");
-  mkdirSync(free);
-  await run(process.execPath, [script, edge, "none", `https://127.0.0.1:${String(port)}/`, free], { timeout: 90_000 }).then(({ stdout }) => note(stdout), (error: unknown) => note(String((error as { stdout?: string }).stdout) + String(error)));
-
   const boxes = engineBoxes(join(folder, "exchange"), EffectiveParameters.defaults(serviceRegistry([])), { level: "strong" });
   const launcher = boxLauncher(found, platform().accounts.self.acting);
-  const variants: readonly (readonly [string, readonly string[]])[] = [["as it comes", []], ["without the browser's own sandbox", ["--no-sandbox"]], ["no sandbox, one process", ["--no-sandbox", "--single-process"]], ["no sandbox, in-process GPU", ["--no-sandbox", "--in-process-gpu", "--disable-gpu"]]];
+  const quiet = ["--no-sandbox", "--disable-gpu", "--disable-crash-reporter", "--disable-breakpad", "--disable-component-update", "--disable-features=NetworkServiceSandbox"];
+  const variants: readonly (readonly [string, readonly string[]])[] = [["control: a child's extra pipes", []], ["quiet, no sandbox", quiet], ["quiet, GPU inside", [...quiet, "--in-process-gpu"]], ["quiet, GPU and network inside", [...quiet, "--in-process-gpu", "--enable-features=NetworkServiceInProcess2"]], ["quiet, one process", [...quiet, "--single-process"]], ["quiet, one process, no zygote, no proxy", [...quiet, "--single-process", "--no-zygote", "--no-proxy-server"]]];
   for (const [name, flags] of variants) {
     note(`--- in the box: ${name}`);
     const scratch = mkdtempSync(join(folder, "run-"));
-    copyFileSync(script, join(scratch, "drive.mjs"));
+    const control = name.startsWith("control");
+    const program = join(scratch, control ? "echo.mjs" : "drive.mjs");
+    copyFileSync(control ? script.replace("drive.mjs", "echo.mjs") : script, program);
     const box = await boxes(scratch);
     const door = new Door({ services: { "page.test": () => connect(port, "127.0.0.1") } });
     let out = "";
     try {
-      const child = launcher.launch({ program: process.execPath, args: [join(scratch, "drive.mjs"), edge, "JUNO_ADDRESS", "https://page.test/", scratch, ...flags], cwd: scratch, env: {}, home: "private", confines: box.confines({ read: [], keep: [], address: () => door.open() }) });
+      const child = launcher.launch({ program: process.execPath, args: control ? [program] : [program, edge, "JUNO_ADDRESS", "https://page.test/", scratch, ...flags], cwd: scratch, env: {}, home: "private", confines: box.confines({ read: [], keep: [], address: () => door.open() }) });
       child.stdout.on("data", (piece: Buffer) => (out += piece.toString("utf8")));
       child.stderr?.on("data", (piece: Buffer) => (out += `stderr: ${piece.toString("utf8").slice(-600)}\n`));
       child.stdin.end();
