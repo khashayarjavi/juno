@@ -44,7 +44,7 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
 }
 
 /** Why the service refused a request: the code a client acts on, and the plain reason. */
-export const ERROR_CODES = ["bad_request", "not_found", "refused", "beyond_authority"] as const;
+export const ERROR_CODES = ["bad_request", "not_found", "refused", "beyond_authority", "ending"] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 export class ServiceError extends Error {

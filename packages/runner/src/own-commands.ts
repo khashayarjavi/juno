@@ -12,6 +12,7 @@ import { keptKeyLine } from "./kept-key.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { type Talk, ownDesk, systemDeskIo } from "./own-desk.js";
 import { inBackground, runOwnService, systemOwnServiceIo } from "./own-service.js";
+import { goesOnUnheard } from "./unheard.js";
 import { type MoveIo, runMove } from "./own-move.js";
 import { type SetupIo, claudePlaced, runSetup, signedInNow, runUninstall, started, tried } from "./own-setup.js";
 import { claudeFolder, claudeNamed, claudeReady, claudeIn } from "./own-claude.js";
@@ -26,8 +27,10 @@ const say = (line: string): void => {
 };
 
 /** The person at this terminal, or what stands in for them on the input: one line for each answer. */
-function terminalTalk(): Talk & { readonly close: () => void } {
+export function terminalTalk(): Talk & { readonly close: () => void } {
   const { stdin } = process;
+  // The window of a start may be what reads an update, and he may close it (D-792).
+  goesOnUnheard();
   let kept = "";
   return {
     say,

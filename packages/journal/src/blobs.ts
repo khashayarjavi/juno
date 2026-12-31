@@ -20,12 +20,12 @@ export type BlobRead =
   | { readonly status: "missing" }
   | { readonly status: "corrupt" };
 
-export function putBlob(root: HostPath, bytes: Uint8Array): ContentHash {
+export function putBlob(root: HostPath, bytes: Uint8Array, flush = true): ContentHash {
   const ref = contentAddress(bytes);
   if (getBlob(root, ref).status !== "present") {
     const path = blobFile(root, ref);
     ensureWithin(dirname(path));
-    replaceDurably(path, bytes);
+    replaceDurably(path, bytes, flush);
   }
   return ref;
 }

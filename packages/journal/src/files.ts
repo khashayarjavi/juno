@@ -71,29 +71,29 @@ function writeAll(fd: number, data: Uint8Array): void {
   }
 }
 
-/** Appends to the end of a file (O_APPEND) and flushes it to disk. */
-export function appendDurably(path: string, data: string): void {
+/** Appends to the end of a file (O_APPEND) and flushes it to disk. `flush` false: for a journal that is thrown away (D-791). */
+export function appendDurably(path: string, data: string, flush = true): void {
   const fd = platform().files.open(path, "add", 0o600);
   try {
     writeAll(fd, Buffer.from(data, "utf8"));
-    fsyncSync(fd);
+    if (flush) fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
 }
 
 /** Replaces a file in one step: write a temporary file, flush it, rename it over the target, flush the directory. */
-export function replaceDurably(path: string, data: Uint8Array | string): void {
+export function replaceDurably(path: string, data: Uint8Array | string, flush = true): void {
   const temporary = `${path}.${String(process.pid)}.tmp`;
   const fd = platform().files.open(temporary, "replace", 0o600);
   try {
     writeAll(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data);
-    fsyncSync(fd);
+    if (flush) fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
   platform().files.replace(temporary, path);
-  fsyncDir(dirname(path));
+  if (flush) fsyncDir(dirname(path));
 }
 
 /** Removes a file and flushes its folder, so the removal survives a power loss. A file that is not there is not an error. */

@@ -23,7 +23,20 @@ export const SERVICE_COLD_START_SECONDS = defineParameter({
   owner: "runner",
   doc: "How long `juno up`, and JUNO when it opens, wait for JUNO's service to answer after a cold start before they say it did not.",
 });
-export const UP_PARAMETERS = Object.freeze([SERVICE_COLD_START_SECONDS]);
+/** D-789: how often a start is looked for: a tenth of a second adds at most that much to the start. */
+export const SERVICE_UP_POLL_MS = defineParameter({
+  id: "service.up_poll_ms",
+  type: "integer",
+  range: { min: 20, max: 1_000 },
+  default: 100,
+  unit: "milliseconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "runner",
+  doc: "How often `juno up`, and JUNO when it opens, ask whether JUNO's service answers yet.",
+});
+export const UP_PARAMETERS = Object.freeze([SERVICE_COLD_START_SECONDS, SERVICE_UP_POLL_MS]);
 
 export type UpIo = {
   /** Whether the service answers on its Service API socket now. */
@@ -32,7 +45,11 @@ export type UpIo = {
   start(): Promise<number>;
   /** What the service said last, once it has ended instead of starting; null while it may still answer, or where the system keeps it. */
   gaveUp?(): string | null;
-  /** Resolves after one second; the clock JUNO waits on (replaced in tests, which never wait on time, D-465). */
+  /** Whether the service that answers there is on its way out: a new one is started only once it is gone (D-790). */
+  ending?(): Promise<boolean>;
+  /** How many times `tick` resolves in a second; one where it is not said. */
+  readonly perSecond?: number;
+  /** Resolves after a second's `perSecond`th part; the clock JUNO waits on (replaced in tests, which never wait on time, D-465). */
   tick(): Promise<void>;
   readonly seconds: number;
   readonly out: (text: string) => void;
@@ -53,11 +70,15 @@ export async function runUp(args: readonly string[], io: UpIo): Promise<number> 
     return 2;
   }
   if (await io.answers()) return 0;
+  const perSecond = io.perSecond ?? 1;
+  const last = io.seconds * perSecond;
+  // One that is still ending holds the journal: a new one could not open it.
+  for (let waited = 0; waited < last && (await io.ending?.()) === true; waited += 1) await io.tick();
   const started = await io.start();
   if (started !== 0) io.err(`juno up: JUNO's service was not started (${String(started)}); waiting for it anyway\n`);
-  for (let waited = 1; waited <= io.seconds; waited += 1) {
+  for (let waited = 1; waited <= last; waited += 1) {
     await io.tick();
-    io.out(`\r${startingLine(waited)}`);
+    if (waited % perSecond === 0) io.out(`\r${startingLine(waited / perSecond)}`);
     if (await io.answers()) {
       io.out("\n");
       return 0;
