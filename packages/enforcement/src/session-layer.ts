@@ -118,7 +118,7 @@ export function ownRecordEntry(entry: TrajectoryEntry, payload: unknown): { read
   if (own && type === "stale_lock_reclaimed" && typeof field(payload, "reason") === "string") return { kind: "journal_note" };
   // D-457: a second start refused while this service held the journal, recorded here by the service that holds it.
   if (own && type === "start_refused" && Array.isArray(field(payload, "modes")) && typeof field(payload, "why") === "string") return { kind: "journal_note" };
-  // D-793: conversations he deleted: these records' payloads are destroyed; their chains stand.
+  // D-794: conversations he deleted: these records' payloads are destroyed; their chains stand.
   if (own && type === "erased" && erasureOf(entry, payload) !== null) return { kind: "journal_note" };
   // D-486: the service's effective parameters, at its start and at every change (architecture §5.2).
   if (own && type === "parameters" && typeof field(payload, "reason") === "string" && typeof field(payload, "values") === "object" && Array.isArray(field(payload, "changed"))) return { kind: "journal_note" };
@@ -138,7 +138,7 @@ function erasureOf(entry: TrajectoryEntry, payload: unknown): Erasure | null {
 }
 
 /**
- * THE records of a journal that he deleted, and the grant uses their calls had made (D-413, D-793), from its own record.
+ * THE records of a journal that he deleted, and the grant uses their calls had made (D-413, D-794), from its own record.
  * For a service's start and for `juno journal report`: a payload may be missing from these records and no other.
  */
 export function erasedOf(own: readonly { readonly entry: TrajectoryEntry; readonly payload: unknown }[]): { readonly records: ReadonlySet<string>; readonly grantUse: ReadonlyMap<string, number> } {
@@ -460,7 +460,7 @@ export class SessionLayer {
   #lastJournalStop = -1;
   /** The records as they stood, verified against their anchors, when the layer opened (D-201). */
   readonly #recovered = new Map<string, RecoveredRecord>();
-  /** D-793: the records he deleted (nothing is read from or written to them again), and the grant uses they had made. */
+  /** D-794: the records he deleted (nothing is read from or written to them again), and the grant uses they had made. */
   readonly #erased = new Set<string>();
   readonly #erasedUse = new Map<string, number>();
   /** D-462: the admission payload of every session this layer admitted in this run, as its admission note records it. */
@@ -714,7 +714,7 @@ export class SessionLayer {
     refusals.push(...this.#contradictions(ids, anchors, (id) => stored.get(id)?.verdict ?? { ok: true, entries: [], head: null }, (id, seq, at) => this.#anchored.set(id, { seq, at })));
     if (refusals.length > 0) return refusals;
     const erased = erasedOf(index);
-    // Every entry's payload must be there and readable, but in a record he deleted (D-793), whatever its kind (D-204): the chain and the anchors cover the
+    // Every entry's payload must be there and readable, but in a record he deleted (D-794), whatever its kind (D-204): the chain and the anchors cover the
     // entries, and a payload removed or damaged in the blob store would otherwise be state silently dropped.
     for (const id of ids) {
       if (id === this.#indexId || erased.records.has(id)) continue;
@@ -786,7 +786,7 @@ export class SessionLayer {
       const stops = damageNoteStops(entry, payload);
       for (const id of stops ?? []) this.#damaged.add(id);
     }
-    // D-793: a removal that was cut short is finished.
+    // D-794: a removal that was cut short is finished.
     if (this.#erased.size > 0) this.#removeErased();
     // §3.4.1: what was written and not yet copied off the host is copied before the service serves anything.
     const unanchored = await this.anchorPending();
@@ -897,7 +897,7 @@ export class SessionLayer {
   }
 
   /**
-   * D-793: destroys what these records hold, and those `also` picks out of all it names. First the journal's own record says which they are and what grant uses their
+   * D-794: destroys what these records hold, and those `also` picks out of all it names. First the journal's own record says which they are and what grant uses their
    * calls made (deleting a conversation gives no grant a use back), then their payloads go from the disk; a payload some
    * other record names too stays. Their chains stand and verify. Nothing is written to them again. Answers the content
    * they named (files kept for undo, say), for whoever keeps it to remove.
@@ -908,7 +908,7 @@ export class SessionLayer {
     const going = [...new Set([...[...this.#known].filter(also).sort(), ...records])].filter((id) => this.#known.has(id) && !this.#erased.has(id) && !id.startsWith(OWN_RECORD_PREFIX + "journal.") && id !== this.#observationId);
     // What a damaged record names cannot be read, so nothing is removed while one is (D-428).
     const damaged = this.unverified();
-    if (damaged !== null) throw new SessionLayerError(`journal record ${damaged} does not verify, so nothing is deleted (D-793)`);
+    if (damaged !== null) throw new SessionLayerError(`journal record ${damaged} does not verify, so nothing is deleted (D-794)`);
     const named = new Set<string>();
     const use: Record<string, number> = {};
     for (const id of going) {
@@ -933,12 +933,12 @@ export class SessionLayer {
     return named;
   }
 
-  /** A record of this journal that does not verify now, or null: while there is one, nothing can be deleted (D-793). */
+  /** A record of this journal that does not verify now, or null: while there is one, nothing can be deleted (D-794). */
   unverified(): string | null {
     return [this.#indexId, ...this.#known].find((id) => !this.#verify(id).ok) ?? null;
   }
 
-  /** Whether this record was deleted (D-793). */
+  /** Whether this record was deleted (D-794). */
   erased(id: string): boolean {
     return this.#erased.has(id);
   }
@@ -948,7 +948,7 @@ export class SessionLayer {
     return this.#erased.size > 0;
   }
 
-  /** THE content every record that was not deleted names (D-413, D-793): what may still be needed. */
+  /** THE content every record that was not deleted names (D-413, D-794): what may still be needed. */
   namedContent(): ReadonlySet<string> {
     const named = new Set<string>();
     for (const id of [this.#indexId, ...this.#known]) {
@@ -1362,7 +1362,7 @@ export class SessionLayer {
     // D-221, D-445 (review round 5): no write without the journal's lock: once a layer that held it has released it (its
     // service closed), another writer may hold it, and an entry written now would fork the chain after the last anchor.
     if (this.#released) throw new SessionLayerError(`the journal's lock was released when this service closed, so nothing more is written to ${taskId} (D-221, D-445)`);
-    if (this.#erased.has(taskId)) throw new SessionLayerError(`${taskId} was deleted, so nothing more is written to it (D-793)`);
+    if (this.#erased.has(taskId)) throw new SessionLayerError(`${taskId} was deleted, so nothing more is written to it (D-794)`);
     // D-428: before the first session record is named, the runner's own record is opened (named, with the layer's note
     // that opens it), so an observation of a damaged record can always be kept there while it is intact, even once the
     // journal's own record cannot name anything more.
@@ -1446,7 +1446,7 @@ export class SessionLayer {
     } catch (error: unknown) {
       const recordClass = dataClass ?? this.#written.get(recordId) ?? { sensitivity: "internal" as const, integrity: "derived" as const };
       // The journal's own record is a record like any other here (D-203): its failed anchor is journalled in it.
-      // D-793: nothing is written into a deleted record; its failed anchor is journalled in the journal's own.
+      // D-794: nothing is written into a deleted record; its failed anchor is journalled in the journal's own.
       this.#write(this.#erased.has(recordId) ? this.#indexId : recordId, "note", recordClass, { type: "anchor_failed", seq: head.seq, head: head.hash, reason: error instanceof Error ? error.message : String(error) }, { actor: ANCHOR_ACTOR });
       // Operator ruling D-211 item 1 (D-213): an anchor that could not be read back from the pinned repository, or a
       // destination changed under the service, says nothing this run anchors is known to be off the host. Every

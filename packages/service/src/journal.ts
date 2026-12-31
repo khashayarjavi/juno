@@ -17,12 +17,12 @@ export interface ServiceJournal {
 
 /** The same journal as the session manager holds it, which alone may destroy what a conversation held. */
 export interface ConversationJournal extends ServiceJournal {
-  /** A record of the journal that does not verify, or null: while there is one, nothing is deleted (D-793). */
+  /** A record of the journal that does not verify, or null: while there is one, nothing is deleted (D-794). */
   unverified(): string | null;
-  /** Whether this session's record was destroyed already (D-793). */
+  /** Whether this session's record was destroyed already (D-794). */
   erased(session: string): boolean;
   /**
-   * D-793: destroys what the records of these sessions hold: each session's own, and the kernel's of each engine run of
+   * D-794: destroys what the records of these sessions hold: each session's own, and the kernel's of each engine run of
    * it. Answers the file contents they named.
    */
   erase(sessions: readonly string[]): ReadonlySet<string>;

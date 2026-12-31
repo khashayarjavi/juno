@@ -190,7 +190,7 @@ export class ClaudeSdkEngine implements Engine {
   }
 
   /**
-   * Contract 1.10 (D-794): what Claude Code keeps of a deleted conversation goes: its record, its subagents', its copies
+   * Contract 1.10 (D-795): what Claude Code keeps of a deleted conversation goes: its record, its subagents', its copies
    * of files and its notes, in the home of every project. Claude Code names each by the conversation's id.
    */
   forget(names: readonly string[]): Promise<void> {

@@ -80,9 +80,9 @@ export type OwnAllowed = z.infer<typeof OwnAllowed>;
 
 /** The notes the service writes (each a journal note's payload; their types are placed in `ENTRY_PLACEMENT`). */
 export const ServiceNote = z.discriminatedUnion("type", [
-  /** In the index (D-793): conversations he deleted, written before anything of theirs is destroyed. */
+  /** In the index (D-794): conversations he deleted, written before anything of theirs is destroyed. */
   z.strictObject({ type: z.literal("service_deleted"), sessions: z.array(z.string().regex(ID)).min(1) }),
-  /** The name he gave a conversation (D-795). */
+  /** The name he gave a conversation (D-796). */
   z.strictObject({ type: z.literal("service_renamed"), title: z.string().min(1).max(500) }),
   /** In the index: a session's record named, before its first note is written. */
   z.strictObject({ type: z.literal("service_listed"), id: z.string().regex(ID) }),
@@ -227,7 +227,7 @@ export function sessionsOf(entries: readonly NoteEntry[]): string[] {
   return [...new Set(entries.flatMap(({ note }) => (note.type === "service_listed" && !deleted.has(note.id) ? [note.id] : [])))];
 }
 
-/** THE sessions he deleted (D-413, D-793). */
+/** THE sessions he deleted (D-413, D-794). */
 export function deletedOf(entries: readonly NoteEntry[]): string[] {
   return [...new Set(entries.flatMap(({ note }) => (note.type === "service_deleted" ? note.sessions : [])))];
 }

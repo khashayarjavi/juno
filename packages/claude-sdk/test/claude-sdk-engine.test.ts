@@ -352,11 +352,11 @@ describe("Item 2 of the director's seven points: files with a message (D-783)", 
   });
 });
 
-describe("Contract 1.10: a deleted conversation leaves Claude Code's records (D-794)", () => {
+describe("Contract 1.10: a deleted conversation leaves Claude Code's records (D-795)", () => {
   const gone = "0b9f6c1e-2a4d-4f7b-9c3e-1a2b3c4d5e6f";
   const kept = "7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b";
 
-  // proves D-794: in every project's home, whatever Claude Code named by the conversation goes, with its lines of the
+  // proves D-795: in every project's home, whatever Claude Code named by the conversation goes, with its lines of the
   // history; the other conversation's stay, and a link a model's program planted is never followed
   it("removes what is named by the conversation, and nothing else", async () => {
     const home = mkdtempSync(join(tmpdir(), "juno-claude-home-"));
@@ -380,7 +380,7 @@ describe("Contract 1.10: a deleted conversation leaves Claude Code's records (D-
     }
   });
 
-  // proves D-794's honesty: with no home JUNO can open, the engine says the record may remain
+  // proves D-795's honesty: with no home JUNO can open, the engine says the record may remain
   it("says so when it cannot open where the record is kept", async () => {
     const engine = new ClaudeSdkEngine({} as unknown as ConstructorParameters<typeof ClaudeSdkEngine>[0]);
     await expect(engine.forget([gone])).rejects.toThrow(/cannot open/);

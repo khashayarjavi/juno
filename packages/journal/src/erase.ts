@@ -5,7 +5,7 @@ import type { ContentHash } from "../../contracts/src/index.js";
 import { blobFile, journalRoot } from "./layout.js";
 
 /**
- * Destroys the stored bytes of payloads (D-793). The chain covers each payload's digest, never its bytes (spec §3.4.5,
+ * Destroys the stored bytes of payloads (D-794). The chain covers each payload's digest, never its bytes (spec §3.4.5,
  * D-025), so it verifies as before; the words are gone from the disk. THE only removal from the journal's store: the
  * session layer alone calls it, for the records its own record says were erased.
  */

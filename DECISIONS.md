@@ -9359,7 +9359,7 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 - Date: 2026-12-27
 - The window of a start reads what an update says, and he may close it. Setup, update and uninstall ignore the errors of their own output, so a closed window ends no swap halfway. The setup that runs is the downloaded JUNO's, so this holds from the first update on.
 
-## D-793 — Deleting a conversation destroys its words; the journal's chains stand (point 4; director's order; autopilot ruling)
+## D-794 — Deleting a conversation destroys its words; the journal's chains stand (point 4; director's order; autopilot ruling)
 - Date: 2026-12-31
 - The chain covers each payload's digest only (D-025; spec §3.4.5), so today's journal can do what the order asks. No change to the spec and nothing to stop for.
 - The journal's own record first says which records are deleted and how many uses of each grant they made, then their payloads go from the disk, then the files kept for undo that nothing else names, the attachments, and the engine's own record. A removal cut short is finished at the next start. Nothing is written to a deleted record again, and deleting gives no grant a use back.
@@ -9368,12 +9368,12 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 - What the disk or the system keeps of removed files (snapshots, backups, a solid-state drive's old cells) is beyond JUNO.
 - Operations `sessions.delete` and `sessions.rename`; Service API 1.29.0.
 
-## D-794 — An engine is told to forget a conversation, and says when it cannot (point 4; autopilot ruling)
+## D-795 — An engine is told to forget a conversation, and says when it cannot (point 4; autopilot ruling)
 - Date: 2026-12-31
 - Optional `Engine.forget(names)`; engine contract 1.10.0. Engine `open` removes its own conversation file. Engine `claude-sdk` removes, in JUNO's folder for Claude Code, whatever is named by the conversation's id and its lines of Claude Code's history, following no link.
 - Where Claude Code runs as another account and JUNO cannot open its folder, the answer of `sessions.delete` says in words that the record may remain, and the app shows it. It is never silent.
 - The service API's test of an unknown operation now asks for `sessions.destroy`, since `sessions.delete` exists.
 
-## D-795 — A conversation can be given a name (point 4; director's order; autopilot ruling)
+## D-796 — A conversation can be given a name (point 4; director's order; autopilot ruling)
 - Date: 2026-12-31
 - A name is his words, so it is kept in the conversation's own record, goes with it on a handoff and is destroyed with it. One line, at most 500 characters.

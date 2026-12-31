@@ -23,7 +23,7 @@ One pull request each, in order: (1) providers and keys, (2) attachments, (3) st
 
 **Point 3 is merged** (#192 into `phase-3a`: merge commit c05a4dde, pinned head 7d63f30b, verify 52905582495, 48 jobs green, north-star 52905582510; review DO NOT MERGE on ca25bb83 (closing the start window halfway through an update; D-792), then MERGE). The publication of points 1 to 3 is #193, `phase-3a` into `main`; its own record says how it went.
 
-**Point 4, delete and rename conversations (D-793 to D-795).** The app renames a conversation, deletes one, several or all of a project's, with one question that says undo ends. The journal could do it: nothing of the spec had to change. NOT PROVEN: Windows with the published JUNO and its real window; the real Claude Code (its test runs in CI's real-programs job). Engine contract 1.10, Service API 1.29. No parameter added. Not merged before #193 is in `main`.
+**Point 4, delete and rename conversations (D-794 to D-796).** The app renames a conversation, deletes one, several or all of a project's, with one question that says undo ends. The journal could do it: nothing of the spec had to change. NOT PROVEN: Windows with the published JUNO and its real window; the real Claude Code (its test runs in CI's real-programs job). Engine contract 1.10, Service API 1.29. No parameter added. Not merged before #193 is in `main`.
 
 **Where to go on:** review and CI of point 4's pull request into `phase-3a`; merge it once #193 is merged; then point 5.
 

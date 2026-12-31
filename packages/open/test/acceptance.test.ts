@@ -90,7 +90,7 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
     // On Windows 11 ARM64 (run 51889956269): 118.7 s; 3 times that is 356 s, rounded up to 360 s (D-774).
   }, 360_000);
 
-  // proves the director's point 4 (D-793 to D-795) on engine open: a deleted conversation's words, files and kept copies
+  // proves the director's point 4 (D-794 to D-796) on engine open: a deleted conversation's words, files and kept copies
   // are gone from the disk, the journal verifies, and the service starts on it again
   it("deletes a conversation for good and keeps the others", async () => {
     await runDeleteAcceptance(open);

@@ -73,7 +73,7 @@ export class Conversation {
     this.settle();
   }
 
-  /** Destroys what is kept of conversation `id` in `folder` (D-794). */
+  /** Destroys what is kept of conversation `id` in `folder` (D-795). */
   static forget(folder: string, id: string): void {
     rmSync(Conversation.fileIn(folder, id), { force: true });
   }

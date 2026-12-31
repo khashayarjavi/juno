@@ -273,7 +273,7 @@ export interface Engine {
   describe(): EngineDescription;
   start(session: EngineSessionSpec): Promise<EngineSession>;
   /**
-   * Optional (contract 1.10, D-794): destroys the engine's own record of a conversation he deleted: everything it keeps
+   * Optional (contract 1.10, D-795): destroys the engine's own record of a conversation he deleted: everything it keeps
    * under any of these names (a session's `conversation`, and each it reported `kept` as). Rejects, in words, when
    * something of it stays. An engine that keeps no record of its own leaves it out.
    */

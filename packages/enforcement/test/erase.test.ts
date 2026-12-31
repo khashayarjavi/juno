@@ -11,7 +11,7 @@ import { MemoryAnchorSink, testAnchoring, testJournalKey } from "./anchoring.js"
 import { openTestLayer } from "./layer.js";
 import { TEST_ANCHOR, signed } from "./test-keys.js";
 
-/** D-793: what a record holds can be destroyed for good; its chain stands, and no grant gets a use back. */
+/** D-794: what a record holds can be destroyed for good; its chain stands, and no grant gets a use back. */
 
 const LIMITS: SessionLimits = { rejection_limit: 3, ttl: 3_600_000, budget: { tokens: 1, currency: 1, wall_clock_ms: 3_600_000, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" };
 const CLASS = { sensitivity: "internal", integrity: "operator" } as const;
@@ -58,8 +58,8 @@ function session(id: string, word: string): void {
 /** Whether any file of the journal holds these bytes. */
 const holds = (word: string): boolean => readdirSync(join(dir, "journal"), { recursive: true, withFileTypes: true }).some((entry) => entry.isFile() && readFileSync(join(entry.parentPath, entry.name)).includes(word));
 
-describe("D-793: deleting what a journal record holds", () => {
-  // proves D-793: the words go from the disk, a payload another record names stays, every chain verifies, the grant's
+describe("D-794: deleting what a journal record holds", () => {
+  // proves D-794: the words go from the disk, a payload another record names stays, every chain verifies, the grant's
   // uses are still counted, and all of it holds after a restart, when the record takes no further entry
   it("destroys the payloads, keeps the chains and keeps counting the grant's uses", async () => {
     session("gone", WORD);
@@ -83,7 +83,7 @@ describe("D-793: deleting what a journal record holds", () => {
     check();
   });
 
-  // proves D-793 against a removal cut short: the journal says what was deleted before anything is removed, so the next
+  // proves D-794 against a removal cut short: the journal says what was deleted before anything is removed, so the next
   // start finishes it
   it("finishes a removal that was cut short", async () => {
     session("gone", WORD);

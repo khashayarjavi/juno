@@ -186,7 +186,7 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
     // On Windows Server 2025 (run 51896639915): 47.9 s; 3 times that is 144 s, rounded up to 150 s (D-774).
   }, 150_000);
 
-  // proves D-793 to D-795 on engine claude-sdk (the steps are in packages/runner/test/delete-acceptance.ts). This world
+  // proves D-794 to D-796 on engine claude-sdk (the steps are in packages/runner/test/delete-acceptance.ts). This world
   // holds no program in a sandbox, so Claude Code's own records are another account's, and JUNO says they may remain.
   it("deletes a conversation for good, and says what it could not reach", async () => {
     await runDeleteAcceptance(claude, [], "cannot open here");

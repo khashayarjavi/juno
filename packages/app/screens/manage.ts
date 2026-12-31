@@ -5,7 +5,7 @@ import { button, problem } from "./parts.js";
 import { type Conversation, type Project, type State } from "./state.js";
 import type { Threads } from "./threads.js";
 
-/** His conversations: a name of his own, and deleting them for good (D-793 to D-795). The service decides all of it. */
+/** His conversations: a name of his own, and deleting them for good (D-794 to D-796). The service decides all of it. */
 
 /** What is to be deleted: these conversations, or every one of a project. */
 export type Doomed = { readonly sessions: readonly string[] } | { readonly project: Project };

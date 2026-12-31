@@ -9,7 +9,7 @@ import { type AcceptanceEngine, type AcceptanceStep, ok, signProject } from "./a
 import { HostingWorld } from "./engine-hosting.js";
 
 /**
- * The director's point 4 (D-793 to D-795), end to end on one engine: the real service, its API, the kernel, the engine
+ * The director's point 4 (D-794 to D-796), end to end on one engine: the real service, its API, the kernel, the engine
  * and the disk. He deletes a conversation; not one of its words is left in any file of JUNO's, the journal verifies, the
  * service starts again on it, and his other conversation and his project's files are as they were.
  */

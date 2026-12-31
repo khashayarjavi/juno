@@ -273,7 +273,7 @@ export class CheckpointStore {
   }
 
   /**
-   * D-793: removes kept content nothing needs. `keep`: what a journal record that stands, or a run under way, names.
+   * D-794: removes kept content nothing needs. `keep`: what a journal record that stands, or a run under way, names.
    * `only`: of these alone, when something may be on its way into the journal; else everything `keep` does not name.
    */
   sweep(keep: ReadonlySet<string>, only: ReadonlySet<string> | null = null): void {

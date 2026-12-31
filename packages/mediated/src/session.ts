@@ -1341,7 +1341,7 @@ export class MediatedSessions {
   }
 
   /**
-   * D-793: the runs of conversations he deleted are forgotten, and the file contents kept for them go from the store:
+   * D-794: the runs of conversations he deleted are forgotten, and the file contents kept for them go from the store:
    * what `gone` (the content their records named) and nothing else needs. `idle`: nothing is at work, so whatever no
    * record names goes too, such as copies taken before a command and never changed by it.
    */
@@ -1359,7 +1359,7 @@ export class MediatedSessions {
     this.sweepKept(idle ? null : gone);
   }
 
-  /** D-793: removes kept content no record that stands, and no run under way, names (of `only`, when given). */
+  /** D-794: removes kept content no record that stands, and no run under way, names (of `only`, when given). */
   sweepKept(only: ReadonlySet<string> | null = null): void {
     const store = this.#checkpoints?.store;
     if (store === undefined || !this.#layer.hasErased) return;

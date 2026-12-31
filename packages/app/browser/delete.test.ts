@@ -4,7 +4,7 @@ import { Stage } from "../test/stage.js";
 import { type Running, runApp } from "./app.js";
 import { startBrowser } from "./shell.js";
 
-/** The director's point 4 (D-793 to D-795) as he does it in the app: rename, delete one, delete several and all. */
+/** The director's point 4 (D-794 to D-796) as he does it in the app: rename, delete one, delete several and all. */
 
 let browser: Browser;
 let stage: Stage;
@@ -32,7 +32,7 @@ const rows = (): Promise<string[]> => page.locator(".rail .row .title").allInner
 const listed = async (): Promise<readonly string[]> => (await stage.as((ask) => ask<readonly { readonly title: string }[]>("sessions.list"))).map(({ title }) => title).sort();
 
 describe("deleting and renaming conversations", () => {
-  // proves D-793 and D-795: the name he gives is shown; one question, which says that undo ends, stands before deleting
+  // proves D-794 and D-796: the name he gives is shown; one question, which says that undo ends, stands before deleting
   it("renames a conversation and deletes it after one question", async () => {
     const project = await stage.project("shop");
     await stage.conversation(project, "Keep this one");
@@ -57,7 +57,7 @@ describe("deleting and renaming conversations", () => {
     expect(app.driver.errors).toEqual([]);
   });
 
-  // proves D-793: several chosen, and every conversation of a project
+  // proves D-794: several chosen, and every conversation of a project
   it("deletes several chosen conversations, and all of a project", async () => {
     const project = await stage.project("shop");
     for (const name of ["First", "Second", "Third"]) await stage.conversation(project, name);

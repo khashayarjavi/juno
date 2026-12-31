@@ -136,7 +136,7 @@ export type SkillView = { readonly package: string; readonly title: string; read
  */
 export type ChangeKeeper = {
   changes(runs: readonly string[]): readonly { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] }[];
-  /** D-793: forgets the runs of deleted conversations, and removes the content kept for them (`gone`; all unnamed when `idle`). */
+  /** D-794: forgets the runs of deleted conversations, and removes the content kept for them (`gone`; all unnamed when `idle`). */
   forget(runs: readonly string[], gone: ReadonlySet<string>, idle: boolean): void;
   undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[]; readonly since?: readonly SinceView[] }>;
 };
@@ -257,7 +257,7 @@ export class SessionManager {
   readonly #sessions = new Map<string, NoteEntry[]>();
   readonly #live = new Map<string, EngineSession>();
   readonly #stopAsked = new Set<string>();
-  /** The sessions he deleted (D-793): nothing is written of them again. */
+  /** The sessions he deleted (D-794): nothing is written of them again. */
   readonly #gone: Set<string>;
   /** The undos under way: while one is, no copy kept for undo is removed but what a deleted conversation named. */
   #undoing = 0;
@@ -308,10 +308,10 @@ export class SessionManager {
    */
   static open(options: ManagerOptions): SessionManager {
     const manager = new SessionManager(options);
-    // D-793: a deletion a stop of the service cut short is finished.
+    // D-794: a deletion a stop of the service cut short is finished.
     const unfinished = [...manager.#gone].filter((id) => !options.journal.erased(id));
     if (unfinished.length > 0) {
-      // What still cannot go is said, never thrown away (D-794): the next start tries again.
+      // What still cannot go is said, never thrown away (D-795): the next start tries again.
       manager.deletions = manager.#purge(new Map(unfinished.map((id) => [id, options.journal.read(sessionRecord(id))]))).catch((error: unknown) => [`a deletion could not be finished: ${error instanceof Error ? error.message : String(error)}`]);
     }
     for (const id of manager.#sessions.keys()) {
@@ -921,7 +921,7 @@ export class SessionManager {
     return shown();
   }
 
-  /** The name he gave this session, or one it goes on from: the latest (D-795). */
+  /** The name he gave this session, or one it goes on from: the latest (D-796). */
   #named(id: string): string | null {
     const entries = this.#sessions.get(id) ?? [];
     for (const { note } of entries.toReversed()) if (note.type === "service_renamed") return note.title;
@@ -1172,7 +1172,7 @@ export class SessionManager {
     }
   }
 
-  /** `undo`, which holds the deleting of kept copies off while it runs (D-793). */
+  /** `undo`, which holds the deleting of kept copies off while it runs (D-794). */
   private async undone(id: string, ask: { readonly count?: number; readonly file?: string; readonly anyway?: true; readonly seen?: string }, by: string, screen?: Screen): Promise<UndoView> {
     const view = this.session(id);
     const allowed = continuation(view);
@@ -1227,7 +1227,7 @@ export class SessionManager {
     return this.#view(next);
   }
 
-  // Deleting and renaming (Phase 3A, the director's point 4; D-793 to D-795).
+  // Deleting and renaming (Phase 3A, the director's point 4; D-794 to D-796).
 
   /**
    * Deletes whole conversations, for good: one or several (`sessions`), or all of a project's. A conversation is every
@@ -1320,7 +1320,7 @@ export class SessionManager {
     return left;
   }
 
-  /** Names a conversation as he wishes (D-795). The name is his words, so it is kept in the conversation and goes with it. */
+  /** Names a conversation as he wishes (D-796). The name is his words, so it is kept in the conversation and goes with it. */
   rename(id: string, title: string): SessionView & SessionBrief {
     this.session(id);
     const line = bare(title.split("\n", 1)[0] ?? "").trim();
@@ -1401,7 +1401,7 @@ export class SessionManager {
   }
 
   async #startRun(id: string, cause: "created" | "resumed"): Promise<void> {
-    // A run that is starting counts as work under way (D-793): no deletion takes its session from under it.
+    // A run that is starting counts as work under way (D-794): no deletion takes its session from under it.
     this.#starting.add(id);
     try {
       await this.#started(id, cause);
@@ -2050,7 +2050,7 @@ export class SessionManager {
 
   /** Every session note: journalled first, then applied through the replay's input, then told to watchers. */
   #write(id: string, note: ServiceNote): void {
-    // D-793: a run that ends late says nothing into a conversation that is gone.
+    // D-794: a run that ends late says nothing into a conversation that is gone.
     if (this.#gone.has(id)) return;
     const seq = this.#options.journal.record(sessionRecord(id), note);
     const entry = { seq, note };

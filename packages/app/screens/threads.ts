@@ -118,7 +118,7 @@ export class Thread {
     if (asked === this.#asked) this.detail = detail;
   }
 
-  /** Reads how it stands again and draws it: after what he did to it that no note of the conversation tells (D-795). */
+  /** Reads how it stands again and draws it: after what he did to it that no note of the conversation tells (D-796). */
   async renamed(): Promise<void> {
     await this.refresh();
     this.#tell(null);
@@ -221,7 +221,7 @@ export class Threads {
     return thread;
   }
 
-  /** Lets go of conversations that are no more (D-793): nothing of them is kept on the page. */
+  /** Lets go of conversations that are no more (D-794): nothing of them is kept on the page. */
   drop(ids: readonly string[]): void {
     for (const id of ids) this.#open.delete(id);
   }

@@ -96,7 +96,7 @@ export type SessionReport = Summary & {
 export type AnchorHistory = "checked" | "not_checked" | "this_machine";
 
 export type Report =
-  | { readonly ok: true; readonly verified: { readonly records: number; readonly history: AnchorHistory; readonly never_written: readonly string[]; readonly empty_folders: readonly string[]; readonly not_summarised: readonly { readonly id: string; readonly entries: number }[]; readonly waiting?: Waiting; /** Conversations he deleted (D-793): their chains are verified, and what they held is gone. */ readonly deleted?: readonly { readonly id: string; readonly entries: number }[] }; readonly sessions: readonly SessionReport[]; readonly total: Summary }
+  | { readonly ok: true; readonly verified: { readonly records: number; readonly history: AnchorHistory; readonly never_written: readonly string[]; readonly empty_folders: readonly string[]; readonly not_summarised: readonly { readonly id: string; readonly entries: number }[]; readonly waiting?: Waiting; /** Conversations he deleted (D-794): their chains are verified, and what they held is gone. */ readonly deleted?: readonly { readonly id: string; readonly entries: number }[] }; readonly sessions: readonly SessionReport[]; readonly total: Summary }
   /** `overdue`: refused only because entries waited for their anchor longer than the window allows, not a mismatch. */
   | { readonly ok: false; readonly refused: string; readonly overdue?: true };
 
@@ -271,7 +271,7 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
   const ownRead = readAll(journal, ownId, verified.get(ownId) ?? []);
   if (!ownRead.ok) return refuse(ownRead.reason);
   const named = new Set<string>();
-  // D-793: the records of conversations he deleted: their chains and anchors are judged; their payloads are gone.
+  // D-794: the records of conversations he deleted: their chains and anchors are judged; their payloads are gone.
   const erased = erasedOf(ownRead.read).records;
   for (const { entry, payload } of ownRead.read) {
     const judged = ownRecordEntry(entry, payload);

@@ -137,7 +137,7 @@ import { SCREENS, type Screen } from "./view.js";
  *
  * Version 1.28 (D-786), additive: the service answers before its engines are proven. `engines.list` takes `proven`,
  * which waits for the proofs.
- * Version 1.29 (the director's point 4; D-793 to D-795), additive: `sessions.delete` deletes conversations for good (one,
+ * Version 1.29 (the director's point 4; D-794 to D-796), additive: `sessions.delete` deletes conversations for good (one,
  * several, or all of a project's), and `sessions.rename` names one.
  * After `service.stop` every other request is refused with the code `ending`.
  */

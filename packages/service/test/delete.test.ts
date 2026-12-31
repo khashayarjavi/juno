@@ -10,7 +10,7 @@ import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { type ConversationJournal, SERVICE_PARAMETERS, SessionManager, layerJournal, sessionRecord } from "../src/index.js";
 import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 
-/** D-793 to D-795: what the service refuses, what one deletion takes with it, and a name of his own. */
+/** D-794 to D-796: what the service refuses, what one deletion takes with it, and a name of his own. */
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 
@@ -41,9 +41,9 @@ const begun = async (service: SessionManager, text: string): Promise<string> => 
 };
 const ids = (service: SessionManager): string[] => service.sessions().map(({ id }) => id).sort();
 
-describe("D-793: deleting conversations", () => {
-  // proves D-793: nothing is deleted while one of those named works; a conversation is every session it went on as, so
-  // naming one of them takes all; D-795: the name he gave goes on with it
+describe("D-794: deleting conversations", () => {
+  // proves D-794: nothing is deleted while one of those named works; a conversation is every session it went on as, so
+  // naming one of them takes all; D-796: the name he gave goes on with it
   it("refuses while one works, then takes a conversation with all it went on as", async () => {
     const service = await manager();
     service.addProject("app", join(work, "app"));
@@ -73,7 +73,7 @@ describe("D-793: deleting conversations", () => {
     expect(() => service.session(next.id)).toThrow(/no session/);
   });
 
-  // proves D-793: what was to be deleted is written down first, so a deletion cut short is finished at the next start
+  // proves D-794: what was to be deleted is written down first, so a deletion cut short is finished at the next start
   it("finishes at the next start a deletion that was cut short", async () => {
     const service = await manager({ ...journal, erase: () => { throw new Error("the disk went away"); } });
     service.addProject("app", join(work, "app"));
@@ -87,7 +87,7 @@ describe("D-793: deleting conversations", () => {
     expect(journal.erased(id)).toBe(true);
   });
 
-  // proves D-793 (PR 194's review): while any record is damaged, nothing is deleted and nothing is written down as deleted
+  // proves D-794 (PR 194's review): while any record is damaged, nothing is deleted and nothing is written down as deleted
   it("deletes nothing while a record of the journal is damaged", async () => {
     const service = await manager();
     service.addProject("app", join(work, "app"));
@@ -100,7 +100,7 @@ describe("D-793: deleting conversations", () => {
     expect(journal.erased(id)).toBe(false);
   });
 
-  // proves D-793 (PR 194's review): a run that is starting counts as work under way
+  // proves D-794 (PR 194's review): a run that is starting counts as work under way
   it("refuses while a run is starting", async () => {
     const service = await manager();
     service.addProject("app", join(work, "app"));
