@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { defaultsOf } from "../../config/test/index.js";
 import type { PageReader } from "../../engine/src/index.js";
 import { unsealedLauncher } from "../../enforcement/test/index.js";
 import { LoopWorld } from "../src/loop-conformance.js";
@@ -39,15 +40,20 @@ const reader: PageReader = {
   },
 };
 
-async function run(input: Readonly<Record<string, unknown>>, capabilities: readonly string[], addresses: readonly string[] = ["https://a.test/", "https://b.test/"]): Promise<LoopWorld> {
+async function run(input: Readonly<Record<string, unknown>>, capabilities: readonly string[], addresses: readonly string[] = ["https://a.test/", "https://b.test/"], use: PageReader = reader): Promise<LoopWorld> {
   opened.length = 0;
-  const world = await LoopWorld.open({ granted: true, turns: [] }, { layers: testLayers, capabilities, addresses, sealed: unsealedLauncher, reader, answers: [{ calls: [{ id: "call_1", name: "ReadPage", input }] }, { text: "done" }] });
+  const world = await LoopWorld.open({ granted: true, turns: [] }, { layers: testLayers, capabilities, addresses, sealed: unsealedLauncher, reader: use, answers: [{ calls: [{ id: "call_1", name: "ReadPage", input }] }, { text: "done" }] });
   worlds.push(world);
   await world.session.send("read them");
   return world;
 }
 const told = (world: LoopWorld): readonly string[] => ((world.provider.asked.at(-1)?.body["messages"] ?? []) as { role: string; content: string }[]).filter(({ role }) => role === "tool").map(({ content }) => content);
 const decisions = (world: LoopWorld): readonly string[] => world.session.events().flatMap((event) => (event.type === "tool_decision" ? [event.decision] : []));
+
+// The reader itself, which is an optional package, so it is loaded by name (D-798).
+const READER = "../../reader/src/index.js";
+type Real = { readonly pageReader: (options: Record<string, unknown>) => PageReader; readonly READER_PARAMETERS: readonly never[] };
+const real = (await import(READER).catch(() => null)) as Real | null;
 
 describe("point 5: the page reader on engine open goes through the kernel (D-798; architecture §4.1)", () => {
   it("is offered to the model, judges each address as a call of its own, and answers the model once", async () => {
@@ -70,5 +76,19 @@ describe("point 5: the page reader on engine open goes through the kernel (D-798
     expect(readFileSync(join(world.kernel.project, "page.pdf"), "utf8")).toBe("%PDF");
     const refused = await run({ urls: ["https://a.test/"], save_to: "page.pdf" }, ["cc.webfetch"]);
     expect(() => readFileSync(join(refused.kernel.project, "page.pdf"))).toThrow();
+  });
+
+  it.skipIf(real === null)("saves the file JUNO's own reader made, judged once the page's call has its result", async () => {
+    if (real === null) return;
+    const use = real.pageReader({
+      parameters: defaultsOf(real.READER_PARAMETERS),
+      fetch: () => Promise.resolve({ status: 200, type: "text/html", bytes: Buffer.from("<h1>x</h1>"), moved: null }),
+      driver: { unavailable: null, read: ({ url }: { url: string }) => Promise.resolve({ url, status: 200, text: "", file: Buffer.from("%PDF") }) },
+    });
+    const world = await run({ urls: ["https://a.test/"], format: "pdf", save_to: "page.pdf" }, ["cc.webfetch", "cc.write"], ["https://a.test/"], use);
+    expect(readFileSync(join(world.kernel.project, "page.pdf"), "utf8")).toBe("%PDF");
+    expect(decisions(world)).toEqual(["allow", "allow"]);
+    expect(world.session.events().filter(({ type }) => type === "tool_blocked")).toEqual([]);
+    expect(told(world)[0]).toContain("Saved the PDF");
   });
 });

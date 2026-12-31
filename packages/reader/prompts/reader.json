@@ -32,6 +32,7 @@
     "failed": "{url}: the page could not be read: {why}",
     "timed_out": "it took longer than {seconds} seconds",
     "too_large": "it is larger than {most} bytes",
+    "made": "{url}: read, and the file of it is made.",
     "saved": "Saved the {what} of {url} in {path} ({bytes} bytes).",
     "screenshot_of": "[a screenshot of {url}, saved by JUNO's page reader]",
     "pdf_of": "[a PDF of {url}, saved by JUNO's page reader]",

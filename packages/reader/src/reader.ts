@@ -42,6 +42,9 @@ const wait = (ms: number, signal: AbortSignal): Promise<void> =>
     signal.addEventListener("abort", done, { once: true });
   });
 
+/** A screenshot or a PDF, not yet saved. */
+type Made = { readonly path: string; readonly bytes: Uint8Array };
+
 export function pageReader(options: ReaderOptions): PageReader {
   const { driver, parameters } = options;
   const plain = options.fetch ?? pageFetcher();
@@ -69,13 +72,17 @@ export function pageReader(options: ReaderOptions): PageReader {
     for (const url of urls) {
       if (hands.signal.aborted) break;
       const address = URL.parse(url);
-      const done = address?.protocol !== "https:" ? failed(say("not_https", { url })) : await hands.judged("WebFetch", { url }, async () => {
+      // A file the browser made waits here: it is saved as a call of its own, once the page's call has its result.
+      let made: Made | null = null;
+      let done = address?.protocol !== "https:" ? failed(say("not_https", { url })) : await hands.judged("WebFetch", { url }, async () => {
         // A site is asked at a walking pace, and where several pages are read, its robots rules are followed.
         if (asked.has(address.host)) await pause(parameters.read(READER_PAUSE), hands.signal);
         asked.add(address.host);
         if (urls.length > 1 && !robotsAllow(await robotsOf(address.origin, robots, hands.signal), AGENT, `${address.pathname}${address.search}`)) return failed(say("robots", { url }));
-        return one(url, format, spec, saveTo, hands);
+        return one(url, format, spec, saveTo, hands, (file) => (made = file));
       });
+      const kept = made as Made | null;
+      if (kept !== null && !done.failed) done = await save(url, format, kept, hands);
       if (done.failed) bad += 1;
       parts.push(urls.length > 1 ? `${say("page", { url })}\n${done.text}` : done.text);
     }
@@ -94,7 +101,7 @@ export function pageReader(options: ReaderOptions): PageReader {
 
   const limits = (signal: AbortSignal): { bytes: number; seconds: number; signal: AbortSignal } => ({ bytes: parameters.read(READER_BYTES), seconds: parameters.read(READER_SECONDS), signal });
 
-  async function one(url: string, format: Format, spec: string | undefined, saveTo: string | null, hands: ReaderHands): Promise<ReaderDone> {
+  async function one(url: string, format: Format, spec: string | undefined, saveTo: string | null, hands: ReaderHands, keep: (file: Made) => void): Promise<ReaderDone> {
     try {
       const page = await plain(url, limits(hands.signal));
       if (page.moved !== null) return failed(say("moved", { url, to: page.moved }));
@@ -110,15 +117,22 @@ export function pageReader(options: ReaderOptions): PageReader {
       if (URL.parse(got.url)?.href.replace(/#.*$/, "") !== URL.parse(url)?.href.replace(/#.*$/, "")) return failed(say("moved", { url, to: got.url }));
       if (got.status >= 400) return failed(say("status", { url, status: got.status }));
       if (saveTo === null || got.file === undefined) return { text: got.text === "" ? say("nothing") : got.text, failed: false };
-      const path = hands.path(saveTo);
-      const bytes = got.file;
+      keep({ path: hands.path(saveTo), bytes: got.file });
+      return { text: say("made", { url }), failed: false };
+    } catch (error: unknown) {
+      if (!(error instanceof DriverFailed || error instanceof PageRefused || error instanceof Error)) throw error;
+      return failed(say("failed", { url, why: error.message }));
+    }
+  }
+
+  async function save(url: string, format: Format, { path, bytes }: Made, hands: ReaderHands): Promise<ReaderDone> {
+    try {
       return await hands.judged("Write", { file_path: path, content: say(format === "pdf" ? "pdf_of" : "screenshot_of", { url }) }, () => {
         hands.write(path, bytes);
         return Promise.resolve({ text: say("saved", { what: format === "pdf" ? "PDF" : "screenshot", url, path, bytes: bytes.length }), failed: false });
       });
     } catch (error: unknown) {
-      if (!(error instanceof DriverFailed || error instanceof PageRefused || error instanceof Error)) throw error;
-      return failed(say("failed", { url, why: error.message }));
+      return failed(say("failed", { url, why: error instanceof Error ? error.message : String(error) }));
     }
   }
 
