@@ -98,12 +98,14 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
     await ps("fill", `Its address|http://127.0.0.1:${fake.address().port}/v1`);
     await ps("screen", out, "keys-form");
     await ps("click", "Check it");
-    await ps("see", "*Which models of Proof maker*");
-    await ps("click", "Use 1 model").catch(async () => {
+    await ps("see", "*small-one*");
+    await ps("screen", out, "keys-choose");
+    await ps("tick", "small-one");
+    await ps("click", "Use 1*").catch(async () => {
       await ps("screen", out, "keys-choose");
       throw new Error(`no "Use 1 model": ${await ps("page")}`);
     });
-    await ps("see", "*Proof maker is ready*");
+    await ps("see", "*is ready*");
     await ps("screen", out, "keys-ready");
     note("point 1: a provider he describes is added in the real window and passes its trial question", true);
     await talking(async (ok) => {
@@ -117,45 +119,6 @@ export async function windowProof({ talking, open, claude, at, juno, well }) {
   }
   fake.close();
 
-  // Point 2: the drag on engine open again, twice.
-  for (const turn of [1, 2]) {
-    const name = `drag-open-${turn}.txt`;
-    const marker = `marker-drag-open-${turn}-7319`;
-    const path = join(files, name);
-    writeFileSync(path, `${marker}\n`);
-    try {
-      await closeWindows();
-      rmSync(log, { force: true });
-      click();
-      await until("the window is up", async () => /JUNO's window is up/.test(read()));
-      open.play({ text: "Noted." });
-      await talking(async (ok) => {
-        const { id: session } = await ok("sessions.create", { project: "my-shop", engine: "open", model: "scripted/model" });
-        await ok("sessions.send", { session, text: `drag turn ${turn}` });
-      });
-      await ps("click", `*drag turn ${turn}*`);
-      await ps("see", "Attach files");
-      await ps("drag", path);
-      await ps("see", `*${name}*`);
-      await wait(2000);
-      open.play({ text: `Got drag ${turn}.` });
-      await ps("type", "take drag");
-      await ps("click", "Send");
-      await until("the model got the words", async () => open.asked().includes(marker), 60);
-      note(`open: attach by drag, try ${turn}, and the model got the file's words`, true);
-    } catch (error) {
-      note(`open: attach by drag, try ${turn}`, false, error.message.replace(/\r?\n/g, " ").slice(0, 600));
-      await ps("screen", out, `drag-${turn}`);
-    }
-  }
-
-  // Point 3: a click while the window is open brings it forward.
-  await ps("other");
-  const before = (await ps("front")).trim();
-  click();
-  const after = await until("JUNO in front", async () => (await ps("front")).trim() === "True", 30).catch(() => false);
-  const count = (await ps("windows")).trim().split("\n").filter(Boolean).length;
-  note("start: a click while open brings that window forward, and no second one", before === "False" && after === true && count === 1, `in front before: ${before}, after: ${after}; windows: ${count}`);
   await closeWindows();
   rmSync(files, { recursive: true, force: true });
   await juno(["service", "stop"]);

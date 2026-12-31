@@ -36,6 +36,12 @@ if ($Do -eq 'fill') {
 }
 if ($Do -eq 'front') { $p = Get-CimInstance Win32_Process -Filter "Name = 'juno-window.exe'" | Where-Object { $_.CommandLine -like '* --page*' } | Select-Object -First 1; Write-Output ((Get-Process -Id $p.ProcessId).MainWindowHandle -eq [Eyes]::Front()) }
 if ($Do -eq 'other') { Start-Process notepad; Start-Sleep -Seconds 3; (New-Object -ComObject WScript.Shell).AppActivate('Untitled - Notepad') | Out-Null; Start-Sleep -Seconds 1 }
+if ($Do -eq 'tick') {
+  Juno-Front
+  $wanted = $What
+  $box = Wait-Until "the box $wanted" { All | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.CheckBox' } | Select-Object -First 1 } 60
+  $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+}
 if ($Do -eq 'choose') {
   Wait-Until "Windows' own file window, in front" { [Eyes]::Class([Eyes]::Front()) -eq '#32770' } | Out-Null
   Start-Sleep -Seconds 1
