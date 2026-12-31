@@ -195,19 +195,23 @@ export class ScriptEngine implements Engine {
   readonly #instructed: boolean;
   readonly #tools: boolean;
   readonly #conversations: boolean;
+  readonly #files: { readonly sees?: Readonly<Record<string, boolean>>; readonly takesPdf?: readonly string[] } | null;
+  /** The file ids each input came with (contract 1.9, D-783). */
+  readonly carried: (readonly string[])[] = [];
   /** JUNO's standing instructions as each input found them (contract 1.3), when the engine takes any. */
   readonly told: string[] = [];
 
   /** `models`: what it offers (default its one, `script-model`); `switchable`: its sessions switch a model in place; `instructed`: it takes JUNO's standing instructions; `tools`: it offers a session's tool servers. */
   constructor(
     readonly name = "script",
-    options: { readonly models?: readonly string[]; readonly switchable?: boolean; readonly instructed?: boolean; readonly tools?: boolean; readonly conversations?: boolean } = {},
+    options: { readonly models?: readonly string[]; readonly switchable?: boolean; readonly instructed?: boolean; readonly tools?: boolean; readonly conversations?: boolean; readonly files?: { readonly sees?: Readonly<Record<string, boolean>>; readonly takesPdf?: readonly string[] } } = {},
   ) {
     this.#models = options.models ?? ["script-model"];
     this.#switchable = options.switchable ?? false;
     this.#instructed = options.instructed ?? false;
     this.#tools = options.tools ?? false;
     this.#conversations = options.conversations ?? false;
+    this.#files = options.files ?? null;
     this.#arm();
   }
 
@@ -217,7 +221,7 @@ export class ScriptEngine implements Engine {
   }
 
   describe(): EngineDescription {
-    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: [...this.#models], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [], ...(this.#instructed ? { instructions: true } : {}), ...(this.#tools ? { tools: true } : {}), ...(this.#conversations ? { conversations: true } : {}) };
+    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: [...this.#models], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [], ...(this.#instructed ? { instructions: true } : {}), ...(this.#tools ? { tools: true } : {}), ...(this.#conversations ? { conversations: true } : {}), ...(this.#files === null ? {} : { files: true, sees: this.#files.sees ?? {}, takes_pdf: this.#files.takesPdf ?? [] }) };
   }
 
   /** Resolves once a `hold` turn is waiting. */
@@ -252,7 +256,8 @@ export class ScriptEngine implements Engine {
       },
     );
     const send = session.send.bind(session);
-    session.send = (text: string) => {
+    session.send = (text: string, files: readonly string[] = []) => {
+      this.carried.push(files);
       input = text;
       turn = 0;
       this.sent.push(text);

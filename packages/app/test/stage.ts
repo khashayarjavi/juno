@@ -36,7 +36,8 @@ class StageSession implements EngineSession {
     });
   }
 
-  async send(input: string): Promise<EngineOutcome> {
+  async send(input: string, files: readonly string[] = []): Promise<EngineOutcome> {
+    this.#engine.carried.push(files);
     const say: Say = (event) => {
       this.#events.push(event);
       for (const listener of this.#listeners) listener();
@@ -373,7 +374,7 @@ class ScriptedServers implements ProjectServers {
   readonly close = (): void => undefined;
 }
 
-export type StageOptions = { /** His usual model is Claude, as on his own computer. */ readonly claude?: boolean; readonly models?: readonly string[]; readonly parameters?: Readonly<Record<string, unknown>>; readonly manager?: Partial<ManagerOptions>; readonly engines?: readonly ScriptEngine[] };
+export type StageOptions = { /** His usual model is Claude, as on his own computer. */ readonly claude?: boolean; readonly models?: readonly string[]; readonly parameters?: Readonly<Record<string, unknown>>; readonly manager?: Partial<ManagerOptions>; readonly engines?: readonly ScriptEngine[]; /** The engine takes files (D-783): which of its models see pictures. */ readonly sees?: Readonly<Record<string, boolean>> };
 
 export class Stage {
   readonly dir = mkdtempSync(join(tmpdir(), "juno-app-"));
@@ -393,7 +394,7 @@ export class Stage {
 
   constructor(options: StageOptions = {}) {
     this.#options = options;
-    this.engine = new StageEngine("script", { models: ["script-model", ...(options.models ?? [])] });
+    this.engine = new StageEngine("script", { models: ["script-model", ...(options.models ?? [])], ...(options.sees === undefined ? {} : { files: { sees: options.sees } }) });
     this.#usual = options.claude === true ? { engine: "claude-sdk", model: "claude" } : { engine: "script", model: "script-model" };
     mkdirSync(this.work, { recursive: true });
     mkdirSync(join(this.dir, "sock"), { mode: 0o700 });
@@ -417,6 +418,7 @@ export class Stage {
       journal: layerJournal(layer),
       engines: await scriptRegistry(...(this.#options.claude === true ? [] : [this.engine]), ...sides, ...(this.#options.engines ?? [])),
       settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
+      ...(this.#options.sees === undefined ? {} : { attachments: join(this.dir, "attachments") }),
       registry,
       base: () => base,
       trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: this.work, checkCommand: () => null },

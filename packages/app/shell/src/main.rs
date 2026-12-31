@@ -5,12 +5,15 @@
 //! JSON on its standard input and output. The two pages share nothing (D-1018). It opens no port.
 //!
 //! What it does is said by its one argument (D-1021):
-//!   juno-window                opens JUNO: the `juno app` of the JUNO it belongs to, which starts it again with `--page`;
-//!                              where no screen is, as over a line from afar, it opens nothing and exits 1;
+//!   juno-window                opens JUNO: shows at once that it starts (`starting.rs`, D-788), and starts the `juno app`
+//!                              of the JUNO it belongs to, which starts it again with `--page`; where no screen is, as over
+//!                              a line from afar, it opens nothing and exits 1;
 //!   juno-window --page         the window, for its starter;
 //!   juno-window --check        whether this system can show the window: exit 0, or why not;
 //!   juno-window --say <text>   shows a text in the system's own message window.
 #![windows_subsystem = "windows"]
+
+mod starting;
 
 use std::{
     borrow::Cow,
@@ -262,13 +265,13 @@ fn show(page: Page, target: &EventLoopWindowTarget<Happened>, over: bool, dress:
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_download_started_handler(|_, _| false)
-        // Dropping a file on the window does nothing.
-        .with_drag_drop_handler(|_| true)
         .with_devtools(false)
         // Nothing of the page is kept, and nothing he types is offered to be: a key is typed here (B-1019).
         .with_incognito(true)
         .with_general_autofill_enabled(false)
         .with_url(format!("{}{start}", home(over)));
+    // A file dropped on the window is the page's to take (D-783); on the window over it, it does nothing.
+    let builder = if over { builder.with_drag_drop_handler(|_| true) } else { builder };
     let view = build(builder, &window)?;
     if over {
         window.set_focus();
@@ -284,7 +287,13 @@ fn main() {
         fail(&"there is no screen here");
     }
     match words[..] {
-        [] => open_juno().unwrap_or_else(|why| tell_him(&format!("JUNO did not open: {why}. Run JUNO Setup again."))),
+        // A Mac takes the program his click opened for JUNO itself while it runs, and a second `open` of one that is on
+        // its way out fails there. So it ends at once, and the window of a start is a process of its own (D-793).
+        [] if cfg!(target_os = "macos") => start_outside_the_app(),
+        [] | ["--start"] => match std::env::current_exe().ok().and_then(|here| juno_of(&here)) {
+            Some(juno) => starting::open(juno),
+            None => tell_him("JUNO did not open: its other files are not there. Run JUNO Setup again."),
+        },
         ["--page"] => page(),
         ["--check"] => drop(wry::webview_version().unwrap_or_else(|error| fail(&error))),
         ["--say", text] => tell_him(text),
@@ -292,18 +301,21 @@ fn main() {
     }
 }
 
-/// Opens the JUNO this program belongs to and leaves it to itself: a `juno app` may put a newer JUNO in this one's place.
-fn open_juno() -> Result<(), Box<dyn std::error::Error>> {
-    let here = std::env::current_exe()?;
-    let juno = juno_of(&here).ok_or("its other files are not there")?;
-    let mut command = Command::new(juno);
-    command.args(["app", "--opened"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    if let Some(home) = std::env::home_dir() {
-        command.current_dir(home);
+/// The window of a start, in a process of its own made of the program in JUNO's folder, the one the page's window is made
+/// of: another bundle than the one his click opened (`tools/pack.mjs`). Without it, of this program once more.
+fn start_outside_the_app() {
+    let spawned = std::env::current_exe().and_then(|here| {
+        let inside = juno_of(&here)
+            .and_then(|juno| Some(juno.parent()?.parent()?.join("app").join("dist").join("app").join("window").join("JUNO.app").join("Contents").join("MacOS").join("juno-window")))
+            .filter(|program| program.is_file());
+        let mut command = Command::new(inside.unwrap_or(here));
+        command.arg("--start").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        by_itself(&mut command);
+        command.spawn()
+    });
+    if let Err(error) = spawned {
+        tell_him(&format!("JUNO did not open: {error}"));
     }
-    by_itself(&mut command);
-    command.spawn()?;
-    Ok(())
 }
 
 /// THE `juno` command of the JUNO a window's program lies in. Setup puts a copy of the program among a Mac's applications, and names the command beside it.

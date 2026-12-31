@@ -6,18 +6,19 @@ import { type EffectiveParameters, type LayerInput, type Parameter, type Paramet
 import { z } from "zod";
 import { reachOf, GRANT_TARGETS, GRANT_TARGET_CHARACTERS, type Grant, SENSITIVITY_LEVELS, Sensitivity, WorkFolders, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
-import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, type HeldAnswer, NeedsNewRun } from "../../engine/src/index.js";
+import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, type HeldAnswer, NeedsNewRun, destinationOf } from "../../engine/src/index.js";
 import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, isOwnFile, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, filesForServer, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, everAdmitted, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, type SentFile, continuation, filesForServer, filesSent, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, everAdmitted, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
 import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedDocument, LoadedPackage, ProjectFolder } from "./extensions.js";
 import { transcript } from "./transcript.js";
+import { type AttachedFile, AttachmentRefusal, Attachments } from "./attachments.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
@@ -43,7 +44,7 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
 }
 
 /** Why the service refused a request: the code a client acts on, and the plain reason. */
-export const ERROR_CODES = ["bad_request", "not_found", "refused", "beyond_authority"] as const;
+export const ERROR_CODES = ["bad_request", "not_found", "refused", "beyond_authority", "ending"] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 export class ServiceError extends Error {
@@ -81,6 +82,8 @@ export type ManagerOptions = {
   readonly protection?: Protection;
   /** How many bytes are free where the journal is, and where that is; without it, JUNO warns of nothing. */
   readonly room?: () => { readonly free: number; readonly path: string };
+  /** The service's own folder for the files he attaches (D-783); without it, none may be attached. */
+  readonly attachments?: string;
   /** A new session's id; random unless a test gives its own. */
   readonly newId?: () => string;
   /**
@@ -265,6 +268,9 @@ export class SessionManager {
   /** Why no call may run: the packages could not be opened, and a plugin may be on among them (Phase 2 Increment 2.5 item 4). */
   readonly #pluginsLost: string | null;
 
+  /** The files he attaches, where the service keeps any. */
+  readonly #files: Attachments | null;
+
   /** Where each project's folder stands under `/work`; null for a service that drafts no grant. */
   readonly #folders: WorkFolders | null;
 
@@ -276,6 +282,9 @@ export class SessionManager {
     this.#pluginsLost = options.packagesOff === undefined || !pluginMayBeOn(options.journal) ? null : `JUNO could not open your packages at this start (${options.packagesOff}), and a plugin that is on may check calls, so no call runs. Start JUNO again; if this stays, run JUNO Setup again`;
     this.#index = [...options.journal.read(INDEX_RECORD)];
     for (const id of sessionsOf(this.#index)) this.#sessions.set(id, [...options.journal.read(sessionRecord(id))]);
+    this.#files = options.attachments === undefined ? null : new Attachments(options.attachments, () => this.#parameters());
+    // A file no conversation holds was never sent, or its conversation is gone.
+    this.#files?.sweep(new Set(filesSent([...this.#sessions.values()].flat())));
     // D-520: every project's current signed grant joins the service's grant store again (a restart loses nothing); a
     // superseded one does not, so a session still naming it is refused (`unknown_grant`).
     const store = options.trust?.grants;
@@ -893,7 +902,7 @@ export class SessionManager {
     const first = entries.map(({ note }) => note).find((note) => note.type === "service_input");
     if (first?.type !== "service_input") return null;
     const written = bare(first.text);
-    const line = written === "" ? (first.skill?.name ?? null) : bare(written.split("\n", 1)[0] ?? "");
+    const line = written === "" ? (first.skill?.name ?? first.files?.[0]?.name ?? null) : bare(written.split("\n", 1)[0] ?? "");
     if (line === null) return null;
     const most = this.#parameters().read(SERVICE_VIEW_TITLE_CHARACTERS);
     const letters = [...line].slice(0, most);
@@ -954,7 +963,7 @@ export class SessionManager {
       (described(engine)?.models ?? []).map((model) => {
         const choice = { engine, model };
         const listed = catalogue.get(keyOf(choice));
-        return { engine, model, picks: picksOf(described(engine)?.parameters ?? [], parameters), says: listed?.says ?? null, listed: listed !== undefined, paid: described(engine)?.paid?.includes(model) ?? false, ceiling: ceilingOf(choice, catalogue, parameters), refusal: routing === null ? null : modelRefusal(choice, routing) };
+        return { engine, model, picks: picksOf(described(engine)?.parameters ?? [], parameters), says: listed?.says ?? null, listed: listed !== undefined, paid: described(engine)?.paid?.includes(model) ?? false, files: described(engine)?.files === true, sees: described(engine)?.sees?.[model] ?? null, takes_pdf: described(engine)?.takes_pdf?.includes(model) === true, ceiling: ceilingOf(choice, catalogue, parameters), refusal: routing === null ? null : modelRefusal(choice, routing) };
       }),
     );
   }
@@ -1206,12 +1215,17 @@ export class SessionManager {
     return transcript(entries, Math.min(room, parameters.read(SERVICE_HANDOFF_SUMMARY_BYTES)));
   }
 
+  /** The sessions whose words and files the next input hands over: those this session's model has not heard, until it has taken one. */
+  #toHand(id: string): readonly SessionView[] {
+    return this.#took(this.#sessions.get(id) ?? []) ? [] : this.#unheard(id).unheard;
+  }
+
   /**
    * What the engine is sent for the operator's input (D-544, D-766): the input itself, or, until the model of a session
    * that continues others has taken an input, the handoff prompt before it, with what was said in them that its model has not heard.
    */
   #seeded(id: string, text: string): string {
-    const earlier = this.#took(this.#sessions.get(id) ?? []) ? [] : this.#unheard(id).unheard;
+    const earlier = this.#toHand(id);
     const last = earlier.at(-1);
     const said = this.#words(id, earlier.flatMap((view) => this.#sessions.get(view.id) ?? []));
     if (last === undefined || said === "") return text;
@@ -1220,11 +1234,16 @@ export class SessionManager {
 
   /** Contract 1.8 (D-766): what the model of a session's engine said and heard before the input under way, as JUNO's record has it. */
   #earlier(id: string): string {
+    return this.#words(id, this.#before(id));
+  }
+
+  /** The entries of the conversation before the input under way that the model has to be handed. */
+  #before(id: string): readonly NoteEntry[] {
     const own = this.#sessions.get(id) ?? [];
     const under = own.findLastIndex(({ note }) => note.type === "service_input" || note.type === "service_decision");
     const before = own.slice(0, own[under]?.note.type === "service_input" ? under : own.length);
     const views = !this.#took(before) ? this.#unheard(id).heard : this.#chain(id).slice(0, -1);
-    return this.#words(id, [...views.flatMap((view) => this.#sessions.get(view.id) ?? []), ...before]);
+    return [...views.flatMap((view) => this.#sessions.get(view.id) ?? []), ...before];
   }
 
   /** The name an engine gave its own record of a session's conversation, by its last `kept` event in it. */
@@ -1258,7 +1277,7 @@ export class SessionManager {
       this.#plugins?.open(run, { project: project.id, given: heard, write: (note) => this.#write(id, note) });
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
       const kept = this.#keptAs(id);
-      const started = await engine.start({ id: run, conversation: view.conversation, ...(engine.describe().conversations === true ? { ...(kept === null ? {} : { kept }), earlier: () => this.#earlier(id) } : {}), model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
+      const started = await engine.start({ id: run, conversation: view.conversation, ...(engine.describe().conversations === true ? { ...(kept === null ? {} : { kept }), earlier: () => this.#earlier(id) } : {}), ...(engine.describe().files === true && this.#files !== null ? { file: (file: string) => this.#givenFile(id, file), earlierFiles: () => filesSent(this.#before(id)) } : {}), model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args, ...(door.connect === undefined ? {} : { connect: door.connect }) } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
@@ -1400,31 +1419,109 @@ export class SessionManager {
    * Sends the operator's input; answers once the engine's turn ends (it parks, ends, stops or fails). `skill`: the one he
    * named, which the model is asked to open itself, so its reading is judged and journalled like any other.
    */
-  async send(id: string, text: string, skill: string | null = null): Promise<SessionView> {
+  async send(id: string, text: string, skill: string | null = null, attached: readonly string[] = [], secrets: readonly string[] = []): Promise<SessionView> {
     const view = this.session(id);
     const allowed = continuation(view, this.#hears(id));
     // Contract 1.6 (D-757): what he writes while the model works reaches it with its next turn, where its engine can.
-    if (allowed.steer && skill === null && text.trim() !== "" && this.#live.get(id)?.steer?.(text) === true) {
+    if (allowed.steer && skill === null && attached.length === 0 && text.trim() !== "" && this.#live.get(id)?.steer?.(text) === true) {
       this.#write(id, { type: "service_input", text });
       return this.#view(id);
     }
+    if (attached.length > 0 && allowed.steer) throw new ServiceError("refused", "files can be sent once the model has ended its turn; wait, or stop it");
     if (!allowed.send) throw new ServiceError("refused", `the input is refused: ${allowed.why}`);
     const room = this.#roomLeft();
     if (room?.stops === true) throw new ServiceError("refused", room.says);
     this.#agentStillOn(view);
     const live = this.#live_(id);
     const named = skill === null ? null : this.#namedSkill(view, skill);
+    const files = this.#filesToSend(view, attached, secrets);
+    // Files said before that this model has not heard go along, with the words they were said in.
+    const along = this.#files === null || this.#options.engines.engine(view.engine)?.describe().files !== true ? [] : [...new Set([...filesSent(this.#toHand(id).flatMap((each) => this.#sessions.get(each.id) ?? [])), ...files.map((file) => file.id)])];
     const sent = this.#seeded(id, named === null ? text : fill(text === "" ? PROMPTS.begin_skill : PROMPTS.use_skill, { name: named.name, file: skillFile(named), input: text }));
-    this.#write(id, { type: "service_input", text, ...(named === null ? {} : { skill: { name: named.name, version: named.version, hash: named.hash } }) });
+    this.#write(id, { type: "service_input", text, ...(named === null ? {} : { skill: { name: named.name, version: named.version, hash: named.hash } }), ...(files.length === 0 ? {} : { files: [...files] }) });
     await this.#drive(id, live, async () => {
       if (this.#plugins?.adds(live.id) === true) {
         await this.#plugins.prompt(live.id, this.#ownInstructions(id, live.id), this.#wordsAs(this.#dataOf(live.id)), this.#mayTell(this.project(view.project)));
         if (this.#stopAsked.has(id)) return { session: live.id, state: "stopped", reason: "the operator stopped it" };
       }
-      return live.send(sent);
+      return along.length === 0 ? live.send(sent) : live.send(sent, along);
     });
     await this.#giveDocuments(id, live);
     return this.#view(id);
+  }
+
+  // Attached files (D-783).
+
+  #attached(): Attachments {
+    if (this.#files === null) throw new ServiceError("refused", "this JUNO keeps no attached files");
+    return this.#files;
+  }
+
+  /** Whether a session's engine may be given a file: only one its own conversation holds. */
+  #givenFile(id: string, file: string): ReturnType<Attachments["given"]> {
+    return filesSent(this.#chain(id).flatMap((view) => this.#sessions.get(view.id) ?? [])).includes(file) ? (this.#files?.given(file) ?? null) : null;
+  }
+
+  #asRefused<T>(act: () => T): T {
+    try {
+      return act();
+    } catch (error: unknown) {
+      if (error instanceof AttachmentRefusal) throw new ServiceError("refused", error.message);
+      throw error;
+    }
+  }
+
+  /** Begins to take a file he attaches in a project; `piece`: the most bytes of it one request may carry. */
+  startFile(projectId: string, name: string, size: number, piece: number): { readonly file: string; readonly piece_bytes: number } {
+    const project = this.project(projectId);
+    const room = this.#roomLeft();
+    if (room?.stops === true) throw new ServiceError("refused", room.says);
+    return this.#asRefused(() => ({ file: this.#attached().start(project.id, name, size), piece_bytes: piece }));
+  }
+
+  addToFile(file: string, data: string): void {
+    this.#asRefused(() => this.#attached().add(file, data));
+  }
+
+  async finishFile(file: string): Promise<AttachedFile> {
+    try {
+      return await this.#attached().finish(file);
+    } catch (error: unknown) {
+      if (error instanceof AttachmentRefusal) throw new ServiceError("refused", error.message);
+      throw error;
+    }
+  }
+
+  /** A file he took away again before he sent it. */
+  dropFile(file: string): void {
+    if (!filesSent([...this.#sessions.values()].flat()).includes(file)) this.#attached().drop(file);
+  }
+
+  /**
+   * THE check of the files of an input (D-413, D-783): each is here, of this project, and one its model takes; and one in
+   * which JUNO saw a secret is named in `secrets`, by which he says it may go to this model's provider, and to no other.
+   */
+  #filesToSend(view: SessionView, attached: readonly string[], secrets: readonly string[]): readonly SentFile[] {
+    if (attached.length === 0) return [];
+    const store = this.#attached();
+    const description = this.#options.engines.engine(view.engine)?.describe();
+    if (description?.files !== true) throw new ServiceError("refused", `the engine ${view.engine} takes no files; pick another model`);
+    if (attached.length > store.most) throw new ServiceError("refused", `one message takes at most ${String(store.most)} files (service.attachments.most)`);
+    const place = destinationOf(view.engine, view.model);
+    const checked = [...new Set(attached)].map((id) => {
+      const file = this.#asRefused(() => store.view(id));
+      if (this.#asRefused(() => store.projectOf(id)) !== view.project) throw new ServiceError("refused", `${file.name} was attached in another project; attach it here again`);
+      if (file.kind === "picture" && description.sees?.[view.model] === false) throw new ServiceError("refused", `${view.model} does not see pictures; pick a model that does, or take ${file.name} away`);
+      if (file.kind === "pdf" && !file.has_text && description.takes_pdf?.includes(view.model) !== true) throw new ServiceError("refused", `${view.model} does not read a PDF itself, and no text could be taken from ${file.name}: ${file.why ?? "it holds none"}. Pick a model that does, or take it away`);
+      const bound = store.only(id);
+      if (file.secrets.length > 0 && !secrets.includes(id) && bound !== place) throw new ServiceError("refused", `${file.name} seems to hold a password or a key (${file.secrets.join("; ")}); say that it may go to ${view.model}, or take it away`);
+      return file;
+    });
+    return checked.map(({ id, name, size, secrets: seen }): SentFile => {
+      if (seen.length === 0) return { id, name, size };
+      store.bind(id, place);
+      return { id, name, size, secret: true };
+    });
   }
 
   // Reference documents (Phase 2 Increment 2.6).

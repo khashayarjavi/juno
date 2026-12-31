@@ -9299,3 +9299,66 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-782 — A model that takes tools only with its reasoning off (point 1; autopilot ruling)
 - Date: 2026-12-26
 - OpenAI's chat completions refuses tools beside reasoning for its newest models. Where a provider refuses a question that names `reasoning_effort`, it is asked once more with `none`. A model served only by OpenAI's Responses form still cannot use tools; the trial says so (B-775).
+
+## D-783 — Attached files: JUNO keeps a copy, and the AI gets no right to its place (point 2)
+- Date: 2026-12-27
+- Status: director's order; autopilot rulings for the rest
+- He attaches by a button, by dropping or by pasting, several at once, in the first message too. The page sends the file's bytes in pieces over the Service API; JUNO never learns or opens the place it came from. The copy lies in `attachments/` beside the journal, which no AI may read. The journal holds each file's id and name, never its content.
+- A copy stays through a restart and a switch of model or engine. A copy whose conversation is gone, or that was never sent, is removed when the service starts; point 4 removes them with their conversation.
+- A PDF goes whole, so all the text JUNO can read in it is searched, also past what is sent as text; where it could not read all of it, it asks. A scanned PDF with no text is as a picture (B-787).
+- A file with secrets (by its name, or by what the scanner finds in its text) is asked about before it goes, and the yes is for the provider of that model. It raises no data class of the kernel's. A picture cannot be scanned for secrets (B-787).
+- The limits are parameters and are said in words: `service.attachments.file_bytes` (20 MB), `picture_bytes` (5 MB), `most` (10 a message), `text_bytes` (200 KB of a document's text), `read_seconds` (60).
+- No file is sent into an answer that is running (steering).
+
+## D-784 — One judgement of what a model is given of a file (point 2; autopilot ruling; D-413)
+- Date: 2026-12-27
+- `packages/documents` decides for both engines: a picture goes to a model that sees; a PDF goes as a file to Claude, Anthropic's and Gemini's forms, and as its text to every other; Word (.docx), Excel (.xlsx), text and code go as text. Older .doc and .xls are refused in words.
+- A file's content is given inside a mark with a random name, said to be data and never an order (`prompts/documents.json`).
+- The PDF reader (unpdf 3.1.0, MIT; pdf.js inside, Apache-2.0) is installed from a lockfile of its own and runs as a program of its own, without his environment and with a time limit.
+- Farsi and Arabic PDFs that store shaped letters in visual order are put back into reading order.
+
+## D-785 — A model that does not see is said before he sends (point 2; director's order; autopilot ruling for the unknown)
+- Date: 2026-12-27
+- Where a model is known not to see pictures, Send is closed, the reason is said and a model that sees is offered. Where nothing says either way, a warning is shown and he may send.
+- What sees: what OpenRouter or Mistral say in their lists; Claude; else the names in `engine.open.picture_models`. A provider that refuses a picture from a model of unknown sight is asked once more without it, he is told, and the model is remembered as blind.
+- Engine contract 1.9.0; Service API 1.27.0.
+
+## D-786 — An engine is listed and served before its conformance suite has run; none starts a session before it has (point 3; director's order; autopilot ruling)
+- Date: 2026-12-27
+- On CI's Windows the suites took 14 to 16 s of an 18 to 21 s start. The service now listens first and runs them beside it, in parallel.
+- `EngineRegistry.prove` lists the engine at once and returns one that runs the suite once before its first session. A session asked for meanwhile waits for the report. A refused engine is dropped from the list and its starts fail with the reason. So no AI starts before its level is known.
+- `engines.list` takes `proven: true` for the callers that need the reports (`juno doctor`, `juno smoke`). Service API 1.28.
+- The trial of the sandbox (1.5 to 2 s on CI's Windows) stays before the service listens: what it finds decides how everything after it is held.
+
+## D-787 — The service's log says how long each step of its start took (point 3; director's order)
+- Date: 2026-12-27
+- One line: program loaded, journal verified, sessions read, sandbox tried, engines built, listening, and later engines proven, in milliseconds since the program began. No content of his, only numbers.
+
+## D-788 — His click shows a window at once, made before anything of JUNO runs (point 3; director's order; autopilot ruling)
+- Date: 2026-12-27
+- `juno-window` with no argument shows the window itself and starts `juno app --opened`, reading what it says. On Windows it is Windows' own task dialog, which needs no web view; on macOS and Linux a small page.
+- It says in words what happens, shows what an update says as it goes, says a failure with "Try again", and stays in front until JUNO's page has his conversations or says why it has none, since that page is blank before. A second click brings the window that is there to the front.
+- `start.log` in JUNO's folder keeps each step of the last two starts with its time.
+- The window's words are left in his language by the last JUNO that opened (`terminal/starting.json`); before that, English.
+- The window decides nothing of JUNO.
+
+## D-789 — The service is started beside the window, and looked for ten times a second (point 3; autopilot ruling)
+- Date: 2026-12-27
+- A click starts the service while the window is still being made. The wait for it looks every `service.up_poll_ms` (100) instead of once a second.
+
+## D-790 — A service that is ending refuses new work, and a new one is started only once it is gone (point 3; autopilot ruling)
+- Date: 2026-12-27
+- After `service.stop` every other request is refused with the code `ending`. `juno up` waits for the old service to be gone before it starts one, since the old one holds the journal. This was one way a click could end in nothing.
+
+## D-791 — The conformance suite's own journals are not flushed to disk (point 3; director's order; autopilot ruling)
+- Date: 2026-12-27
+- On CI's Windows the suite of engine `open` spent 6.5 of its 14 s waiting for the disk, on journals that are deleted when the suite ends, and kept the service from answering meanwhile.
+- `JournalWriterOptions.thrownAway` leaves out the flush; only `scratchLayers` asks for it (a structural test), which also makes the deleted journals of `engines.check` and the smoke tasks. The record is still written, chained and checked. The journal of the service is flushed as before.
+
+## D-792 — An update goes on when nobody reads it (point 3; #192's review; autopilot ruling)
+- Date: 2026-12-27
+- The window of a start reads what an update says, and he may close it. Setup, update and uninstall ignore the errors of their own output, so a closed window ends no swap halfway. The setup that runs is the downloaded JUNO's, so this holds from the first update on.
+
+## D-793 — On a Mac the window of a start is a process of its own (point 3; publication check; autopilot ruling)
+- Date: 2026-12-31
+- On CI's Mac a second `open` of JUNO failed (error -600) while the program the first one had started was still showing the window of a start. That program now ends at once, as it did before point 3, and the window of a start is a process (`--start`) of the program in JUNO's own folder, the one the page's window is made of, which is another bundle than the one `open` asks for. Whether that is the whole cause is read from the publication's check, not proven by hand. A second click writes into `start.log` that it looked.

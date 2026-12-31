@@ -35,6 +35,17 @@
       "found_as": ["npm:zod"]
     },
     {
+      "name": "unpdf",
+      "how": "built in",
+      "systems": "all",
+      "version": "3.1.0",
+      "licence": "MIT; the PDF.js inside it is Apache-2.0",
+      "used_for": "reads the text of a PDF he attaches, for a model that does not take the file itself",
+      "without_it": "a PDF goes only to a model that takes the file itself (Claude, Gemini); all else works",
+      "replace": "another PDF reader behind packages/documents",
+      "found_as": ["npm:unpdf"]
+    },
+    {
       "name": "Vazirmatn",
       "how": "built in",
       "systems": "all",

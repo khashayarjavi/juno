@@ -57,6 +57,7 @@ jobs:
         run: |
           if [ -f package-lock.json ]; then
             npm ci
+            npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
           else
             echo "::error::No package-lock.json. Commit the lockfile."
             exit 1
@@ -100,7 +101,9 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          npm ci
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: Set up the rootless runtime and the runner's user (as root)
         run: sudo bash scripts/rootless/setup-root.sh
@@ -156,7 +159,9 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          npm ci
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: A case-folding folder for the kernel oracle (D-178)
         run: |
@@ -202,7 +207,9 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          npm ci
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: A case-folding folder for the kernel oracle (D-178)
         run: |
@@ -253,7 +260,7 @@ jobs:
         with:
           node-version: "22"
 
-      - run: npm ci --no-audit --no-fund && npm ci --prefix packages/app/browser --ignore-scripts --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund && npm ci --prefix packages/app/browser --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       # The same two rooms the core's suites have on these systems (verify-native). Windows finds a program's own folder
       # through the profile, and Chrome does not start for a test when that folder is not there.
@@ -391,7 +398,9 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          npm ci
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: A case-folding folder for the kernel oracle (D-178)
         run: |
@@ -453,6 +462,7 @@ jobs:
       - name: Install dependencies and build JUNO
         run: |
           npm ci
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
           make build
 
       - name: The real Claude Code and its Agent SDK, at the versions JUNO installs
@@ -530,6 +540,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: What the Linux sandbox needs, and JUNO as one person installs it (D-733)
         if: runner.os == 'Linux'
@@ -584,6 +595,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: JUNO's own program, and the real Claude Code at an exact version
         run: |
@@ -635,6 +647,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: The real Claude Code at an exact version, and no sandbox
         run: |
@@ -687,6 +700,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: What the Linux sandbox needs, and JUNO as one person installs it (D-733)
         if: runner.os == 'Linux'
@@ -743,6 +757,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: What the system's sandbox needs
         run: |
@@ -791,6 +806,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - name: The user's profile on the machine's fast disk
         if: runner.os == 'Windows'
@@ -809,7 +825,7 @@ jobs:
       - name: The core's suites
         env:
           PART: ${{ matrix.part }}
-        run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose
+        run: npx vitest run packages/platform packages/contracts packages/config packages/documents packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui packages/mediated --shard="$PART" --reporter=verbose
 
   # Phase 3A Increments 3A.7 and 3A.8 (D-735): JUNO's download for every kind of machine, packed as it is published, with a
   # certificate made for this run alone that the scripted Claude model of the next job answers with. The archives stay
@@ -829,6 +845,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
 
       - run: make build
 

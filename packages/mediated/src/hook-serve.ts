@@ -143,7 +143,7 @@ export type HookServeIo = {
  * each with its conformance report, the settings each engine's run takes, and a line for the operator on each engine the
  * service could not register (it starts without that one).
  */
-export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[]; readonly providers?: ProviderControl; /** The projects' own web servers, where the system's sandbox holds a program (3A.5). */ readonly servers?: ProjectServers; /** The folder the engines share with the service (D-511), where a run's tools are served. */ readonly exchange?: string; /** Each registered engine on another kernel, for its real task (D-667). */ readonly on?: ReadonlyMap<string, HostedEngine["on"]> };
+export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[]; readonly providers?: ProviderControl; /** The projects' own web servers, where the system's sandbox holds a program (3A.5). */ readonly servers?: ProjectServers; /** The folder the engines share with the service (D-511), where a run's tools are served. */ readonly exchange?: string; /** Each registered engine on another kernel, for its real task (D-667). */ readonly on?: ReadonlyMap<string, HostedEngine["on"]>; /** Runs the proofs of the engines that are listed and not yet proven (D-786), and says which did not pass. */ readonly prove?: (said: (note: string) => void) => Promise<void> };
 
 const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>] [--models <models.jsonc>] [--engines <engines.jsonc>] [--extensions <dir>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
@@ -213,6 +213,9 @@ function refused(io: { readonly err: (text: string) => void }, command: string, 
 
 /** `juno hook serve`: returns the exit code once stopped, or at once when refused. */
 export async function runHookServeCli(args: readonly string[], io: HookServeIo): Promise<number> {
+  // D-787: how long each step of this start took, said once it is up, so a slow start names its own step.
+  const started: string[] = [];
+  const startMark = (step: string): string => `${step} ${String(Math.round(process.uptime() * 1000))}`;
   const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--api", "--trust-levels", "--models", "--engines", "--extensions", "--config", "--interruption-budget", "--phone", "--phone-chat", "--phone-user", "--phone-group", "--locks", "--gateway-session", "--gateway-socket"];
   const options = new Map<string, string>();
   const protect: string[] = [];
@@ -357,6 +360,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const asked = new Promise<void>((resolve) => (stopAsked = resolve));
   // D-178 (plan Increment 6): the workspace must be a case-sensitive Linux file system with no folding folder, checked at
   // start as well as at every admission; a workspace JUNO cannot check is refused.
+  started.push(startMark("program loaded"));
   const folding = await caseFoldingRefusals([{ what: "the workspace", path: workspace }], io.filesystem);
   if (folding.length > 0) return refused(io, "serve", folding);
   // D-289, D-445: the lock table every mode shares: the one given, else `locks` beside the journal, judged as state.
@@ -376,6 +380,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     }
     return refused(io, "serve", refusals);
   }
+  started.push(startMark("journal verified"));
   const trust = layer.anchor;
   if (trust === null) { layer.releaseLock(); return refused(io, "serve", ["no verified trust anchor (D-194)"]); }
   // D-486: the effective parameters, journalled at this start and at every change, before anything is served.
@@ -465,6 +470,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   let apiService: ServiceApiServer | null = null;
   let extensions: ExtensionControl | null = null;
   let packagesOff: string | null = null;
+  // D-786: the engines' proofs run once the service listens; nothing but a session's start waits for them.
+  let proveEngines: (() => Promise<void>) | null = null;
   if (apiSocket !== undefined) {
     let hosted: HostedEngines;
     // What a held program may read of the packages (B-426): the skills and systems on in the project it works in, as they are now.
@@ -473,7 +480,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       return project === null ? [] : (extensions?.loaded(project.id) ?? []).flatMap(({ kind, folder }) => (kind === "skill" || kind === "system" ? [folder] : [])).sort();
     };
     // Phase 3A Increment 3A.4: how strongly this machine holds an AI's program, tried at every start; the programs JUNO brings for it lie with its code.
+    started.push(startMark("sessions read"));
     const protection = await (io.confinement?.() ?? platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()));
+    started.push(startMark("sandbox tried"));
     try {
       hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, folders, { by: protection, read: packagesIn }, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     } catch (error: unknown) {
@@ -481,7 +490,11 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       await layer.close().catch(() => []);
       return refused(io, "serve", [`the engines could not be hosted: ${error instanceof Error ? error.message : String(error)} (D-549)`]);
     }
+    started.push(startMark("engines built"));
     for (const note of hosted.notes ?? []) io.err(`juno hook: ${displayLine(operatorText(note))}\n`);
+    let proof: Promise<void> | null = null;
+    const prove = hosted.prove;
+    if (prove !== undefined) proveEngines = () => (proof ??= prove((note) => io.err(`juno hook: ${displayLine(operatorText(note))}\n`)));
     // The configuration below the project layer, for the sessions and for judging the values a package brings.
     const base = (): readonly LayerInput[] => [...configInputs, ...(budgetInput === null ? [] : [budgetInput])];
     // Phase 2 Increment 2.1: the installed packages. A store that cannot be used leaves the service without packages, and says so.
@@ -505,6 +518,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
         trust: { levels: () => trustLevels, grants, workspace: folders, checkCommand: fixedCommandRefusal, bring: (run, grant, reach) => void sessions.addGrants(run, [grant], reach), anchorText },
         protection,
+        // D-783: the files he attaches, in the service's own folder, which no AI's program opens.
+        attachments: join(dirname(journal), "attachments"),
         room: () => ({ free: freeRoom(journal), path: journal }),
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).
         models: () => models,
@@ -524,7 +539,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         if (engineOn === undefined) return Promise.reject(new Error(`engine ${engine} is not running in JUNO's service`));
         return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: temporaryFolder(), host: io.host }), sealed: launcher, hosted: sessions.hosted });
       };
-      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, stop: stopAsked, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(hosted.servers === undefined ? {} : { servers: hosted.servers }), ...(extensions === null ? {} : { extensions }) });
+      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, stop: stopAsked, ...(proveEngines === null ? {} : { proven: proveEngines }), ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(hosted.servers === undefined ? {} : { servers: hosted.servers }), ...(extensions === null ? {} : { extensions }) });
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -543,6 +558,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     await Promise.all([hook.close(), admission.close(), consoleService?.close(), phoneService?.close(), gatewayService?.close(), apiService?.close()]);
     { layer.releaseLock(); return refused(io, "serve", [error instanceof Error ? error.message : String(error)]); }
   }
+  started.push(startMark("listening"));
   // §3.4.1 (D-198): every record is anchored at most one interval after it is written, and once more when the service stops.
   layer.startAnchoring();
   // D-323: the queue's steps run beside the hook requests, never ahead of them: in slices that yield, one at a time; a
@@ -568,8 +584,12 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (gatewayMode !== null && gatewayAdmitted !== null) io.out(gatewayAdmitted.resumed === true ? `juno hook: gateway session ${gatewayAdmitted.task_id} was admitted before this start; it goes on from its journal, with the budget and limits it had (D-201); the gateway serves ${gatewayMode.socket} (D-457).\n` : `juno hook: gateway session ${gatewayAdmitted.task_id} admitted; the gateway serves ${gatewayMode.socket} (D-457).\n`);
   if (apiSocket !== undefined) io.out(`juno hook: the Service API (version ${SERVICE_API_VERSION}) serves ${apiSocket} (D-518).\n`);
   if (consoleSocket !== undefined) io.out(`juno hook: the console's socket is ${consoleSocket}; open the console with: ${commandText(junoCommand(["console", "--control", consoleSocket]))} (D-276).\n`);
+  const proving = proveEngines?.() ?? Promise.resolve();
+  void proving.then(() => io.out(`juno hook: start times, in ms since this program began: ${[...started, startMark("engines proven")].join(", ")}.\n`));
   io.ready?.({ layer });
   await Promise.race([io.stopped(), asked]);
+  // A proof that still runs holds boxes and scratch journals: it ends before they are taken away.
+  await proving;
   if (ownLoopTicks !== null) clearInterval(ownLoopTicks);
   await queueRunner.stop();
   ownLoop?.close();
@@ -740,7 +760,7 @@ export function scratchLayers(options: { readonly folder: string; readonly host:
       const journalKey = generateKeyPairSync("ed25519");
       const layer = await SessionLayer.open(
         { service: "hook", journal: join(dir, "journal"), workspaces: [work], state: checkpoints === null ? [] : [{ what: "the checkpoint store", path: checkpoints, kind: "dir" }], anchor: null },
-        { host: options.host, clock, anchoring: { sink: new ScratchAnchorSink(), journalKey: { privateKey: journalKey.privateKey, publicKey: journalKey.publicKey }, intervalMs: 3_600_000 } },
+        { host: options.host, clock, journal: { thrownAway: true }, anchoring: { sink: new ScratchAnchorSink(), journalKey: { privateKey: journalKey.privateKey, publicKey: journalKey.publicKey }, intervalMs: 3_600_000 } },
       );
       return {
         dir,

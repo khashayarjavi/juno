@@ -822,7 +822,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-770 | 2026-12-26 | #187's last review (D-773) | L2 | JUNO's own container beside Microsoft's sandbox: he is not told which file of another account sent a project back to Microsoft's; files of another account deeper in the project, and what a box may only read, are not asked about; a disk that keeps no rights (exFAT) was not tried; and each kind of box does not know the other's living boxes when one project lies inside another. `juno-box` gives and takes back rights with an administrator's backup rights still in force, where it was started with them. Main's acceptance times on Windows stand on one run (D-774). |
 | B-771 | 2026-12-26 | #187's last review (D-773) | L2 | On a Mac with Xcode the first `git` of each box takes 2 to 4 s and shows two warnings of `xcodebuild`; the git inside Xcode, started directly, needs neither that nor the licence's settings file. |
 | B-772 | 2026-12-26 | The update of the published JUNO (Increment 3A.13) | L0 | That a JUNO published before takes the one to come and keeps everything was tried by hand with a drive made for it, not by a job of every publication. The clean-machine drive could start from the JUNO that is public at that moment. That an opened JUNO looks for a newer one and fetches it by itself (`update.automatic`) is tried by no job either: the drive turns it off, since the public JUNO is not that run's; its parts are tested in `own-setup.test.ts`. |
-| B-773 | 2026-12-26 | #188, job 160584749219 | L4 | On a slow Windows Server 2025 a small plugin took more than the 2 s of `extensions.plugin_answer_ms` once, so its call was denied, as it must be. Whether 2 s is enough on a slow PC of a person's is not measured. The acceptance tests no longer turn on it. |
+| B-773 | 2026-12-26 | #188, job 160584749219 | L4 | On a slow Windows Server 2025 a small plugin took more than the 2 s of `extensions.plugin_answer_ms` twice in one test, and one call was denied, as it must be. Whether 2 s is enough on a slow PC of a person's is not measured. The acceptance tests no longer turn on it. |
+| B-774 | 2026-12-26 | #188's last review | L4 | The acceptance tests with a real plugin still turn on `extensions.plugin_start_seconds` (10 s): a machine slow enough could fail them there. |
 | B-775 | 2026-12-26 | Point 1 of 2026-12-26 (D-782) | L3 | Some of OpenAI's newest models take tools only through its Responses API, which engine `open` does not speak; for them the trial says they cannot use tools. |
 | B-776 | 2026-12-26 | Point 1 (D-780) | L3 | Ollama's OpenAI form cuts a long question to the context it was started with, without saying; JUNO takes its models to have `router.model.unlisted_context`. Read the model's context from Ollama. |
 | B-777 | 2026-12-26 | Point 1 (D-777) | L0 | The terminal's /keys cannot add a provider of his own; the app can. |
@@ -830,3 +831,29 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-779 | 2026-12-26 | #190's review | L3 | A provider of his with no model list: choosing its models again offers only the ones already chosen, so a new name cannot be typed; the terminal's picker is empty. |
 | B-780 | 2026-12-26 | #190's review | L0 | A kept key of a provider of his cannot be cleared by changing it (empty means keep). |
 | B-781 | 2026-12-26 | #190's review (D-413) | L0 | The key screen lists the forms itself, beside `TRIED_FORMS`; `trial.ts` holds how much of a provider's words are shown as a constant. |
+| B-782 | 2026-12-27 | #190's review | L0 | A provider written by hand under a known name still shows "Choose models"/"Change" in the app and "replace key" in /keys; all refuse. |
+| B-783 | 2026-12-27 | #190's review | L3 | A hand-written entry on a known provider's origin, with another path or headers, is taken for that provider and rewritten. |
+| B-784 | 2026-12-27 | #190's review | L3 | A provider of his with no model list, changed at the same address: only that exact base is tried, so a change of form does not try /v1 or /v1beta. |
+| B-785 | 2026-12-27 | D-783 (point 2) | L0 | A large photo from a phone is refused over `picture_bytes`; JUNO does not make it smaller. |
+| B-786 | 2026-12-27 | D-784 (point 2) | L0 | An Excel date is given as its serial number; a line of only unshaped Farsi letters in a PDF may keep visual word order. |
+| B-787 | 2026-12-27 | D-783 (point 2) | L3 | A picture, and a PDF given as a file, can hold a secret that no scan sees. |
+| B-788 | 2026-12-27 | D-783 (point 2) | L0 | The terminal has no way to attach a file. |
+| B-789 | 2026-12-27 | GitHub's notice on push | L3 | Dependabot reports 6 alerts on `main` (2 critical); not looked at. |
+| B-790 | 2026-12-27 | #191's review | L3 | Text drawn outside a PDF's page is not read, so it is not searched for secrets either. |
+| B-791 | 2026-12-27 | #191's review | L0 | The page judges too whether Send is closed (`sightWarning`), beside `#filesToSend` (D-413); they differ for a scanned PDF on a model that takes no PDF. |
+| B-792 | 2026-12-27 | #191's review | L3 | An attached file's name, up to 200 characters, stands outside the data mark in the prompt and the handoff words. |
+| B-793 | 2026-12-27 | #191's review | L0 | Started uploads have no limit of number and are swept only at the next start. |
+| B-794 | 2026-12-27 | #191's review | L0 | Every later turn sends the files again; many large ones, or a PDF over a provider's page limit, can make each turn fail. |
+| B-795 | 2026-12-27 | #191's review | L0 | Any HTTP 400 to a question with a picture marks a model of unknown sight as blind. |
+| B-796 | 2026-12-27 | #191's review | L3 | A secret file he approved raises no data class, so an answer that quotes it can follow a switch in the handoff words. |
+| B-797 | 2026-12-27 | #191's review | L0 | The PDF reader's page limit (1,000), its memory limit (512 MB) and the unpack limit of Word and Excel files (10 times) are constants, not parameters. |
+| B-798 | 2026-12-27 | point 3 | L0 | `juno.cmd` removes `next` even when `setup --update` refused because an AI is busy, so the waiting version must be fetched again. |
+| B-799 | 2026-12-27 | point 3 | L0 | With an update waiting, the whole update (a full `up` inside it) runs before JUNO opens; the window of a start says so, but it is not shortened. |
+| B-800 | 2026-12-27 | point 3 | L0 | The trial of the sandbox runs before the service listens (1.5 to 2 s on CI's Windows). |
+| B-801 | 2026-12-27 | point 3 | L0 | An update removes the old JUNO's folders before JUNO opens: 6 to 7 s of it on CI's Windows. |
+| B-802 | 2026-12-27 | point 3 | L2 | The conformance suite still takes 6 to 9 s on CI's Windows at every start. Keeping its report while JUNO's code is unchanged would remove that; it changes what "registered" means, so it is the director's to decide. |
+| B-803 | 2026-12-27 | #192's review | L3 | A session can wait up to about 16 s for the engine's proof; a stop asked for in that gap is refused and the run then starts. |
+| B-804 | 2026-12-27 | #192's review | L2 | `providers.add` and `providers.test` work before engine `open` has passed its suite, and also if it then fails. |
+| B-805 | 2026-12-27 | #192's review | L0 | On macOS and Linux a second click during a start does not bring its window forward, and that window reads no news until its page is up. |
+| B-806 | 2026-12-27 | #192's review | L0 | Between the closing of a service's API and the release of its journal lock, `juno service start` can launch a service that cannot open the journal. |
+| B-807 | 2026-12-27 | #192's review | L0 | "Try again" after a stuck start ends every `juno-window` process by name; the dialog's callback re-enters while its state is borrowed. |

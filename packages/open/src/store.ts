@@ -183,7 +183,7 @@ export class ProviderStore {
    * stricter ceiling he set is never raised without his say (D-594). `contexts`: how many tokens a model takes, where the
    * provider says so; an entry that has a figure keeps it. Throws, before anything is written, on a refusal.
    */
-  save(name: string, preset: KeptProvider, key: string | null, models: readonly string[], ceiling: string, keep = false, contexts: Readonly<Record<string, number>> = {}): string {
+  save(name: string, preset: KeptProvider, key: string | null, models: readonly string[], ceiling: string, keep = false, contexts: Readonly<Record<string, number>> = {}, sight: Readonly<Record<string, boolean>> = {}): string {
     const refused = this.refusal(name, models, ceiling) ?? (key === null ? null : keyRefusal(key));
     if (refused !== null) throw new Error(refused);
     const keyName = providerKeyName(name);
@@ -195,7 +195,7 @@ export class ProviderStore {
       chmodSync(this.#paths.keys, 0o700);
       writeWhole(keyFile, `${key}\n`, 0o600);
     }
-    const entry = { name: preset.name, form: preset.form, ...(preset.custom === true ? { custom: true } : {}), settings: { baseURL: preset.baseURL, ...(key === null ? {} : { apiKey: `{env:${keyName}}` }) }, models: Object.fromEntries(models.map((model) => [model, { name: model }])) };
+    const entry = { name: preset.name, form: preset.form, ...(preset.custom === true ? { custom: true } : {}), settings: { baseURL: preset.baseURL, ...(key === null ? {} : { apiKey: `{env:${keyName}}` }) }, models: Object.fromEntries(models.map((model) => [model, { name: model, ...(Object.hasOwn(sight, model) ? { sees: sight[model] } : {}) }])) };
     const others = Object.fromEntries(Object.entries(providers.keys).filter(([existing]) => existing !== keyName));
     writeProviders(this.#paths.providers, { ...providers, providers: { ...providers.providers, [name]: entry }, keys: { ...others, ...(key === null ? {} : { [keyName]: keyFile }) } });
     // A server changed to need no key keeps none of the one before.

@@ -1,5 +1,6 @@
 import type { AppSettings, Language, Opened, Place } from "../src/bridge.js";
 import type { GrantStatus, ProjectView, SessionBrief, SessionView } from "../../service/src/index.js";
+import type { Tray } from "./files.js";
 import type { Choice } from "./models.js";
 import type { Link } from "./link.js";
 import { Refused } from "./link.js";
@@ -41,6 +42,8 @@ export class State {
   readonly settingsRefused: string | null;
   /** What he has written for a conversation that is not begun, by the project. */
   readonly drafts = new Map<string, string>();
+  /** The files beside them, by the project. */
+  readonly trays = new Map<string, Tray>();
   /** A first message whose conversation is being begun, by the project. */
   readonly starting = new Map<string, string>();
   /** The model he chose for the next conversation in a project, by the project; without one, the service's own choice. */

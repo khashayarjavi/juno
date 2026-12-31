@@ -8,6 +8,7 @@ import { GRANT_SIGNATURE_MAX, InternetHost } from "../../contracts/src/index.js"
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
+import { Attachments } from "./attachments.js";
 import type { ProjectServers } from "./project-servers.js";
 import type { CustomProvider, ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
@@ -129,8 +130,16 @@ import { SCREENS, type Screen } from "./view.js";
  * Version 1.26 (D-777 to D-782), additive: `providers.custom`, a provider he describes; `providers.offer` takes the
  * `account` ID some need; `providers.test` asks a model one small real question with a tool call and takes its `model`;
  * a provider's view says its `cost`, `note`, what it `needs` and, for one of his, where it is (`own`).
+ *
+ * Version 1.27 (D-783), additive: `attachments.*`, the files he attaches, sent in pieces; `sessions.send` takes `files`,
+ * and `secrets` for those in which JUNO saw a secret, with which he says they may go to this model's provider;
+ * `models.list` says which models take `files`, see pictures (`sees`, null where it is not known) and take a PDF.
+ *
+ * Version 1.28 (D-786), additive: the service answers before its engines are proven. `engines.list` takes `proven`,
+ * which waits for the proofs.
+ * After `service.stop` every other request is refused with the code `ending`.
  */
-export const SERVICE_API_VERSION = "1.26.0";
+export const SERVICE_API_VERSION = "1.28.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -166,7 +175,11 @@ const OPERATIONS = {
   "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text, values: Values.optional() }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id, screen: OnScreen }),
-  "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id })]),
+  "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id }), z.strictObject({ session: Id, text: z.string(), skill: Id.optional(), files: z.array(Id).min(1).max(100), secrets: z.array(Id).max(100).optional() })]),
+  "attachments.start": z.strictObject({ project: Id, name: z.string().min(1).max(1024), size: z.number().int().min(0) }),
+  "attachments.add": z.strictObject({ file: Id, data: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/) }),
+  "attachments.finish": z.strictObject({ file: Id }),
+  "attachments.drop": z.strictObject({ file: Id }),
   "sessions.watch": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
@@ -174,7 +187,7 @@ const OPERATIONS = {
   "sessions.changes": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional(), seen: Id.optional(), screen: OnScreen }),
   "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), screen: OnScreen }),
-  "engines.list": z.strictObject({}),
+  "engines.list": z.strictObject({ proven: z.boolean().optional() }),
   "models.list": z.strictObject({ project: Id.optional() }),
   "providers.list": z.strictObject({ project: Id.optional() }),
   "providers.offer": z.strictObject({ provider: Id, key: z.string().min(1).max(4096).optional(), account: z.string().min(1).max(128).optional() }),
@@ -226,6 +239,8 @@ export type ServiceApiOptions = {
   readonly tasks?: EngineTasks;
   /** Stops the service, as a signal does, once this answer is on its way (3A.7). */
   readonly stop?: () => void;
+  /** Settles once every listed engine is proven or taken off the list (D-786). */
+  readonly proven?: () => Promise<void>;
   readonly uid?: number;
   readonly challengeTimeoutMs?: number;
   readonly challengeTimer?: ChallengeTimer;
@@ -234,6 +249,7 @@ export type ServiceApiOptions = {
 type Connection = { authenticated: boolean; readonly watches: Map<string, () => void> };
 
 export class ServiceApiServer {
+  #ending = false;
   readonly #layer: SessionLayer;
   readonly #options: ServiceApiOptions;
   readonly #server: Server;
@@ -352,6 +368,8 @@ export class ServiceApiServer {
     const op = request.op as Operation;
     const args = OPERATIONS[op].safeParse(request.args ?? {});
     if (!args.success) return fail(new ServiceError("bad_request", `the arguments of ${op} are not valid: ${args.error.issues.map((issue) => `${issue.path.join(".") || "args"}: ${issue.message}`).join("; ")}`));
+    // Once asked to stop, the service takes nothing new, so whoever opens JUNO meanwhile starts another after it (D-790).
+    if (this.#ending && op !== "service.stop") return fail(new ServiceError("ending", "JUNO's service is stopping"));
     try {
       return { id, ok: true, result: await this.#run(connection, op, args.data as Record<string, unknown>, send) };
     } catch (error: unknown) {
@@ -483,7 +501,17 @@ export class ServiceApiServer {
       case "sessions.show":
         return manager.detail(text("session"), screen);
       case "sessions.send":
-        return manager.send(text("session"), text("text"), args["skill"] === undefined ? null : text("skill"));
+        return manager.send(text("session"), text("text"), args["skill"] === undefined ? null : text("skill"), (args["files"] as string[] | undefined) ?? [], (args["secrets"] as string[] | undefined) ?? []);
+      case "attachments.start":
+        return manager.startFile(text("project"), text("name"), args["size"] as number, Attachments.pieceBytes(this.#options.parameters().read(SERVICE_API_MAX_REQUEST_BYTES)));
+      case "attachments.add":
+        manager.addToFile(text("file"), text("data"));
+        return {};
+      case "attachments.finish":
+        return manager.finishFile(text("file"));
+      case "attachments.drop":
+        manager.dropFile(text("file"));
+        return {};
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
         const session = text("session");
@@ -515,6 +543,7 @@ export class ServiceApiServer {
       case "service.stop": {
         const { stop } = this.#options;
         if (stop === undefined) throw new ServiceError("refused", "this service cannot be asked to stop");
+        this.#ending = true;
         setImmediate(stop);
         return { pid: platform().processes.pid };
       }
@@ -524,6 +553,7 @@ export class ServiceApiServer {
         return model === null || tasks === undefined ? { set_up: false } : tasks(text("engine"), model, args["seconds"] as number).then((report) => ({ set_up: true, ...report }));
       }
       case "engines.list":
+        if (args["proven"] === true) await this.#options.proven?.();
         return manager.engines();
       case "models.list":
         return manager.models(args["project"] === undefined ? undefined : text("project"));

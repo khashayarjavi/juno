@@ -1,5 +1,6 @@
 import type { Continuation, EntryView, ParkFix, ParkOffer, SessionBrief, SessionView } from "../../service/src/index.js";
 import type { BridgeEvent } from "../src/bridge.js";
+import { type Item, Tray } from "./files.js";
 import { type Link, Refused } from "./link.js";
 
 /** A conversation as `sessions.show` gives it. */
@@ -27,6 +28,8 @@ export class Thread {
   whole = false;
   /** What he has written and not sent. */
   draft = "";
+  /** The files beside what he writes. */
+  readonly tray = new Tray();
   /** Why his last message was not taken, or null. */
   refused: Refused | null = null;
   /** A message of his is on its way, or being answered. */
@@ -116,17 +119,21 @@ export class Thread {
   }
 
   /** Sends what he wrote. A message the conversation did not take comes back to where he writes, before anything he wrote since. */
-  async send(text: string): Promise<void> {
+  async send(text: string, files: readonly Item[] = [], secrets: readonly string[] = []): Promise<void> {
     [this.draft, this.refused, this.sending, this.#taken] = ["", null, true, false];
     this.#tell(null);
     try {
       // One that stopped, or was cut off, starts again first; the service says which.
       if (this.detail?.next.resume === "new_run" && !this.detail.next.send) await this.#link.ask("sessions.resume", { session: this.id });
-      await this.#link.ask("sessions.send", { session: this.id, text });
+      const attached = files.flatMap((item) => (item.id === null ? [] : [item.id]));
+      await this.#link.ask("sessions.send", { session: this.id, text, ...(attached.length === 0 ? {} : { files: attached, ...(secrets.length === 0 ? {} : { secrets }) }) });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       this.refused = error;
-      if (!this.#taken) this.draft = joined(text, this.draft);
+      if (!this.#taken) {
+        this.draft = joined(text, this.draft);
+        this.tray.giveBack(files);
+      }
     } finally {
       this.sending = false;
       this.#tell(null);

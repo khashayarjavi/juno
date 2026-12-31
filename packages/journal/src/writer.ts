@@ -28,6 +28,11 @@ export type EntryDraft = Omit<TrajectoryEntry, "seq" | "task_id" | "payload_ref"
 export type JournalWriterOptions = {
   /** The clock that stamps `timestamp`. Defaults to the system clock. */
   readonly clock?: () => Date;
+  /**
+   * D-791: a journal that is thrown away when its world closes, as a conformance run's is: its writes are not flushed to
+   * disk. Every other journal is flushed, which is the default. Only `scratchLayers` asks for this.
+   */
+  readonly thrownAway?: boolean;
 };
 
 /** Raised when a task's stored chain fails verification. Nothing is appended to a broken chain. */
@@ -67,9 +72,12 @@ export class JournalWriter {
   private readonly tasks = new Map<string, TaskState>();
   private readonly observers = new Set<(entry: TrajectoryEntry, payload: Uint8Array) => void>();
 
-  private constructor(root: HostPath, clock: () => Date) {
+  private readonly flush: boolean;
+
+  private constructor(root: HostPath, clock: () => Date, flush: boolean) {
     this.root = root;
     this.clock = clock;
+    this.flush = flush;
   }
 
   /** Opens (and if needed creates) a journal at `root`, which must lie outside the capability namespace. */
@@ -78,7 +86,7 @@ export class JournalWriter {
     ensureDir(checked);
     ensureDir(tasksDir(checked));
     ensureDir(blobsDir(checked));
-    return new JournalWriter(checked, options.clock ?? (() => new Date()));
+    return new JournalWriter(checked, options.clock ?? (() => new Date()), options.thrownAway !== true);
   }
 
   /** Appends one entry to a task's trajectory and returns it as written. */
@@ -95,13 +103,13 @@ export class JournalWriter {
     });
 
     // The blob first, so no entry ever names a payload that was not stored.
-    putBlob(this.root, payload);
+    putBlob(this.root, payload, this.flush);
     ensureWithin(taskDir(this.root, taskId));
     const line = encodeEntry(entry);
-    appendDurably(entriesFile(this.root, taskId), line);
+    appendDurably(entriesFile(this.root, taskId), line, this.flush);
     const head: ChainHead = { task_id: taskId, seq: entry.seq, hash: entryHash(entry) };
     const headText = encodeHead(head);
-    replaceDurably(headFile(this.root, taskId), headText);
+    replaceDurably(headFile(this.root, taskId), headText, this.flush);
 
     this.tasks.set(taskId, { head, entriesSize: state.entriesSize + Buffer.byteLength(line, "utf8"), headText });
     // D-364: whoever derives state from the journal is given each entry as written, after it is durable, whoever wrote

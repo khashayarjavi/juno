@@ -2,6 +2,7 @@ import type { ChangeView } from "../../service/src/index.js";
 import { openChanges } from "./changes.js";
 import { Composer } from "./composer.js";
 import { fill, h } from "./dom.js";
+import { Tray, askSecrets, sightWarning } from "./files.js";
 import type { Frame } from "./frame.js";
 import { heldCard } from "./held.js";
 import { icon, orbit } from "./icons.js";
@@ -66,15 +67,29 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   void readChoices(link, project.id).then((read) => {
     choices = read;
     named();
+    sight();
     if (thread.before.length > 0) whole();
   }, () => undefined);
   const stop = (): void => void act(() => link.ask("sessions.stop", { session }));
-  const composer = new Composer(words, {
+  /** What the model he is on can take of what is beside his words. */
+  const sight = (): void => {
+    const { detail } = thread;
+    const choice = detail === null ? null : inUse(choices, detail);
+    composer.warn(sightWarning(words, thread.tray, choice, choices, (other) => void act(() => change(other))));
+  };
+  /** Files go with a message of their own, once he has said what may go. */
+  const give = async (text: string): Promise<void> => {
+    const choice = thread.detail === null ? null : inUse(choices, thread.detail);
+    const secrets = await askSecrets(words, link, thread.tray, choice === null ? (thread.detail?.model ?? "") : nameOf(words, choice));
+    if (secrets !== null) await thread.send(text, thread.tray.take(), secrets);
+  };
+  const composer: Composer = new Composer(words, {
     draft: thread.draft,
     placeholder: words.text("composer.next"),
     wrote: (text) => void (thread.draft = text),
     stop,
-    send: (text) => void (thread.detail?.next.steer === true ? thread.steer(text) : thread.send(text)),
+    send: (text) => void (thread.tray.items.length > 0 ? give(text) : thread.detail?.next.steer === true ? thread.steer(text) : thread.send(text)),
+    files: { link, project: project.id, tray: thread.tray, changed: () => sight() },
   });
 
   /** What he calls the model a session of these ran on. */
@@ -103,6 +118,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     if (detail === null) return composer.allow(!thread.sending, false);
     fill(title, detail.title === null ? words.say("untitled") : h("bdi", {}, detail.title));
     named();
+    sight();
     const working = detail.state === "running";
     fill(below, detail.next.resume === "park" ? heldCard(state, project, detail, stop) : working ? h("p", { class: "status working", role: "status" }, orbit(1, "orbit small"), words.say("working")) : detail.state === "damaged" ? problem(words, new Refused({ code: "damaged", message: detail.next.why })) : null);
     composer.allow(detail.next.steer || (!thread.sending && (detail.next.send || detail.next.resume === "new_run")), working);
@@ -139,11 +155,12 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   return () => {
     off();
     quiet();
+    composer.close();
   };
 }
 
 /** Begins a conversation with his first message, once, wherever he looks meanwhile; a refusal gives him his words back. */
-async function begin(state: State, threads: Threads, project: Project, text: string): Promise<void> {
+async function begin(state: State, threads: Threads, project: Project, text: string, tray: Tray, secrets: readonly string[]): Promise<void> {
   const chosen = state.choices.get(project.id);
   const here = (): boolean => state.library === null && state.place.session === null && (state.place.project ?? project.id) === project.id;
   const draw = (said: Said): void => {
@@ -163,7 +180,7 @@ async function begin(state: State, threads: Threads, project: Project, text: str
   try {
     const { id } = await state.link.ask<{ id: string }>("sessions.create", { project: project.id, ...(chosen === undefined ? {} : asked(chosen)) });
     const thread = threads.get(id);
-    const sent = thread.send(text);
+    const sent = thread.send(text, tray.take(), secrets);
     await state.refresh();
     thread.draft = joined(thread.draft, since());
     // Where he went meanwhile, he stays.
@@ -181,11 +198,24 @@ export function showNew(frame: Frame, state: State, threads: Threads, project: P
   const { words, link } = state;
   const chosen = (): Choice | undefined => state.choices.get(project.id);
   const said = h("div", { aria: { live: "polite" } }, before !== null && ("key" in before ? h("p", { class: "soft" }, words.say(before.key)) : problem(words, before.error)));
-  const composer = new Composer(words, {
+  const tray = state.trays.get(project.id) ?? new Tray();
+  state.trays.set(project.id, tray);
+  let current: Choice | null = null;
+  let offered: readonly Choice[] = [];
+  const sight = (): void => composer.warn(sightWarning(words, tray, current, offered, (other) => {
+    state.choices.set(project.id, other);
+    void stand();
+  }));
+  const send = async (text: string): Promise<void> => {
+    const secrets = await askSecrets(words, link, tray, current === null ? "" : nameOf(words, current));
+    if (secrets !== null) await begin(state, threads, project, text, tray, secrets);
+  };
+  const composer: Composer = new Composer(words, {
     draft: state.drafts.get(project.id) ?? "",
     placeholder: words.text("composer.first"),
     wrote: (text) => void state.drafts.set(project.id, text),
-    send: (text) => void begin(state, threads, project, text),
+    send: (text) => void send(text),
+    files: { link, project: project.id, tray, changed: () => sight() },
   });
   const starting = state.starting.get(project.id);
   if (starting !== undefined) {
@@ -193,7 +223,7 @@ export function showNew(frame: Frame, state: State, threads: Threads, project: P
     composer.allow(false, false);
     fill(frame.main, h("header", { class: "bar" }, frame.menu()), h("div", { class: "scroll" }, h("div", { class: "column" }, h("div", { class: "log" }, h("div", { class: "his" }, h("div", { dir: "auto" }, starting))), h("p", { class: "status working", role: "status" }, orbit(1, "orbit small"), words.say("working")))), h("div", { class: "foot" }, composer.element));
     composer.focus();
-    return () => undefined;
+    return () => composer.close();
   }
   fill(frame.main, h("header", { class: "bar" }, frame.menu()), h("section", { class: "start" }, orbit(0, "orbit large"), h("h1", { tabindex: -1 }, words.say("start", { project: project.name })), h("p", { class: "caption", dir: "ltr" }, project.shown), olderNote(state, project), said, composer.element));
   // What it would run on, or why it cannot: the service decides.
@@ -207,7 +237,8 @@ export function showNew(frame: Frame, state: State, threads: Threads, project: P
     const [next, choices] = await Promise.all([link.ask<{ engine: string | null; model: string | null; refusal: string | null }>("sessions.next", { project: project.id, ...(choice === undefined ? {} : { engine: choice.engine, model: choice.model }) }), readChoices(link, project.id)]);
     const { engine, model, refusal } = next;
     now = (all) => (choice === undefined ? (all.find((each) => each.usual && each.engine === engine && each.model === model) ?? null) : same(all, choice));
-    const current = now(choices);
+    [current, offered] = [now(choices), choices];
+    sight();
     const use = button("quiet", "", pick, { id: "open-models" });
     fill(use, h("bdi", {}, current === null ? (model ?? "") : nameOf(words, current)), icon("chevron"));
     fill(composer.under, model !== null && refusal === null && use);
@@ -218,6 +249,6 @@ export function showNew(frame: Frame, state: State, threads: Threads, project: P
     if (!(error instanceof Refused)) throw error;
   });
   composer.focus();
-  return () => undefined;
+  return () => composer.close();
 }
 

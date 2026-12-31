@@ -18,7 +18,7 @@ import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { installedUndoRunsIn, operatorSettings } from "./settings.js";
 import { lastWords, ownServiceLog, systemOwnServiceIo } from "./own-service.js";
-import { SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
+import { SERVICE_COLD_START_SECONDS, SERVICE_UP_POLL_MS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
 
 /**
  * The `juno` commands an optional engine package carries (Phase 1 Increment 1.8; D-551, R1): the package is loaded here
@@ -128,7 +128,7 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
   let registered: string[];
   try {
     const client = await connectService(api);
-    const listed = await client.request("engines.list");
+    const listed = await client.request("engines.list", { proven: true });
     client.close();
     registered = listed["ok"] === true ? (listed["result"] as { name: string }[]).map((engine) => engine.name) : [];
   } catch (error: unknown) {
@@ -210,7 +210,7 @@ export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
     service: async () => {
       const client = await connectService(INSTALL_LAYOUT.apiSocket);
       try {
-        const listed = await client.request("engines.list");
+        const listed = await client.request("engines.list", { proven: true });
         if (listed["ok"] !== true) throw new Error("it refused to list its engines");
         return (listed["result"] as { name: string }[]).map((engine) => engine.name);
       } finally {
@@ -266,24 +266,29 @@ export async function runDoctorCommand(args: readonly string[]): Promise<number>
   return runDoctor(args, systemDoctorIo(await doctorParameters({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines })));
 }
 
-/** The machine as `juno up` reads it (D-569, D-731): the service's socket, this window's own start of it, a one-second tick. */
+/** The machine as `juno up` reads it (D-569, D-731): the service's socket, this window's own start of it, a short tick. */
 export function systemUpIo(): UpIo {
   const own = systemOwnServiceIo(() => Promise.resolve(1));
+  const parameters = EffectiveParameters.defaults(new ParameterRegistry(UP_PARAMETERS));
+  const poll = parameters.read(SERVICE_UP_POLL_MS);
   let started: number | null = null;
+  /** What the service that is there says to the lightest question it has; null when none answers. */
+  const asked = async (): Promise<Record<string, unknown> | null> => {
+    try {
+      const client = await connectService(INSTALL_LAYOUT.apiSocket);
+      try {
+        return await client.request("engines.list");
+      } finally {
+        client.close();
+      }
+    } catch {
+      return null;
+    }
+  };
   return {
     gaveUp: () => (started === null || own.isRunning(started) ? null : lastWords(ownServiceLog(own.places), own.logLines)),
-    answers: async () => {
-      try {
-        const client = await connectService(INSTALL_LAYOUT.apiSocket);
-        try {
-          return (await client.request("engines.list"))["ok"] === true;
-        } finally {
-          client.close();
-        }
-      } catch {
-        return false;
-      }
-    },
+    answers: async () => (await asked())?.["ok"] === true,
+    ending: async () => ((await asked())?.["error"] as { code?: string } | undefined)?.code === "ending",
     start: async () => {
       const launched = await own.launch();
       if ("pid" in launched) started = launched.pid;
@@ -292,9 +297,10 @@ export function systemUpIo(): UpIo {
     },
     tick: () =>
       new Promise((resolve) => {
-        setTimeout(resolve, 1_000);
+        setTimeout(resolve, poll);
       }),
-    seconds: EffectiveParameters.defaults(new ParameterRegistry(UP_PARAMETERS)).read(SERVICE_COLD_START_SECONDS),
+    perSecond: Math.round(1_000 / poll),
+    seconds: parameters.read(SERVICE_COLD_START_SECONDS),
     out,
     err: (text) => process.stderr.write(text),
   };

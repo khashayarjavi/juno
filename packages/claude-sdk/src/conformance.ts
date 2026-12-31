@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { platform } from "../../platform/src/index.js";
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 import { ParameterRegistry, resolveParameters } from "../../config/src/index.js";
-import { type AgentLaunch, type AgentLauncher, type ConformanceSubject, type ConformanceWorld, type EngineSession, RecordingLauncher, type ScriptedCall, type ScriptedTurn, type TraceEvent, type WorldSetup } from "../../engine/src/index.js";
+import { type AgentLaunch, type AgentLauncher, type ConformanceSubject, type ConformanceWorld, type EngineSession, RecordingLauncher, type ScriptedCall, type ScriptedTurn, type TraceEvent, type WorldSetup, type GivenFile } from "../../engine/src/index.js";
 import { CONFORMANCE_MARKER, ConformanceKernel, type EngineBoxes, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
 import { ClaudeSdkEngine, CLAUDE_SDK_PROVIDER, COMMAND_TOOL } from "./engine.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_HOSTS, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
@@ -57,6 +57,10 @@ export type WorldOptions = {
   readonly capabilities?: readonly string[];
   /** The Claude Code executable the engine names (default: a stand-in path). */
   readonly program?: string;
+  /** The files he attached, by id, as the service gives them (D-783). */
+  readonly attached?: Readonly<Record<string, GivenFile>>;
+  /** A conversation an earlier run kept, with JUNO's record of it and the files said in it (D-766). */
+  readonly earlier?: { readonly kept: string; readonly record: string; readonly files: readonly string[] };
   /** Wraps the scripted SDK: a test's way to give the engine a broken SDK. */
   readonly sdk?: (fake: FakeClaudeSdk) => ClaudeSdk;
 };
@@ -110,7 +114,7 @@ export class ClaudeSdkWorld implements ConformanceWorld {
       program: options.program ?? platform().places.exampleClaude,
       ...(options.boxes === undefined ? {} : { box: { made: options.boxes, home: join(kernel.dir, "claude-home") } }),
     });
-    const session = await engine.start({ id: "conformance-session", model: CLAUDE_SDK_PROVIDER, settings: { cwd: kernel.project, session: kernel.sessionRequest() } });
+    const session = await engine.start({ id: "conformance-session", model: CLAUDE_SDK_PROVIDER, settings: { cwd: kernel.project, session: kernel.sessionRequest() }, file: (id) => options.attached?.[id] ?? null, ...(options.earlier === undefined ? {} : { kept: options.earlier.kept, earlier: () => options.earlier?.record ?? "", earlierFiles: () => options.earlier?.files ?? [] }) });
     return new ClaudeSdkWorld({ kernel, session, fake, launcher, asked, release });
   }
 

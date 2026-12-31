@@ -230,9 +230,57 @@ describe("Phase 0 Increment 0.3: the conformance suite refuses an engine that br
     expect(new EngineRegistry().register(new ToyEngine("2.0.0"), report)).toMatchObject({ registered: false, refusals: [expect.stringMatching(/^the report is for toy 1\.0\.0/)] });
     const next = await runConformance({ ...toy(), engine: new ToyEngine("1.0.0", "2.0.0") });
     expect(failed(next)).toEqual(["describes_itself"]);
-    expect(new EngineRegistry().register(new ToyEngine("1.0.0", "2.0.0"), next)).toMatchObject({ registered: false, refusals: expect.arrayContaining(["contract 2.0.0 is not this service's (1.8.0)"]) });
+    expect(new EngineRegistry().register(new ToyEngine("1.0.0", "2.0.0"), next)).toMatchObject({ registered: false, refusals: expect.arrayContaining(["contract 2.0.0 is not this service's (1.9.0)"]) });
     const registry = new EngineRegistry();
     expect(registry.register(new ToyEngine(), report)).toEqual({ registered: true });
     expect(registry.register(new ToyEngine(), report)).toMatchObject({ registered: false, refusals: ["an engine named toy is already registered"] });
+  });
+});
+
+describe("point 3: an engine listed before its proof starts no session until the proof is in (D-786)", () => {
+  /** A toy whose starts are counted. */
+  class Counting extends ToyEngine {
+    starts = 0;
+    override start(): Promise<EngineSession> {
+      this.starts += 1;
+      return Promise.resolve({} as EngineSession);
+    }
+  }
+  const session = { id: "s", model: "toy-model", settings: {} };
+
+  // proves D-786 and architecture §4.1: the engine is listed at once, its suite has not run, and a start waits for it
+  it("lists it at once and holds its start back", async () => {
+    const registry = new EngineRegistry();
+    const engine = new Counting();
+    let release: (report: ConformanceReport) => void = () => undefined;
+    const report = await runConformance(toy());
+    let runs = 0;
+    registry.prove(engine, () => {
+      runs += 1;
+      return new Promise((resolve) => (release = resolve));
+    });
+    expect(registry.names()).toEqual(["toy"]);
+    expect(runs).toBe(0);
+    const started = registry.engine("toy")?.start(session);
+    await Promise.resolve();
+    expect([runs, engine.starts]).toEqual([1, 0]);
+    release(report);
+    await started;
+    await registry.engine("toy")?.start(session);
+    expect([runs, engine.starts]).toEqual([1, 2]);
+  });
+
+  // proves it: one that does not pass, or whose suite fails to run, never starts and leaves the list
+  it.each([
+    ["does not pass", () => runConformance(toy("no_interception"))],
+    ["cannot be run", () => Promise.reject(new Error("no scratch journal"))],
+  ])("takes off the list one that %s", async (_, conformance) => {
+    const registry = new EngineRegistry();
+    const engine = new Counting();
+    const proof = registry.prove(engine, conformance);
+    const listed = registry.engine("toy");
+    await expect(listed?.start(session)).rejects.toThrow(/engine toy is not registered/);
+    await expect(proof.gate(engine).start(session)).rejects.toThrow(/engine toy is not registered/);
+    expect([registry.names(), registry.engine("toy"), engine.starts]).toEqual([[], undefined, 0]);
   });
 });

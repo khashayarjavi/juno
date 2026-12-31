@@ -45,6 +45,11 @@ export function listedContexts(preset: ProviderPreset, body: string): Readonly<R
   return Object.fromEntries((listed(body) ?? []).flatMap(({ id, context }) => (context === null ? [] : [[bare(id, preset.list.strip), context]])));
 }
 
+/** Which models of a provider's live list take pictures, where the list says so (D-783). */
+export function listedSight(preset: ProviderPreset, body: string): Readonly<Record<string, boolean>> {
+  return Object.fromEntries((listed(body) ?? []).flatMap(({ id, sees }) => (sees === null ? [] : [[bare(id, preset.list.strip), sees]])));
+}
+
 export type LiveProvidersOptions = {
   readonly store: ProviderStore;
   readonly presets: Readonly<Record<string, ProviderPreset>>;
@@ -56,12 +61,14 @@ export type LiveProvidersOptions = {
   /** How long a checked key waits for its models to be picked (`engine.open.provider_offer_minutes`). */
   readonly offerMs: number;
   readonly now: () => number;
+  /** Names of models that see pictures, where a list does not say (`engine.open.picture_models`). */
+  readonly pictureModels: string;
   /** The model catalogue was written: the service reads it again. */
   readonly changed: () => void;
 };
 
 /** A checked provider, waiting for its models to be picked. */
-type Held = { readonly kept: KeptProvider; readonly key: string | null; readonly models: readonly string[]; /** It has no list: he types the names. */ readonly typed: boolean; readonly contexts: Readonly<Record<string, number>>; readonly until: number };
+type Held = { readonly kept: KeptProvider; readonly key: string | null; readonly models: readonly string[]; /** It has no list: he types the names. */ readonly typed: boolean; readonly contexts: Readonly<Record<string, number>>; readonly sight: Readonly<Record<string, boolean>>; readonly until: number };
 
 const ACCOUNT = /^[0-9a-f]{32}$/i;
 
@@ -94,6 +101,15 @@ export class LiveProviders implements ProviderControl {
   readonly paid = (name: string, model: string): boolean => {
     const preset = this.#known(name);
     return preset !== null && needsPayment(preset, model);
+  };
+
+  /** Whether a model takes pictures: as its provider's list said when it was added, else by its name (D-783); null: nobody says. */
+  readonly sees = (name: string, model: string): boolean | null => {
+    const entry = this.#kept(name)?.models[model];
+    const listedSays = typeof entry === "object" && entry !== null ? (entry as { sees?: unknown }).sees : null;
+    if (typeof listedSays === "boolean") return listedSays;
+    const named = model.slice(model.lastIndexOf("/") + 1);
+    return this.#options.pictureModels.split(" ").some((pattern) => pattern !== "" && matches(named, pattern)) ? true : null;
   };
 
   /** How many tokens a model takes, where its provider or the operator's catalogue says so. */
@@ -195,7 +211,7 @@ export class LiveProviders implements ProviderControl {
       const tried = await this.#options.trial(this.#way(preset.form, preset.baseURL, key, models[0] ?? ""));
       if (tried.status !== null && preset.refused.includes(tried.status)) throw new Error(`nothing was saved: ${preset.name}: it refused your key (HTTP ${String(tried.status)})`);
     }
-    return this.#hold(provider, { kept: { name: preset.name, form: preset.form, baseURL: preset.baseURL }, key, models, typed: false, contexts: listedContexts(preset, checked.models) });
+    return this.#hold(provider, { kept: { name: preset.name, form: preset.form, baseURL: preset.baseURL }, key, models, typed: false, contexts: listedContexts(preset, checked.models), sight: listedSight(preset, checked.models) });
   }
 
   async custom(input: CustomProvider): Promise<ProviderOffer> {
@@ -219,11 +235,11 @@ export class LiveProviders implements ProviderControl {
     if (input.form !== undefined && !TRIED_FORMS.includes(input.form)) throw new Error(`nothing was saved: JUNO does not know the form ${JSON.stringify(input.form)}`);
     const forms = input.form === undefined ? TRIED_FORMS : [input.form];
     const looked = await look(typed.address, forms, key ?? "", this.#options.call, unreached);
-    const hold = (form: string, baseURL: string, models: readonly string[], isTyped: boolean, contexts: Readonly<Record<string, number>> = {}): ProviderOffer => this.#hold(id, { kept: { name: title, form, baseURL, custom: true }, key, models, typed: isTyped, contexts });
+    const hold = (form: string, baseURL: string, models: readonly string[], isTyped: boolean, contexts: Readonly<Record<string, number>> = {}, sight: Readonly<Record<string, boolean>> = {}): ProviderOffer => this.#hold(id, { kept: { name: title, form, baseURL, custom: true }, key, models, typed: isTyped, contexts, sight });
     if (looked.found !== null) {
       const { form, base, models } = looked.found;
       const usable = models.filter((model) => modelNamed(id, model.id));
-      return hold(form, base, [...new Set(usable.map((model) => model.id))].sort((a, b) => a.localeCompare(b)), false, Object.fromEntries(usable.flatMap((model) => (model.context === null ? [] : [[model.id, model.context]]))));
+      return hold(form, base, [...new Set(usable.map((model) => model.id))].sort((a, b) => a.localeCompare(b)), false, Object.fromEntries(usable.flatMap((model) => (model.context === null ? [] : [[model.id, model.context]]))), Object.fromEntries(usable.flatMap((model) => (model.sees === null ? [] : [[model.id, model.sees]]))));
     }
     if (looked.unreached !== null) throw new Error(`nothing was saved: ${title}: ${looked.unreached}`);
     if (looked.refused !== null) throw new Error(`nothing was saved: ${title}: ${looked.refused}`);
@@ -252,7 +268,7 @@ export class LiveProviders implements ProviderControl {
     }
     const strange = models.find((model) => !held.typed && !held.models.includes(model));
     if (strange !== undefined) throw new Error(`nothing was saved: ${JSON.stringify(strange)} is not one of the models offered`);
-    this.#options.store.save(held.provider, held.kept, held.key, [...new Set(models.map((model) => model.trim()))], this.#options.ceiling, true, held.contexts);
+    this.#options.store.save(held.provider, held.kept, held.key, [...new Set(models.map((model) => model.trim()))], this.#options.ceiling, true, held.contexts, held.sight);
     this.#offers.delete(offer);
     this.#read();
     this.#options.changed();

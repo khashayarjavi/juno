@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { type Parameter, parseJsonc } from "../../config/src/index.js";
 import { Sensitivity, HostAddress } from "../../contracts/src/index.js";
-import { EngineRegistry, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
+import { EngineRegistry, type Proving, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { type HostIo, systemHostIo } from "../../enforcement/src/index.js";
 import { type EngineHostModule, type HookServeIo, type HostedEngine, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
 import { engineBoxes, serverBox } from "./boxes.js";
@@ -14,7 +14,7 @@ import { SERVICE_INTERNET_SENSITIVITY, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CAL
  * The engines the service registers (Phase 1 Increment 1.8; D-549; D-537): read from the operator's engines file, which
  * `juno install` writes (root's, beside his other files in /etc/juno). Each engine is an optional package (R1,
  * architecture §5.3): it is loaded here by name at run time, never imported, so the core builds and runs with it removed,
- * and then says so. Each engine is registered only with a passing report its conformance suite made at this start
+ * and then says so. No session starts on an engine before a passing report its conformance suite made at this start
  * (architecture §4.1); one that fails is not registered, and the service says why and starts without it.
  */
 
@@ -88,6 +88,16 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
       const notes: string[] = [];
       const on = new Map<string, HostedEngine["on"]>();
       let providers: HostedEngines["providers"];
+      const proofs: { readonly name: string; readonly proven: Proving["proven"] }[] = [];
+      /** Runs every listed engine's proof, all at once, and says which did not pass. */
+      const prove = async (said: (note: string) => void): Promise<void> => {
+        await Promise.all(
+          proofs.map(async ({ name, proven }) => {
+            const judged = await proven();
+            if (!judged.registered) said(`engine ${name} is not registered: ${judged.refusals.join("; ")} (architecture §4.1)`);
+          }),
+        );
+      };
       const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, protection, read);
       const launcher = boxes !== null ? boxLauncher(protection, platform().accounts.self.acting) : file.launcher === undefined ? null : agentAccountLauncher(file.launcher);
       const layers = scratchLayers({ folder: file.scratch ?? temporaryFolder(), host: options.host ?? systemHostIo() });
@@ -100,19 +110,18 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
           // At Medium the accounts' launcher starts it; an installation that names none starts nothing.
           if (launcher === null) throw new Error("the engines file names no launcher for the accounts of this installation, so JUNO does not start it");
           const hosted = await module.hostEngine({ settings: file.engines[name], kernel, journal: layer, parameters, launcher, exchange: file.exchange, layers, ...(boxes === null ? {} : { boxes }), ...(models === undefined ? {} : { models }) });
-          const report = await runConformance(hosted.subject);
-          // The report is for the engine of the same name, version and contract the subject built; the registry checks it.
-          const registration = registry.register(hosted.engine, report);
-          if (registration.registered) {
-            on.set(name, hosted.on);
-            providers ??= hosted.providers;
-          } else notes.push(`engine ${name} is not registered: ${registration.refusals.join("; ")} (architecture §4.1)`);
+          // Listed now, proven beside the service's start (D-786): no session starts on it before its report is in. The
+          // registry checks the report is for the engine of the same name, version and contract the subject built.
+          const proof = registry.prove(hosted.engine, () => runConformance(hosted.subject));
+          proofs.push({ name, proven: proof.proven });
+          on.set(name, (kernel, journal) => proof.gate(hosted.on(kernel, journal)));
+          providers ??= hosted.providers;
         } catch (error: unknown) {
           notes.push(`engine ${name} is not registered: ${error instanceof Error ? error.message : String(error)} (D-549)`);
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, box: (cwd, files) => serverBox(file.exchange, parameters, protection, cwd, files), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools, run.heard), exchange: file.exchange };
+      return { registry, notes, on, prove, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null || protection.level === "basic" ? {} : { servers: new BoxedProjectServers({ launcher, box: (cwd, files) => serverBox(file.exchange, parameters, protection, cwd, files), parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, folders, values, run.tools, run.heard), exchange: file.exchange };
     },
   };
 }

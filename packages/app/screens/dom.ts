@@ -8,7 +8,7 @@ export type Child = Node | string | number | null | undefined | false | readonly
 export type Props = {
   readonly class?: string;
   readonly id?: string;
-  readonly type?: "button" | "submit" | "radio" | "checkbox" | "text" | "password" | "search";
+  readonly type?: "button" | "submit" | "radio" | "checkbox" | "text" | "password" | "search" | "file";
   readonly role?: string;
   readonly dir?: "ltr" | "rtl" | "auto";
   readonly lang?: string;

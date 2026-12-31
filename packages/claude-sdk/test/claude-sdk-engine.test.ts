@@ -2,7 +2,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
+import { ENGINE_CONTRACT_VERSION, EngineRegistry, type GivenFile, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { RecordingLauncher, type StandInProcess } from "../../engine/test/index.js";
 import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
 import { CLAUDE_CODE_TOOLS, type EngineBoxes, MediatedSessions, SUPPORTED_TOOLS, standInBoxes } from "../../mediated/src/index.js";
@@ -312,6 +312,39 @@ describe("D-669: a stopped session's calls let go of the project once nothing of
       expect(await world.session.send("hello")).toMatchObject({ state: "failed" });
       gone();
       await released;
+    } finally {
+      world.close();
+    }
+  });
+});
+
+describe("Item 2 of the director's seven points: files with a message (D-783)", () => {
+  const notes: GivenFile = { id: "a1", name: "notes.md", kind: "text", media: "text/plain", bytes: () => new Uint8Array(), text: "the launch is on Tuesday", cut: false, only: null };
+  const shot: GivenFile = { id: "a2", name: "shot.png", kind: "picture", media: "image/png", bytes: () => new Uint8Array([1, 2, 3]), text: null, cut: false, only: null };
+  const paper: GivenFile = { id: "a3", name: "d.pdf", kind: "pdf", media: "application/pdf", bytes: () => new Uint8Array([4]), text: "page words", cut: false, only: null };
+  const attached = { a1: notes, a2: shot, a3: paper };
+
+  // proves D-783: a picture and a PDF go to Claude Code as they are, a text file's words as data
+  it("sends a picture and a PDF as they are, and a text file's words framed as data", async () => {
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage }] }, { attached });
+    try {
+      expect(await world.session.send("read these", ["a1", "a2", "a3"])).toMatchObject({ state: "ended" });
+      expect(world.fake.sent[0]?.map((block) => block.type)).toEqual(["image", "document", "text"]);
+      expect(world.fake.sent[0]?.[0]).toEqual({ type: "image", source: { type: "base64", media_type: "image/png", data: "AQID" } });
+      expect(world.fake.prompts[0]).toContain("<attached-a1>\nthe launch is on Tuesday\n</attached-a1>");
+      expect(world.fake.prompts[0]).toContain("read these");
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves D-766 and D-783: with JUNO's record of a conversation go the files said in it
+  it("sends the earlier files again where Claude Code has no record of the conversation", async () => {
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage }] }, { attached, earlier: { kept: "00000000-0000-4000-8000-000000000000", record: "You asked about the launch.", files: ["a1"] } });
+    try {
+      await world.session.send("and the date?");
+      expect(world.fake.prompts.at(-1)).toContain("You asked about the launch.");
+      expect(world.fake.prompts.at(-1)).toContain("the launch is on Tuesday");
     } finally {
       world.close();
     }

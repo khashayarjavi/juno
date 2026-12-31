@@ -5,12 +5,13 @@ import { basename, join, resolve } from "node:path";
 import process from "node:process";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
+import { givenAs } from "../../documents/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
-import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
+import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, HELD_ANSWERS, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, type GivenFile, destinationOf, turnFailure } from "../../engine/src/index.js";
 import { ASKER_GONE, CLAUDE_CODE_TOOLS, type EngineBox, type EngineBoxes, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
 import { RELAY, ownFolder, platform, realPlace } from "../../platform/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_HOSTS, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
-import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
+import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkInputBlock, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage, SdkUserMessage } from "./sdk.js";
 
 /**
  * Engine `claude-sdk` (spec/architecture.md §4.2; Phase 0 Increment 0.4, Spike A; D-495): Claude, through the Claude
@@ -182,6 +183,9 @@ export class ClaudeSdkEngine implements Engine {
       instructions: true,
       tools: true,
       conversations: true,
+      files: true,
+      sees: { [CLAUDE_SDK_PROVIDER]: true },
+      takes_pdf: [CLAUDE_SDK_PROVIDER],
     };
   }
 
@@ -264,6 +268,8 @@ class ClaudeSdkSession implements EngineSession {
   /** Whether that conversation's name was reported: once, when Claude Code says it is in it. */
   #told = false;
   readonly #earlier: () => string;
+  readonly #file: (id: string) => GivenFile | null;
+  readonly #earlierFiles: () => readonly string[];
   readonly #left: Map<string, Promise<unknown>>;
   /** While a conversation runs: what the guest hook is answered by (D-659). */
   #hosted: HostedConversation | null = null;
@@ -313,13 +319,15 @@ class ClaudeSdkSession implements EngineSession {
     this.#instructions = spec.instructions ?? (() => "");
     this.#conversation = spec.kept ?? null;
     this.#earlier = spec.earlier ?? (() => "");
+    this.#file = spec.file ?? (() => null);
+    this.#earlierFiles = spec.earlierFiles ?? (() => []);
     this.#left = left;
     this.#options = options;
     this.#settings = settings;
     this.#record = `session-${id}`;
   }
 
-  async send(input: string): Promise<EngineOutcome> {
+  async send(input: string, files: readonly string[] = []): Promise<EngineOutcome> {
     if (this.#state === "stopped" || this.#state === "refused" || this.#state === "failed") return this.#outcome(this.#state, "the session has ended");
     if (this.#state === "running" || this.#state === "parked") throw new EngineError(`session ${this.id} is ${this.#state}; ${this.#state === "parked" ? "resume it first" : "wait for its outcome"}`);
     if (!this.#admitted) {
@@ -334,7 +342,7 @@ class ClaudeSdkSession implements EngineSession {
     this.#unobserve ??= this.#options.journal.observeEntries((entry, bytes) => {
       if (entry.task_id === this.#record) this.#observe(entry, bytes);
     });
-    return this.#run(input);
+    return this.#run(input, files);
   }
 
   events(): readonly EngineEvent[] {
@@ -392,31 +400,53 @@ class ClaudeSdkSession implements EngineSession {
   }
 
   /** One input's work, until it ends, parks or stops. */
-  async #run(prompt: string): Promise<EngineOutcome> {
+  async #run(prompt: string, files: readonly string[] = []): Promise<EngineOutcome> {
     const abort = new AbortController();
     this.#abort = abort;
     this.#state = "running";
     // An earlier run's Claude Code may still be ending: two of them never write in one record.
     if (this.#conversation !== null) await Promise.race([this.#left.get(this.#conversation), new Promise((resolve) => abort.signal.addEventListener("abort", resolve, { once: true }))]);
-    let ran = this.#conversation === null ? await this.#anew(prompt, abort) : await this.#converse(prompt, abort);
+    let ran = this.#conversation === null ? await this.#anew(prompt, files, abort) : await this.#converse(prompt, files, abort);
     // Its own record is not there: nothing was asked of the model yet, so it is asked again, with JUNO's record.
-    if (ran.gone && !abort.signal.aborted) ran = await this.#anew(prompt, abort);
+    if (ran.gone && !abort.signal.aborted) ran = await this.#anew(prompt, files, abort);
     return this.#settled(ran, abort);
   }
 
   /** A conversation Claude Code has no record of: the words JUNO has of it are given first, and he is told (D-766). */
-  #anew(prompt: string, abort: AbortController): Promise<Ran> {
+  #anew(prompt: string, files: readonly string[], abort: AbortController): Promise<Ran> {
     this.#conversation = null;
     this.#told = false;
     const record = this.#earlier();
-    if (record === "") return this.#converse(prompt, abort);
+    if (record === "") return this.#converse(prompt, files, abort);
     this.#report({ type: "notice", text: PROMPTS.earlier_gone_notice });
     const given = { record, input: prompt };
-    return this.#converse(PROMPTS.earlier.replace(/\{(record|input)\}/g, (_, name: "record" | "input") => given[name]), abort);
+    // With JUNO's record of the conversation go the files said in it.
+    return this.#converse(PROMPTS.earlier.replace(/\{(record|input)\}/g, (_, name: "record" | "input") => given[name]), [...new Set([...(this.#earlierFiles()), ...files])], abort);
+  }
+
+  /** What is sent: the words, or, with files, one message of blocks that stays open until the turn is over (D-783). */
+  #prompt(words: string, files: readonly string[], over: AbortSignal): string | AsyncIterable<SdkUserMessage> {
+    if (files.length === 0) return words;
+    const each = files.map((id) => {
+      const file = this.#file(id);
+      return givenAs(file?.name ?? id, file, { place: destinationOf("claude-sdk", CLAUDE_SDK_PROVIDER), sees: true, pdf: true });
+    });
+    const content: SdkInputBlock[] = [
+      ...each.flatMap(({ media }): SdkInputBlock[] => {
+        if (media === null) return [];
+        const source = { type: "base64" as const, media_type: media.media, data: media.data };
+        return [media.kind === "pdf" ? { type: "document", title: media.name, source } : { type: "image", source }];
+      }),
+      { type: "text", text: [words, ...each.map((file) => file.words)].filter((text) => text !== "").join("\n\n") },
+    ];
+    return (async function* () {
+      yield { type: "user" as const, parent_tool_use_id: null, message: { role: "user" as const, content } };
+      if (!over.aborted) await new Promise((resolve) => over.addEventListener("abort", resolve, { once: true }));
+    })();
   }
 
   /** One conversation with the SDK. */
-  async #converse(prompt: string, abort: AbortController): Promise<Ran> {
+  async #converse(prompt: string, files: readonly string[], abort: AbortController): Promise<Ran> {
     this.#allowed.clear();
     this.#open.clear();
     const resumed = this.#conversation;
@@ -433,21 +463,25 @@ class ClaudeSdkSession implements EngineSession {
     let result: Ran["result"] = null;
     let gone = false;
     let failure: string | null = null;
+    // What is sent in stays open until the turn is over: the hooks are answered over the same line.
+    const over = new AbortController();
     try {
       this.#box = await this.#boxed();
       // A stopped or parked Claude Code asks its model nothing more, however long it takes to end.
       const { door } = this.#box ?? {};
       if (abort.signal.aborted) door?.close();
       else abort.signal.addEventListener("abort", () => door?.close(), { once: true });
-      const conversation = this.#options.sdk.query({ prompt, options: this.#sdkOptions(abort, resumed) });
+      const conversation = this.#options.sdk.query({ prompt: this.#prompt(prompt, files, over.signal), options: this.#sdkOptions(abort, resumed) });
       for await (const message of conversation) {
         this.#read(message);
         if (message.type === "result" && "errors" in message && message.errors?.some((error) => error.includes(NO_RECORD)) === true) gone = true;
+        if (message.type === "result") over.abort();
         if (message.type === "result" && "subtype" in message) result = { subtype: message.subtype, failed: message.subtype === "success" && message.is_error ? { code: message.api_error_status ?? null, said: message.result ?? "" } : null };
       }
     } catch (error: unknown) {
       if (!abort.signal.aborted) failure = error instanceof Error ? error.message : String(error);
     } finally {
+      over.abort();
       this.#hosted = null;
       hosted.end();
       this.#box?.door.close();

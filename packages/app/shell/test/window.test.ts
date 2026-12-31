@@ -141,6 +141,7 @@ describe("the app's window (D-1015)", () => {
     first.front();
     await expect(shell({ data: join(data, "app-window") }).open(page)).rejects.toThrow(OpenElsewhere);
     mkdirSync(join(data, "app-window", "asks"));
+    const out: string[] = [];
     const asked = new Promise<void>((resolve) => {
       const watched = watch(join(data, "app-window", "asks"), () => {
         watched.close();
@@ -151,6 +152,10 @@ describe("the app's window (D-1015)", () => {
     const said: string[] = [];
     expect(await runDesktop([], { program, folder: data, connect: never, approver: { ready: () => undefined, sign: never }, take: never, claude: { signedIn: never, signIn: never }, err: (text) => void said.push(text) }), said.join("")).toBe(0);
     await asked;
+    // D-788: a click's own start says to the window of a start that JUNO is open already, and leaves it its words.
+    expect(await runDesktop(["--opened"], { program, folder: data, connect: never, approver: { ready: () => undefined, sign: never }, take: never, claude: { signedIn: never, signIn: never }, err: (text) => void said.push(text), out: (text) => void out.push(text) }), said.join("")).toBe(0);
+    expect(out).toEqual(["juno-start: elsewhere\n"]);
+    expect(JSON.parse(readFileSync(join(data, "starting.json"), "utf8"))).toMatchObject({ starting: "Starting JUNO…", rtl: false });
     await opened.close();
     // Once it is closed the next one opens.
     await (await shell({ data: join(data, "app-window") }).open(page)).close();
@@ -177,18 +182,28 @@ describe("the app's window (D-1015)", () => {
   it("opens JUNO when it is opened alone", async () => {
     const windows = process.platform === "win32";
     const ran = (file: string, words: readonly string[]): Promise<number> => new Promise((resolve) => execFile(file, words, { shell: false }, (error) => resolve(error === null ? 0 : Number(error.code))));
-    const root = join(data, "my JUNO");
-    const [inside, copy] = [join(root, "app", "dist", "app", "window"), join(data, "JUNO.app", "Contents", "MacOS")];
     const name = windows ? "juno-window.exe" : "juno-window";
-    for (const folder of [inside, copy, join(copy, "..", "Resources"), join(root, "bin"), join(root, "said")]) mkdirSync(folder, { recursive: true });
-    const juno = join(root, "bin", windows ? "juno.cmd" : "juno");
-    writeFileSync(juno, windows ? '@echo off\r\necho %*>"%~dp0said"\r\nmove "%~dp0said" "%~dp0..\\said\\%~1" >nul\r\n' : '#!/bin/sh\ncd "$(dirname "$0")" && echo "$*" > said && mv said "../said/$1"\n', { mode: 0o755 });
-    writeFileSync(join(copy, "..", "Resources", "command"), `${juno}\n`);
-    for (const folder of [inside, copy]) {
+    // Each click here has a JUNO of its own: on a Mac the program ends before the window of its start has gone (D-793),
+    // and a second start of one JUNO would meet that window.
+    const [root, other] = [join(data, "my JUNO"), join(data, "other JUNO")];
+    // As the downloads lay it: in a bundle of its own on a Mac (`tools/pack.mjs`), beside the parts elsewhere.
+    const lies = join(root, "app", "dist", "app", "window");
+    const [inside, copy] = [process.platform === "darwin" ? join(lies, "JUNO.app", "Contents", "MacOS") : lies, join(data, "JUNO.app", "Contents", "MacOS")];
+    for (const folder of [inside, copy, join(copy, "..", "Resources")]) mkdirSync(folder, { recursive: true });
+    const script = windows ? '@echo off\r\necho %*>"%~dp0said"\r\nmove "%~dp0said" "%~dp0..\\said\\%~1" >nul\r\necho juno-start: shown\r\n' : '#!/bin/sh\ncd "$(dirname "$0")" && echo "$*" > said && mv said "../said/$1" && echo "juno-start: shown"\n';
+    const made = (at: string): string => {
+      for (const folder of [join(at, "bin"), join(at, "said")]) mkdirSync(folder, { recursive: true });
+      const juno = join(at, "bin", windows ? "juno.cmd" : "juno");
+      writeFileSync(juno, script, { mode: 0o755 });
+      return juno;
+    };
+    made(root);
+    writeFileSync(join(copy, "..", "Resources", "command"), `${made(other)}\n`);
+    for (const [folder, at] of [[inside, root], [copy, other]] as const) {
       copyFileSync(program, join(folder, name));
-      const said = join(root, "said", "app");
+      const said = join(at, "said", "app");
       const told = new Promise<void>((resolve) => {
-        const watched = watch(join(root, "said"), () => {
+        const watched = watch(join(at, "said"), () => {
           if (!existsSync(said)) return;
           watched.close();
           resolve();

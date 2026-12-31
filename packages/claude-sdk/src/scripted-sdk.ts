@@ -1,6 +1,6 @@
 import { platform } from "../../platform/src/index.js";
 import { ScriptedToolClient } from "../../engine/src/index.js";
-import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
+import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSpawnedProcess, SdkUsage, SdkUserMessage } from "./sdk.js";
 
 /**
  * The scripted transport of the Claude Agent SDK (D-002; Phase 0 Increment 0.4 item 2; D-497; in the package's own code
@@ -28,7 +28,9 @@ export type FakeTurn = { readonly calls: readonly FakeCall[]; readonly usage: Sd
 export class FakeClaudeSdk implements ClaudeSdk {
   /** The options of every conversation the engine started, in order: what the engine asked the SDK for. */
   readonly received: SdkOptions[] = [];
-  /** What each conversation was asked, in order. */
+  /** The blocks of each message sent as blocks (words with files), in order. */
+  readonly sent: SdkUserMessage["message"]["content"][] = [];
+  /** What each conversation was asked, in order: its words. */
   readonly prompts: string[] = [];
   /** What the model had before it at each of them: every prompt of that conversation, in order. */
   readonly heard: (readonly string[])[] = [];
@@ -49,12 +51,24 @@ export class FakeClaudeSdk implements ClaudeSdk {
     this.#run = run;
   }
 
-  readonly query = ({ prompt, options }: { readonly prompt: string; readonly options: SdkOptions }): SdkQuery => {
+  readonly query = ({ prompt, options }: { readonly prompt: string | AsyncIterable<SdkUserMessage>; readonly options: SdkOptions }): SdkQuery => {
     this.received.push(options);
-    this.prompts.push(prompt);
-    const conversation = this.#conversation(options, prompt);
+    const conversation = this.#taken(options, prompt);
     return Object.assign(conversation, { interrupt: () => Promise.resolve(options.abortController.abort()) });
   };
+
+  /** Reads what was sent as the program would, one message, and then the conversation. */
+  async *#taken(options: SdkOptions, prompt: string | AsyncIterable<SdkUserMessage>): AsyncGenerator<SdkMessage, void> {
+    let words = typeof prompt === "string" ? prompt : "";
+    if (typeof prompt !== "string") {
+      const first = await prompt[Symbol.asyncIterator]().next();
+      const content = first.done === true ? [] : first.value.message.content;
+      this.sent.push(content);
+      words = content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    }
+    this.prompts.push(words);
+    yield* this.#conversation(options, words);
+  }
 
   async *#conversation(options: SdkOptions, prompt: string): AsyncGenerator<SdkMessage, void> {
     const sessionId = options.sessionId ?? options.resume ?? "";

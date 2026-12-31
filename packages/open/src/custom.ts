@@ -30,7 +30,7 @@ export function basesFor(form: string, address: string): readonly string[] {
 /** Where a form lists its models. */
 export const listUrl = (form: string, base: string): string => `${base}/models${form === "anthropic" ? "?limit=1000" : form === "gemini" ? "?pageSize=1000" : ""}`;
 
-export type Found = { readonly form: string; readonly base: string; readonly models: readonly { readonly id: string; readonly context: number | null }[] };
+export type Found = { readonly form: string; readonly base: string; readonly models: readonly { readonly id: string; readonly context: number | null; readonly sees: boolean | null }[] };
 /** What looking came to: a list; or why there is none, where the key or the line is the reason. */
 export type Looked = { readonly found: Found | null; readonly refused: string | null; readonly unreached: string | null };
 
@@ -51,7 +51,7 @@ export async function look(address: string, forms: readonly string[], key: strin
         const models = answer.status >= 200 && answer.status < 300 ? listed(answer.body) : null;
         if (models !== null && models.length > 0) {
           const strip = form === "gemini" ? /^models\// : null;
-          return { found: { form, base, models: models.filter((model) => !model.unfit).map(({ id, context }) => ({ id: strip === null ? id : id.replace(strip, ""), context })) }, refused: null, unreached: null };
+          return { found: { form, base, models: models.filter((model) => !model.unfit).map(({ id, context, sees }) => ({ id: strip === null ? id : id.replace(strip, ""), context, sees })) }, refused: null, unreached: null };
         }
       } catch (error: unknown) {
         unreached = why(error);
