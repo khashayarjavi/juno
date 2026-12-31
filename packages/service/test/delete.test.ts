@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ParameterRegistry } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, type SessionLayer } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/index.js";
+import { entriesFile } from "../../journal/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { type ConversationJournal, SERVICE_PARAMETERS, SessionManager, layerJournal, sessionRecord } from "../src/index.js";
 import { ScriptEngine, scriptRegistry } from "./script-engine.js";
@@ -84,5 +85,28 @@ describe("D-793: deleting conversations", () => {
     await again.deletions;
     expect(ids(again)).toEqual([]);
     expect(journal.erased(id)).toBe(true);
+  });
+
+  // proves D-793 (PR 194's review): while any record is damaged, nothing is deleted and nothing is written down as deleted
+  it("deletes nothing while a record of the journal is damaged", async () => {
+    const service = await manager();
+    service.addProject("app", join(work, "app"));
+    const id = await begun(service, "ZEBRAQUARTZ");
+    const other = await begun(service, "another");
+    const entries = entriesFile(join(dir, "journal"), sessionRecord(other));
+    writeFileSync(entries, readFileSync(entries, "utf8").replace('"seq":0', '"seq":7'));
+    await expect(service.delete({ sessions: [id] })).rejects.toThrow(/damaged, so nothing was deleted/);
+    expect(ids(service)).toEqual([id, other].sort());
+    expect(journal.erased(id)).toBe(false);
+  });
+
+  // proves D-793 (PR 194's review): a run that is starting counts as work under way
+  it("refuses while a run is starting", async () => {
+    const service = await manager();
+    service.addProject("app", join(work, "app"));
+    const created = service.create({ project: "app", engine: "script", model: "script-model" });
+    await expect(service.delete({ project: "app" })).rejects.toThrow(/still working/);
+    await created;
+    expect((await service.delete({ project: "app" })).deleted).toHaveLength(1);
   });
 });

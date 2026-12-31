@@ -906,12 +906,14 @@ export class SessionLayer {
     if (this.#released) throw new SessionLayerError("the journal's lock was released when this service closed, so nothing can be deleted (D-221, D-445)");
     // Those `also` picks out go first: the ones named say what else is to go, until it is gone.
     const going = [...new Set([...[...this.#known].filter(also).sort(), ...records])].filter((id) => this.#known.has(id) && !this.#erased.has(id) && !id.startsWith(OWN_RECORD_PREFIX + "journal.") && id !== this.#observationId);
+    // What a damaged record names cannot be read, so nothing is removed while one is (D-428).
+    const damaged = this.unverified();
+    if (damaged !== null) throw new SessionLayerError(`journal record ${damaged} does not verify, so nothing is deleted (D-793)`);
     const named = new Set<string>();
     const use: Record<string, number> = {};
     for (const id of going) {
       const verdict = this.#verify(id);
-      // A damaged record is never read as deleted: its stop stands (D-428).
-      if (!verdict.ok) throw new SessionLayerError(`journal record ${id} does not verify, so nothing is deleted (D-793)`);
+      if (!verdict.ok) continue;
       for (const { entry, payload } of this.#read(id, verdict)) {
         for (const match of JSON.stringify(payload ?? null).match(NAMED_CONTENT) ?? []) named.add(match);
         const grant = payload === undefined ? null : grantUseOf(entry, payload);
@@ -929,6 +931,11 @@ export class SessionLayer {
     for (const [grant, count] of Object.entries(use)) this.#erasedUse.set(grant, (this.#erasedUse.get(grant) ?? 0) + count);
     this.#removeErased();
     return named;
+  }
+
+  /** A record of this journal that does not verify now, or null: while there is one, nothing can be deleted (D-793). */
+  unverified(): string | null {
+    return [this.#indexId, ...this.#known].find((id) => !this.#verify(id).ok) ?? null;
   }
 
   /** Whether this record was deleted (D-793). */

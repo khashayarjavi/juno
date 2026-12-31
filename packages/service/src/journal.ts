@@ -17,6 +17,8 @@ export interface ServiceJournal {
 
 /** The same journal as the session manager holds it, which alone may destroy what a conversation held. */
 export interface ConversationJournal extends ServiceJournal {
+  /** A record of the journal that does not verify, or null: while there is one, nothing is deleted (D-793). */
+  unverified(): string | null;
   /** Whether this session's record was destroyed already (D-793). */
   erased(session: string): boolean;
   /**
@@ -40,6 +42,7 @@ function dataClassOf(note: ServiceNote): DataClass {
 export function layerJournal(layer: SessionLayer): ConversationJournal {
   const decoder = new TextDecoder();
   return {
+    unverified: () => layer.unverified(),
     erased: (session) => layer.erased(sessionRecord(session)),
     erase: (sessions) => {
       // A run is named `<session>-r<n>`, and the kernel's record of it `session-<run>`.

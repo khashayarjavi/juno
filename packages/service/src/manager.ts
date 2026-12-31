@@ -262,7 +262,8 @@ export class SessionManager {
   /** The undos under way: while one is, no copy kept for undo is removed but what a deleted conversation named. */
   #undoing = 0;
   /** What a start found half deleted, and is finishing. */
-  deletions: Promise<unknown> = Promise.resolve();
+  deletions: Promise<readonly string[]> = Promise.resolve([]);
+  readonly #starting = new Set<string>();
   readonly #watchers = new Map<string, Set<Watcher>>();
   readonly #partials = new Map<string, Set<PartialWatcher>>();
   /** What those watchers were told last of an answer that is still being written. */
@@ -309,7 +310,10 @@ export class SessionManager {
     const manager = new SessionManager(options);
     // D-793: a deletion a stop of the service cut short is finished.
     const unfinished = [...manager.#gone].filter((id) => !options.journal.erased(id));
-    if (unfinished.length > 0) manager.deletions = manager.#purge(new Map(unfinished.map((id) => [id, options.journal.read(sessionRecord(id))])));
+    if (unfinished.length > 0) {
+      // What still cannot go is said, never thrown away (D-794): the next start tries again.
+      manager.deletions = manager.#purge(new Map(unfinished.map((id) => [id, options.journal.read(sessionRecord(id))]))).catch((error: unknown) => [`a deletion could not be finished: ${error instanceof Error ? error.message : String(error)}`]);
+    }
     for (const id of manager.#sessions.keys()) {
       const view = manager.#view(id);
       if (holdsRun(view)) manager.#write(id, { type: "service_interrupted", reason: "the service started again, and the session's engine run did not survive it" });
@@ -1254,6 +1258,9 @@ export class SessionManager {
     const ids = named();
     refuseWorking(ids);
     if (ids.length === 0) return { deleted: [], left: [] };
+    // Asked before anything is written down or destroyed: a deletion is whole or does not begin.
+    const damaged = this.#options.journal.unverified();
+    if (damaged !== null) throw new ServiceError("refused", `JUNO's journal record ${damaged} is damaged, so nothing was deleted`);
     const gone = new Map(ids.map((id) => [id, this.#sessions.get(id) ?? []]));
     this.#writeIndex({ type: "service_deleted", sessions: [...ids] });
     for (const id of ids) {
@@ -1266,7 +1273,7 @@ export class SessionManager {
   /** Whether a model is at work in this session now: THE view's rule of what a stop would reach (`continuation`). */
   #working(id: string): boolean {
     const { stop } = continuation(this.#view(id));
-    return stop === "at_safe_point";
+    return this.#starting.has(id) || stop === "at_safe_point";
   }
 
   /**
@@ -1394,6 +1401,16 @@ export class SessionManager {
   }
 
   async #startRun(id: string, cause: "created" | "resumed"): Promise<void> {
+    // A run that is starting counts as work under way (D-793): no deletion takes its session from under it.
+    this.#starting.add(id);
+    try {
+      await this.#started(id, cause);
+    } finally {
+      this.#starting.delete(id);
+    }
+  }
+
+  async #started(id: string, cause: "created" | "resumed"): Promise<void> {
     const view = this.#view(id);
     const run = `${id}-r${String(view.runs.length + 1)}`;
     const engine = this.#options.engines.engine(view.engine);

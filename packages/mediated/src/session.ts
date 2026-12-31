@@ -1350,7 +1350,8 @@ export class MediatedSessions {
       const id = `session-${run}`;
       this.#sessions.delete(id);
       this.#registries.delete(id);
-      this.#held.delete(id);
+      // Whatever its calls still hold is given back; its record takes no note of it now.
+      this.#releaseAll(id, undefined, "deleted");
       this.#refused.delete(id);
       this.#unrestored.delete(id);
       this.#unconfirmed.delete(id);

@@ -863,3 +863,5 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-811 | 2026-12-31 | point 4 | L1 | A command he allowed "always" stays in the project's approval after the conversation it was asked in is deleted. |
 | B-812 | 2026-12-31 | point 4 | L0 | A journal copied aside by an earlier move from WSL (`from-earlier`) is not searched when a conversation is deleted. |
 | B-813 | 2026-12-31 | point 4 | L3 | Claude Code names some of its own files (plans, shell snapshots) without the conversation's id; what stands in one of those is not removed. |
+| B-814 | 2026-12-31 | #194's review | L1 | A deletion at the very moment another run keeps a copy (before its note) could remove that copy. |
+| B-815 | 2026-12-31 | #194's review | L2 | The own loop's daily spend does not count a deleted conversation's spend. |
