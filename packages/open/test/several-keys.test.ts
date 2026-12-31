@@ -159,3 +159,32 @@ describe("several keys for a provider (point 6; D-799)", () => {
     });
   }, ONE_START);
 });
+
+describe("a list of models held while the provider changes (#200's review)", () => {
+  // proves D-781 across two windows: a list made with the kept key, saved after the provider moved to another address with
+  // another key, saves nothing, so that key is never sent to the old address
+  it("sends no key to an address it was not given for", async () => {
+    const { join: at } = await import("node:path");
+    const folder = at(world.dir, "state");
+    const asked: string[] = [];
+    let held: Promise<void> = Promise.resolve();
+    const call: ReachFetch = async (url, headers) => {
+      asked.push(`${new URL(url).origin} ${headers["authorization"] ?? ""}`);
+      // The first window's list is slow: it comes back after the second window's change.
+      if (url.startsWith("https://a.example")) await held;
+      return { status: 200, body: JSON.stringify({ data: [{ id: "model-a" }] }) };
+    };
+    const live = new LiveProviders({ store: new ProviderStore({ providers: at(folder, "providers", "providers.jsonc"), keys: at(folder, "providers", "keys"), models: at(folder, "models.jsonc") }), presets: readPresets(), call, ceiling: "internal", pictureModels: "", trial: () => Promise.resolve({ ok: true, detail: "", kind: null, status: null }), offerMs: 1_000, now: () => 0, changed: () => undefined });
+    const first = await live.custom({ title: "Mine", address: "https://a.example/v1", key: WORK });
+    live.add(first.offer, ["model-a"]);
+    let release = (): void => undefined;
+    held = new Promise<void>((resolve) => (release = resolve));
+    const slow = live.offer(first.provider, null);
+    const moved = await live.custom({ provider: first.provider, title: "Mine", address: "https://b.example/v1", key: HOME });
+    live.add(moved.offer, ["model-a"]);
+    release();
+    const stale = await slow;
+    expect(() => live.add(stale.offer, ["model-a"])).toThrow(/changed meanwhile/);
+    expect(asked.filter((each) => each.startsWith("https://a.example") && each.includes(HOME))).toEqual([]);
+  });
+});

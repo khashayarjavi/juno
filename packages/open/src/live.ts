@@ -297,6 +297,10 @@ export class LiveProviders implements ProviderControl {
     if (strange !== undefined) throw new Error(`nothing was saved: ${JSON.stringify(strange)} is not one of the models offered`);
     // Another key in the place of the one in use: what was known of its limit was the other's.
     const before = this.#keptKey(held.provider);
+    // A kept key goes to the address it was given for alone (D-781): if the address moved, or the provider went, since
+    // this offer was made, what it holds is of another time, and nothing of it is saved.
+    const origin = (address: unknown): string | null => URL.parse(String(address ?? ""))?.origin ?? null;
+    if (held.mine === true && held.key !== null && origin(this.#kept(held.provider)?.settings?.["baseURL"]) !== origin(held.kept.baseURL)) throw new Error("nothing was saved: this provider was changed meanwhile; check it again");
     // With no key typed for this offer, the one in use NOW is kept: he may have chosen another since (D-799).
     const key = held.mine === true && held.key !== null ? (before ?? held.key) : held.key;
     this.#options.store.save(held.provider, held.kept, key, [...new Set(models.map((model) => model.trim()))], this.#options.ceiling, true, held.contexts, held.sight);
@@ -326,7 +330,7 @@ export class LiveProviders implements ProviderControl {
 
   /** A key put where its name belongs would be shown whole: refused. */
   #nameHoldsKey(name: string, typed = ""): boolean {
-    return [typed, ...Object.values(this.#keys)].some((key) => key !== "" && name.includes(key));
+    return [typed, ...Object.values(this.#keys)].some((key) => key !== "" && (name === key || (key.length >= 12 && name.includes(key))));
   }
 
   async addKey(provider: string, name: string, key: string): Promise<ProviderView> {
