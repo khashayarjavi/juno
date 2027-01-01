@@ -133,7 +133,8 @@
   .bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); }
   .bar:not(:has(> :not(.narrow-only))) { min-block-size: 0; }
   .why { inline-size: min(26rem, 100%); margin: 0 auto var(--space-8); color: var(--ink-soft); font: var(--type-label); font-family: var(--family); font-weight: 400; text-align: center; overflow-wrap: anywhere; }
-  .why summary { cursor: pointer; }
+  /* In a notice it stands open, whole and line by line: the error is often its last line (D-797). */
+  .notice .why { margin: 0; white-space: pre-line; }
   .settings { display: grid; gap: var(--space-6); }
   .addresses { list-style: none; padding: 0; }
   .addresses li { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--space-target); overflow-wrap: anywhere; }
@@ -182,7 +183,22 @@
   .todo .in_progress .mark { border-color: var(--accent); background: var(--accent-soft); }
   .todo .cancelled { color: var(--ink-soft); text-decoration: line-through; }
 
-  .prose { display: grid; gap: var(--space-3); max-inline-size: var(--space-line); overflow-wrap: anywhere; }
+  .prose { display: grid; gap: var(--space-3); max-inline-size: var(--space-line); overflow-wrap: break-word; }
+  /* Of a path each part stays whole while a line can hold it (D-801). */
+  .prose .part { display: inline-block; max-inline-size: 100%; }
+  /* A link is a button, and only so does one wrap: where it leads stays in sight. */
+  .prose .link, .prose .link code { overflow-wrap: anywhere; }
+  .prose .plain { white-space: pre-wrap; }
+  .prose .link .part { text-decoration: underline; text-underline-offset: 0.2em; }
+  /* No column is ever wider than its place: a long line of code scrolls in its own box, in a list or a quote too. */
+  .prose, .prose :is(ul, ol), .answer { grid-template-columns: minmax(0, 1fr); }
+  .prose li, .prose blockquote { min-inline-size: 0; }
+  .answer { display: grid; justify-items: start; gap: var(--space-1); min-inline-size: 0; }
+  .answer > .prose { inline-size: 100%; }
+  .copy { color: var(--ink-faint); }
+  .code { position: relative; min-inline-size: 0; }
+  .code > .copy { position: absolute; inset-block-start: var(--space-1); inset-inline-end: var(--space-1); background: var(--sunken); }
+  .code > pre { padding-inline-end: calc(var(--space-target) + var(--space-2)); }
   .prose > *, .prose li > * { min-inline-size: 0; }
   .prose :is(p, li, h3, h4, blockquote, td, th):dir(rtl), .his :dir(rtl) { font-family: var(--family-farsi); line-height: 1.9; }
   .prose :is(p, li):dir(ltr), .his :dir(ltr) { line-height: 1.6; }
@@ -198,12 +214,16 @@
   .prose blockquote { padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--line-strong); color: var(--ink-soft); }
   .prose hr { inline-size: 100%; margin: 0; border: 0; border-block-start: 1px solid var(--line); }
   code { font-family: var(--family-code); font-size: 0.875em; }
-  .prose :not(pre) > code { padding: 0.1em 0.35em; border-radius: var(--corner-small); background: var(--sunken); overflow-wrap: anywhere; unicode-bidi: isolate; }
+  .prose :not(pre) > code { padding: 0.1em 0.35em; border-radius: var(--corner-small); background: var(--sunken); overflow-wrap: break-word; unicode-bidi: isolate; }
+  .prose li.task { list-style: none; }
+  .prose .task-box { margin: 0; margin-inline: calc(-1 * var(--space-6)) var(--space-2); accent-color: var(--accent); vertical-align: -0.1em; }
   pre { padding: var(--space-3) var(--space-4); border-radius: var(--corner-base); background: var(--sunken); overflow-x: auto; line-height: 1.6; text-align: start; tab-size: 4; }
   .table { overflow-x: auto; }
   .table table { border-collapse: collapse; font: var(--type-label); font-family: var(--family); font-weight: 400; }
   .table :is(th, td) { padding: var(--space-1) var(--space-3); border-block-end: 1px solid var(--line); text-align: start; }
   .table th { font-weight: 600; }
+  .table .align-center { text-align: center; }
+  .table .align-end { text-align: end; }
 
   .call { font: var(--type-label); font-family: var(--family); }
   .log > .call + .call, .log > .because + .call { margin-block-start: calc(-1 * var(--space-3)); }

@@ -12,8 +12,8 @@ import { showWelcome } from "./welcome.js";
 /** The page's start: it knows the bridge, and nothing of the shell that shows it (R1). */
 const link = new Link((window as unknown as { readonly juno: BridgePort }).juno);
 const state = new State(link, await link.ask<Opened>("app.open"));
-const frame = new Frame(state);
 const threads = new Threads(link, () => state.look());
+const frame = new Frame(state, threads);
 if (state.settings.opens_on === "new_conversation") state.place = { project: state.place.project, session: null };
 
 /** What is on the screen now, so that a list read again does not draw it anew under his hands; and what ends it. */

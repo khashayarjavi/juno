@@ -8,7 +8,7 @@ import { Door } from "../../../engine/src/index.js";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
 import { parametersWith } from "../../../config/test/index.js";
 import { boxLauncher, platform } from "../../../platform/src/index.js";
-import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runBasicAcceptance, runPhase2Acceptance, runConversationAcceptance, runHeldAcceptance, runInstallAcceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { REPOSITORIES, type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runAttackAcceptance, runBasicAcceptance, runPhase2Acceptance, runConversationAcceptance, runDeleteAcceptance, runHeldAcceptance, runInstallAcceptance, runPluginAcceptance, runSkillAcceptance, runSteeringAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine, signIn } from "../../src/index.js";
 import { claudeFolders, claudeInBox, projectHome, signInFolder } from "../../src/engine.js";
@@ -115,7 +115,8 @@ const claude: ToolEngine = {
     return session;
   },
   instructed: () => requests.map((request) => textOf(request.system)),
-  offered: () => [...new Set(requests.flatMap(({ tools = [] }) => tools.map(({ name }) => name)).filter((name) => name.startsWith("mcp__")))],
+  // The tool servers' tools: JUNO's own page reader (D-798), offered beside them where a box holds, is held by reader.real.ts.
+  offered: () => [...new Set(requests.flatMap(({ tools = [] }) => tools.map(({ name }) => name)).filter((name) => name.startsWith("mcp__") && name !== "mcp__juno_reader__ReadPage"))],
   calls: (offered) => `mcp__juno__${offered}`,
   answers: () => results().filter(({ name, error }) => name.startsWith("mcp__") && !error).map(({ text }) => text),
   given: () => JSON.stringify(requests),
@@ -307,6 +308,9 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
 
   // proves D-766 on the real program's own record of a conversation
   it("goes on with the conversation after a stop, a held call and a restart, and says so when its record is gone", () => runConversationAcceptance(claude), GUARD);
+
+  // proves the director's point 4 on the real program's own records: nothing of a deleted conversation stays in its home
+  it("deletes a conversation for good, in Claude Code's own records too", () => HostingWorld.box === null ? runDeleteAcceptance(claude, [], "cannot open here") : runDeleteAcceptance(claude, [claudeHome()]), GUARD);
 
   // proves D-769: npm itself brings packages from its real registry, and nothing else of the internet is open to a command
   it.runIf(process.env["JUNO_TEST_LEVEL"] === "strong")("lets an allowed install reach the package registry, and nothing else", () => runInstallAcceptance(claude), GUARD);

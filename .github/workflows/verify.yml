@@ -57,7 +57,7 @@ jobs:
         run: |
           if [ -f package-lock.json ]; then
             npm ci
-            npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+            npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
           else
             echo "::error::No package-lock.json. Commit the lockfile."
             exit 1
@@ -103,7 +103,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: Set up the rootless runtime and the runner's user (as root)
         run: sudo bash scripts/rootless/setup-root.sh
@@ -161,7 +161,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: A case-folding folder for the kernel oracle (D-178)
         run: |
@@ -193,7 +193,12 @@ jobs:
   # removed. scripts/check-removal.sh deletes the package in a scratch copy, generates the configuration schema again
   # without it, and runs the typecheck, the build and the unit suite there (D-509). The merge gate reads this job with
   # the other five.
+  # In two halves side by side (D-800): the six together had grown to the job's 60 minutes.
   verify-removal:
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -209,7 +214,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: A case-folding folder for the kernel oracle (D-178)
         run: |
@@ -222,18 +227,27 @@ jobs:
           echo "JUNO_CASEFOLD_REQUIRED=1" >> "$GITHUB_ENV"
 
       - name: The core without engine claude-sdk (R1)
+        if: matrix.half == 1
         run: bash scripts/check-removal.sh claude-sdk
 
       - name: The core without engine open
+        if: matrix.half == 1
         run: bash scripts/check-removal.sh open
 
       - name: The core without the terminal app (Increment 1.5, D-535)
+        if: matrix.half == 1
         run: bash scripts/check-removal.sh tui
 
       - name: The core without the packages' part (Phase 2 Increment 2.1)
+        if: matrix.half == 2
         run: bash scripts/check-removal.sh extensions
 
+      - name: The core without the page reader (the director's order of 2026-12-26, point 5)
+        if: matrix.half == 2
+        run: bash scripts/check-removal.sh reader
+
       - name: The core without the desktop app (Phase 3B Increment 3B.1)
+        if: matrix.half == 2
         run: bash scripts/check-removal.sh app
 
   # Phase 3B Increment 3B.1 (DECISIONS.md D-1008): the desktop app's screens in a real browser on each system,
@@ -260,7 +274,7 @@ jobs:
         with:
           node-version: "22"
 
-      - run: npm ci --no-audit --no-fund && npm ci --prefix packages/app/browser --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund && npm ci --prefix packages/app/browser --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       # The same two rooms the core's suites have on these systems (verify-native). Windows finds a program's own folder
       # through the profile, and Chrome does not start for a test when that folder is not there.
@@ -400,7 +414,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: A case-folding folder for the kernel oracle (D-178)
         run: |
@@ -462,7 +476,7 @@ jobs:
       - name: Install dependencies and build JUNO
         run: |
           npm ci
-          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
           make build
 
       - name: The real Claude Code and its Agent SDK, at the versions JUNO installs
@@ -540,7 +554,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: What the Linux sandbox needs, and JUNO as one person installs it (D-733)
         if: runner.os == 'Linux'
@@ -595,7 +609,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: JUNO's own program, and the real Claude Code at an exact version
         run: |
@@ -613,7 +627,7 @@ jobs:
       - name: The engines' own suites
         env:
           JUNO_TEST_LEVEL: strong
-        run: npx vitest run packages/claude-sdk packages/open packages/runner/test/boxes.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose
+        run: npx vitest run packages/claude-sdk packages/open packages/reader packages/runner/test/boxes.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose
 
       - name: The real programs, held and driven through JUNO
         run: node scripts/native/real-programs.mjs "$USERPROFILE/programs" "$USERPROFILE/parts" packages/claude-sdk packages/open --reporter=verbose
@@ -647,7 +661,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: The real Claude Code at an exact version, and no sandbox
         run: |
@@ -700,7 +714,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: What the Linux sandbox needs, and JUNO as one person installs it (D-733)
         if: runner.os == 'Linux'
@@ -726,7 +740,7 @@ jobs:
       - name: The engine's own suites, and a project's own web server in the box
         env:
           JUNO_TEST_LEVEL: strong
-        run: npx vitest run packages/${{ matrix.engine }} packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose
+        run: npx vitest run packages/${{ matrix.engine }} packages/reader packages/runner/test/boxes.test.ts packages/runner/test/project-servers.test.ts packages/extensions/test/own-box.test.ts --reporter=verbose
 
       - name: The real program, held and driven through JUNO
         run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.engine }} --reporter=verbose
@@ -757,7 +771,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: What the system's sandbox needs
         run: |
@@ -806,7 +820,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - name: The user's profile on the machine's fast disk
         if: runner.os == 'Windows'
@@ -845,7 +859,7 @@ jobs:
           node-version: "22"
 
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/documents/parts --ignore-scripts --no-audit --no-fund && npm ci --prefix packages/reader/parts --ignore-scripts --no-audit --no-fund
 
       - run: make build
 

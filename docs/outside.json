@@ -46,6 +46,17 @@
       "found_as": ["npm:unpdf"]
     },
     {
+      "name": "markdown-it",
+      "how": "built in",
+      "systems": "all",
+      "version": "15.3.0",
+      "licence": "MIT; inside it entities (BSD-2-Clause) and linkify-it, mdurl, punycode.js, uc.micro (MIT)",
+      "used_for": "reads the Markdown a model writes, in the app; JUNO makes the page from what it read",
+      "without_it": "the app cannot lay out an answer",
+      "replace": "another reader of Markdown behind packages/app/screens/prose.ts; the file is packages/app/vendor/markdown-it.js",
+      "found_as": []
+    },
+    {
       "name": "Vazirmatn",
       "how": "built in",
       "systems": "all",
@@ -88,6 +99,17 @@
       "without_it": "JUNO asks him about each command (level Basic)",
       "replace": "Microsoft's own program (MXC), or another driver behind packages/platform",
       "found_as": ["juno-box.exe"]
+    },
+    {
+      "name": "Blood Browser",
+      "how": "built in",
+      "systems": "Windows on x64, macOS on Apple silicon, Linux (a processor with AVX2, or Arm64 with dot-product instructions)",
+      "version": "0.1.14",
+      "licence": "MIT; inside it are parts under the Unicode Licence v3, OFL-1.1, MPL-2.0 (the Public Suffix List), BSD-3-Clause, MIT and ZPL-2.1, named in its NOTICES.txt, which is in the download",
+      "used_for": "reads a web page for an AI after running the page's scripts: its text, links, chosen data, a screenshot, a PDF",
+      "without_it": "the web is read as before, without running a page's scripts, and he is told",
+      "replace": "another driver behind packages/reader (driver.ts); its version and sums are in packages/reader/pinned.json",
+      "found_as": ["npm:@context-dot-dev/blood-browser", "blood-browser.exe"]
     },
     {
       "name": "Claude Agent SDK and Claude Code",

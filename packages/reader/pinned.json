@@ -1,0 +1,10 @@
+{
+  "comment": "The one version of Blood Browser JUNO runs, and the SHA-256 of its program for each kind of computer, taken from the npm packages on 2026-12-31 (D-798). JUNO runs no other file.",
+  "version": "0.1.14",
+  "programs": {
+    "linux-x64": "54abd7f0cb42145f693a6f00c7dc41aefec8b1a920459214084040d1412be7ef",
+    "linux-arm64": "7af8c1532a17c73c8fcd9f05901834b8afb25235092a9cb31b0c104a08d86f7e",
+    "darwin-arm64": "9bc5de89aa49ea70b0384038dcc4b0a37ec0f2f9f2b6380aa913bf1f5ee49e9a",
+    "win32-x64": "a74897d5076d1636c3333e40a01f2fd25e486b1813a38a1840d026a4bfe3762b"
+  }
+}

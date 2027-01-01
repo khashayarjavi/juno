@@ -3,12 +3,15 @@ import { type Shape, drawing } from "./dom.js";
 /** The app's icons, drawn on a 20 by 20 grid with one line width. Those that point along the text turn with its direction. */
 const ICONS = {
   plus: "M10 4v12M4 10h12",
+  trash: "M4 6h12M8 6V4h4v2M6 6l.8 10h6.4L14 6M8.5 9v4.5M11.5 9v4.5",
+  pencil: "M13.5 4l2.5 2.5L7 15.5 4 16l.5-3zM12 5.5L14.5 8",
   menu: "M3 6h14M3 10h14M3 14h9",
   close: "M5 5l10 10M15 5L5 15",
   settings: "M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4M7 12v4",
   folder: "M2.5 6.5v8a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 16 7h-5.5L8.5 4.5H4A1.5 1.5 0 0 0 2.5 6z",
   package: "M10 2.5l6.5 3.5v8L10 17.5 3.5 14V6zM3.5 6L10 9.5 16.5 6M10 9.5v8",
   check: "M4 10.5l4 4 8-9",
+  copy: "M8 7h8v10H8zM12 7V3H4v10h4",
   alert: "M10 6.5v4.5M10 13.8v.2M10 2.5l7.8 14H2.2z",
   link: "M8 12l4-4M9 6l1.5-1.5a3.2 3.2 0 0 1 4.5 4.5L13.5 10.5M11 14l-1.5 1.5A3.2 3.2 0 0 1 5 11l1.5-1.5",
   key: "M16.5 7a3.5 3.5 0 1 1-7 0a3.5 3.5 0 0 1 7 0zM10.5 9.5L4 16M5.5 14.5l2 2M8 12l2 2",

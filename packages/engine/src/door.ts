@@ -17,6 +17,10 @@ export type DoorOptions = {
   readonly hosts?: readonly string[];
   /** Whether a name that stands for an address of this machine or its own network is refused: whoever named the host owns the name. */
   readonly publicOnly?: boolean;
+  /** Every public host over TLS, and no address of this machine or its own network: the page reader's way out (D-798). */
+  readonly anyPublic?: boolean;
+  /** Tests stand in; else `OWN_NETWORKS`. */
+  readonly own?: BlockList;
 };
 
 /** The addresses no public host has: this machine's own, and those of the networks it is in. */
@@ -92,7 +96,7 @@ export class Door {
   /** THE judgement of which host the box reaches (D-413). */
   #reaches(host: string): boolean {
     const name = host.toLowerCase();
-    return this.#opened.has(name) || (this.#options.hosts ?? []).some((each) => (each.startsWith("*.") ? name.endsWith(each.slice(1)) : name === each));
+    return this.#options.anyPublic === true || this.#opened.has(name) || (this.#options.hosts ?? []).some((each) => (each.startsWith("*.") ? name.endsWith(each.slice(1)) : name === each));
   }
 
   #keep(socket: Duplex): void {
@@ -108,7 +112,7 @@ export class Door {
       socket.end("HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\nconnection: close\r\n\r\nJUNO opens no such address to an AI's program\n");
       return;
     }
-    const other = service?.() ?? connect({ host, port: Number(port), ...(this.#options.publicOnly === true ? { blockList: OWN_NETWORKS } : {}) });
+    const other = service?.() ?? connect({ host, port: Number(port), ...(this.#options.publicOnly === true || this.#options.anyPublic === true ? { blockList: this.#options.own ?? OWN_NETWORKS } : {}) });
     this.#keep(other);
     if (service === undefined) this.#carried.set(socket, host.toLowerCase());
     let joined = false;

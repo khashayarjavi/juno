@@ -1,15 +1,17 @@
-import type { ChangeView } from "../../service/src/index.js";
+import type { ChangeView, ProviderView } from "../../service/src/index.js";
 import { openChanges } from "./changes.js";
 import { Composer } from "./composer.js";
-import { fill, h } from "./dom.js";
+import { fill, h, renew } from "./dom.js";
 import { Tray, askSecrets, sightWarning } from "./files.js";
 import type { Frame } from "./frame.js";
 import { heldCard } from "./held.js";
 import { icon, orbit } from "./icons.js";
+import { calledKey, openKeyChoice } from "./keys.js";
 import { Refused } from "./link.js";
 import { Log } from "./log.js";
+import { askDelete, askRename } from "./manage.js";
 import { type Choice, asked, inUse, nameOf, openModels, readChoices, same } from "./models.js";
-import { button, problem, waiting } from "./parts.js";
+import { button, copyButton, iconButton, problem, waiting } from "./parts.js";
 import { prose } from "./prose.js";
 import { olderNote } from "./project.js";
 import type { Said } from "./projects.js";
@@ -27,6 +29,12 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   const all = (): readonly string[] => [session, ...thread.before.map(({ id }) => id)];
   const title = h("h1", { class: "name", tabindex: -1 });
   const model = button("quiet", "", () => openModels(state, project.id, (all) => (thread.detail === null ? null : inUse(all, thread.detail)), change, thread.detail?.next.resume === "park" ? words.say("models.held") : null), { id: "open-models" });
+  /** Which key this conversation's provider is asked with, where he has more than one: a click here and one on a key changes it (D-799). */
+  const keys = button("quiet", "", () => void (keyed !== null && openKeyChoice(state, keyed, () => readKeys())), { id: "switch-key" });
+  keys.hidden = true;
+  let keyed: ProviderView | null = null;
+  const rename = iconButton("pencil", words.text("rename.title"), () => askRename(state, threads, { id: session, title: thread.detail?.title ?? null }));
+  const remove = iconButton("trash", words.text("delete.this"), () => askDelete(state, threads, { sessions: [session] }));
   const changes = button("quiet", words.say("changes"), () => openChanges(state, all(), project.shown), { icon: "undo", id: "open-changes" });
   changes.hidden = true;
   const said = h("div", { aria: { live: "polite" } });
@@ -68,8 +76,33 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     choices = read;
     named();
     sight();
+    readKeys();
     if (thread.before.length > 0) whole();
   }, () => undefined);
+  const showKey = (providers: readonly ProviderView[]): void => {
+    const { detail } = thread;
+    const name = detail === null ? undefined : inUse(choices, detail)?.provider?.name;
+    keyed = providers.find((each) => each.name === name && each.keys.length > 1) ?? null;
+    keys.hidden = keyed === null;
+    const used = keyed?.keys.find((key) => key.using);
+    if (used === undefined) return;
+    fill(keys, h("bdi", {}, words.say("keys.button", { name: calledKey(words, used) })), used.limit !== null && h("span", { class: "tag paid" }, words.say("keys.limit.short")), icon("chevron"));
+    keys.title = words.text("keys.switch", { provider: keyed?.title ?? "" });
+  };
+  /** Asked again as the conversation moves, one question at a time: a limit is reached while it works. */
+  let asking = false;
+  let again = false;
+  const readKeys = (): void => {
+    if (asking) return void (again = true);
+    asking = true;
+    void link.ask<{ providers: readonly ProviderView[] }>("providers.list").then(({ providers }) => showKey(providers), () => undefined).then(() => {
+      asking = false;
+      if (again) {
+        again = false;
+        readKeys();
+      }
+    });
+  };
   const stop = (): void => void act(() => link.ask("sessions.stop", { session }));
   /** What the model he is on can take of what is beside his words. */
   const sight = (): void => {
@@ -107,8 +140,11 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   };
   /** The answer as far as it is written: it stands below the conversation until it is whole. */
   const growing = h("div", {});
+  const grown = h("div", { class: "prose" });
   const writes = (): void => {
-    fill(growing, thread.partial.length === 0 ? null : h("div", { class: "prose" }, prose(thread.partial.join("\n"), (address) => void act(() => link.ask("app.open_link", { address })))));
+    if (thread.partial.length === 0) return fill(growing);
+    if (grown.parentElement !== growing) fill(growing, grown);
+    renew(grown, prose(thread.partial.join("\n"), (address) => void act(() => link.ask("app.open_link", { address })), (code) => copyButton(words, "copy.code", code)));
   };
   /** How it stands now: its name, whether it works or waits, and what he can do. */
   const stand = (): void => {
@@ -119,6 +155,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     fill(title, detail.title === null ? words.say("untitled") : h("bdi", {}, detail.title));
     named();
     sight();
+    readKeys();
     const working = detail.state === "running";
     fill(below, detail.next.resume === "park" ? heldCard(state, project, detail, stop) : working ? h("p", { class: "status working", role: "status" }, orbit(1, "orbit small"), words.say("working")) : detail.state === "damaged" ? problem(words, new Refused({ code: "damaged", message: detail.next.why })) : null);
     composer.allow(detail.next.steer || (!thread.sending && (detail.next.send || detail.next.resume === "new_run")), working);
@@ -137,7 +174,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
     scroll.scrollTop = scroll.scrollHeight;
   };
 
-  fill(frame.main, h("header", { class: "bar titled" }, frame.menu(), h("div", { class: "names" }, title, h("p", { class: "caption" }, h("bdi", {}, project.name))), changes, model), scroll, h("div", { class: "foot" }, olderNote(state, project), unsent, said, composer.element));
+  fill(frame.main, h("header", { class: "bar titled" }, frame.menu(), h("div", { class: "names" }, title, h("p", { class: "caption" }, h("bdi", {}, project.name))), rename, remove, changes, keys, model), scroll, h("div", { class: "foot" }, olderNote(state, project), unsent, said, composer.element));
   let drawn = false;
   const draw = (): void => {
     whole();
@@ -146,7 +183,7 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   draw();
   const off = thread.on((view) => {
     if (!drawn) return draw();
-    follow(() => (view === null ? stand() : log.add(view)));
+    follow(() => (view === null ? stand() : (log.add(view), readKeys())));
   });
   const quiet = thread.onWriting(() => {
     if (drawn) follow(writes);

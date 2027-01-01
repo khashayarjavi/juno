@@ -857,3 +857,45 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-805 | 2026-12-27 | #192's review | L0 | On macOS and Linux a second click during a start does not bring its window forward, and that window reads no news until its page is up. |
 | B-806 | 2026-12-27 | #192's review | L0 | Between the closing of a service's API and the release of its journal lock, `juno service start` can launch a service that cannot open the journal. |
 | B-807 | 2026-12-27 | #192's review | L0 | "Try again" after a stuck start ends every `juno-window` process by name; the dialog's callback re-enters while its state is borrowed. |
+| B-808 | 2026-12-31 | #192's review | L0 | The same finding as B-821, filed twice by two branches at once; B-821 is the row to work from. |
+| B-809 | 2026-12-31 | point 4 | L8 | The terminal surface has no rename or delete; the app and the Service API have both. |
+| B-810 | 2026-12-31 | point 4 | L3 | Where Claude Code runs as its own account (level Standard), JUNO cannot remove Claude Code's record of a deleted conversation; it says so. A small program the launcher runs could remove it. |
+| B-811 | 2026-12-31 | point 4 | L1 | A command he allowed "always" stays in the project's approval after the conversation it was asked in is deleted. |
+| B-812 | 2026-12-31 | point 4 | L0 | A journal copied aside by an earlier move from WSL (`from-earlier`) is not searched when a conversation is deleted. |
+| B-813 | 2026-12-31 | point 4 | L3 | Claude Code names some of its own files (plans, shell snapshots) without the conversation's id; what stands in one of those is not removed. |
+| B-814 | 2026-12-31 | #194's review | L1 | A deletion at the very moment another run keeps a copy (before its note) could remove that copy. |
+| B-815 | 2026-12-31 | #194's review | L2 | The own loop's daily spend does not count a deleted conversation's spend. |
+| B-818 | 2026-12-31 | #194's review | L1 | Deleting a conversation gives back a command's lock before the command's processes are confirmed dead (`forget` in `packages/mediated/src/session.ts`; D-669). |
+| B-819 | 2026-12-31 | PR #194's CI | L8 | `packages/app/browser/approval.test.ts`: the click on Approve can report the page closed, because the approval window closes itself on that click. |
+| B-820 | 2026-12-31 | PR #194's CI | L0 | On a slow macOS runner tests pass their 5 s limit: the surface property test in `journal-read.test.ts`, and one test each in `locks-across-modes.test.ts` and `undo-service.test.ts` (1.8 to 2.9 s on a usual runner). |
+| B-821 | 2026-12-31 | #192's review | L0 | On Windows a click may not find a JUNO window that runs from another file path, and then say JUNO is stuck. |
+| B-822 | 2026-12-31 | PR #193's CI | L0 | A JUNO published before D-788 put over a newer one says nothing to the start's window, which then stays up over it until closed. Only a rollback of the published JUNO can do this. |
+| B-823 | 2026-12-31 | PR #194's CI | L0 | 5 s test limits passed on a first attempt: `groq.test.ts` output_parse_failed retry (ubuntu, 5.4 s) and `git-sink.test.ts` (macOS). |
+| B-824 | 2026-12-31 | Point 5 | L4 | Blood Browser's Windows notes list HTML, text, Markdown, JavaScript, screenshots and PDFs, not links or chosen data; CI runs `blood.test.ts` in JUNO's own container on Windows Server, which settles them there. |
+| B-825 | 2026-12-31 | Point 5 | L4 | The reader asks a page twice (JUNO's fetcher, then the browser), and a single page is read without looking at robots.txt. |
+| B-826 | 2026-12-31 | #199's late review | L4 | A page reader program that fails to start is told only to the model, not to him. |
+| B-827 | 2026-12-31 | #199's late review | L4 | robots.txt answered with a redirect or a 5xx is treated as holding no rules. |
+| B-828 | 2026-12-31 | #199's late review | L4 | The reader's pause between pages of a site holds only within one call. |
+| B-829 | 2026-12-31 | #199's late review | L4 | With Claude, the outer `ReadPage` call is not counted against the call budget. |
+| B-830 | 2026-12-31 | point 6 | L2 | Which key reached its limit is forgotten when the service starts again. |
+| B-831 | 2026-12-31 | point 6 | L2 | A question already waiting out a limit keeps its key; a key chosen meanwhile holds from the next question. |
+| B-832 | 2026-12-31 | point 6 | L8 | The terminal's /keys cannot add, choose, name or delete a further key; the app and the Service API can. |
+| B-833 | 2027-01-01 | PR #200's CI | L0 | `native-engine.test.ts` passed 5 s once more in `verify-removal` (5.06 s, run 53055969032, first attempt): the same as B-297, B-441 and B-566. Size its guard from measured work (D-471). |
+| B-834 | 2027-01-01 | #200's late review | L0 | `workflows.test.ts` does not check that each removal step's half exists in the matrix, nor list the reader's removal check. |
+| B-835 | 2027-01-01 | #200's late review | L2 | A very short stored key is refused only as an exact key name. |
+| B-836 | 2027-01-01 | #200's late review | L8 | `juno provider add` and the terminal's replace overwrite the key in use without naming it; their remove wording speaks of one key. |
+| B-837 | 2027-01-01 | #200's late review | L2 | Moving a custom provider's address drops its other keys without saying so. |
+| B-838 | 2027-01-01 | #200's late review | L8 | The conversation screen asks for the provider list on every event. |
+| B-839 | 2027-01-01 | point 7 | L8 | A sentence of the other direction that holds bold, code or a link is not read on its own; only one in plain words is. |
+| B-840 | 2027-01-01 | point 7 | L8 | The terminal shows answers as written; only the app lays Markdown out. |
+| B-841 | 2027-01-01 | point 7 review | L8 | A link's title is shown only in its tooltip. |
+| B-842 | 2027-01-01 | point 7 review | L8 | In a Farsi block a command that begins with the shell's `.` has the dot treated as punctuation. |
+| B-843 | 2027-01-01 | point 7 review | L8 | A task item that starts with a heading takes the list's direction. |
+| B-844 | 2027-01-01 | point 7 review | L0 | On a Mac a saved window within 16 points of the screen's width is narrowed. |
+| B-845 | 2027-01-01 | PR #201's CI | L0 | `verify-windows` once failed on a lock held on `hand.log` in `run.ps1`. |
+| B-846 | 2027-01-01 | PR #201's CI, publication | L2 | `claude-code.real.ts` `beforeAll` passed vitest's 10 s hook limit twice on windows-2025 (`vitest.real.config.ts` sets no `hookTimeout`). Size it from measured work (D-471). |
+| B-847 | 2027-01-01 | PR #201's CI | L1 | `queue-beside-hook.test.ts` (D-323) measured 32.5 ms against 29.2 ms: it compares times on a shared machine. |
+| B-848 | 2027-01-01 | phase-3a run 53114580784 | L0 | `setup-script.test.ts` (D-755) failed once on Windows 11 ARM64 with EBUSY unlinking `next\\node\\node.exe`. |
+| B-849 | 2027-01-01 | phase-3a run 53114580784 | L0 | `undo-service.test.ts` passed 5 s once more on macOS (as B-820). |
+| B-850 | 2027-01-01 | #202's review | L0 | No way back down: an older service cannot read `service_deleted` or `service_renamed` records, and an older writer of the providers file drops `keyring`. |
+| B-851 | 2027-01-01 | #202, 2027-01-01 | L0 | `npm audit` finds 12 faults (2 critical: `vite`, `cross-spawn`) in test and lint tools, none in what ships. Updating them touches the upgrade test (D-222). |

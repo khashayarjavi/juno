@@ -13,7 +13,7 @@ export { LiveProviders, type LiveProvidersOptions, listedContexts, listedSight, 
 export { OpenProvidersFile, providerKeys, readOpenProviders } from "./providers-file.js";
 export { type ProviderCliIo, runProviderCli } from "./provider-cli.js";
 export { type KeyCheck, type ProviderReach, type ReachFetch, checkKey, machineReachFetch, providerReach, reachWithin } from "./reach.js";
-export { type KeptProvider, type ProviderPaths, type ProviderPreset, ProviderStore, SHIPPED_PRESETS, accountIn, presetFor, providerKeyName, readPresets } from "./store.js";
+export { type KeptProvider, type ProviderPaths, type ProviderPreset, ProviderStore, SHIPPED_PRESETS, accountIn, keyInUse, keyName, keysOf, presetFor, providerKeyName, readPresets } from "./store.js";
 export { TRIED_FORMS, typedAddress } from "./custom.js";
 export { type Trial, type TrialOptions, tryModel } from "./trial.js";
 export { type SmokeOptions, type SmokeReport, type SmokeStep, runInstalledSmoke, runSmoke } from "./smoke.js";

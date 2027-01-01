@@ -25,7 +25,7 @@ const compiled = new Map<string, string>();
 export const sourcePages: ReadPage = (address) => {
   const at = (path: string): string => readFileSync(new URL(`..${path}`, import.meta.url), "utf8");
   if (address.endsWith(".woff2")) return builtPages(address);
-  if (!address.endsWith(".js")) return at(address);
+  if (!address.endsWith(".js") || address.startsWith("/vendor/")) return at(address);
   const made = compiled.get(address) ?? ts.transpileModule(at(address.replace(/\.js$/, ".ts")), { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true } }).outputText;
   compiled.set(address, made);
   return made;

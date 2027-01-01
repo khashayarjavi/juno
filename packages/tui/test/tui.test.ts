@@ -39,6 +39,11 @@ let server: ServiceApiServer;
  * packages/mediated/test/undo.test.ts): its changes (whatever the run), and each undo marks the newest not undone.
  */
 class ScriptedChanges implements ChangeKeeper {
+  /** The runs of deleted conversations it was told to forget (D-794). */
+  readonly forgotten: string[] = [];
+  forget(runs: readonly string[]): void {
+    this.forgotten.push(...runs);
+  }
   /** What the kernel would answer of a file somebody changed since (D-685); his `anyway` passes it. */
   since: NonNullable<Awaited<ReturnType<ChangeKeeper["undo"]>>["since"]> = [];
   readonly kept: { session: string; call_seq: number; tool: string; files: { path: string; undone: boolean; made: boolean }[] }[] = [];
@@ -74,11 +79,11 @@ class ScriptedProviders implements ProviderControl {
   readonly live = Array.from({ length: 60 }, (_, index) => `model-${String(index + 1)}`);
 
   list(): readonly ProviderView[] {
-    return [this.#view(), { name: "other", title: "Other AI", key_page: "https://other.example/keys", added: false, models: [], cost: "free", note: "", needs: ["key"], own: null }];
+    return [this.#view(), { name: "other", title: "Other AI", key_page: "https://other.example/keys", added: false, models: [], cost: "free", note: "", needs: ["key"], keys: [], own: null }];
   }
 
   #view(): ProviderView {
-    return { name: "acme", title: "Acme AI", key_page: "https://acme.example/keys", added: this.models !== null, models: (this.models ?? []).map((model) => ({ engine: "open", model: `acme/${model}`, ceiling: "internal" })), cost: "free", note: "", needs: ["key"], own: null };
+    return { name: "acme", title: "Acme AI", key_page: "https://acme.example/keys", added: this.models !== null, models: (this.models ?? []).map((model) => ({ engine: "open", model: `acme/${model}`, ceiling: "internal" })), cost: "free", note: "", needs: ["key"], keys: [], own: null };
   }
 
   offer(provider: string, key: string | null): Promise<ProviderOffer> {
@@ -89,6 +94,22 @@ class ScriptedProviders implements ProviderControl {
 
   custom(): Promise<ProviderOffer> {
     return Promise.reject(new Error("not scripted"));
+  }
+
+  addKey(): Promise<ProviderView> {
+    return Promise.reject(new Error("not scripted"));
+  }
+
+  useKey(): ProviderView {
+    throw new Error("not scripted");
+  }
+
+  renameKey(): ProviderView {
+    throw new Error("not scripted");
+  }
+
+  removeKey(): ProviderView {
+    throw new Error("not scripted");
   }
 
   add(_offer: string, models: readonly string[]): ProviderView {

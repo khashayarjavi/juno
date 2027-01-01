@@ -9,7 +9,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.9.0";
+export const ENGINE_CONTRACT_VERSION = "1.10.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -272,6 +272,12 @@ export interface EngineSession {
 export interface Engine {
   describe(): EngineDescription;
   start(session: EngineSessionSpec): Promise<EngineSession>;
+  /**
+   * Optional (contract 1.10, D-795): destroys the engine's own record of a conversation he deleted: everything it keeps
+   * under any of these names (a session's `conversation`, and each it reported `kept` as). Rejects, in words, when
+   * something of it stays. An engine that keeps no record of its own leaves it out.
+   */
+  forget?(names: readonly string[]): Promise<void>;
 }
 
 export class EngineError extends Error {

@@ -137,9 +137,14 @@ import { SCREENS, type Screen } from "./view.js";
  *
  * Version 1.28 (D-786), additive: the service answers before its engines are proven. `engines.list` takes `proven`,
  * which waits for the proofs.
+ * Version 1.30 (the director's point 6; D-799), additive: `providers.key_add`, `key_use`, `key_rename` and `key_remove`,
+ * and each provider's `keys` in `providers.list`: several keys, the one in use, and which reached its limit.
+ *
+ * Version 1.29 (the director's point 4; D-794 to D-796), additive: `sessions.delete` deletes conversations for good (one,
+ * several, or all of a project's), and `sessions.rename` names one.
  * After `service.stop` every other request is refused with the code `ending`.
  */
-export const SERVICE_API_VERSION = "1.28.0";
+export const SERVICE_API_VERSION = "1.30.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -183,6 +188,8 @@ const OPERATIONS = {
   "sessions.watch": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
+  "sessions.delete": z.union([z.strictObject({ sessions: z.array(Id).min(1).max(1000) }), z.strictObject({ project: Id })]),
+  "sessions.rename": z.strictObject({ session: Id, title: z.string().min(1).max(500) }),
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
   "sessions.changes": z.strictObject({ session: Id, screen: OnScreen }),
   "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional(), seen: Id.optional(), screen: OnScreen }),
@@ -195,6 +202,10 @@ const OPERATIONS = {
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
   "providers.test": z.strictObject({ provider: Id, model: z.string().min(1).max(200).optional() }),
   "providers.remove": z.strictObject({ provider: Id }),
+  "providers.key_add": z.strictObject({ provider: Id, name: z.string().min(1).max(40), key: z.string().min(1).max(4096) }),
+  "providers.key_use": z.strictObject({ provider: Id, id: z.int().min(1).max(999999) }),
+  "providers.key_rename": z.strictObject({ provider: Id, id: z.int().min(1).max(999999), name: z.string().min(1).max(40) }),
+  "providers.key_remove": z.strictObject({ provider: Id, id: z.int().min(1).max(999999) }),
   "service.stop": z.strictObject({}),
   "engines.check": z.strictObject({ engine: Id, model: Text.optional(), seconds: z.int().min(1).max(3600) }),
   "extensions.list": z.strictObject({ project: Id.optional() }),
@@ -527,6 +538,10 @@ export class ServiceApiServer {
       }
       case "sessions.stop":
         return manager.stop(text("session"));
+      case "sessions.delete":
+        return manager.delete(args["project"] === undefined ? { sessions: args["sessions"] as readonly string[] } : { project: text("project") });
+      case "sessions.rename":
+        return manager.rename(text("session"), text("title"));
       case "sessions.resume":
         return manager.resume(text("session"), grants());
       case "sessions.changes":
@@ -570,6 +585,14 @@ export class ServiceApiServer {
       case "providers.remove":
         await this.#withProviders((providers) => providers.remove(text("provider")));
         return { removed: text("provider") };
+      case "providers.key_add":
+        return this.#withProviders((providers) => providers.addKey(text("provider"), text("name"), text("key")));
+      case "providers.key_use":
+        return this.#withProviders((providers) => providers.useKey(text("provider"), args["id"] as number));
+      case "providers.key_rename":
+        return this.#withProviders((providers) => providers.renameKey(text("provider"), args["id"] as number, text("name")));
+      case "providers.key_remove":
+        return this.#withProviders((providers) => providers.removeKey(text("provider"), args["id"] as number));
       case "extensions.list":
         return { packages: this.#options.extensions?.list(project()) ?? [], available: this.#options.extensions !== undefined };
       case "extensions.show":

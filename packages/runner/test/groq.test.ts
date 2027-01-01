@@ -123,7 +123,7 @@ describe("the one host (D-072, D-073)", () => {
       const unixSocketOnly = UNIX_SOCKET_FILES.has(name) && !/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/.test(source);
       // Slice 2 Increment 5 (plan §2, D-286): the guard gains exactly one more network file, the Telegram relay's.
       // Phase 0 Increment 0.5 (D-503): engine open's two files, held to the loopback and to a Unix socket below.
-      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name) && name !== TRIAL_FILE && name !== DOOR_FILE && name !== SERVERS_FILE && name !== DOWNLOAD_FILE) offenders.push(name);
+      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name) && name !== TRIAL_FILE && name !== DOOR_FILE && name !== SERVERS_FILE && name !== DOWNLOAD_FILE && name !== PAGE_FILE) offenders.push(name);
     }
     expect(offenders).toEqual([]);
   });
@@ -182,7 +182,7 @@ describe("the one host (D-072, D-073)", () => {
  * Increment 1.10 (D-564): `juno doctor`'s provider check (`reach.ts`), which asks only the https addresses the operator
  * configured for his providers, follows no redirect, and is held to that by packages/open/test/reach.test.ts.
  */
-const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/reach.ts", "open/send.ts", "open/web.ts"]);
+const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/reach.ts", "open/send.ts"]);
 // Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
 // with the package (D-509).
 
@@ -197,6 +197,9 @@ const DOOR_FILE = "engine/door.ts";
 
 /** Phase 3A Increment 3A.11 (D-755): the one file that fetches for JUNO itself; who uses it, and for which address, is held above. */
 const DOWNLOAD_FILE = "runner/own-download.ts";
+
+/** D-073, D-757, D-798: the one file that reads a page for an AI, once the kernel allowed its address; held to that by packages/engine/test/web-fetch.test.ts. */
+const PAGE_FILE = "engine/web-fetch.ts";
 
 /** Phase 3A Increment 3A.5 (D-709): a project's own web server, carried from its box to this machine's loopback; held to that above. */
 const SERVERS_FILE = "runner/project-servers.ts";

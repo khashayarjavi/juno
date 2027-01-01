@@ -258,6 +258,8 @@ export function entryView(entry: NoteEntry, maxDiffLines: number, words: Words =
       return routeView(seq, note.route, words);
     case "service_switched":
       return { seq, kind: "switched", model: words.one(note.model), live: note.live };
+    case "service_renamed":
+      return null;
     case "service_handoff":
       return { seq, kind: "handoff", from: note.from ?? null, to: note.to ?? null };
     case "service_undo":

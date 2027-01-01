@@ -203,6 +203,9 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:surface_read": { not_counted: "a trajectory read on a console surface, with the floor and sensitivity_max it left (§7.5, D-301)" },
   // Phase 1 Increment 1.2 (D-516): the session manager's own records (juno.service.*), never a session's of the kernel.
   "note:service_listed": { not_counted: "the service's index naming a session's record (D-516)" },
+  "note:service_deleted": { not_counted: "the service's index naming the conversations the operator deleted (D-794)" },
+  "note:service_renamed": { not_counted: "the name the operator gave a conversation (D-796)" },
+  "note:erased": { not_counted: "the journal's own record of the records whose payloads were destroyed (D-794)" },
   "note:service_project": { not_counted: "the session manager's record of a project added (D-516)" },
   "note:service_values": { not_counted: "parameter values set at a project's or a session's layer through the Service API (D-517)" },
   "note:service_grant": { not_counted: "the operator's signed grant for a project at a trust level, and the access it comes with (D-520)" },

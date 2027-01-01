@@ -59,6 +59,8 @@ export class EngineRegistry {
     const proven = (): Promise<Registration> => (proof ??= run());
     const gate = (of: Engine): Engine => ({
       describe: () => of.describe(),
+      // Contract 1.10: forgetting destroys the engine's record and runs nothing, so it waits for no proof.
+      ...(of.forget === undefined ? {} : { forget: (names: readonly string[]) => (of.forget as NonNullable<Engine["forget"]>).call(of, names) }),
       start: async (session) => {
         const judged = await proven();
         if (!judged.registered) throw new Error(`engine ${description.name} is not registered: ${judged.refusals.join("; ")} (architecture §4.1)`);

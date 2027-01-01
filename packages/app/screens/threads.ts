@@ -118,6 +118,12 @@ export class Thread {
     if (asked === this.#asked) this.detail = detail;
   }
 
+  /** Reads how it stands again and draws it: after what he did to it that no note of the conversation tells (D-796). */
+  async renamed(): Promise<void> {
+    await this.refresh();
+    this.#tell(null);
+  }
+
   /** Sends what he wrote. A message the conversation did not take comes back to where he writes, before anything he wrote since. */
   async send(text: string, files: readonly Item[] = [], secrets: readonly string[] = []): Promise<void> {
     [this.draft, this.refused, this.sending, this.#taken] = ["", null, true, false];
@@ -213,6 +219,11 @@ export class Threads {
     this.#open.set(id, thread);
     void thread.open();
     return thread;
+  }
+
+  /** Lets go of conversations that are no more (D-794): nothing of them is kept on the page. */
+  drop(ids: readonly string[]): void {
+    for (const id of ids) this.#open.delete(id);
   }
 
   /** After the service was away its watches are gone: every conversation is read again, and what he was writing is kept. */

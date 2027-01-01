@@ -69,7 +69,7 @@ build:
 	cp -R packages/router/models dist/router/models
 	for prompts in packages/*/prompts; do cp -R "$$prompts" "dist/$${prompts#packages/}"; done
 	if [ -d packages/open ]; then cp -R packages/open/providers dist/open/providers; fi
-	if [ -d packages/app ]; then npx tsc -p packages/app/tsconfig.json; cp packages/app/screens/*.html packages/app/screens/*.css dist/app/screens/; cp -R packages/app/design dist/app/design; cp -R packages/app/fonts dist/app/fonts; cp -R packages/app/words dist/app/words; fi
+	if [ -d packages/app ]; then npx tsc -p packages/app/tsconfig.json; cp packages/app/screens/*.html packages/app/screens/*.css dist/app/screens/; cp -R packages/app/design dist/app/design; cp -R packages/app/fonts dist/app/fonts; cp -R packages/app/vendor dist/app/vendor; cp -R packages/app/words dist/app/words; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	cp packages/platform/src/linux/agent-launcher.mjs dist/platform/src/linux/agent-launcher.mjs
 	cp packages/platform/src/box/bridge.mjs packages/platform/src/box/relay.mjs dist/platform/src/box/
@@ -80,6 +80,7 @@ build:
 	cp packages/documents/src/pdf-text.mjs dist/documents/src/pdf-text.mjs
 	mkdir -p dist/documents/parts
 	cp packages/documents/parts/package.json packages/documents/parts/package-lock.json dist/documents/parts/
+	if [ -f packages/reader/pinned.json ]; then mkdir -p dist/reader/parts; cp packages/reader/parts/package.json packages/reader/parts/package-lock.json dist/reader/parts/; cp packages/reader/pinned.json dist/reader/pinned.json; fi
 	cp packages/platform/src/linux/agent-launcher.mjs dist/engine/src/agent-launcher.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist

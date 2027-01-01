@@ -8,11 +8,11 @@ import { reachOf, GRANT_TARGETS, GRANT_TARGET_CHARACTERS, type Grant, SENSITIVIT
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, type HeldAnswer, NeedsNewRun, destinationOf } from "../../engine/src/index.js";
 import { ContentScanner, FIXED_COMMAND_CAPABILITY, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, isOwnFile, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
-import type { ServiceJournal } from "./journal.js";
+import type { ConversationJournal, ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform, roomText } from "../../platform/src/index.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_SERVER_SCRIPT, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_CONTEXT_PERCENT, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES, SERVICE_ROOM_STOP_MB, SERVICE_ROOM_WARN_MB, SERVICE_VIEW_PARTIAL_MS, SERVICE_VIEW_TITLE_CHARACTERS } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, type SentFile, continuation, filesForServer, filesSent, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, everAdmitted, sessionSensitivity, sessionView, sessionsOf, wants } from "./records.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, grantCommand, type OwnAllowed, type ParkDecision, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, type SentFile, continuation, filesForServer, filesSent, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, everAdmitted, sessionSensitivity, sessionView, sessionsOf, wants, deletedOf } from "./records.js";
 import { type EntryView, entryView, toolTarget, SCREENS, type Screen } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
@@ -72,7 +72,7 @@ export type ApiLayer = (typeof API_LAYERS)[number];
 export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; /** How strongly this machine holds an AI's program now. */ readonly protection: ProtectionLevel; /** The class of the work its conversation brings along (D-766). */ readonly heard: Sensitivity; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
 
 export type ManagerOptions = {
-  readonly journal: ServiceJournal;
+  readonly journal: ConversationJournal;
   readonly engines: EngineRegistry;
   readonly settings: SessionSettings;
   /** The service's registry, and the configuration below the project layer (the operator's files and options). */
@@ -136,6 +136,8 @@ export type SkillView = { readonly package: string; readonly title: string; read
  */
 export type ChangeKeeper = {
   changes(runs: readonly string[]): readonly { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] }[];
+  /** D-794: forgets the runs of deleted conversations, and removes the content kept for them (`gone`; all unnamed when `idle`). */
+  forget(runs: readonly string[], gone: ReadonlySet<string>, idle: boolean): void;
   undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[]; readonly since?: readonly SinceView[] }>;
 };
 
@@ -255,6 +257,13 @@ export class SessionManager {
   readonly #sessions = new Map<string, NoteEntry[]>();
   readonly #live = new Map<string, EngineSession>();
   readonly #stopAsked = new Set<string>();
+  /** The sessions he deleted (D-794): nothing is written of them again. */
+  readonly #gone: Set<string>;
+  /** The undos under way: while one is, no copy kept for undo is removed but what a deleted conversation named. */
+  #undoing = 0;
+  /** What a start found half deleted, and is finishing. */
+  deletions: Promise<readonly string[]> = Promise.resolve([]);
+  readonly #starting = new Set<string>();
   readonly #watchers = new Map<string, Set<Watcher>>();
   readonly #partials = new Map<string, Set<PartialWatcher>>();
   /** What those watchers were told last of an answer that is still being written. */
@@ -281,6 +290,7 @@ export class SessionManager {
     this.#plugins = options.extensions === undefined ? null : new PluginRuns({ extensions: options.extensions, limits: () => ({ sensitivity: Sensitivity.parse(this.#parameters().read(SERVICE_PLUGINS_SENSITIVITY)), maxFailures: this.#parameters().read(SERVICE_PLUGINS_MAX_FAILURES) }) });
     this.#pluginsLost = options.packagesOff === undefined || !pluginMayBeOn(options.journal) ? null : `JUNO could not open your packages at this start (${options.packagesOff}), and a plugin that is on may check calls, so no call runs. Start JUNO again; if this stays, run JUNO Setup again`;
     this.#index = [...options.journal.read(INDEX_RECORD)];
+    this.#gone = new Set(deletedOf(this.#index));
     for (const id of sessionsOf(this.#index)) this.#sessions.set(id, [...options.journal.read(sessionRecord(id))]);
     this.#files = options.attachments === undefined ? null : new Attachments(options.attachments, () => this.#parameters());
     // A file no conversation holds was never sent, or its conversation is gone.
@@ -298,6 +308,12 @@ export class SessionManager {
    */
   static open(options: ManagerOptions): SessionManager {
     const manager = new SessionManager(options);
+    // D-794: a deletion a stop of the service cut short is finished.
+    const unfinished = [...manager.#gone].filter((id) => !options.journal.erased(id));
+    if (unfinished.length > 0) {
+      // What still cannot go is said, never thrown away (D-795): the next start tries again.
+      manager.deletions = manager.#purge(new Map(unfinished.map((id) => [id, options.journal.read(sessionRecord(id))]))).catch((error: unknown) => [`a deletion could not be finished: ${error instanceof Error ? error.message : String(error)}`]);
+    }
     for (const id of manager.#sessions.keys()) {
       const view = manager.#view(id);
       if (holdsRun(view)) manager.#write(id, { type: "service_interrupted", reason: "the service started again, and the session's engine run did not survive it" });
@@ -896,19 +912,37 @@ export class SessionManager {
    */
   #title(id: string): string | null {
     const entries = this.#sessions.get(id) ?? [];
-    const from = entries.map(({ note }) => (note.type === "service_handoff" ? (note.from ?? null) : null)).find((each) => each !== null);
-    const before = from === undefined || from === null ? null : this.#title(from);
-    if (before !== null) return before;
-    const first = entries.map(({ note }) => note).find((note) => note.type === "service_input");
-    if (first?.type !== "service_input") return null;
-    const written = bare(first.text);
-    const line = written === "" ? (first.skill?.name ?? first.files?.[0]?.name ?? null) : bare(written.split("\n", 1)[0] ?? "");
+    const line = this.#named(id) ?? this.#begun(entries);
     if (line === null) return null;
     const most = this.#parameters().read(SERVICE_VIEW_TITLE_CHARACTERS);
     const letters = [...line].slice(0, most);
     const shown = (): string => SCREENS.page.one(bare(letters.join("")));
     while ([...shown()].length > most) letters.pop();
     return shown();
+  }
+
+  /** The name he gave this session, or one it goes on from: the latest (D-796). */
+  #named(id: string): string | null {
+    const entries = this.#sessions.get(id) ?? [];
+    for (const { note } of entries.toReversed()) if (note.type === "service_renamed") return note.title;
+    const from = this.#from(entries);
+    return from === null ? null : this.#named(from);
+  }
+
+  #from(entries: readonly NoteEntry[]): string | null {
+    for (const { note } of entries) if (note.type === "service_handoff" && note.from !== undefined) return note.from;
+    return null;
+  }
+
+  /** The first line he wrote, in the first of the sessions this one goes on from that holds one. */
+  #begun(entries: readonly NoteEntry[]): string | null {
+    const from = this.#from(entries);
+    const before = from === null ? null : this.#begun(this.#sessions.get(from) ?? []);
+    if (before !== null) return before;
+    const first = entries.map(({ note }) => note).find((note) => note.type === "service_input");
+    if (first?.type !== "service_input") return null;
+    const written = bare(first.text);
+    return written === "" ? (first.skill?.name ?? first.files?.[0]?.name ?? null) : bare(written.split("\n", 1)[0] ?? "");
   }
 
   /** THE view of a session's entries (D-534), with the diff lines its effective parameters allow. */
@@ -1129,7 +1163,17 @@ export class SessionManager {
    * it is, so every undo, refused ones included, is in its history. `by`: the principal who asked (the API's). `seen`:
    * the mark of what he was shown; when that is no longer what stands there, nothing is undone.
    */
-  async undo(id: string, ask: { readonly count?: number; readonly file?: string; readonly anyway?: true; readonly seen?: string }, by: string, screen?: Screen): Promise<UndoView> {
+  async undo(...of: Parameters<SessionManager["undone"]>): Promise<UndoView> {
+    this.#undoing += 1;
+    try {
+      return await this.undone(...of);
+    } finally {
+      this.#undoing -= 1;
+    }
+  }
+
+  /** `undo`, which holds the deleting of kept copies off while it runs (D-794). */
+  private async undone(id: string, ask: { readonly count?: number; readonly file?: string; readonly anyway?: true; readonly seen?: string }, by: string, screen?: Screen): Promise<UndoView> {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.undo) throw new ServiceError("refused", `the undo is refused: ${allowed.why}`);
@@ -1181,6 +1225,108 @@ export class SessionManager {
     if (holdsRun(view) && this.#live.has(view.id)) await this.#stopSession(view.id, null);
     await this.#startRun(next, "created");
     return this.#view(next);
+  }
+
+  // Deleting and renaming (Phase 3A, the director's point 4; D-794 to D-796).
+
+  /**
+   * Deletes whole conversations, for good: one or several (`sessions`), or all of a project's. A conversation is every
+   * session that goes on from another, so naming any one of them takes them all. Their words, attached files, the engines'
+   * own records and the file contents kept for undo go from the disk; the journal's chains stand and verify. Undo of what
+   * they changed ends; the project's files stay as they are. Refused whole, deleting nothing, while any of them works.
+   */
+  async delete(ask: { readonly sessions: readonly string[] } | { readonly project: string }): Promise<{ readonly deleted: readonly string[]; readonly left: readonly string[] }> {
+    const named = (): readonly string[] => {
+      if ("project" in ask) return this.sessions(ask.project).map(({ id }) => id);
+      const all = new Set(ask.sessions);
+      for (const id of all) {
+        const { handoff } = this.session(id);
+        for (const other of [handoff.from, handoff.to]) if (other !== null && this.#sessions.has(other)) all.add(other);
+      }
+      return [...all];
+    };
+    const refuseWorking = (ids: readonly string[]): void => {
+      const working = ids.filter((id) => this.#working(id));
+      if (working.length === 0) return;
+      const titles = working.map((id) => this.#title(id) ?? "a conversation with no name");
+      throw new ServiceError("refused", `still working: ${titles.join(", ")}. Stop it first, then delete it; nothing was deleted`);
+    };
+    refuseWorking(named());
+    // One that waits, or has ended its turn, still holds a run: it is stopped first.
+    for (const id of named()) if (this.#live.has(id) && holdsRun(this.#view(id))) await this.#stopSession(id, null);
+    // He may have written to one while another stopped: from here to the note nothing waits, so nothing comes between.
+    const ids = named();
+    refuseWorking(ids);
+    if (ids.length === 0) return { deleted: [], left: [] };
+    // Asked before anything is written down or destroyed: a deletion is whole or does not begin.
+    const damaged = this.#options.journal.unverified();
+    if (damaged !== null) throw new ServiceError("refused", `JUNO's journal record ${damaged} is damaged, so nothing was deleted`);
+    const gone = new Map(ids.map((id) => [id, this.#sessions.get(id) ?? []]));
+    this.#writeIndex({ type: "service_deleted", sessions: [...ids] });
+    for (const id of ids) {
+      this.#gone.add(id);
+      this.#sessions.delete(id);
+    }
+    return { deleted: ids, left: await this.#purge(gone) };
+  }
+
+  /** Whether a model is at work in this session now: THE view's rule of what a stop would reach (`continuation`). */
+  #working(id: string): boolean {
+    const { stop } = continuation(this.#view(id));
+    return this.#starting.has(id) || stop === "at_safe_point";
+  }
+
+  /**
+   * Destroys what is kept of these deleted sessions, whose records are `gone`. Answers what of it could not be destroyed,
+   * in words. The journal goes last: until then a start reads the records again and finishes the rest.
+   */
+  async #purge(gone: ReadonlyMap<string, readonly NoteEntry[]>): Promise<readonly string[]> {
+    const left: string[] = [];
+    const runs: string[] = [];
+    const held = new Set(filesSent([...this.#sessions.values()].flat()));
+    for (const file of filesSent([...gone.values()].flat())) if (!held.has(file)) this.#files?.drop(file);
+    /** What each engine calls its records of these conversations. */
+    const kept = new Map<string, Set<string>>();
+    for (const [id, entries] of gone) {
+      const view = sessionView(entries);
+      this.#live.delete(id);
+      this.#stopAsked.delete(id);
+      this.#watchers.delete(id);
+      this.#partials.delete(id);
+      this.#growing.delete(id);
+      if (view === null) continue;
+      for (const run of view.runs) {
+        runs.push(run);
+        this.#tools?.close(run);
+        this.#plugins?.close(run);
+      }
+      const names = kept.get(view.engine) ?? new Set<string>();
+      names.add(view.conversation);
+      for (const { note } of entries) if (note.type === "service_event" && note.event.type === "kept" && typeof note.event["as"] === "string") names.add(note.event["as"]);
+      kept.set(view.engine, names);
+    }
+    for (const [name, names] of kept) {
+      const engine = this.#options.engines.engine(name);
+      try {
+        if (engine === undefined) throw new Error("that engine is not part of this JUNO now");
+        await engine.forget?.([...names]);
+      } catch (error: unknown) {
+        left.push(`the engine ${name}'s own record of it may remain: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    const named = this.#options.journal.erase([...gone.keys()]);
+    const idle = this.#undoing === 0 && ![...this.#sessions.keys()].some((id) => this.#working(id));
+    this.#options.changes?.forget(runs, named, idle);
+    return left;
+  }
+
+  /** Names a conversation as he wishes (D-796). The name is his words, so it is kept in the conversation and goes with it. */
+  rename(id: string, title: string): SessionView & SessionBrief {
+    this.session(id);
+    const line = bare(title.split("\n", 1)[0] ?? "").trim();
+    if (line === "") throw new ServiceError("bad_request", "a conversation's name cannot be empty");
+    this.#write(id, { type: "service_renamed", title: [...line].slice(0, 500).join("") });
+    return { ...this.#view(id), ...this.#brief(this.#view(id), sessionsOf(this.#index)) };
   }
 
   /** The session and those it goes on from, the first one first. */
@@ -1255,6 +1401,16 @@ export class SessionManager {
   }
 
   async #startRun(id: string, cause: "created" | "resumed"): Promise<void> {
+    // A run that is starting counts as work under way (D-794): no deletion takes its session from under it.
+    this.#starting.add(id);
+    try {
+      await this.#started(id, cause);
+    } finally {
+      this.#starting.delete(id);
+    }
+  }
+
+  async #started(id: string, cause: "created" | "resumed"): Promise<void> {
     const view = this.#view(id);
     const run = `${id}-r${String(view.runs.length + 1)}`;
     const engine = this.#options.engines.engine(view.engine);
@@ -1894,6 +2050,8 @@ export class SessionManager {
 
   /** Every session note: journalled first, then applied through the replay's input, then told to watchers. */
   #write(id: string, note: ServiceNote): void {
+    // D-794: a run that ends late says nothing into a conversation that is gone.
+    if (this.#gone.has(id)) return;
     const seq = this.#options.journal.record(sessionRecord(id), note);
     const entry = { seq, note };
     const entries = this.#sessions.get(id) ?? [];

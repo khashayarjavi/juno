@@ -9362,3 +9362,65 @@ Parameter: `engine.open.search_services`, the order in which they are asked. It 
 ## D-793 — On a Mac the window of a start is a process of its own (point 3; publication check; autopilot ruling)
 - Date: 2026-12-31
 - On CI's Mac a second `open` of JUNO failed (error -600) while the program the first one had started was still showing the window of a start. That program now ends at once, as it did before point 3, and the window of a start is a process (`--start`) of the program in JUNO's own folder, the one the page's window is made of, which is another bundle than the one `open` asks for. Whether that is the whole cause is read from the publication's check, not proven by hand. A second click writes into `start.log` that it looked.
+
+## D-794 — Deleting a conversation destroys its words; the journal's chains stand (point 4; director's order; autopilot ruling)
+- Date: 2026-12-31
+- The chain covers each payload's digest only (D-025; spec §3.4.5), so today's journal can do what the order asks. No change to the spec and nothing to stop for.
+- The journal's own record first says which records are deleted and how many uses of each grant they made, then their payloads go from the disk, then the files kept for undo that nothing else names, the attachments, and the engine's own record. A removal cut short is finished at the next start. Nothing is written to a deleted record again, and deleting gives no grant a use back.
+- A conversation is every session it went on as; naming one takes all. Nothing is deleted while one of them works. A held or ended one is stopped first.
+- What stays: the entries of the chain (their times, kinds, digests, data classes, costs) and the entry digests. A very short text could be guessed from its digest by someone who has the disk. Words the operator's project files already hold stay: they are his files.
+- What the disk or the system keeps of removed files (snapshots, backups, a solid-state drive's old cells) is beyond JUNO.
+- Operations `sessions.delete` and `sessions.rename`; Service API 1.29.0.
+
+## D-795 — An engine is told to forget a conversation, and says when it cannot (point 4; autopilot ruling)
+- Date: 2026-12-31
+- Optional `Engine.forget(names)`; engine contract 1.10.0. Engine `open` removes its own conversation file. Engine `claude-sdk` removes, in JUNO's folder for Claude Code, whatever is named by the conversation's id and its lines of Claude Code's history, following no link.
+- Where Claude Code runs as another account and JUNO cannot open its folder, the answer of `sessions.delete` says in words that the record may remain, and the app shows it. It is never silent.
+- The service API's test of an unknown operation now asks for `sessions.destroy`, since `sessions.delete` exists.
+
+## D-796 — A conversation can be given a name (point 4; director's order; autopilot ruling)
+- Date: 2026-12-31
+- A name is his words, so it is kept in the conversation's own record, goes with it on a handoff and is destroyed with it. One line, at most 500 characters.
+
+## D-797 — A service that did not start says why in plain sight, also when it fails at once (point 3; autopilot ruling)
+The published proof showed "JUNO is not answering" and no reason: the reason was folded behind "Why?", below the screen's
+edge. It now stands open under the notice, whole; the unused word "why" is gone. Writing the test found
+a second fault: what the service said before the page listened went to the first part that listened alone, so a start that
+failed at once left the window at "Starting JUNO" for ever. It now goes to every part that listens as the page starts.
+
+## D-798 — Blood Browser is JUNO's page reader (director's order of 2026-12-26, point 5; autopilot ruling)
+
+The reader is an optional package (`packages/reader`) with two seams: `PageReader` in the engine package, which both engines offer as the tool `ReadPage`, and `PageDriver`, which Blood Browser 0.1.14 implements. Its version and each program's SHA-256 are in `pinned.json`; the sum is checked and one empty page is read before the first real one.
+
+- **The kernel decides as for today's reading.** Every address is judged as `WebFetch`, one by one; a screenshot or PDF is then judged as `Write`, once the page's call has its result, before the file is saved. Nothing new in the kernel. With Claude, the `ReadPage` call itself passes the SDK's hook and only its addresses and files are judged, so one act is judged once (D-413). Claude keeps its own WebFetch beside it.
+- **The page is asked for first by JUNO's own fetcher** (moved to the engine package), which follows no redirect and reaches no own network. A redirect or an error status is told and no browser starts; plain text needs no browser. So a page is requested twice. Where the browser ends at another address than the judged one, what it found is dropped.
+- **The box.** An empty scratch folder, no project, no key, no kept cookie, no network but JUNO's way out: TLS port 443, public addresses only. A page's own parts may come from other public sites (`web.reader.other_sites`); those are not judged one by one, as with any browser's subresources. Names are resolved by the way out, so the program's `--block-private-networks`, which needs name lookup inside the box, is not used.
+- **Limits.** Time and bytes are parameters; several addresses are read one after another with a pause per site, and robots.txt is followed when a call reads more than one. Memory is the program's own limit (768 MiB of page, 512 MiB of script heap), which it does not let a caller change: no parameter of JUNO's.
+- **It says who it is:** `JUNO-reader (blood-browser/0.1.14)`, not the program's default, which looks like Chrome.
+- **Only the strong level.** Without a box that holds (`holds`), or without a program for the computer, there is no reader and he is told; reading goes on as before.
+- **Licence.** MIT. Its binary holds the Public Suffix List under MPL-2.0, outside the four licences of `CLAUDE.md` §2.13; taken because the director ordered this program, and flagged to the director.
+
+## D-799 — Several keys for a provider, and which one is in use (point 6; director's order; autopilot rulings for the rest)
+- Date: 2026-12-31
+- A provider JUNO keeps a key of may have any number, each with a number and a name of his. **Which one is in use is one fact of the provider**, the key its settings name (D-413). It holds for every conversation with that provider, from the next question; a question already being retried keeps the key it went with. A key is an account's limit, so it is not chosen per conversation.
+- A new key is checked with the provider before it is kept, and is not used until he says so. The key in use cannot be deleted: JUNO would have to choose another by itself. A provider at another origin keeps only the key typed for it (D-781); removing a provider removes every key.
+- A key is marked when its provider answers that its limit is reached (the one reading of failures, D-663), and unmarked when it next answers or is replaced. The mark is kept while the service runs, not across a restart.
+- Shown of a key: its name and its last four characters; nothing of a key shorter than 12.
+- Claude on the operator's plan is a sign-in, not a key: it has one account, as before.
+- A provider he wrote into the providers file under a key name of his own stays his to change there.
+- Operations `providers.key_add`, `key_use`, `key_rename`, `key_remove`; `providers.list` gives each provider's keys; Service API 1.30.0.
+
+## D-800 — The removal checks run in two halves (point 6; autopilot ruling)
+- Date: 2027-01-01
+- `verify-removal` runs six whole builds and unit suites one after another. It took 37, 43, 48 and 57 minutes on runs of 2026-12-31, and on run 53055969032 (second attempt) its 60-minute limit cut off the sixth after five had passed. No limit is raised (rule 6): the job is a matrix of two halves of three checks each, about half the time, and every check runs as before.
+
+## D-801 — An answer is read as Markdown, by markdown-it's tokens (point 7; director's order; autopilot rulings)
+- Date: 2027-01-01
+- **The reader is markdown-it 15.3.0**, its own one-file browser build, kept unchanged at `packages/app/vendor` with the licences of all that is inside it (MIT, BSD-2-Clause) and held to its SHA-256 by a test. It is not an npm dependency: installing it would bring `argparse`, whose licence (PSF-2.0) is outside the four of `CLAUDE.md` §2 rule 13, for a command line JUNO does not have. Measured before it was chosen: it passes 640 of CommonMark 0.31.2's 652 examples (`marked` 564), and read every hostile text tried in under 0.2 s (`marked` ran out of stack on one).
+- **Only its tokens are used.** Every element is made by the app with text in it (R3 as it was): its HTML renderer is never called, raw HTML and images are off, and only `http` and `https` make a link.
+- **Nothing is left out without a sign** (D-1007): a line that only names an address is shown, a table row's extra cells are shown in its last cell, an empty heading shows its mark.
+- **Direction is by the words of a block**, not by its first letter: a block that begins in Farsi is Farsi unless English words outnumber Farsi three to one; one that begins in English is Farsi only where Farsi words are the more. A whole sentence written the other way is read on its own. In a Farsi block a name with signs at an end (`C++`, `--version`) is kept from turning round.
+- **Lines broken by hand are joined**, as CommonMark says. A long path breaks between its parts.
+- **Copy** copies a code block as it is, and an answer as the Markdown that was written.
+- **A window larger than its screen is made to fit it**, on every system: on a 1024 by 768 screen the attach and send buttons lay under the taskbar.
+- No parameter added: none of this is behaviour a person would tune.

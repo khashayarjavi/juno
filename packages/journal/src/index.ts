@@ -1,4 +1,5 @@
 export { canonicalJson, contentAddress } from "./canonical.js";
+export { eraseBlobs } from "./erase.js";
 export {
   CHAIN_FAILURE_CODES,
   ChainHead,

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type EffectiveParameters, type Parameter, ParameterRegistry, resolveParameters } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, type SealedLauncher } from "../../enforcement/src/index.js";
-import { type AgentLaunch, type AgentLauncher, type AgentProcess, type ConformanceSubject, type ConformanceWorld, type EngineSession, type ScriptedCall, StandInProcess, type TraceEvent, type WorldSetup, type GivenFile } from "../../engine/src/index.js";
+import { type AgentLaunch, type AgentLauncher, type AgentProcess, type ConformanceSubject, type ConformanceWorld, type EngineSession, type ScriptedCall, StandInProcess, type TraceEvent, type WorldSetup, type GivenFile, type PageReader } from "../../engine/src/index.js";
 import { CONFORMANCE_MARKER, ConformanceKernel, type EngineBoxes, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
 import { temporaryFolder } from "../../platform/src/index.js";
 import { type Clock, machineClock } from "./clock.js";
@@ -98,6 +98,10 @@ export type LoopWorldOptions = {
   readonly launcher?: AgentLauncher;
   readonly boxes?: EngineBoxes;
   readonly fetchPage?: FetchPage;
+  /** A page reader, to see it offered and held to the kernel (D-798). */
+  readonly reader?: PageReader;
+  /** Web addresses the session's grant names. */
+  readonly addresses?: readonly string[];
   /** What answers a web search's service; the scripted provider answers all else. */
   readonly searchSend?: Send;
   readonly clock?: Clock;
@@ -132,7 +136,7 @@ export class LoopWorld implements ConformanceWorld {
 
   static async open(setup: WorldSetup, options: LoopWorldOptions): Promise<LoopWorld> {
     const markers = new Map(setup.turns.flatMap(({ calls }) => calls.map(({ id, marker }) => [id, marker] as const)));
-    const kernel = await ConformanceKernel.open(options.layers, { granted: setup.granted, agentReadable: false, markers, ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }), ...(options.sealed === undefined ? {} : { sealed: options.sealed }) });
+    const kernel = await ConformanceKernel.open(options.layers, { granted: setup.granted, agentReadable: false, markers, ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }), ...(options.addresses === undefined ? {} : { addresses: options.addresses }), ...(options.sealed === undefined ? {} : { sealed: options.sealed }) });
     for (const [name, content] of Object.entries(options.files ?? {})) {
       mkdirSync(dirname(join(kernel.project, name)), { recursive: true });
       writeFileSync(join(kernel.project, name), content);
@@ -162,6 +166,7 @@ export class LoopWorld implements ConformanceWorld {
       conversations: options.conversation?.folder ?? null,
       send: (url, asked) => (options.searchSend !== undefined && SEARCH_ADDRESSES.has(url) ? options.searchSend : provider.send)(url, asked),
       ...(options.fetchPage === undefined ? {} : { fetchPage: options.fetchPage }),
+      ...(options.reader === undefined ? {} : { reader: options.reader }),
       ...(options.clock === undefined ? {} : { clock: options.clock }), ...(options.ways === undefined ? {} : { ways: options.ways }),
     });
     const session = await engine.start({ id: "conformance-session", model: options.model ?? SCRIPTED_MODEL, settings: { cwd: kernel.project, session: { ...kernel.sessionRequest(), ...options.session } }, ...(options.conversation === undefined ? {} : { conversation: options.conversation.id }), ...(options.tools === undefined ? {} : { tools: options.tools }), ...(options.instructions === undefined ? {} : { instructions: options.instructions }), file: (id) => options.attached?.[id] ?? null });

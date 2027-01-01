@@ -1,10 +1,11 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, type GivenFile, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { RecordingLauncher, type StandInProcess } from "../../engine/test/index.js";
-import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
+import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, type ClaudeSdk, ClaudeSdkEngine, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
 import { CLAUDE_CODE_TOOLS, type EngineBoxes, MediatedSessions, SUPPORTED_TOOLS, standInBoxes } from "../../mediated/src/index.js";
 import { type FakeCall, FakeClaudeSdk } from "../src/scripted-sdk.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
@@ -348,5 +349,40 @@ describe("Item 2 of the director's seven points: files with a message (D-783)", 
     } finally {
       world.close();
     }
+  });
+});
+
+describe("Contract 1.10: a deleted conversation leaves Claude Code's records (D-795)", () => {
+  const gone = "0b9f6c1e-2a4d-4f7b-9c3e-1a2b3c4d5e6f";
+  const kept = "7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b";
+
+  // proves D-795: in every project's home, whatever Claude Code named by the conversation goes, with its lines of the
+  // history; the other conversation's stay, and a link a model's program planted is never followed
+  it("removes what is named by the conversation, and nothing else", async () => {
+    const home = mkdtempSync(join(tmpdir(), "juno-claude-home-"));
+    try {
+      const own = join(home, "projects", "abc", ".claude");
+      const outside = join(home, "outside");
+      for (const folder of [join(own, "projects", "slug", gone, "subagents"), join(own, "file-history", gone), join(own, "todos"), outside]) mkdirSync(folder, { recursive: true });
+      const theirs = [join(own, "projects", "slug", `${gone}.jsonl`), join(own, "projects", "slug", gone, "subagents", "a.jsonl"), join(own, "file-history", gone, "copy"), join(own, "todos", `${gone}-agent-x.json`)];
+      const others = [join(own, "projects", "slug", `${kept}.jsonl`), join(outside, `${gone}.txt`)];
+      for (const file of [...theirs, ...others]) writeFileSync(file, "words\n");
+      writeFileSync(join(own, "history.jsonl"), `{"sessionId":"${gone}","display":"go"}\n{"sessionId":"${kept}","display":"stay"}\n`);
+      // A junction on Windows, which needs no right.
+      symlinkSync(outside, join(own, "linked"), "junction");
+      const engine = new ClaudeSdkEngine({ box: { home } } as unknown as ConstructorParameters<typeof ClaudeSdkEngine>[0]);
+      await engine.forget([gone, "..", "a"]);
+      expect(theirs.filter((file) => existsSync(file))).toEqual([]);
+      expect(others.filter((file) => !existsSync(file))).toEqual([]);
+      expect(readFileSync(join(own, "history.jsonl"), "utf8")).toBe(`{"sessionId":"${kept}","display":"stay"}\n`);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  // proves D-795's honesty: with no home JUNO can open, the engine says the record may remain
+  it("says so when it cannot open where the record is kept", async () => {
+    const engine = new ClaudeSdkEngine({} as unknown as ConstructorParameters<typeof ClaudeSdkEngine>[0]);
+    await expect(engine.forget([gone])).rejects.toThrow(/cannot open/);
   });
 });

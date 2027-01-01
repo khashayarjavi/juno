@@ -2,6 +2,7 @@ import type { DiffView, EntryView } from "../../service/src/index.js";
 import { type Child, h } from "./dom.js";
 import { fileChips } from "./files.js";
 import { icon } from "./icons.js";
+import { copyButton } from "./parts.js";
 import { type OpenLink, prose } from "./prose.js";
 import type { Words } from "./words.js";
 
@@ -117,6 +118,11 @@ export class Log {
     if (decision === "deny") this.#note("quiet", words.say("call.refused"), ": ", h("bdi", {}, tool), ". ", h("span", { dir: "auto" }, reasonWords(words, reason)));
   }
 
+  /** What was written, laid out, each code with its button. */
+  #laid(text: string): HTMLElement {
+    return h("div", { class: "prose" }, prose(text, this.#open, (code) => copyButton(this.#words, "copy.code", code)));
+  }
+
   add(view: EntryView): void {
     const words = this.#words;
     switch (view.kind) {
@@ -129,7 +135,7 @@ export class Log {
         this.element.append(h("div", { class: "his" }, view.skill !== undefined && h("p", { class: "caption" }, words.say("with_skill", { skill: view.skill })), view.lines.length > 0 && h("div", { dir: "auto" }, view.lines.join("\n")), view.files !== undefined && fileChips(view.files)));
         return;
       case "text":
-        if (view.lines.join("").trim() !== "") this.element.append(h("div", { class: "prose" }, prose(view.lines.join("\n"), this.#open)));
+        if (view.lines.join("").trim() !== "") this.element.append(h("div", { class: "answer" }, this.#laid(view.lines.join("\n")), copyButton(words, "copy.answer", view.lines.join("\n"))));
         return;
       case "tool_call": {
         const call = new CallLine(words, this.#folder, view);
@@ -177,7 +183,7 @@ export class Log {
       case "plugin":
         return this.#note(view.outcome === "failed" ? "bad" : "quiet", words.say("plugin.says", { plugin: view.plugin }), " ", h("span", { dir: "auto" }, view.why));
       case "plugin_words":
-        this.element.append(h("div", { class: "note quiet" }, words.say("plugin.says", { plugin: view.plugin }), h("div", { class: "prose" }, prose(view.lines.join("\n"), this.#open))));
+        this.element.append(h("div", { class: "note quiet" }, words.say("plugin.says", { plugin: view.plugin }), this.#laid(view.lines.join("\n"))));
         return;
       default:
         return;
