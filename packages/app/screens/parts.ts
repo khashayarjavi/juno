@@ -1,4 +1,4 @@
-import { type Child, h } from "./dom.js";
+import { type Child, fill, h } from "./dom.js";
 import { type Icon, icon } from "./icons.js";
 import type { Refused } from "./link.js";
 import type { Words } from "./words.js";
@@ -15,6 +15,37 @@ export function button(look: ButtonLook, words: Child, press: () => void, more: 
 /** A button that is only an icon: its name is said to a screen reader and shown on hover. */
 export function iconButton(name: Icon, label: string, press: () => void, more: { readonly class?: string; readonly keys?: string } = {}): HTMLButtonElement {
   return h("button", { type: "button", class: `icon-button ${more.class ?? ""}`.trim(), title: label, aria: { label, keyshortcuts: more.keys }, on: { click: press } }, icon(name));
+}
+
+/** Puts text where he can paste it. The system may refuse the first way; the second works on his click. */
+async function toClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const was = document.activeElement;
+    const holds = h("textarea", { class: "unseen", value: text });
+    document.body.appendChild(holds);
+    holds.select();
+    const copied = document.execCommand("copy");
+    holds.remove();
+    if (was instanceof HTMLElement) was.focus({ preventScroll: true });
+    return copied;
+  }
+}
+
+/** A button that copies this text, and says whether it did until he leaves it. */
+export function copyButton(words: Words, name: "copy.code" | "copy.answer", text: string): HTMLButtonElement {
+  const said = h("span", { class: "unseen", role: "status" });
+  const made = h("button", { type: "button", class: "icon-button copy", title: words.text(name), aria: { label: words.text(name) } }, icon("copy"), said);
+  const stand = (says: "copy.done" | "copy.failed" | null): void => {
+    made.title = made.ariaLabel = words.text(says ?? name);
+    fill(said, says !== null && words.say(says));
+    fill(made, icon(says === "copy.done" ? "check" : says === "copy.failed" ? "alert" : "copy"), said);
+  };
+  made.addEventListener("click", () => void toClipboard(text).then((copied) => stand(copied ? "copy.done" : "copy.failed")));
+  for (const left of ["blur", "pointerleave"] as const) made.addEventListener(left, () => stand(null));
+  return made;
 }
 
 /** A whole screen that says one thing: what is here, or is not, and the one thing to do. */

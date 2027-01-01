@@ -35,7 +35,11 @@ One pull request each, in order: (1) providers and keys, (2) attachments, (3) st
 
 **Point 6, several keys (D-799).** Any number of named keys for a provider; from an open conversation two clicks change the one in use; it shows which is in use and which reached its limit; at most four characters of a key are shown. Tried with scripted providers and the app in a real browser. NOT PROVEN: a real key or a real provider's limit; Windows with the published JUNO (after point 7). No parameter added. Service API 1.30.
 
-**Where to go on:** review and CI of point 6's pull request into `phase-3a`; then point 7 (long answers); then the publication.
+**Point 6 is merged** (#200 into `phase-3a`: merge commit 11685f40, pinned head 380e1022, verify 53074461051 (49 jobs green), north-star 53074461079, review MERGE; on the merge commit verify 53079601714).
+
+**Point 7, long answers (D-801).** The app reads an answer fully as Markdown (CommonMark, tables, tasks), reads each block in the direction of its words, has copy buttons on code and answers, and its window fits the screen. Tried in a real browser with twenty long answers written for the test, half-written ones and a conversation of 300 turns. NOT PROVEN: Windows with the published JUNO (after this is published), answers of a real model of his, the copy buttons in the real window. No parameter added.
+
+**Where to go on:** review and CI of point 7's pull request into `phase-3a`; then the publication of points 4 to 7 (`phase-3a` into `main`), the proof on Windows with the published JUNO, and the report.
 
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764 to D-775; done, #182 to #185, #187, #188; published)
 

@@ -71,6 +71,7 @@ function licences(target, root) {
   // Each program came with the list of what it is compiled from; one without it stops the pack.
   const crates = programs.filter((name) => !name.endsWith(".json")).flatMap((name) => JSON.parse(readFileSync(join(compiled, `${name.replace(/\.exe$/, "")}.json`), "utf8")));
   const font = join(app, "dist", "app", "fonts");
+  const vendor = join(app, "dist", "app", "vendor");
   const parts = [
     textOf({ name: "Node.js", version: plan.node.version, licence: "MIT, and those its text names" }, join(root, "node")),
     ...packagesIn(join(root, "node", "node_modules")),
@@ -79,6 +80,7 @@ function licences(target, root) {
     ...packagesIn(join(app, "dist", "documents", "parts", "node_modules")),
     ...(existsSync(join(app, "dist", "reader", "parts", "node_modules")) ? packagesIn(join(app, "dist", "reader", "parts", "node_modules")) : []),
     ...(existsSync(font) ? [textOf({ name: "Vazirmatn", version: "33.0.3", licence: "OFL-1.1" }, font)] : []),
+    ...(existsSync(vendor) ? [textOf({ name: "markdown-it (with entities, linkify-it, mdurl, punycode.js and uc.micro)", version: "15.3.0", licence: "MIT AND BSD-2-Clause" }, vendor)] : []),
     ...crates,
   ];
   writeFileSync(join(app, "licences.txt"), page(parts));

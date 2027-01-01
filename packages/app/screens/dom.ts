@@ -34,7 +34,7 @@ export type Props = {
 };
 
 /** The elements a screen is made of. */
-export type Tag = "a" | "article" | "aside" | "b" | "bdi" | "blockquote" | "br" | "button" | "code" | "dd" | "details" | "dialog" | "div" | "dl" | "dt" | "em" | "fieldset" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "header" | "hr" | "input" | "kbd" | "label" | "legend" | "li" | "main" | "nav" | "ol" | "option" | "p" | "pre" | "section" | "select" | "span" | "strong" | "summary" | "table" | "tbody" | "td" | "textarea" | "th" | "thead" | "tr" | "ul";
+export type Tag = "a" | "article" | "aside" | "b" | "bdi" | "blockquote" | "br" | "button" | "code" | "dd" | "details" | "dialog" | "div" | "dl" | "dt" | "em" | "fieldset" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "header" | "hr" | "input" | "kbd" | "label" | "legend" | "li" | "main" | "nav" | "ol" | "option" | "p" | "pre" | "s" | "section" | "select" | "span" | "strong" | "summary" | "table" | "tbody" | "td" | "textarea" | "th" | "thead" | "tr" | "ul" | "wbr";
 
 const PLAIN = ["class", "id", "type", "role", "lang", "name", "for", "title", "placeholder", "rows", "start", "tabindex", "scope", "autocomplete", "spellcheck"] as const;
 
@@ -64,6 +64,18 @@ export function add(parent: Node, children: readonly Child[]): void {
 export function fill(parent: Element, ...children: readonly Child[]): void {
   parent.replaceChildren();
   add(parent, children);
+}
+
+/**
+ * Makes an element hold these, keeping what stands already and says the same: of an answer as it grows only its end is
+ * drawn again, so what he marked or scrolled in the rest stays.
+ */
+export function renew(parent: Element, children: readonly Element[]): void {
+  const stand = [...parent.children];
+  let at = 0;
+  while (at < stand.length && at < children.length && stand[at]?.isEqualNode(children[at] ?? null) === true) at += 1;
+  for (const child of stand.slice(at)) child.remove();
+  for (const child of children.slice(at)) parent.appendChild(child);
 }
 
 /** Lets an element hold these, in this order, and touches only what differs: one that stays is never taken out. */

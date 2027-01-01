@@ -1,7 +1,7 @@
 import type { ChangeView, ProviderView } from "../../service/src/index.js";
 import { openChanges } from "./changes.js";
 import { Composer } from "./composer.js";
-import { fill, h } from "./dom.js";
+import { fill, h, renew } from "./dom.js";
 import { Tray, askSecrets, sightWarning } from "./files.js";
 import type { Frame } from "./frame.js";
 import { heldCard } from "./held.js";
@@ -11,7 +11,7 @@ import { Refused } from "./link.js";
 import { Log } from "./log.js";
 import { askDelete, askRename } from "./manage.js";
 import { type Choice, asked, inUse, nameOf, openModels, readChoices, same } from "./models.js";
-import { button, iconButton, problem, waiting } from "./parts.js";
+import { button, copyButton, iconButton, problem, waiting } from "./parts.js";
 import { prose } from "./prose.js";
 import { olderNote } from "./project.js";
 import type { Said } from "./projects.js";
@@ -140,8 +140,11 @@ export function showConversation(frame: Frame, state: State, threads: Threads, p
   };
   /** The answer as far as it is written: it stands below the conversation until it is whole. */
   const growing = h("div", {});
+  const grown = h("div", { class: "prose" });
   const writes = (): void => {
-    fill(growing, thread.partial.length === 0 ? null : h("div", { class: "prose" }, prose(thread.partial.join("\n"), (address) => void act(() => link.ask("app.open_link", { address })))));
+    if (thread.partial.length === 0) return fill(growing);
+    if (grown.parentElement !== growing) fill(growing, grown);
+    renew(grown, prose(thread.partial.join("\n"), (address) => void act(() => link.ask("app.open_link", { address })), (code) => copyButton(words, "copy.code", code)));
   };
   /** How it stands now: its name, whether it works or waits, and what he can do. */
   const stand = (): void => {

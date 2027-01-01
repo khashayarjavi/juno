@@ -46,6 +46,17 @@
       "found_as": ["npm:unpdf"]
     },
     {
+      "name": "markdown-it",
+      "how": "built in",
+      "systems": "all",
+      "version": "15.3.0",
+      "licence": "MIT; inside it entities (BSD-2-Clause) and linkify-it, mdurl, punycode.js, uc.micro (MIT)",
+      "used_for": "reads the Markdown a model writes, in the app; JUNO makes the page from what it read",
+      "without_it": "the app cannot lay out an answer",
+      "replace": "another reader of Markdown behind packages/app/screens/prose.ts; the file is packages/app/vendor/markdown-it.js",
+      "found_as": []
+    },
+    {
       "name": "Vazirmatn",
       "how": "built in",
       "systems": "all",

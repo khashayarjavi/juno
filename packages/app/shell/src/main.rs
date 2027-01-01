@@ -31,6 +31,7 @@ use tao::{
     dpi::{LogicalSize, PhysicalPosition},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopWindowTarget},
+    monitor::MonitorHandle,
     window::{Window, WindowBuilder},
 };
 use wry::{NewWindowResponse, PermissionResponse, RequestAsyncResponder, WebContext, WebView, WebViewBuilder, http::Response};
@@ -206,22 +207,36 @@ impl Shown {
     }
 }
 
-/// Whether the middle of a window's title stands on a screen that is there.
-fn on_a_screen(Stood { x, y, width, .. }: Stood, target: &EventLoopWindowTarget<Happened>) -> bool {
-    target.available_monitors().any(|screen| {
+/// The screen the middle of a window's title stands on, if it still is there.
+fn screen_of(Stood { x, y, width, .. }: Stood, target: &EventLoopWindowTarget<Happened>) -> Option<MonitorHandle> {
+    target.available_monitors().find(|screen| {
         let (at, size) = (screen.position(), screen.size());
         let middle = f64::from(x) + width * screen.scale_factor() / 2.0;
         (f64::from(at.x)..f64::from(at.x) + f64::from(size.width)).contains(&middle) && (i64::from(at.y)..i64::from(at.y) + i64::from(size.height)).contains(&i64::from(y))
     })
 }
 
-/// The first window as it is to be made: as large as it was, and where it was if that is still on a screen.
-fn stands(making: WindowBuilder, least: (f64, f64), stood: Option<Stood>, target: &EventLoopWindowTarget<Happened>) -> WindowBuilder {
+/// Of a screen's height, what a window's title and the system's own bar take, in the system's points.
+const BARS: f64 = 80.0;
+
+/// The first window as it is to be made: as large as it was, and where it was if that is still on a screen. One that
+/// is larger than its screen is made to fit it, or the foot of the app, with what he writes in, lies under the system's
+/// bar (D-801).
+fn stands(making: WindowBuilder, wanted: (f64, f64), least: (f64, f64), stood: Option<Stood>, target: &EventLoopWindowTarget<Happened>) -> WindowBuilder {
     let making = marked(making.with_min_inner_size(LogicalSize::<f64>::from(least)));
-    let Some(stood) = stood else { return making };
-    let Stood { x, y, width, height, maximized } = stood;
-    let making = making.with_inner_size(LogicalSize::new(width, height)).with_maximized(maximized);
-    if on_a_screen(stood, target) { making.with_position(PhysicalPosition::new(x, y)) } else { making }
+    let there = stood.and_then(|stood| screen_of(stood, target));
+    let (width, height) = stood.map_or(wanted, |stood| (stood.width, stood.height));
+    let screen = there.clone().or_else(|| target.primary_monitor()).or_else(|| target.available_monitors().next());
+    let fits = screen.as_ref().map_or((width, height), |screen| {
+        let size = screen.size().to_logical::<f64>(screen.scale_factor());
+        (width.min(size.width).max(least.0), height.min(size.height - BARS).max(least.1))
+    });
+    let making = making.with_inner_size(LogicalSize::new(fits.0, fits.1)).with_maximized(stood.is_some_and(|stood| stood.maximized));
+    match (stood, screen) {
+        (_, Some(screen)) if fits != (width, height) => making.with_position(screen.position()),
+        (Some(stood), _) if there.is_some() => making.with_position(PhysicalPosition::new(stood.x, stood.y)),
+        _ => making,
+    }
 }
 
 /// Where the window stands now. While it fills the screen or is put away that is where it stood `before`.
@@ -375,9 +390,10 @@ fn page() {
     let proxy = events.create_proxy();
     let ready = events.create_proxy();
     let asked = Asked::default();
-    let mut first = show(page, &events, false, |making| stands(making, least, stood, &events), &asked, ready.clone()).unwrap_or_else(|error| fail(&error));
+    let wanted = (page.width, page.height);
+    let mut first = show(page, &events, false, |making| stands(making, wanted, least, stood, &events), &asked, ready.clone()).unwrap_or_else(|error| fail(&error));
     // On a Mac a window is made with its page at the place that was named, so its title stands above it.
-    if let Some(stood) = stood.filter(|stood| cfg!(target_os = "macos") && !stood.maximized && on_a_screen(*stood, &events)) {
+    if let Some(stood) = stood.filter(|stood| cfg!(target_os = "macos") && !stood.maximized && screen_of(*stood, &events).is_some()) {
         first.window.set_outer_position(PhysicalPosition::new(stood.x, stood.y));
     }
     let mut second: Option<Shown> = None;
