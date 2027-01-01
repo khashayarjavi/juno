@@ -58,6 +58,8 @@ export type LoopEngineOptions = {
   /** A provider's key now, by the name its settings give it (`{env:NAME}`). */
   readonly key: (name: string) => string | undefined;
   readonly paid?: (provider: string, model: string) => boolean;
+  /** What became of a question by the name of the key it went with: its limit reached, or answered (D-799). */
+  readonly limited?: (key: string, reached: boolean) => void;
   /** How many tokens a model takes, where that is known. */
   readonly context?: (provider: string, model: string) => number | null;
   /** Whether a model sees pictures, where its provider's list says so (D-783). */
@@ -530,6 +532,10 @@ class LoopSession implements EngineSession {
     if (model === null) throw new EngineError(this.#engine.noModel(this.#model));
     const { form, base, headers, secrets, own } = providerWay(model.provider, model.configured, this.#options.key);
     const by = this.#model;
+    // The key this question goes with, whatever he chooses while it is asked (D-799).
+    const reference = model.configured.settings?.["apiKey"];
+    const keyed = typeof reference === "string" ? /^\{env:([A-Za-z0-9_]+)\}$/.exec(reference)?.[1] : undefined;
+    const heard = (reached: boolean): void => void (keyed === undefined ? undefined : this.#options.limited?.(keyed, reached));
     const to: To = { form, base, headers, model: model.id, own, secrets };
     const system = this.#system(model);
     const beside = tokensOf(system) + tokensOf(JSON.stringify(tools));
@@ -538,7 +544,10 @@ class LoopSession implements EngineSession {
       // His files go in as this model takes them, made anew for each question (D-783).
       const sent = withFiles(messages, { place: destinationOf("open", by), sees: this.#engine.sees(model.provider, model.id) !== false, pdf: this.#engine.takesPdf(model.provider) }, (id) => this.#spec.file?.(id) ?? null);
       pictured = sent.some((message) => message.role === "user" && message.media?.some((each) => each.kind === "picture") === true);
-      return ask(to, { model: model.id, system, messages: sent, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text) }, this.#options.clock, this.#options.ways);
+      return ask(to, { model: model.id, system, messages: sent, tools, mayCall: calls, sampling: this.#sampling() } satisfies Asked, this.#options.send ?? machineSend, this.#limits(), this.#abort.signal, { partial: (text) => { this.#partial = text; this.#tell(); }, notice: (text) => this.#notice(text), limit: () => heard(true) }, this.#options.clock, this.#options.ways).then((answer) => {
+        heard(false);
+        return answer;
+      });
     };
     for (let tries = 0; ; tries += 1) {
       await this.#makeRoom(model, by, beside, (messages) => say(messages, false));

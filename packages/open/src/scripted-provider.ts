@@ -34,6 +34,11 @@ export class ScriptedProvider {
     this.#answers = [...answers];
   }
 
+  /** The next question is refused so. */
+  refuse(refuses: NonNullable<ScriptedAnswer["refuses"]>): void {
+    this.#answers.push({ refuses });
+  }
+
   readonly send: Send = async (url, { headers, body, signal, line }): Promise<Sent> => {
     line?.connected();
     const question = JSON.parse(body) as Record<string, unknown>;

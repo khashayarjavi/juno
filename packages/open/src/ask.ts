@@ -14,6 +14,8 @@ export type Told = {
   /** The words that came so far of this answer; "" when it begins anew. */
   readonly partial: (text: string) => void;
   readonly notice: (text: string) => void;
+  /** The provider said its limit is reached for this key (D-799). */
+  readonly limit?: () => void;
 };
 /** The ways a question may take, and where each one is written down (D-768). */
 export type Ways = {
@@ -208,6 +210,7 @@ export async function ask(to: To, asked: Asked, send: Send, limits: Limits, sign
     } catch (error: unknown) {
       told.partial("");
       if (error instanceof AskFailed) error.secrets = to.secrets;
+      if (!signal.aborted && error instanceof AskFailed && failureKind({ code: error.code, said: error.message }) === "quota") told.limit?.();
       // The code alone, and only one that is none of a provider's own sentences: those may repeat what it was sent.
       log(signal.aborted ? "stopped" : error instanceof AskFailed && /^\w{1,40}$/.test(String(error.code)) ? `failed (${String(error.code)})` : "failed");
       // A model that takes tools only with its reasoning off says so: it is asked once more that way (D-782).

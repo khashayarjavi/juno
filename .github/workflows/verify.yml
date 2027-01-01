@@ -193,7 +193,12 @@ jobs:
   # removed. scripts/check-removal.sh deletes the package in a scratch copy, generates the configuration schema again
   # without it, and runs the typecheck, the build and the unit suite there (D-509). The merge gate reads this job with
   # the other five.
+  # In two halves side by side (D-800): the six together had grown to the job's 60 minutes.
   verify-removal:
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -222,21 +227,27 @@ jobs:
           echo "JUNO_CASEFOLD_REQUIRED=1" >> "$GITHUB_ENV"
 
       - name: The core without engine claude-sdk (R1)
+        if: matrix.half == 1
         run: bash scripts/check-removal.sh claude-sdk
 
       - name: The core without engine open
+        if: matrix.half == 1
         run: bash scripts/check-removal.sh open
 
       - name: The core without the terminal app (Increment 1.5, D-535)
+        if: matrix.half == 1
         run: bash scripts/check-removal.sh tui
 
       - name: The core without the packages' part (Phase 2 Increment 2.1)
+        if: matrix.half == 2
         run: bash scripts/check-removal.sh extensions
 
       - name: The core without the page reader (the director's order of 2026-12-26, point 5)
+        if: matrix.half == 2
         run: bash scripts/check-removal.sh reader
 
       - name: The core without the desktop app (Phase 3B Increment 3B.1)
+        if: matrix.half == 2
         run: bash scripts/check-removal.sh app
 
   # Phase 3B Increment 3B.1 (DECISIONS.md D-1008): the desktop app's screens in a real browser on each system,

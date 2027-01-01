@@ -167,7 +167,33 @@ export class ScriptedProviders implements ProviderControl {
   readonly paid = (model: string): boolean => model.includes("paid");
 
   #view(name: string, title: string): ProviderView {
-    return { name, title, key_page: `https://${name}.example/keys`, added: this.kept.has(name), models: (this.kept.get(name) ?? []).map((model) => ({ engine: "open", model: `${name}/${model}`, ceiling: "internal" })), cost: "free", note: "", needs: ["key"], own: null };
+    return { name, title, key_page: `https://${name}.example/keys`, added: this.kept.has(name), models: (this.kept.get(name) ?? []).map((model) => ({ engine: "open", model: `${name}/${model}`, ceiling: "internal" })), cost: "free", note: "", needs: ["key"], keys: this.kept.has(name) ? (this.keys.get(name) ?? [{ id: 1, name: "1", end: "0001", using: true, limit: null }]) : [], own: null };
+  }
+
+  /** His keys of a provider, where a test sets more than the first. */
+  readonly keys = new Map<string, ProviderView["keys"]>();
+
+  #keys(provider: string, change: (keys: ProviderView["keys"]) => ProviderView["keys"]): ProviderView {
+    this.keys.set(provider, change(this.#view(provider, provider).keys));
+    return this.list().find(({ name }) => name === provider) ?? this.#view(provider, provider);
+  }
+
+  addKey(provider: string, name: string, key: string): Promise<ProviderView> {
+    this.given.push(key);
+    if (key === "wrong") return Promise.reject(new Error("nothing was saved: Groq: it refused your key (HTTP 401)"));
+    return Promise.resolve(this.#keys(provider, (keys) => [...keys, { id: keys.length + 1, name, end: key.slice(-4), using: false, limit: null }]));
+  }
+
+  useKey(provider: string, id: number): ProviderView {
+    return this.#keys(provider, (keys) => keys.map((key) => ({ ...key, using: key.id === id })));
+  }
+
+  renameKey(provider: string, id: number, name: string): ProviderView {
+    return this.#keys(provider, (keys) => keys.map((key) => (key.id === id ? { ...key, name } : key)));
+  }
+
+  removeKey(provider: string, id: number): ProviderView {
+    return this.#keys(provider, (keys) => keys.filter((key) => key.id !== id));
   }
 
   list(): readonly ProviderView[] {

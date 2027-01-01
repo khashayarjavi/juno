@@ -7,7 +7,7 @@ import type { Sensitivity } from "../../contracts/src/index.js";
 import { MODELS_SCHEMA_VERSION, choiceOf, keyOf, readModelCatalogue } from "../../router/src/index.js";
 import { addressRefusal } from "./address.js";
 import { formNamed } from "./forms/forms.js";
-import { type OpenProvidersFile, readOpenProviders } from "./providers-file.js";
+import { type KeptKey, type OpenProvider, type OpenProvidersFile, readOpenProviders } from "./providers-file.js";
 import { platform } from "../../platform/src/index.js";
 
 /**
@@ -85,6 +85,36 @@ const FREE_CEILINGS: readonly Sensitivity[] = ["public", "internal"];
 /** THE name of a provider's key (D-551): `JUNO_PROVIDER_<NAME>_KEY`, what the providers file names as `{env:...}`. */
 export function providerKeyName(provider: string): string {
   return `JUNO_PROVIDER_${provider.toUpperCase().replaceAll("-", "_")}_KEY`;
+}
+
+/** THE name of his key number `id` of a provider (D-799): the first is the provider's own key's name. */
+export function keyName(provider: string, id: number): string {
+  return id === 1 ? providerKeyName(provider) : `${providerKeyName(provider)}_${String(id)}`;
+}
+
+/** Where key number `id` of a provider is kept, in the keys' folder. */
+const keyFileOf = (folder: string, provider: string, id: number): string => join(folder, id === 1 ? `${provider}.key` : `${provider}.${String(id)}.key`);
+
+/** THE key a provider is asked with (D-413, D-799): the number its settings name; null where it names none of JUNO's. */
+export function keyInUse(provider: string, entry: OpenProvider): number | null {
+  const reference = entry.settings?.["apiKey"];
+  const name = typeof reference === "string" ? /^\{env:([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(reference)?.[1] : undefined;
+  const own = providerKeyName(provider);
+  if (name === own) return 1;
+  const id = name?.startsWith(`${own}_`) === true ? Number(name.slice(own.length + 1)) : Number.NaN;
+  return Number.isInteger(id) && id > 1 ? id : null;
+}
+
+/** A provider's keys, in his order; one he has not named is called by its number. Empty: JUNO keeps no key of it. */
+export function keysOf(provider: string, entry: OpenProvider): readonly KeptKey[] {
+  if (entry.keyring !== undefined) return entry.keyring;
+  return keyInUse(provider, entry) === 1 ? [{ id: 1, name: "1" }] : [];
+}
+
+/** THE judgement of a name for a key, or why it is not one. */
+export function keyNameRefusal(name: string, others: readonly KeptKey[]): string | null {
+  if (name === "" || [...name].length > 40 || /[\r\n\t]/.test(name)) return "give the key a name (one line, up to 40 characters)";
+  return others.some((key) => key.name === name) ? "you have a key with that name already" : null;
 }
 
 /** Where the providers are kept: the service's providers file and keys folder, and the operator's model catalogue. */
@@ -186,20 +216,28 @@ export class ProviderStore {
   save(name: string, preset: KeptProvider, key: string | null, models: readonly string[], ceiling: string, keep = false, contexts: Readonly<Record<string, number>> = {}, sight: Readonly<Record<string, boolean>> = {}): string {
     const refused = this.refusal(name, models, ceiling) ?? (key === null ? null : keyRefusal(key));
     if (refused !== null) throw new Error(refused);
-    const keyName = providerKeyName(name);
-    const keyFile = join(this.#paths.keys, `${name}.key`);
     const providers = this.providers();
+    const before = Object.hasOwn(providers.providers, name) ? providers.providers[name] : undefined;
+    const used = (before === undefined ? null : keyInUse(name, before)) ?? 1;
+    const ref = keyName(name, used);
+    const keyFile = keyFileOf(this.#paths.keys, name, used);
+    // A key goes to the address it was given for alone (D-781): at another one, or with none, the others are gone.
+    const moved = before !== undefined && URL.parse(String(before.settings?.["baseURL"] ?? ""))?.origin !== URL.parse(preset.baseURL)?.origin;
+    const all = before === undefined ? [] : keysOf(name, before);
+    const dropped = key === null ? all : moved ? all.filter(({ id }) => id !== used) : [];
+    const keyring = before?.keyring?.filter((kept) => !dropped.includes(kept));
     const catalogue = readCatalogueFile(this.#paths.models);
     if (key !== null) {
       mkdirSync(this.#paths.keys, { recursive: true, mode: 0o700 });
       chmodSync(this.#paths.keys, 0o700);
       writeWhole(keyFile, `${key}\n`, 0o600);
     }
-    const entry = { name: preset.name, form: preset.form, ...(preset.custom === true ? { custom: true } : {}), settings: { baseURL: preset.baseURL, ...(key === null ? {} : { apiKey: `{env:${keyName}}` }) }, models: Object.fromEntries(models.map((model) => [model, { name: model, ...(Object.hasOwn(sight, model) ? { sees: sight[model] } : {}) }])) };
-    const others = Object.fromEntries(Object.entries(providers.keys).filter(([existing]) => existing !== keyName));
-    writeProviders(this.#paths.providers, { ...providers, providers: { ...providers.providers, [name]: entry }, keys: { ...others, ...(key === null ? {} : { [keyName]: keyFile }) } });
+    const entry = { name: preset.name, form: preset.form, ...(preset.custom === true ? { custom: true } : {}), ...(keyring === undefined || keyring.length === 0 ? {} : { keyring }), settings: { baseURL: preset.baseURL, ...(key === null ? {} : { apiKey: `{env:${ref}}` }) }, models: Object.fromEntries(models.map((model) => [model, { name: model, ...(Object.hasOwn(sight, model) ? { sees: sight[model] } : {}) }])) };
+    const gone = new Set([ref, ...dropped.map(({ id }) => keyName(name, id))]);
+    const others = Object.fromEntries(Object.entries(providers.keys).filter(([existing]) => !gone.has(existing)));
+    writeProviders(this.#paths.providers, { ...providers, providers: { ...providers.providers, [name]: entry }, keys: { ...others, ...(key === null ? {} : { [ref]: keyFile }) } });
     // A server changed to need no key keeps none of the one before.
-    if (key === null) rmSync(keyFile, { force: true });
+    for (const { id } of dropped) if (key === null || id !== used) rmSync(keyFileOf(this.#paths.keys, name, id), { force: true });
     const kept = Object.fromEntries(Object.entries(catalogue.models).filter(([existing]) => !existing.startsWith(`open/${name}/`)));
     for (const model of models) {
       const entry = keyOf({ engine: "open", model: `${name}/${model}` });
@@ -211,14 +249,74 @@ export class ProviderStore {
     return keyFile;
   }
 
-  /** Deletes a provider's key and its entries. */
+  /** A provider he has keys of, or why it has none to change. */
+  #keyed(name: string): { readonly file: OpenProvidersFile; readonly entry: OpenProvider; readonly keys: readonly KeptKey[]; readonly used: number } {
+    const file = this.providers();
+    const entry = Object.hasOwn(file.providers, name) ? file.providers[name] : undefined;
+    const used = entry === undefined ? null : keyInUse(name, entry);
+    if (entry === undefined || used === null) throw new Error(`JUNO keeps no key of ${JSON.stringify(entry?.name ?? name)}`);
+    return { file, entry, keys: keysOf(name, entry), used };
+  }
+
+  #key(keys: readonly KeptKey[], id: number): KeptKey {
+    const found = keys.find((key) => key.id === id);
+    if (found === undefined) throw new Error("you have no such key any more");
+    return found;
+  }
+
+  #write(name: string, file: OpenProvidersFile, entry: OpenProvider, keys = file.keys): void {
+    writeProviders(this.#paths.providers, { ...file, providers: { ...file.providers, [name]: entry }, keys });
+  }
+
+  /** Keeps one more key of a provider under his name for it; the one in use stays in use (D-799). Answers its number. */
+  addKey(name: string, label: string, key: string): number {
+    const { file, entry, keys } = this.#keyed(name);
+    const refused = keyNameRefusal(label, keys) ?? keyRefusal(key);
+    if (refused !== null) throw new Error(refused);
+    const id = Math.max(0, ...keys.map((kept) => kept.id)) + 1;
+    const path = keyFileOf(this.#paths.keys, name, id);
+    mkdirSync(this.#paths.keys, { recursive: true, mode: 0o700 });
+    chmodSync(this.#paths.keys, 0o700);
+    writeWhole(path, `${key}\n`, 0o600);
+    this.#write(name, file, { ...entry, keyring: [...keys, { id, name: label }] }, { ...file.keys, [keyName(name, id)]: path });
+    return id;
+  }
+
+  /** From now on this provider is asked with key number `id`: his choice, and nothing else's (D-799). */
+  useKey(name: string, id: number): void {
+    const { file, entry, keys } = this.#keyed(name);
+    this.#key(keys, id);
+    this.#write(name, file, { ...entry, keyring: [...keys], settings: { ...entry.settings, apiKey: `{env:${keyName(name, id)}}` } });
+  }
+
+  renameKey(name: string, id: number, label: string): void {
+    const { file, entry, keys } = this.#keyed(name);
+    this.#key(keys, id);
+    const refused = keyNameRefusal(label, keys.filter((key) => key.id !== id));
+    if (refused !== null) throw new Error(refused);
+    this.#write(name, file, { ...entry, keyring: keys.map((key) => (key.id === id ? { id, name: label } : key)) });
+  }
+
+  /** Deletes one key, never the one in use: JUNO would have to choose another by itself. */
+  removeKey(name: string, id: number): void {
+    const { file, entry, keys, used } = this.#keyed(name);
+    this.#key(keys, id);
+    if (id === used) throw new Error("that key is in use: choose another first, or remove the provider");
+    const ref = keyName(name, id);
+    this.#write(name, file, { ...entry, keyring: keys.filter((key) => key.id !== id) }, Object.fromEntries(Object.entries(file.keys).filter(([existing]) => existing !== ref)));
+    rmSync(keyFileOf(this.#paths.keys, name, id), { force: true });
+  }
+
+  /** Deletes a provider's keys and its entries. */
   remove(name: string): void {
     const providers = this.providers();
     if (!Object.hasOwn(providers.providers, name)) throw new Error(`there is no provider ${JSON.stringify(name)}`);
     const rest = Object.fromEntries(Object.entries(providers.providers).filter(([existing]) => existing !== name));
-    const { [providerKeyName(name)]: keyFile, ...keys } = providers.keys;
+    const entry = providers.providers[name];
+    const own = new Set([providerKeyName(name), ...(entry === undefined ? [] : keysOf(name, entry).map(({ id }) => keyName(name, id)))]);
+    const keys = Object.fromEntries(Object.entries(providers.keys).filter(([existing]) => !own.has(existing)));
     writeProviders(this.#paths.providers, { ...providers, providers: rest, keys });
-    if (keyFile !== undefined) rmSync(keyFile, { force: true });
+    for (const [existing, path] of Object.entries(providers.keys)) if (own.has(existing)) rmSync(path, { force: true });
     const catalogue = readCatalogueFile(this.#paths.models);
     writeCatalogue(this.#paths.models, { ...catalogue, models: Object.fromEntries(Object.entries(catalogue.models).filter(([key]) => !key.startsWith(`open/${name}/`))) });
   }

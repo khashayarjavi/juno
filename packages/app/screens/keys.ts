@@ -1,14 +1,80 @@
 import type { ProviderOffer, ProviderView } from "../../service/src/index.js";
 import { type Opened, dialog } from "./dialog.js";
 import { type Child, fill, h } from "./dom.js";
+import { icon } from "./icons.js";
 import { Refused } from "./link.js";
 import { MANY, costOf, search } from "./models.js";
 import { button, problem, waiting } from "./parts.js";
 import { openSignIn } from "./sign-in.js";
 import type { State } from "./state.js";
+import type { Words } from "./words.js";
+
+type Kept = ProviderView["keys"][number];
+
+/** What is said of one of his keys (D-799): its last four characters and no more, and when it reached its limit. */
+function ofKey(words: Words, { end, limit }: Kept): HTMLElement[] {
+  return [
+    ...(end === "" ? [] : [h("span", { class: "caption", dir: "ltr" }, `…${end}`)]),
+    ...(limit === null ? [] : [h("span", { class: "tag paid" }, words.say("keys.limit", { time: words.clock(limit) }))]),
+  ];
+}
+
+/** A key's name: his, or its number where he gave none. */
+export const calledKey = (words: Words, { id, name }: Kept): string => (name === String(id) ? words.text("keys.numbered", { number: id }) : name);
+
+/**
+ * The second click of two (D-799): which key of a provider is asked with from now on. `taken` hears of the change. The key
+ * is his choice alone: nothing here or in the service chooses one for him.
+ */
+export function openKeyChoice(state: State, provider: ProviderView, taken: () => void): Opened {
+  const { words, link } = state;
+  const said = h("div", { aria: { live: "polite" } });
+  const row = (key: Kept): HTMLElement =>
+    h("li", {}, h(
+      "button",
+      {
+        type: "button",
+        class: "option",
+        aria: { current: key.using ? "true" : undefined },
+        on: {
+          click: () => {
+            if (key.using) return opened.close();
+            for (const each of list.querySelectorAll("button")) each.disabled = true;
+            fill(said);
+            void link.ask("providers.key_use", { provider: provider.name, id: key.id }).then(
+              () => {
+                opened.close();
+                taken();
+              },
+              (error: unknown) => {
+                if (!(error instanceof Refused)) throw error;
+                fill(said, problem(words, error));
+                for (const each of list.querySelectorAll("button")) each.disabled = false;
+              },
+            );
+          },
+        },
+      },
+      h("span", { class: "title" }, h("bdi", {}, calledKey(words, key))),
+      ofKey(words, key),
+      key.using && [icon("check"), h("span", { class: "unseen" }, words.say("keys.in_use"))],
+    ));
+  const list = h("ul", {}, provider.keys.map(row));
+  const opened = dialog(words, words.say("keys.switch", { provider: provider.title }), [
+    h("p", { class: "soft" }, words.say("keys.switch.says")),
+    said,
+    h("div", { class: "models" }, list),
+    h("div", { class: "actions" }, button("quiet", words.say("keys.manage"), () => {
+      opened.close();
+      openKeys(state);
+    })),
+  ]);
+  list.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+  return opened;
+}
 
 /** What stands for a provider of his that JUNO does not keep yet. */
-const BLANK: ProviderView = { name: "", title: "", key_page: "", added: false, models: [], cost: "unknown", note: "", needs: [], own: null };
+const BLANK: ProviderView = { name: "", title: "", key_page: "", added: false, models: [], cost: "unknown", note: "", needs: [], keys: [], own: null };
 
 /**
  * His keys (3B.3): which providers have one, and the way to give, check, change and remove it. A key goes one way: from
@@ -68,14 +134,75 @@ export function openKeys(state: State): Opened {
       said,
       noted(provider),
       (provider.needs.includes("key") || provider.own?.keyed === true) && h("p", { class: "soft" }, words.say("keys.kept")),
+      provider.keys.length > 0 && kept(provider),
       h("div", { class: "actions" },
         button("main", words.say("keys.choose"), () => void attempt(() => link.ask<ProviderOffer>("providers.offer", { provider: provider.name }), (offer) => choose(provider, offer), again)),
         button("plain", words.say("keys.test"), () => tried(provider, null, again)),
-        provider.own !== null ? button("plain", words.say("keys.change"), () => another(provider)) : provider.needs.includes("key") && button("plain", words.say("keys.replace"), () => give(provider)),
+        provider.own !== null ? button("plain", words.say("keys.change"), () => another(provider)) : provider.needs.includes("key") && button("plain", words.say(provider.keys.length > 1 ? "keys.replace.used" : "keys.replace"), () => give(provider)),
       ),
-      h("div", { class: "actions" }, back(), button("danger", words.say("keys.remove"), () => sure(provider))),
+      h("div", { class: "actions" }, back(), button("danger", words.say(provider.keys.length > 1 ? "keys.remove.all" : "keys.remove"), () => sure(provider))),
     );
     holder.querySelector<HTMLElement>("button")?.focus();
+  };
+
+  /** His keys of a provider (D-799): which is in use, and another to add, name or delete. */
+  const kept = (provider: ProviderView): HTMLElement => {
+    const does = (op: "providers.key_use" | "providers.key_remove", args: Record<string, unknown>): void => void attempt(() => link.ask<ProviderView>(op, { provider: provider.name, ...args }), (now) => one(now), (why) => one(provider, why));
+    return h(
+      "div",
+      { class: "field" },
+      h("h4", {}, words.say("keys.mine")),
+      h("ul", { class: "files" }, provider.keys.map((key) => {
+        const name = calledKey(words, key);
+        return h(
+          "li",
+          { data: { key: String(key.id) } },
+          h("span", { class: "strong" }, h("bdi", {}, name)),
+          ofKey(words, key),
+          key.using
+            ? h("span", { class: "tag free" }, words.say("keys.in_use"))
+            : button("plain", words.say("keys.use_this"), () => does("providers.key_use", { id: key.id }), { label: words.text("keys.use_this.named", { name }) }),
+          button("quiet", words.say("keys.rename"), () => named(provider, key), { label: words.text("keys.rename.named", { name }) }),
+          !key.using && button("danger", words.say("keys.drop"), () => does("providers.key_remove", { id: key.id }), { label: words.text("keys.drop.named", { name }) }),
+        );
+      })),
+      h("p", {}, button("plain", words.say("keys.more"), () => more(provider), { icon: "plus" })),
+    );
+  };
+
+  /** One more key of a provider he has, under a name of his. */
+  const more = (provider: ProviderView, said: Child = null, was = ""): void => {
+    const name = h("input", { type: "text", id: "key-name", value: was, dir: "auto", autocomplete: "off", on: { input: () => ready() } });
+    const key = h("input", { type: "password", id: "key", autocomplete: "new-password", spellcheck: "false", dir: "ltr", on: { input: () => ready(), keydown: (event) => void (event.key === "Enter" && save.click()) } });
+    const save = button("main", words.say("keys.check"), () => {
+      const typed = { name: name.value.trim(), key: key.value.trim() };
+      key.value = "";
+      void attempt(() => link.ask<ProviderView>("providers.key_add", { provider: provider.name, ...typed }), (now) => one(now, h("p", { class: "note good", role: "status" }, words.say("keys.added", { name: typed.name }))), (why) => more(provider, why, typed.name));
+    });
+    const ready = (): void => void (save.disabled = name.value.trim() === "" || key.value.trim() === "");
+    ready();
+    fill(
+      holder,
+      h("h3", {}, h("bdi", {}, provider.title)),
+      said,
+      h("div", { class: "field" }, h("label", { for: "key-name" }, words.say("keys.name")), name),
+      h("div", { class: "field" }, h("label", { for: "key" }, words.say("keys.paste")), key, h("p", { class: "caption" }, words.say("keys.unseen"))),
+      h("div", { class: "actions" }, button("quiet", words.say("back"), () => one(provider)), save),
+    );
+    (was === "" ? name : key).focus();
+  };
+
+  const named = (provider: ProviderView, key: Kept, said: Child = null): void => {
+    const name = h("input", { type: "text", id: "key-name", value: calledKey(words, key), dir: "auto", autocomplete: "off", on: { input: () => void (save.disabled = name.value.trim() === ""), keydown: (event) => void (event.key === "Enter" && save.click()) } });
+    const save = button("main", words.say("rename.save"), () => void attempt(() => link.ask<ProviderView>("providers.key_rename", { provider: provider.name, id: key.id, name: name.value.trim() }), (now) => one(now), (why) => named(provider, key, why)));
+    fill(
+      holder,
+      h("h3", {}, h("bdi", {}, provider.title)),
+      said,
+      h("div", { class: "field" }, h("label", { for: "key-name" }, words.say("keys.name")), name),
+      h("div", { class: "actions" }, button("quiet", words.say("back"), () => one(provider)), save),
+    );
+    name.focus();
   };
 
   /** One small real question to a model of it, and what came of it (D-779). */
@@ -93,9 +220,9 @@ export function openKeys(state: State): Opened {
     const keep = button("main", words.say("keys.keep"), () => one(provider));
     fill(
       holder,
-      h("p", { class: "strong" }, words.say("keys.remove.sure", { provider: provider.title })),
+      h("p", { class: "strong" }, words.say(provider.keys.length > 1 ? "keys.remove.sure.all" : "keys.remove.sure", { provider: provider.title })),
       h("p", { class: "soft" }, words.say("keys.remove.says")),
-      h("div", { class: "actions" }, keep, button("danger", words.say("keys.remove"), () => void attempt(() => link.ask("providers.remove", { provider: provider.name }), () => list(good("keys.removed", provider)), (why) => one(provider, why)))),
+      h("div", { class: "actions" }, keep, button("danger", words.say(provider.keys.length > 1 ? "keys.remove.all" : "keys.remove"), () => void attempt(() => link.ask("providers.remove", { provider: provider.name }), () => list(good("keys.removed", provider)), (why) => one(provider, why)))),
     );
     keep.focus();
   };

@@ -22,7 +22,7 @@ export const SCREEN_OPERATIONS = Object.freeze([
   "projects.list", "projects.show", "projects.closed", "projects.serve", "projects.served", "projects.unserve", "profiles.list", "grants.levels", "grants.draft",
   "sessions.create", "sessions.next", "sessions.switch", "sessions.list", "sessions.show", "sessions.send", "sessions.watch", "sessions.unwatch", "sessions.stop", "sessions.resume", "sessions.changes", "sessions.undo", "sessions.history", "sessions.delete", "sessions.rename",
   "attachments.start", "attachments.add", "attachments.finish", "attachments.drop",
-  "engines.list", "models.list", "providers.list", "providers.offer", "providers.custom", "providers.add", "providers.test", "providers.remove",
+  "engines.list", "models.list", "providers.list", "providers.offer", "providers.custom", "providers.add", "providers.test", "providers.remove", "providers.key_add", "providers.key_use", "providers.key_rename", "providers.key_remove",
   "extensions.list", "extensions.show", "extensions.install", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove",
   "agents.list", "skills.list", "skills.found", "tools.list", "tools.look", "tools.key", "tools.draft", "tools.draft_call",
   "parameters.schema", "parameters.effective", "parameters.set", "queue.list", "queue.decide",

@@ -31,7 +31,11 @@ One pull request each, in order: (1) providers and keys, (2) attachments, (3) st
 
 **Point 5, Blood Browser (D-798).** Both engines offer `ReadPage`, which reads a page after its scripts ran: text, Markdown, HTML, links, chosen data, a screenshot, a PDF. Tried with the real program in the real Linux sandbox. NOT PROVEN: Windows and the published JUNO; its links and chosen data on Windows (B-824). Parameters added: `web.reader.on`, `seconds`, `bytes`, `most_pages`, `pause_ms`, `chars`, `other_sites`. Flag for the director: MPL-2.0 data inside its binary (D-798).
 
-**Where to go on:** review and CI of point 5's pull request into `phase-3a`; the one-day trial of driving Windows' Edge through a pipe (report only); then point 6.
+**Point 5 is merged** (#199 into `phase-3a`: merge commit 40df5bad, pinned head 58917979, verify 53045300029, 49 check runs green, north-star 53045300017 and 53052182848; review DO NOT MERGE on an earlier head (saving a screenshot or PDF was refused), MERGE on 58917979; on the merge commit verify 53052320481). B-824 is closed: the real Blood Browser passed in CI in JUNO's own container on Windows Server 2022 and 2025 with every format, and with the real Claude Code. NOT PROVEN: the published JUNO on Windows (after point 7), Windows 11 x64. For the director: MPL-2.0 data inside the program's binary (D-798). **Edge trial (report only, nothing built):** driving Windows' own Edge through a pipe works outside a box and is refuted inside JUNO's box on every Windows tried (runs 53052502466, 53053788918); for clicking and typing the director should not plan on it.
+
+**Point 6, several keys (D-799).** Any number of named keys for a provider; from an open conversation two clicks change the one in use; it shows which is in use and which reached its limit; at most four characters of a key are shown. Tried with scripted providers and the app in a real browser. NOT PROVEN: a real key or a real provider's limit; Windows with the published JUNO (after point 7). No parameter added. Service API 1.30.
+
+**Where to go on:** review and CI of point 6's pull request into `phase-3a`; then point 7 (long answers); then the publication.
 
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764 to D-775; done, #182 to #185, #187, #188; published)
 

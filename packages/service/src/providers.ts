@@ -19,6 +19,8 @@ export type ProviderView = {
   readonly note: string;
   /** What he must give to add it: a key, and for some an account ID. */
   readonly needs: readonly ("key" | "account")[];
+  /** His keys of it (D-799). `end`: a key's last four characters, "" for one too short to show any of. `limit`: when it last reached its provider's limit, null if it has not since it last answered. */
+  readonly keys: readonly { readonly id: number; readonly name: string; readonly end: string; readonly using: boolean; readonly limit: string | null }[];
   /** One he added himself (D-777): where it is, how it is asked, and whether a key goes with it; null for one JUNO knows. */
   readonly own: { readonly address: string; readonly form: string; readonly keyed: boolean } | null;
 };
@@ -39,6 +41,13 @@ export interface ProviderControl {
   add(offer: string, models: readonly string[]): ProviderView;
   /** One small real question with a tool call, to a model of it (the first, unless named): does it work, and if not, why. */
   test(provider: string, model?: string | null): Promise<{ readonly ok: boolean; readonly detail: string }>;
+  /** Checks one more key of a provider he has and keeps it under his name for it; the key in use stays in use (D-799). */
+  addKey(provider: string, name: string, key: string): Promise<ProviderView>;
+  /** From now on the provider is asked with this key: at his word alone. */
+  useKey(provider: string, key: number): ProviderView;
+  renameKey(provider: string, key: number, name: string): ProviderView;
+  /** Never the one in use. */
+  removeKey(provider: string, key: number): ProviderView;
   /** Deletes the key and its models; running sessions are refused by the provider's gateway from now on. */
   remove(provider: string): void;
 }
