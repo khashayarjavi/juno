@@ -85,7 +85,7 @@ const isPath = (word: string): boolean => word.length > 12 && /[\\/]/.test(word)
 
 /** Without the marks of the sentence around it: a full stop on a word, and a bracket or quote that has no partner. */
 function bare(run: string): string {
-  let made = run.replace(/^(?:[.,;:!?] +)+/, "").replace(/(?<=[A-Za-z0-9)\]}"'])[.,;:!?]+$/, "");
+  let made = run.replace(/^(?:[.,;:!?]+\s+)+/, "").replace(/(?<=[A-Za-z0-9)\]}"'])[.,;:!?]+$/, "");
   for (const [open, close] of [["(", ")"], ["[", "]"], ["{", "}"], ["<", ">"], ['"', '"'], ["'", "'"]] as const) {
     if (made.startsWith(open) && !made.slice(1).includes(close)) made = made.slice(1);
     if (made.endsWith(close) && !made.slice(0, -1).includes(open)) made = made.slice(0, -1);

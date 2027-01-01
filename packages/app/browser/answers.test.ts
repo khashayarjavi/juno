@@ -357,6 +357,10 @@ describe("what the review tried (point 7)", () => {
     expect(await app.page.locator("#laid bdi").allTextContents()).toEqual(["cp config.json . && sudo rm -r build"]);
     await lay(app.page, "اجرا کنید: docker run --rm\n--privileged image");
     expect(await app.page.locator("#laid bdi").allTextContents()).toEqual(["docker run --rm\n--privileged image"]);
+    for (const [said, command] of [["برای نصب این را اجرا کنید:", "npm install --save-dev vitest"], ["اول پروژه را بسازید.", "npm run build -- --watch"]]) {
+      await lay(app.page, `${said ?? ""}\n${command ?? ""}`);
+      expect(await app.page.locator("#laid bdi").allTextContents()).toEqual([command]);
+    }
     await lay(app.page, "این را بخوانید که در ادامه برای شما نوشته شده است. Run this. And then stop.");
     expect(await app.page.locator("#laid bdi").allTextContents()).toEqual(["Run this. And then stop."]);
   });
