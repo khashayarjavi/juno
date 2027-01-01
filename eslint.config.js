@@ -4,7 +4,8 @@ import juno from "./tools/eslint-plugin-juno/index.js";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "build/**", "coverage/**", "node_modules/**"],
+    // `packages/app/vendor` is another maker's file, unchanged: a test holds it to its sum (D-801).
+    ignores: ["dist/**", "build/**", "coverage/**", "node_modules/**", "packages/app/vendor/*.js"],
   },
   {
     // CLAUDE.md rule 8: the no-shell rule may never be disabled inline.

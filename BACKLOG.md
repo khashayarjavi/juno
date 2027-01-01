@@ -881,3 +881,10 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-831 | 2026-12-31 | point 6 | L2 | A question already waiting out a limit keeps its key; a key chosen meanwhile holds from the next question. |
 | B-832 | 2026-12-31 | point 6 | L8 | The terminal's /keys cannot add, choose, name or delete a further key; the app and the Service API can. |
 | B-833 | 2027-01-01 | PR #200's CI | L0 | `native-engine.test.ts` passed 5 s once more in `verify-removal` (5.06 s, run 53055969032, first attempt): the same as B-297, B-441 and B-566. Size its guard from measured work (D-471). |
+| B-834 | 2027-01-01 | #200's late review | L0 | `workflows.test.ts` does not check that each removal step's half exists in the matrix, nor list the reader's removal check. |
+| B-835 | 2027-01-01 | #200's late review | L2 | A very short stored key is refused only as an exact key name. |
+| B-836 | 2027-01-01 | #200's late review | L8 | `juno provider add` and the terminal's replace overwrite the key in use without naming it; their remove wording speaks of one key. |
+| B-837 | 2027-01-01 | #200's late review | L2 | Moving a custom provider's address drops its other keys without saying so. |
+| B-838 | 2027-01-01 | #200's late review | L8 | The conversation screen asks for the provider list on every event. |
+| B-839 | 2027-01-01 | point 7 | L8 | A sentence of the other direction that holds bold, code or a link is not read on its own; only one in plain words is. |
+| B-840 | 2027-01-01 | point 7 | L8 | The terminal shows answers as written; only the app lays Markdown out. |

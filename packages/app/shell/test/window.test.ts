@@ -177,6 +177,15 @@ describe("the app's window (D-1015)", () => {
     expect(gone?.x).toBeGreaterThan(-20_000);
   });
 
+  // proves D-801 (point 7): a window larger than its screen is made to fit it, so that the foot of the app is in sight
+  it("is no larger than its screen", async () => {
+    const page = { start: "/", file: () => null, heard: () => undefined };
+    const kept: WindowStood[] = [];
+    await (await shell({ size: { width: 3900, height: 2900 }, stood: { last: null, keep: (stood) => void kept.push(stood) } }).open(page)).close();
+    expect(kept[0]?.width).toBeLessThan(3900);
+    expect(kept[0]?.height).toBeLessThan(2900);
+  });
+
   // proves D-1021: the program opened alone, as by a click, opens the JUNO it lies in, or the one a Mac's copy names, and
   // leaves it to itself; it says whether this system can show the window
   it("opens JUNO when it is opened alone", async () => {

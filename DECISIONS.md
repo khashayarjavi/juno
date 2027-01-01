@@ -9413,3 +9413,14 @@ The reader is an optional package (`packages/reader`) with two seams: `PageReade
 ## D-800 — The removal checks run in two halves (point 6; autopilot ruling)
 - Date: 2027-01-01
 - `verify-removal` runs six whole builds and unit suites one after another. It took 37, 43, 48 and 57 minutes on runs of 2026-12-31, and on run 53055969032 (second attempt) its 60-minute limit cut off the sixth after five had passed. No limit is raised (rule 6): the job is a matrix of two halves of three checks each, about half the time, and every check runs as before.
+
+## D-801 — An answer is read as Markdown, by markdown-it's tokens (point 7; director's order; autopilot rulings)
+- Date: 2027-01-01
+- **The reader is markdown-it 15.3.0**, its own one-file browser build, kept unchanged at `packages/app/vendor` with the licences of all that is inside it (MIT, BSD-2-Clause) and held to its SHA-256 by a test. It is not an npm dependency: installing it would bring `argparse`, whose licence (PSF-2.0) is outside the four of `CLAUDE.md` §2 rule 13, for a command line JUNO does not have. Measured before it was chosen: it passes 640 of CommonMark 0.31.2's 652 examples (`marked` 564), and read every hostile text tried in under 0.2 s (`marked` ran out of stack on one).
+- **Only its tokens are used.** Every element is made by the app with text in it (R3 as it was): its HTML renderer is never called, raw HTML and images are off, and only `http` and `https` make a link.
+- **Nothing is left out without a sign** (D-1007): a line that only names an address is shown, a table row's extra cells are shown in its last cell, an empty heading shows its mark.
+- **Direction is by the words of a block**, not by its first letter: a block that begins in Farsi is Farsi unless English words outnumber Farsi three to one; one that begins in English is Farsi only where Farsi words are the more. A whole sentence written the other way is read on its own. In a Farsi block a name with signs at an end (`C++`, `--version`) is kept from turning round.
+- **Lines broken by hand are joined**, as CommonMark says. A long path breaks between its parts.
+- **Copy** copies a code block as it is, and an answer as the Markdown that was written.
+- **A window larger than its screen is made to fit it**, on every system: on a 1024 by 768 screen the attach and send buttons lay under the taskbar.
+- No parameter added: none of this is behaviour a person would tune.
