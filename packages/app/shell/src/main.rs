@@ -218,6 +218,9 @@ fn screen_of(Stood { x, y, width, .. }: Stood, target: &EventLoopWindowTarget<Ha
 
 /// Of a screen's height, what a window's title and the system's own bar take, in the system's points.
 const BARS: f64 = 80.0;
+/// On a Mac a window made to fit is kept this much narrower than the screen: one that covers what is left of the
+/// screen counts as zoomed there, and where a zoomed window stands is not kept.
+const SIDES: f64 = if cfg!(target_os = "macos") { 16.0 } else { 0.0 };
 
 /// The first window as it is to be made: as large as it was, and where it was if that is still on a screen. One that
 /// is larger than its screen is made to fit it, or the foot of the app, with what he writes in, lies under the system's
@@ -229,7 +232,7 @@ fn stands(making: WindowBuilder, wanted: (f64, f64), least: (f64, f64), stood: O
     let screen = there.clone().or_else(|| target.primary_monitor()).or_else(|| target.available_monitors().next());
     let fits = screen.as_ref().map_or((width, height), |screen| {
         let size = screen.size().to_logical::<f64>(screen.scale_factor());
-        (width.min(size.width), height.min(size.height - BARS))
+        (width.min(size.width - SIDES), height.min(size.height - BARS))
     });
     let making = making.with_inner_size(LogicalSize::new(fits.0, fits.1)).with_maximized(stood.is_some_and(|stood| stood.maximized));
     match (stood, screen) {
