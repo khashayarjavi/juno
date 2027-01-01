@@ -117,9 +117,9 @@ function names(text: string, way: Direction): Child[] {
   if (way === "ltr") return paths(text);
   const made: Child[] = [];
   let from = 0;
-  for (const match of text.matchAll(/[!-~]+(?: +[!-~]+)*/g)) {
+  for (const match of text.matchAll(/[!-~]+(?:[ \n]+[!-~]+)*/g)) {
     const run = bare(match[0]);
-    if (!run.split(/ +/).some((word) => signed(bare(word)))) continue;
+    if (!run.split(/\s+/).some((word) => signed(bare(word)))) continue;
     const at = match.index + match[0].indexOf(run);
     made.push(paths(text.slice(from, at)), h("bdi", { dir: "ltr" }, paths(run)));
     from = at + run.length;
@@ -128,7 +128,7 @@ function names(text: string, way: Direction): Child[] {
   return made;
 }
 
-const LETTER = /\p{L}/gu;
+const LETTERS = /\p{L}/gu;
 const wayOfLetter = (letter: string | undefined): Direction | null => (letter === undefined ? null : RIGHT_TO_LEFT.test(letter) ? "rtl" : "ltr");
 
 /**
@@ -146,6 +146,9 @@ function words(text: string, way: Direction, begins: boolean, ends: boolean): Ch
     const whole = (at > 0 || begins) && (at < sentences.length - 1 || ends || /[.!?\u061f\u2026]\s*$/.test(sentence));
     return own !== null && own !== way && whole && counted.ltr + counted.rtl > 1;
   });
+  /** The way of the first letter from each sentence on, found in one pass from the end: a long text is read once. */
+  const after: (Direction | null)[] = new Array<Direction | null>(sentences.length + 1).fill(null);
+  for (let at = sentences.length - 1; at >= 0; at -= 1) after[at] = wayOfLetter(/\p{L}/u.exec(sentences[at] ?? "")?.[0]) ?? after[at + 1] ?? null;
   const made: Child[] = [];
   /** The way of the last letter before the sentence looked at. */
   let before: Direction | null = null;
@@ -158,13 +161,13 @@ function words(text: string, way: Direction, begins: boolean, ends: boolean): Ch
     const said = run.slice(space.length);
     const own: Direction = way === "ltr" ? "rtl" : "ltr";
     // It begins as a sentence does: with a capital, or a letter read from the right.
-    const apart = other[at] === true && before !== own && /^["'«“(]*[\p{Lu}\p{Lo}]/u.test(said) && wayOfLetter(sentences.slice(to).join("").match(LETTER)?.[0]) !== own;
+    const apart = other[at] === true && before !== own && /^["'«“(]*[\p{Lu}\p{Lo}]/u.test(said) && after[to] !== own;
     // What is not set apart stays one piece, so that a run of names in it is seen whole.
     if (apart) {
       made.push(names(kept, way), space, h("bdi", { dir: own }, names(said, own)));
       kept = "";
     } else kept += run;
-    before = wayOfLetter(run.match(LETTER)?.at(-1)) ?? before;
+    before = wayOfLetter(run.match(LETTERS)?.at(-1)) ?? before;
     at = to;
   }
   made.push(names(kept, way));

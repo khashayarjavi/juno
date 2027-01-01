@@ -158,7 +158,7 @@ describe("twenty long answers (point 7)", () => {
   // proves the order's mixed text: a block is read by its words, not by its first letter alone
   it("reads each block in the direction of its words", async () => {
     await lay(app.page, "JUNO یک برنامه است که روی رایانه کار می\u200cکند.\n\nسلام means hello in Persian and is used all day.\n\n`npm` را اجرا کنید\n\n| نام | عدد |\n|---|---|\n| فروش | 119 561 817 |");
-    expect(await app.page.locator("#laid > p").evaluateAll((each) => each.map(({ dir }) => dir))).toEqual(["rtl", "ltr", "rtl"]);
+    expect(await app.page.locator("#laid > p").evaluateAll((each) => each.map((one) => (one as HTMLElement).dir))).toEqual(["rtl", "ltr", "rtl"]);
     expect(await app.page.locator("#laid table").getAttribute("dir")).toBe("rtl");
     // A number written in groups keeps their order in a table read from the right.
     expect(await left(app.page, "119")).toBeLessThan(await left(app.page, "817"));
@@ -237,7 +237,7 @@ describe("an answer as it grows (point 7)", () => {
       stage.engine.otherwise = async (say, next) => {
         await next();
         say({ type: "text", text: "done" });
-        return "ended";
+        return "ended" as const;
       };
       await stage.begin(await stage.project("shop"), "long");
       const app = await runApp(browser, stage);
@@ -355,6 +355,8 @@ describe("what the review tried (point 7)", () => {
   it("keeps a command and a run of sentences in order", async () => {
     await lay(app.page, "این فرمان را اجرا کنید: cp config.json . && sudo rm -r build");
     expect(await app.page.locator("#laid bdi").allTextContents()).toEqual(["cp config.json . && sudo rm -r build"]);
+    await lay(app.page, "اجرا کنید: docker run --rm\n--privileged image");
+    expect(await app.page.locator("#laid bdi").allTextContents()).toEqual(["docker run --rm\n--privileged image"]);
     await lay(app.page, "این را بخوانید که در ادامه برای شما نوشته شده است. Run this. And then stop.");
     expect(await app.page.locator("#laid bdi").allTextContents()).toEqual(["Run this. And then stop."]);
   });
@@ -366,10 +368,12 @@ describe("what the review tried (point 7)", () => {
     expect(await app.page.locator("#laid input").count()).toBe(1);
   });
 
-  // proves that a model's text cannot hold the page: these would take minutes if read again from every place
+  // proves that a model's text cannot hold the page: these would take minutes if read again from every place. The guard
+  // is the suite's 60 s (D-471): read once, the largest of them took under 2 s in a cloud container, a thirtieth of it.
   it.each([
     ["marks", "*a* ".repeat(64_000)],
     ["links", "[a](https://a.example) ".repeat(32_000)],
+    ["sentences of both directions", "Hello there my good friend. سلام دنیا. ".repeat(8_000)],
   ])("many %s are read once", async (_name, text) => {
     await lay(app.page, text);
     expect(await app.page.locator("#laid").evaluate((laid) => laid.childElementCount)).toBeGreaterThan(0);

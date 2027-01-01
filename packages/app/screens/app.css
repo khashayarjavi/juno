@@ -187,7 +187,7 @@
   /* Of a path each part stays whole while a line can hold it (D-801). */
   .prose .part { display: inline-block; max-inline-size: 100%; }
   /* A link is a button, and only so does one wrap: where it leads stays in sight. */
-  .prose .link { overflow-wrap: anywhere; }
+  .prose .link, .prose .link code { overflow-wrap: anywhere; }
   .prose .plain { white-space: pre-wrap; }
   .prose .link .part { text-decoration: underline; text-underline-offset: 0.2em; }
   .answer { display: grid; justify-items: start; gap: var(--space-1); min-inline-size: 0; }
