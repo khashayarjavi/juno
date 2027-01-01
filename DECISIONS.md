@@ -9409,3 +9409,7 @@ The reader is an optional package (`packages/reader`) with two seams: `PageReade
 - Claude on the operator's plan is a sign-in, not a key: it has one account, as before.
 - A provider he wrote into the providers file under a key name of his own stays his to change there.
 - Operations `providers.key_add`, `key_use`, `key_rename`, `key_remove`; `providers.list` gives each provider's keys; Service API 1.30.0.
+
+## D-800 — The removal checks run in two halves (point 6; autopilot ruling)
+- Date: 2027-01-01
+- `verify-removal` runs six whole builds and unit suites one after another. It took 37, 43, 48 and 57 minutes on runs of 2026-12-31, and on run 53055969032 (second attempt) its 60-minute limit cut off the sixth after five had passed. No limit is raised (rule 6): the job is a matrix of two halves of three checks each, about half the time, and every check runs as before.

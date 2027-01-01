@@ -880,3 +880,4 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-830 | 2026-12-31 | point 6 | L2 | Which key reached its limit is forgotten when the service starts again. |
 | B-831 | 2026-12-31 | point 6 | L2 | A question already waiting out a limit keeps its key; a key chosen meanwhile holds from the next question. |
 | B-832 | 2026-12-31 | point 6 | L8 | The terminal's /keys cannot add, choose, name or delete a further key; the app and the Service API can. |
+| B-833 | 2027-01-01 | PR #200's CI | L0 | `native-engine.test.ts` passed 5 s once more in `verify-removal` (5.06 s, run 53055969032, first attempt): the same as B-297, B-441 and B-566. Size its guard from measured work (D-471). |
