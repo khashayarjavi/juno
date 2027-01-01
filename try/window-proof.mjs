@@ -99,7 +99,9 @@ export async function windowProof({ talking, open, claude, at, juno, well, desk,
     const page = await ps("page");
     note("point 7: the answer is laid out, not shown as Markdown", !page.includes("|---|") && !page.includes("## Setting"), "");
     const rect = (await ps("rect")).trim();
-    note("point 7: the window fits the screen", /inside True/.test(rect), rect);
+    note("point 7: the whole window rectangle is on the screen", /inside True/.test(rect), rect);
+    const feet = (await ps("feet")).trim();
+    note("point 7: the attach and send buttons are above the taskbar", /^Attach files .*on True\r?\nSend .*on True$/.test(feet), feet.replace(/\r?\n/g, "; "));
   });
 
   // Point 4: rename and delete, by the buttons of the window.
@@ -133,7 +135,7 @@ export async function windowProof({ talking, open, claude, at, juno, well, desk,
           scripted.play(call, { text: "It is a page for examples." });
           done = await ok("queue.decide", { session, decision: "resume", grants: [grant.id] });
         }
-        note(`point 5: ${engine} reads a page with Blood Browser`, done.state === "ended" && scripted.last().includes("Example Domain"), `${done.state}; ${scripted.last().slice(-300)}`);
+        note(`point 5: ${engine} reads a page with Blood Browser`, done.state === "ended" && scripted.last().includes("iana.org/help/example-domains"), `${done.state}; ${scripted.last().slice(-300)}`);
       });
     });
   }
@@ -173,7 +175,9 @@ export async function windowProof({ talking, open, claude, at, juno, well, desk,
     await wait(2000);
     await ps("screen", out, "p6-after");
     await talking(async (ok) => ok("sessions.send", { session: id, text: "say the word again" }));
-    const [first, second] = ["say the word first", "say the word again"].map((words) => asks.findLast((each) => each.words.includes(words))?.key ?? "");
+    // The second question carries the first one's words too, as the conversation so far.
+    const first = asks.find((each) => each.words.includes("say the word first"))?.key ?? "";
+    const second = asks.findLast((each) => each.words.includes("say the word again"))?.key ?? "";
     note("point 6: the key in use is changed by two clicks from the conversation, and the next question uses it", first === "Bearer proof-key-one" && second === "Bearer proof-key-two", `first ${first.slice(-3)}, then ${second.slice(-3)}`);
   });
   fake.close();

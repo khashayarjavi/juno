@@ -68,3 +68,11 @@ if ($Do -eq 'rect') {
   $r = (Page).Current.BoundingRectangle; $w = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
   Write-Output ("window {0},{1} {2}x{3}; screen free {4}x{5}; inside {6}" -f $r.X, $r.Y, $r.Width, $r.Height, $w.Width, $w.Height, ($r.Bottom -le $w.Bottom -and $r.Right -le $w.Right -and $r.Y -ge 0))
 }
+if ($Do -eq 'feet') {
+  Juno-Front
+  $w = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  foreach ($name in 'Attach files', 'Send') {
+    $r = (All | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.Name -eq $name } | Select-Object -First 1).Current.BoundingRectangle
+    Write-Output ("{0} {1},{2} {3}x{4}; on {5}" -f $name, $r.X, $r.Y, $r.Width, $r.Height, ($r.Width -gt 0 -and $r.Bottom -le $w.Bottom -and $r.Right -le $w.Right))
+  }
+}
