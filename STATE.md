@@ -39,7 +39,9 @@ One pull request each, in order: (1) providers and keys, (2) attachments, (3) st
 
 **Point 7, long answers (D-801).** The app reads an answer fully as Markdown (CommonMark, tables, tasks), reads each block in the direction of its words, has copy buttons on code and answers, and its window fits the screen. Tried in a real browser with twenty long answers written for the test, half-written ones and a conversation of 300 turns. NOT PROVEN: Windows with the published JUNO (after this is published), answers of a real model of his, the copy buttons in the real window. No parameter added.
 
-**Where to go on:** review and CI of point 7's pull request into `phase-3a`; then the publication of points 4 to 7 (`phase-3a` into `main`), the proof on Windows with the published JUNO, and the report.
+**Point 7 is merged** (#201 into `phase-3a`: merge commit bd332371, pinned head b89add37, verify 53103881607 (second attempt), 50 check runs green, north-star 53103881603; review MERGE. CI on a Mac found a fault after the fifth review round, and its mend had a sixth: one more than CLAUDE.md §6 allows, for the director). First attempts failed outside point 7 (B-846, B-847).
+
+**Where to go on:** the publication of points 4 to 7 into `main`, the proof on Windows with the published JUNO, and the report.
 
 ## Phase 3A, Increment 3A.13: what his first use showed (D-764 to D-775; done, #182 to #185, #187, #188; published)
 

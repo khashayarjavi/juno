@@ -888,3 +888,14 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-838 | 2027-01-01 | #200's late review | L8 | The conversation screen asks for the provider list on every event. |
 | B-839 | 2027-01-01 | point 7 | L8 | A sentence of the other direction that holds bold, code or a link is not read on its own; only one in plain words is. |
 | B-840 | 2027-01-01 | point 7 | L8 | The terminal shows answers as written; only the app lays Markdown out. |
+| B-841 | 2027-01-01 | point 7 review | L8 | A link's title is shown only in its tooltip. |
+| B-842 | 2027-01-01 | point 7 review | L8 | In a Farsi block a command that begins with the shell's `.` has the dot treated as punctuation. |
+| B-843 | 2027-01-01 | point 7 review | L8 | A task item that starts with a heading takes the list's direction. |
+| B-844 | 2027-01-01 | point 7 review | L0 | On a Mac a saved window within 16 points of the screen's width is narrowed. |
+| B-845 | 2027-01-01 | PR #201's CI | L0 | `verify-windows` once failed on a lock held on `hand.log` in `run.ps1`. |
+| B-846 | 2027-01-01 | PR #201's CI, publication | L2 | `claude-code.real.ts` `beforeAll` passed vitest's 10 s hook limit twice on windows-2025 (`vitest.real.config.ts` sets no `hookTimeout`). Size it from measured work (D-471). |
+| B-847 | 2027-01-01 | PR #201's CI | L1 | `queue-beside-hook.test.ts` (D-323) measured 32.5 ms against 29.2 ms: it compares times on a shared machine. |
+| B-848 | 2027-01-01 | phase-3a run 53114580784 | L0 | `setup-script.test.ts` (D-755) failed once on Windows 11 ARM64 with EBUSY unlinking `next\\node\\node.exe`. |
+| B-849 | 2027-01-01 | phase-3a run 53114580784 | L0 | `undo-service.test.ts` passed 5 s once more on macOS (as B-820). |
+| B-850 | 2027-01-01 | #202's review | L0 | No way back down: an older service cannot read `service_deleted` or `service_renamed` records, and an older writer of the providers file drops `keyring`. |
+| B-851 | 2027-01-01 | #202, 2027-01-01 | L0 | `npm audit` finds 12 faults (2 critical: `vite`, `cross-spawn`) in test and lint tools, none in what ships. Updating them touches the upgrade test (D-222). |

@@ -171,7 +171,7 @@ describe("a list of models held while the provider changes (#200's review)", () 
     const call: ReachFetch = async (url, headers) => {
       asked.push(`${new URL(url).origin} ${headers["authorization"] ?? ""}`);
       // The first window's list is slow: it comes back after the second window's change.
-      if (url.startsWith("https://a.example")) await held;
+      if (new URL(url).origin === "https://a.example") await held;
       return { status: 200, body: JSON.stringify({ data: [{ id: "model-a" }] }) };
     };
     const live = new LiveProviders({ store: new ProviderStore({ providers: at(folder, "providers", "providers.jsonc"), keys: at(folder, "providers", "keys"), models: at(folder, "models.jsonc") }), presets: readPresets(), call, ceiling: "internal", pictureModels: "", trial: () => Promise.resolve({ ok: true, detail: "", kind: null, status: null }), offerMs: 1_000, now: () => 0, changed: () => undefined });
@@ -185,6 +185,6 @@ describe("a list of models held while the provider changes (#200's review)", () 
     release();
     const stale = await slow;
     expect(() => live.add(stale.offer, ["model-a"])).toThrow(/changed meanwhile/);
-    expect(asked.filter((each) => each.startsWith("https://a.example") && each.includes(HOME))).toEqual([]);
+    expect(asked.filter((each) => each.split(" ")[0] === "https://a.example" && each.includes(HOME))).toEqual([]);
   });
 });

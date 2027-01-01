@@ -38,7 +38,7 @@ describe("point 5: every address the reader reads passes the kernel first (D-798
     const done = await read({ urls: ["https://a.test/", "https://b.test/"] });
     expect(said.judged).toEqual([["WebFetch", { url: "https://a.test/" }], ["WebFetch", { url: "https://b.test/" }]]);
     expect(said.driven.map(({ url }) => url)).toEqual(["https://a.test/"]);
-    expect(said.asked.some((url) => url.startsWith("https://b.test"))).toBe(false);
+    expect(said.asked.some((url) => new URL(url).origin === "https://b.test")).toBe(false);
     expect(done.text).toContain("denied by the kernel");
     expect(done.failed).toBe(false);
   });
