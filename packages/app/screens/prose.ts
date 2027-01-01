@@ -11,7 +11,9 @@ export type OpenLink = (address: string) => void;
 /** Makes the button that copies this code. */
 export type CopyCode = (code: string) => HTMLElement;
 
-const reader = markdownIt("default", { html: false, linkify: true, breaks: false, typographer: false, maxNesting: 40 });
+/** How deep one mark may hold another. The reader leaves out what lies deeper, so such a text is shown as written. */
+const DEEPEST = 40;
+const reader = markdownIt("default", { html: false, linkify: true, breaks: false, typographer: false, maxNesting: DEEPEST });
 reader.disable("image");
 reader.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
 for (const scheme of ["ftp:", "mailto:", "//"]) reader.linkify.add(scheme, null);
@@ -81,19 +83,26 @@ function parts(path: string): Child[] {
 }
 const isPath = (word: string): boolean => word.length > 12 && /[\\/]/.test(word) && /[A-Za-z]/.test(word) && !/[<>"'`|]|:\/\//.test(word);
 
-/**
- * Text with what would be read wrong kept together: a long path breaks between its parts; in a text read from the
- * right, a name with signs at an end (`C++`, `--version`, `.env`, `~/notes`) keeps them on their side.
- */
-function names(text: string, way: Direction): Child[] {
+/** Without the marks of the sentence around it: a full stop on a word, and a bracket or quote that has no partner. */
+function bare(run: string): string {
+  let made = run.replace(/^(?:[.,;:!?] +)+/, "").replace(/(?<=[A-Za-z0-9)\]}"'])[.,;:!?]+$/, "");
+  for (const [open, close] of [["(", ")"], ["[", "]"], ["{", "}"], ["<", ">"], ['"', '"'], ["'", "'"]] as const) {
+    if (made.startsWith(open) && !made.slice(1).includes(close)) made = made.slice(1);
+    if (made.endsWith(close) && !made.slice(0, -1).includes(open)) made = made.slice(0, -1);
+  }
+  return made.replace(/(?<=[A-Za-z0-9])[.,;:!?]+$/, "");
+}
+const signed = (word: string): boolean => /[A-Za-z0-9]/.test(word) && /^[^A-Za-z0-9]|[^A-Za-z0-9%]$/.test(word);
+
+/** Each long path among these words, set apart, and broken only between its parts. */
+function paths(text: string): Child[] {
   const made: Child[] = [];
   let from = 0;
   for (const match of text.matchAll(/[!-~]+/g)) {
-    const word = match[0].replace(/^[([{"'<]+/, "").replace(/[)\]}"'>.,;:!?]+$/, "");
-    const path = isPath(word);
-    if (!path && !(way === "rtl" && /[A-Za-z0-9]/.test(word) && /^[^A-Za-z0-9]|[^A-Za-z0-9%]$/.test(word))) continue;
+    const word = bare(match[0]);
+    if (!isPath(word)) continue;
     const at = match.index + match[0].indexOf(word);
-    made.push(text.slice(from, at), h("bdi", { dir: "ltr" }, path ? parts(word) : word));
+    made.push(text.slice(from, at), h("bdi", { dir: "ltr" }, parts(word)));
     from = at + word.length;
   }
   made.push(text.slice(from));
@@ -101,21 +110,65 @@ function names(text: string, way: Direction): Child[] {
 }
 
 /**
- * The words of a block, sentence by sentence: one written the other way than its block is read on its own, its full stop
- * with it. Only a sentence that stands whole in this run of text is taken so; `begins` and `ends` say whether the block
- * does there.
+ * Text with what would be read wrong kept together. In a text read from the right, a run of left-to-right words that
+ * holds a name with signs at an end (`C++`, `--version`, `./run.sh`) is set apart whole, so that a command keeps its order.
+ */
+function names(text: string, way: Direction): Child[] {
+  if (way === "ltr") return paths(text);
+  const made: Child[] = [];
+  let from = 0;
+  for (const match of text.matchAll(/[!-~]+(?: +[!-~]+)*/g)) {
+    const run = bare(match[0]);
+    if (!run.split(/ +/).some((word) => signed(bare(word)))) continue;
+    const at = match.index + match[0].indexOf(run);
+    made.push(paths(text.slice(from, at)), h("bdi", { dir: "ltr" }, paths(run)));
+    from = at + run.length;
+  }
+  made.push(paths(text.slice(from)));
+  return made;
+}
+
+const LETTER = /\p{L}/gu;
+const wayOfLetter = (letter: string | undefined): Direction | null => (letter === undefined ? null : RIGHT_TO_LEFT.test(letter) ? "rtl" : "ltr");
+
+/**
+ * The words of a block: sentences written the other way than their block are read on their own, their full stop with
+ * them. Only whole ones that stand in this run of text are taken so (`begins` and `ends` say whether the block does
+ * there), those that follow one another together, and never where the text beside them runs their own way: a command
+ * that holds a full stop is not cut in two.
  */
 function words(text: string, way: Direction, begins: boolean, ends: boolean): Child[] {
   const sentences = text.split(/(?<=[.!?\u061f\u2026])(?=\s)/);
-  return sentences.map((sentence, at) => {
+  const other = sentences.map((sentence, at) => {
     const counted: Count = { ltr: 0, rtl: 0, first: null };
     count(counted, sentence);
     const own = wayOf(counted);
     const whole = (at > 0 || begins) && (at < sentences.length - 1 || ends || /[.!?\u061f\u2026]\s*$/.test(sentence));
-    if (own === null || own === way || !whole || counted.ltr + counted.rtl < 2) return names(sentence, way);
-    const space = /^\s*/.exec(sentence)?.[0] ?? "";
-    return [space, h("bdi", { dir: own }, names(sentence.slice(space.length), own))];
+    return own !== null && own !== way && whole && counted.ltr + counted.rtl > 1;
   });
+  const made: Child[] = [];
+  /** The way of the last letter before the sentence looked at. */
+  let before: Direction | null = null;
+  let kept = "";
+  for (let at = 0; at < sentences.length; ) {
+    let to = at + 1;
+    while (other[at] === true && other[to] === true) to += 1;
+    const run = sentences.slice(at, to).join("");
+    const space = /^\s*/.exec(run)?.[0] ?? "";
+    const said = run.slice(space.length);
+    const own: Direction = way === "ltr" ? "rtl" : "ltr";
+    // It begins as a sentence does: with a capital, or a letter read from the right.
+    const apart = other[at] === true && before !== own && /^["'«“(]*[\p{Lu}\p{Lo}]/u.test(said) && wayOfLetter(sentences.slice(to).join("").match(LETTER)?.[0]) !== own;
+    // What is not set apart stays one piece, so that a run of names in it is seen whole.
+    if (apart) {
+      made.push(names(kept, way), space, h("bdi", { dir: own }, names(said, own)));
+      kept = "";
+    } else kept += run;
+    before = wayOfLetter(run.match(LETTER)?.at(-1)) ?? before;
+    at = to;
+  }
+  made.push(names(kept, way));
+  return made;
 }
 
 /** A button that leads where `address` says; `says` is how its words are laid out. */
@@ -138,8 +191,17 @@ function inline(given: readonly Token[], way: Direction, open: OpenLink): Child[
     if (last !== undefined && joins(token.type) && joins(last.type)) tokens[tokens.length - 1] = { ...last, type: "text", content: last.content + (token.type === "softbreak" ? "\n" : token.content) };
     else tokens.push(token.type === "softbreak" ? { ...token, type: "text", content: "\n" } : token);
   }
-  /** Whether nothing but marks stands before or after a place: the block begins or ends there. */
-  const bare = (from: number, to: number): boolean => tokens.slice(from, to).every(({ content }) => content === "");
+  /** The first and the last place with words: the block begins and ends there. */
+  const first = tokens.findIndex(({ content }) => content !== "");
+  const last = tokens.findLastIndex(({ content }) => content !== "");
+  /** Where each link ends, and whether one is open: an address written within a link's words is words. */
+  const ends = new Map<number, number>();
+  const opened_: number[] = [];
+  tokens.forEach(({ type }, at) => {
+    if (type === "link_open") opened_.push(at);
+    else if (type === "link_close") ends.set(opened_.pop() ?? 0, at);
+  });
+  let links = 0;
   const made: Child[] = [];
   let into = made;
   const outer: { into: Child[]; close: () => Child }[] = [];
@@ -160,7 +222,7 @@ function inline(given: readonly Token[], way: Direction, open: OpenLink): Child[
     if (token === undefined) break;
     switch (token.type) {
       case "text":
-        into.push(words(token.content, way, bare(0, at), bare(at + 1, tokens.length)));
+        into.push(words(token.content, way, at <= first, at >= last));
         break;
       case "hardbreak":
         into.push(h("br"));
@@ -178,9 +240,11 @@ function inline(given: readonly Token[], way: Direction, open: OpenLink): Child[
         begin((within) => h("s", {}, within));
         break;
       case "link_open": {
+        links += 1;
+        if (links > 1) break;
         const address = attribute(token, "href") ?? "";
         const written = token.markup === "linkify" || token.markup === "autolink";
-        const close = tokens.findIndex((each, index) => index > at && each.type === "link_close");
+        const close = ends.get(at) ?? tokens.length;
         let label = tokens.slice(at + 1, close).map(({ content }) => content).join("");
         // An address written out is the address as he sees it; the button's words say it part by part.
         if (written) {
@@ -192,6 +256,7 @@ function inline(given: readonly Token[], way: Direction, open: OpenLink): Child[
             after.content = after.content.slice(more.length);
           }
           into.push(link(label, label, label, null, open));
+          links -= 1;
           at = close;
           break;
         }
@@ -201,8 +266,11 @@ function inline(given: readonly Token[], way: Direction, open: OpenLink): Child[
       case "strong_close":
       case "em_close":
       case "s_close":
-      case "link_close":
         end();
+        break;
+      case "link_close":
+        links -= 1;
+        if (links === 0) end();
         break;
       default:
         into.push(token.content);
@@ -220,6 +288,11 @@ export function prose(text: string, open: OpenLink, copy?: CopyCode): HTMLElemen
   const source = text.replace(/\r\n?/g, "\n");
   const tokens = reader.parse(source, {});
   const rows = source.split("\n");
+  if (tokens.some(({ level }) => level >= DEEPEST - 2)) {
+    const counted: Count = { ltr: 0, rtl: 0, first: null };
+    count(counted, source);
+    return [h("p", { class: "plain", dir: wayOf(counted) ?? "ltr" }, source)];
+  }
   const closes = new Map<number, number>();
   const opened: number[] = [];
   tokens.forEach(({ nesting }, at) => {
@@ -299,7 +372,7 @@ export function prose(text: string, open: OpenLink, copy?: CopyCode): HTMLElemen
         break;
       }
       case "list_item_open": {
-        const line = tokens.slice(at + 1, close).find(({ type }) => type === "inline");
+        const line = tokens[at + 1]?.type === "paragraph_open" ? tokens[at + 2] : undefined;
         const first = line?.children?.find(({ type, content }) => type === "text" && content !== "");
         const task = first === undefined || line?.content.startsWith("[") !== true ? null : /^\[([ xX])\](?:\s+|$)/.exec(first.content);
         const way = saidBy(line === undefined ? [] : [line], 0, 1) ?? top().way;

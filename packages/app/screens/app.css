@@ -186,7 +186,9 @@
   .prose { display: grid; gap: var(--space-3); max-inline-size: var(--space-line); overflow-wrap: break-word; }
   /* Of a path each part stays whole while a line can hold it (D-801). */
   .prose .part { display: inline-block; max-inline-size: 100%; }
-  .prose .link { overflow-wrap: break-word; }
+  /* A link is a button, and only so does one wrap: where it leads stays in sight. */
+  .prose .link { overflow-wrap: anywhere; }
+  .prose .plain { white-space: pre-wrap; }
   .prose .link .part { text-decoration: underline; text-underline-offset: 0.2em; }
   .answer { display: grid; justify-items: start; gap: var(--space-1); min-inline-size: 0; }
   .answer > .prose { inline-size: 100%; }

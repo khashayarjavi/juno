@@ -5,6 +5,7 @@ export type Token = {
   type: string;
   tag: string;
   nesting: -1 | 0 | 1;
+  level: number;
   attrs: [string, string][] | null;
   map: [number, number] | null;
   children: Token[] | null;

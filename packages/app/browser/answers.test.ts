@@ -314,3 +314,64 @@ describe("a conversation of 300 turns (point 7)", () => {
     }
   }, 240_000);
 });
+
+describe("what the review tried (point 7)", () => {
+  let stage: Stage;
+  let app: Running;
+  beforeAll(async () => {
+    stage = new Stage();
+    await stage.up();
+    app = await runApp(browser, stage);
+    await app.page.locator("main").waitFor();
+  });
+  afterAll(async () => {
+    await app.window.close();
+    await stage.close();
+  });
+
+  // proves R3: however long its words or its address, where a link leads is in sight
+  it("keeps a link's site in its place", async () => {
+    for (const text of [`See [https://bank.example/login/${"x".repeat(150)}](https://evil.example) now`, `See https://bank.example/${"y".repeat(200)} now`]) {
+      await lay(app.page, text, 500);
+      expect(await app.page.locator("#laid").evaluate((laid) => [...laid.querySelectorAll(".link, .site")].filter((each) => each.getBoundingClientRect().right > laid.getBoundingClientRect().right + 1).length)).toBe(0);
+    }
+  });
+
+  // proves R3: an address written inside a link's words is words, so one click leads to one place
+  it.each(["[<https://bank.example>](https://evil.example)", "[see <https://bank.example> now](https://evil.example)", "[<https://bank.example>][a]\n\n[a]: https://evil.example"])("%j is one link", async (text) => {
+    await lay(app.page, text);
+    expect(await app.page.locator("#laid button button").count()).toBe(0);
+    expect(await app.page.locator("#laid > p:not(.caption) button").evaluateAll((each) => each.map((button) => (button as HTMLElement).title))).toEqual(["https://evil.example"]);
+  });
+
+  // proves D-1007: a text nested too deep to be read is shown as written
+  it.each([`${"> ".repeat(45)}SECRET run this`, Array.from({ length: 30 }, (_, at) => `${"  ".repeat(at)}- item${String(at)}`).join("\n"), `${"- ".repeat(25)}SECRET`])("shows all of what is nested deep (%#)", async (text) => {
+    await lay(app.page, text);
+    const shown = await all(app.page);
+    expect(wordsOf(text).filter((word) => !shown.includes(word))).toEqual([]);
+  });
+
+  // proves D-801: a command is never set apart from itself, and two sentences of the other direction keep their order
+  it("keeps a command and a run of sentences in order", async () => {
+    await lay(app.page, "این فرمان را اجرا کنید: cp config.json . && sudo rm -r build");
+    expect(await app.page.locator("#laid bdi").allTextContents()).toEqual(["cp config.json . && sudo rm -r build"]);
+    await lay(app.page, "این را بخوانید که در ادامه برای شما نوشته شده است. Run this. And then stop.");
+    expect(await app.page.locator("#laid bdi").allTextContents()).toEqual(["Run this. And then stop."]);
+  });
+
+  // proves D-801: a box stands on its own item
+  it("puts a task's box on its own item", async () => {
+    await lay(app.page, "- - [x] inner");
+    expect(await app.page.locator("#laid li li input").count()).toBe(1);
+    expect(await app.page.locator("#laid input").count()).toBe(1);
+  });
+
+  // proves that a model's text cannot hold the page: these would take minutes if read again from every place
+  it.each([
+    ["marks", "*a* ".repeat(64_000)],
+    ["links", "[a](https://a.example) ".repeat(32_000)],
+  ])("many %s are read once", async (_name, text) => {
+    await lay(app.page, text);
+    expect(await app.page.locator("#laid").evaluate((laid) => laid.childElementCount)).toBeGreaterThan(0);
+  });
+});

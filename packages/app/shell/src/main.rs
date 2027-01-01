@@ -229,7 +229,7 @@ fn stands(making: WindowBuilder, wanted: (f64, f64), least: (f64, f64), stood: O
     let screen = there.clone().or_else(|| target.primary_monitor()).or_else(|| target.available_monitors().next());
     let fits = screen.as_ref().map_or((width, height), |screen| {
         let size = screen.size().to_logical::<f64>(screen.scale_factor());
-        (width.min(size.width).max(least.0), height.min(size.height - BARS).max(least.1))
+        (width.min(size.width), height.min(size.height - BARS))
     });
     let making = making.with_inner_size(LogicalSize::new(fits.0, fits.1)).with_maximized(stood.is_some_and(|stood| stood.maximized));
     match (stood, screen) {
