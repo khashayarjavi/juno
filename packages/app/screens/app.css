@@ -190,6 +190,9 @@
   .prose .link, .prose .link code { overflow-wrap: anywhere; }
   .prose .plain { white-space: pre-wrap; }
   .prose .link .part { text-decoration: underline; text-underline-offset: 0.2em; }
+  /* No column is ever wider than its place: a long line of code scrolls in its own box, in a list or a quote too. */
+  .prose, .prose :is(ul, ol), .answer { grid-template-columns: minmax(0, 1fr); }
+  .prose li, .prose blockquote { min-inline-size: 0; }
   .answer { display: grid; justify-items: start; gap: var(--space-1); min-inline-size: 0; }
   .answer > .prose { inline-size: 100%; }
   .copy { color: var(--ink-faint); }

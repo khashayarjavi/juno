@@ -383,3 +383,25 @@ describe("what the review tried (point 7)", () => {
     expect(await app.page.locator("#laid").evaluate((laid) => laid.childElementCount)).toBeGreaterThan(0);
   });
 });
+
+describe("a line of code too long for its place (point 7)", () => {
+  // proves D-801: code scrolls within its own box, also in a list and a quote, and widens nothing around it, whatever
+  // the width of the system's own letters for code
+  it("scrolls, and widens nothing", async () => {
+    const stage = new Stage();
+    await stage.up();
+    const app = await runApp(browser, stage);
+    try {
+      await app.page.locator("main").waitFor();
+      const long = `const total = ${"price + ".repeat(30)}0;`;
+      for (const text of [`1. one\n\n   \`\`\`ts\n   ${long}\n   \`\`\``, `- a\n  - b\n\n    \`\`\`\n    ${long}\n    \`\`\``, `> - a\n>\n>       ${long}`]) {
+        await lay(app.page, text, 400);
+        expect(await app.page.locator("#laid").evaluate((laid) => [laid.scrollWidth - laid.clientWidth, [...laid.querySelectorAll("li, pre")].filter((each) => each.getBoundingClientRect().right > laid.getBoundingClientRect().right + 1).length]), text).toEqual([0, 0]);
+        expect(await app.page.locator("#laid pre").evaluate((pre) => pre.scrollWidth > pre.clientWidth)).toBe(true);
+      }
+    } finally {
+      await app.window.close();
+      await stage.close();
+    }
+  });
+});
